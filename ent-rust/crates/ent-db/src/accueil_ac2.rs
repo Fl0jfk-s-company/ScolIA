@@ -264,6 +264,24 @@ impl PgEnt {
         // R-AC13 : une remise « hors fin de journée » est une sortie anticipée : l'appel la sait (situation connue,
         // jamais une absence) ; idempotent sur l'origine (la remise).
         let sortie_anticipee = issue == "remis" && b.motif != "fin_de_journee";
+        // AS4 (ACS-186 à 188) : toute remise refusée prévient la direction, sans nom dans la notification.
+        if issue == "refuse" {
+            let comptes = self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::AccueilAlerte)
+                .await?;
+            crate::accueil_as10::remettre(
+                &mut tx,
+                etab,
+                &comptes,
+                "accueil.danger",
+                "Remise refusée à l'accueil",
+                "Quelqu'un s'est présenté pour un élève et la remise a été refusée : ouvrez ScolIA.",
+                id,
+                &format!("accueil.remise_refusee:{id}"),
+                maintenant,
+            )
+            .await?;
+        }
         if sortie_anticipee {
             let situation = Uuid::new_v4();
             let ins = sqlx::query(
@@ -319,6 +337,8 @@ impl PgEnt {
             relation,
             motif: b.motif.clone(),
             a: maintenant,
+            eleve_nom: None,
+            personne_nom: None,
         })
     }
 
@@ -341,9 +361,13 @@ impl PgEnt {
             return Err(refus("période trop longue (31 jours au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(Uuid, Uuid, Uuid, String, String, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, eleve_id, personne_id, issue, verdict, relation, motif, a FROM ent_accueil_remise \
-              WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 ORDER BY a DESC LIMIT 1000",
+        let lignes: Vec<(Uuid, Uuid, Uuid, String, String, Option<String>, String, DateTime<Utc>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT r.id, r.eleve_id, r.personne_id, r.issue, r.verdict, r.relation, r.motif, r.a, \
+                    e.prenom || ' ' || e.nom, p.prenom || ' ' || p.nom \
+               FROM ent_accueil_remise r \
+               LEFT JOIN ent_eleve e ON e.etablissement_id = r.etablissement_id AND e.id = r.eleve_id \
+               LEFT JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.id = r.personne_id \
+              WHERE r.etablissement_id = $1 AND r.jour BETWEEN $2 AND $3 ORDER BY r.a DESC LIMIT 1000",
         )
         .bind(etab)
         .bind(du)
@@ -363,7 +387,9 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(
-                |(id, eleve_id, personne_id, issue, verdict, relation, motif, a)| RemiseDto {
+                |(id, eleve_id, personne_id, issue, verdict, relation, motif, a, eleve_nom, personne_nom)| RemiseDto {
+                    eleve_nom,
+                    personne_nom,
                     id,
                     eleve_id,
                     personne_id,

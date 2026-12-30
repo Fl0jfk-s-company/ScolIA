@@ -68,6 +68,15 @@ impl ApiClient {
         .await
     }
 
+    pub async fn remises(&self, du: NaiveDate, au: NaiveDate) -> Result<Vec<RemiseDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/remises?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn remettre_eleve(&self, b: &RemiseSaisieDto) -> Result<RemiseDto, ApiError> {
         self.appel(Methode::Post, "/accueil/remises", corps(b)?)
             .await

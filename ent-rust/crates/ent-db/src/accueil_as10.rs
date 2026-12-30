@@ -53,7 +53,7 @@ pub fn texte_alerte(kind: &str, exercice: bool, levee: bool) -> (String, String)
     )
 }
 
-async fn remettre(
+pub(crate) async fn remettre(
     conn: &mut PgConnection,
     etab: Uuid,
     comptes: &[Uuid],

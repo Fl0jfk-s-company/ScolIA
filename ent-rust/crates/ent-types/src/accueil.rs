@@ -122,6 +122,11 @@ pub struct RemiseDto {
     pub relation: Option<String>,
     pub motif: String,
     pub a: DateTime<Utc>,
+    /// Noms, servis par le registre seulement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eleve_nom: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personne_nom: Option<String>,
 }
 
 // ───────────────────────── AC4 : mise en sûreté ─────────────────────────
@@ -328,6 +333,8 @@ mod tests_contrat_mobile {
             relation: Some("Père".into()),
             motif: "sortie_anticipee".into(),
             a: Utc.with_ymd_and_hms(2027, 3, 8, 14, 30, 0).unwrap(),
+            eleve_nom: None,
+            personne_nom: None,
         };
         verifier_dossier(
             "remise_eleve",

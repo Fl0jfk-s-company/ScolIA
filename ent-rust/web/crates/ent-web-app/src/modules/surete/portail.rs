@@ -53,6 +53,7 @@ pub fn PagePortail() -> impl IntoView {
         <Depart/>
         {move || gerer.get().then(|| view! { <Demandes/> })}
         {move || remettre.get().then(|| view! { <Remise/> })}
+        {move || moteur.get().a("accueil.registre").then(|| view! { <RemisesRecentes/> })}
     }
 }
 
@@ -476,6 +477,40 @@ fn Depart() -> impl IntoView {
             </div>
             <Confirmation ouvert=confirmer id="parti-confirmer" titre="Prévenir la famille ?"
                 message="La vie scolaire et les responsables de l'élève sont prévenus." libelle_confirmer="Signaler" on_confirmer=envoyer/>
+        </section>
+    }
+}
+
+/// Registre des remises et des refus de la semaine (ACS-194).
+#[component]
+fn RemisesRecentes() -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        let au = chrono::Local::now().date_naive();
+        session::client()
+            .remises(au - chrono::Duration::days(6), au)
+            .await
+    });
+    view! {
+        <section aria-labelledby="por-registre">
+            <h2 id="por-registre" class="vs-section-titre">"Remises des 7 derniers jours"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement des remises…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucune remise."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|r| view! {
+                            <li>{format!(
+                                "{} : {} à {} ({})",
+                                r.a.with_timezone(&chrono::Local).format("%d/%m %H:%M"),
+                                r.eleve_nom.unwrap_or_default(),
+                                r.personne_nom.unwrap_or_default(),
+                                if r.issue == "remis" { "remis" } else { "refusé" },
+                            )}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
         </section>
     }
 }
