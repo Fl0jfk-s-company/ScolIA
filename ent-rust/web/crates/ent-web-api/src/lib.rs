@@ -638,9 +638,9 @@ pub use sante_mouvements::{
     EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
 };
 pub use sante_pai::{
-    ConsignePai, ConsigneSaisie, LignePai, OppositionPai, OppositionSaisie, PaiAChef, PaiDetail,
-    ReconductionPai, ResultatSerieChef, SerieChef, SignaturePaiV2, SignatureSaisie, VersionPai,
-    VersionSaisie,
+    ConsignePai, ConsigneSaisie, LignePai, LigneReleve, LigneRentree, OppositionPai,
+    OppositionSaisie, PaiAChef, PaiDetail, ReconductionPai, ResultatSerieChef, SerieChef,
+    SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
 pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
 pub use sante_remise::{
