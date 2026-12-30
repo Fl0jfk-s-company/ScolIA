@@ -43,6 +43,9 @@ import fr.scolia.mobile.core.reglagePretMobileCdi
 import fr.scolia.mobile.core.mesPretsCdi
 import fr.scolia.mobile.core.pretsEnfantCdi
 import fr.scolia.mobile.core.prolongerPretCdi
+import fr.scolia.mobile.core.annulerPlaceCdi
+import fr.scolia.mobile.core.placesCdi
+import fr.scolia.mobile.core.reserverPlaceCdi
 import fr.scolia.mobile.core.reserverNoticeCdi
 import kotlinx.coroutines.launch
 
@@ -68,13 +71,13 @@ fun EcranCdi(modele: AppModele, c: EtatConnexion.Connecte) {
                 }
                 Text("Les titres ne sont pas montrés aux familles.", style = MaterialTheme.typography.bodySmall)
             }
-            else -> MesPretsCdi(modele)
+            else -> MesPretsCdi(modele, c.espace.profil == Profil.ELEVE)
         }
     }
 }
 
 @Composable
-private fun MesPretsCdi(modele: AppModele) {
+private fun MesPretsCdi(modele: AppModele, eleve: Boolean) {
     var version by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     Chargeur("cdi-moi-$version", modele::sessionPerdue, { directCdi(modele.client!!.mesPretsCdi()) }) { m, _ ->
@@ -92,9 +95,28 @@ private fun MesPretsCdi(modele: AppModele) {
             ActionCdi(modele, "annule-${r.id}", "Annuler la réservation", Cdi.intentionAnnulation(r.id), { message = it; version++ }) { k -> modele.client!!.annulerReservationCdi(r.id, k) }
             HorizontalDivider()
         }
+        if (eleve) MaPlace(modele, version) { message = it; version++ }
         Emprunter(modele, version) { message = it; version++ }
         Recherche(modele) { message = it; version++ }
         Infos(modele)
+    }
+}
+
+/** CDI-195, 196 : réserver sa place, l'annuler ; rien si aucun créneau n'est réservable. */
+@Composable
+private fun MaPlace(modele: AppModele, version: Int, termine: (String?) -> Unit) {
+    Chargeur("cdi-places-$version", modele::sessionPerdue, { directCdi(modele.client!!.placesCdi()) }) { l, _ ->
+        if (l.isNotEmpty()) Titre("Réserver ma place au CDI")
+        l.forEach { p ->
+            Ligne(Cdi.libellePlace(p), Cdi.detailPlace(p))
+            val venue = p.maVenue
+            if (venue != null) {
+                ActionCdi(modele, "place-annule-$venue", "Annuler ma place", "cdi-place-annule:$venue", termine) { k -> modele.client!!.annulerPlaceCdi(venue, k) }
+            } else if (p.empechement == null) {
+                ActionCdi(modele, "place-${p.jour}-${p.debut}", "Réserver", Cdi.intentionPlace(p), termine) { k -> modele.client!!.reserverPlaceCdi(p, k) }
+            }
+            HorizontalDivider()
+        }
     }
 }
 
