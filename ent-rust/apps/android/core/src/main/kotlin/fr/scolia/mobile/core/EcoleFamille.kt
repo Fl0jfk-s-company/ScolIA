@@ -17,7 +17,7 @@ data class AppelEcoleMobile(
 )
 
 @Serializable
-data class DeclarationFamilleBody(
+data class DeclarationEcoleBody(
     @SerialName("eleve_id") val eleveId: String,
     @SerialName("debut_jour") val debutJour: String,
     @SerialName("debut_heure") val debutHeure: String? = null,
@@ -44,7 +44,7 @@ object EcoleFamille {
 
     private val JOUR = Regex("""\d{4}-\d{2}-\d{2}""")
 
-    fun corps(eleveId: String, jour: String, moment: String, motif: String): DeclarationFamilleBody? {
+    fun corps(eleveId: String, jour: String, moment: String, motif: String): DeclarationEcoleBody? {
         val j = jour.trim()
         if (!JOUR.matches(j) || motif.isBlank()) return null
         val (debut, fin) = when (moment) {
@@ -52,14 +52,14 @@ object EcoleFamille {
             "apres_midi" -> "13:30:00" to "17:00:00"
             else -> null to null
         }
-        return DeclarationFamilleBody(eleveId, j, debut, j, fin, motif)
+        return DeclarationEcoleBody(eleveId, j, debut, j, fin, motif)
     }
 
-    fun intention(b: DeclarationFamilleBody): String = "absence-famille:${b.eleveId}:${b.debutJour}:${b.debutHeure}:${b.motif}"
+    fun intention(b: DeclarationEcoleBody): String = "absence-famille:${b.eleveId}:${b.debutJour}:${b.debutHeure}:${b.motif}"
 }
 
 suspend fun ApiClient.appelsFamilleEcole(eleveId: String, du: String, au: String): List<AppelEcoleMobile> =
     get("/ecoles/famille/appels/${ApiClient.seg(eleveId)}?du=$du&au=$au", ListSerializer(AppelEcoleMobile.serializer()))
 
-suspend fun ApiClient.declarerAbsenceFamille(corps: DeclarationFamilleBody, cle: String? = null): DeclarationEnregistree =
-    post("/vs/declarations/famille", json.encodeToString(DeclarationFamilleBody.serializer(), corps), DeclarationEnregistree.serializer(), cle = cle)
+suspend fun ApiClient.declarerAbsenceEcole(corps: DeclarationEcoleBody, cle: String? = null): DeclarationEnregistree =
+    post("/vs/declarations/famille", json.encodeToString(DeclarationEcoleBody.serializer(), corps), DeclarationEnregistree.serializer(), cle = cle)

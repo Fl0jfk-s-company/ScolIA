@@ -68,7 +68,7 @@ private struct AnnonceAbsenceFamille: View {
         envoi = true
         defer { envoi = false }
         do {
-            _ = try await modele.cles.executer(EcoleFamille.intention(corps)) { (k: String) in try await modele.client!.declarerAbsenceFamille(corps, cle: k) }
+            _ = try await modele.cles.executer(EcoleFamille.intention(corps)) { (k: String) in try await modele.client!.declarerAbsenceEcole(corps, cle: k) }
             message = "Absence annoncée : l'école en est prévenue."
             motif = ""
         } catch ErreurApi.nonAuthentifie {
