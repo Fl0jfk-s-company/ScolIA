@@ -104,7 +104,7 @@ async fn part_impayee(
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if let Some(e) = f.emise_at.map(|e| domain_eleve::horloge::date_paris(e)) {
+            if let Some(e) = f.emise_at.map(domain_eleve::horloge::date_paris) {
                 if !perdue && e <= mise_en_demeure && e < jour {
                     impaye = f.reste();
                     dates.push(e);
