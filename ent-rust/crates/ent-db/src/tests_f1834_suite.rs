@@ -46,6 +46,21 @@ async fn formulaire_et_accord_en_attente_sont_des_taches_de_la_famille() {
         .unwrap();
     // Un refus est une réponse : la tâche se ferme.
     assert_eq!(taches(&ent, etab, parent, "accord.decider", eleve).await, 0);
+
+    // Un accord annuel de l'an dernier n'est plus une réponse : la tâche revient. Un accord récent la ferme.
+    let code2 = format!("f1834_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let o = objet_publie(&ent, etab, dir, objet_propre(&code2, "autorisation", "un", Some("signer_documents"), &["sortie"])).await;
+    ent.accords_decider(etab, parent, saisie(&code2, eleve, &["sortie"], true)).await.unwrap();
+    assert_eq!(taches(&ent, etab, parent, "accord.decider", eleve).await, 0);
+    sqlx::raw_sql(&format!(
+        "BEGIN; SET LOCAL session_replication_role = 'replica';
+         UPDATE ent_acc_decision SET decide_le = decide_le - interval '13 months' WHERE objet_id = '{}'; COMMIT",
+        o.id
+    ))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(taches(&ent, etab, parent, "accord.decider", eleve).await, 1);
 }
 
 #[tokio::test]
