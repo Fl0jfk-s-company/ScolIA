@@ -28,6 +28,7 @@ pub mod modele_decisions;
 pub mod modele_pieces;
 pub(crate) mod pieces;
 mod reglages;
+mod regles_pieces;
 mod validation;
 
 pub use accord::PageAccord;

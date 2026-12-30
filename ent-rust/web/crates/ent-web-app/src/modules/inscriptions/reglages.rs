@@ -47,6 +47,7 @@ pub fn PageReglagesInscriptions() -> impl IntoView {
                         {move || choisie.get().parse::<Uuid>().ok().map(|id| view! {
                             <Offres campagne_id=id/>
                             <Prolongation campagne_id=id/>
+                            <super::regles_pieces::ReglesPieces campagne_id=id/>
                         })}
                     </section>
                 }.into_any()
