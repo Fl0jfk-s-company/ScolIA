@@ -89,7 +89,7 @@ async fn effectifs_registre_transfert_et_abonnements() {
     let (dir, dr) = (c.direction.user_id, Role::Direction.as_str());
     let (prof, pr) = (c.prof.user_id, Role::Prof.as_str());
     let parent = c.parent_lea.user_id;
-    let jour = chrono::Utc::now().date_naive();
+    let jour = domain_eleve::horloge::jour_paris();
 
     assert!(matches!(ent.exports_effectifs_a(etab, prof, pr, jour).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.exports_registre_eleves_a(etab, prof, pr).await, Err(EntDbError::Forbidden)));

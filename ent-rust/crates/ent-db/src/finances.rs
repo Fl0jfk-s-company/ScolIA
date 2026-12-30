@@ -4788,6 +4788,7 @@ impl PgEnt {
         eleve_facturable(&mut tx, etab, eleve)
             .await?
             .ok_or_else(introuvable)?;
+        crate::paiements_reglement::exiger_eleve_d_un_tiers(&mut tx, etab, actor, eleve).await?;
         let posee = sqlx::query(
             "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id, created_by, du, au)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -5498,6 +5499,7 @@ impl PgEnt {
         if f.type_piece != "facture" || f.statut == "brouillon" {
             return Err(conflit("un avoir porte sur une facture émise"));
         }
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, f.foyer_id).await?;
         verrou_foyer(&mut tx, etab, f.foyer_id).await?;
         let lignes: Vec<LigneExistante> = sqlx::query_as(&format!(
             "{SELECT_LIGNE_EXISTANTE} WHERE l.etablissement_id = $1 AND l.facture_id = $2 ORDER BY l.id"

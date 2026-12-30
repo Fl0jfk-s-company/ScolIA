@@ -67,7 +67,7 @@ pub(crate) async fn actualiser_relances_facture(
         crate::finances_sepa::retard_de(conn, etab, &piece).await?.0
     };
     let motif = format!(
-        "réglé ou prélèvement en cours au {}",
+        "réglé, prélèvement en cours ou attendu d'un organisme au {}",
         aujourd_hui().format("%d/%m/%Y")
     );
     for (id,) in ouvertes {

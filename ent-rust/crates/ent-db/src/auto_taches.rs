@@ -309,6 +309,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "paiements.mandats_caducs",
+        25,
+        "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
+        3600,
+        true,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",

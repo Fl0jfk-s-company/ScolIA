@@ -19,27 +19,57 @@ impl ApiClient {
         self.appel(Methode::Get, "/imports/tableau", None).await
     }
 
-    pub async fn imports_decider_bloc(&self, lot: Uuid, b: &DeciderBlocBody) -> Result<BlocDto, ApiError> {
-        self.appel(Methode::Post, &format!("/imports/{lot}/ecarts/bloc"), Some(serde_json::json!(b)))
-            .await
+    pub async fn imports_decider_bloc(
+        &self,
+        lot: Uuid,
+        b: &DeciderBlocBody,
+    ) -> Result<BlocDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/imports/{lot}/ecarts/bloc"),
+            Some(serde_json::json!(b)),
+        )
+        .await
     }
 
-    pub async fn imports_comparer(&self, lot: Uuid, autre: Uuid) -> Result<ComparaisonLotsDto, ApiError> {
-        self.appel(Methode::Get, &format!("/imports/{lot}/comparer/{autre}"), None).await
+    pub async fn imports_comparer(
+        &self,
+        lot: Uuid,
+        autre: Uuid,
+    ) -> Result<ComparaisonLotsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/imports/{lot}/comparer/{autre}"),
+            None,
+        )
+        .await
     }
 
     pub async fn imports_disparus(&self, lot: Uuid) -> Result<Vec<DisparuDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/imports/{lot}/disparus"), None).await
+        self.appel(Methode::Get, &format!("/imports/{lot}/disparus"), None)
+            .await
     }
 
-    pub async fn imports_decider_disparu(&self, lot: Uuid, b: &DeciderDisparuBody) -> Result<(), ApiError> {
-        self.appel::<serde_json::Value>(Methode::Post, &format!("/imports/{lot}/disparus"), Some(serde_json::json!(b)))
-            .await
-            .map(|_| ())
+    pub async fn imports_decider_disparu(
+        &self,
+        lot: Uuid,
+        b: &DeciderDisparuBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/imports/{lot}/disparus"),
+            Some(serde_json::json!(b)),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Le dossier de transfert d'un élève (JSON à enregistrer).
-    pub async fn exporter_transfert(&self, eleve: Uuid, destination: &str) -> Result<serde_json::Value, ApiError> {
+    pub async fn exporter_transfert(
+        &self,
+        eleve: Uuid,
+        destination: &str,
+    ) -> Result<serde_json::Value, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/exports/transfert/{eleve}"),
@@ -53,7 +83,11 @@ impl ApiClient {
     }
 
     pub async fn revoquer_abonnements(&self, user: Uuid) -> Result<i64, ApiError> {
-        self.appel(Methode::Post, &format!("/calendriers/abonnes/{user}/revoquer"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/calendriers/abonnes/{user}/revoquer"),
+            None,
+        )
+        .await
     }
 }

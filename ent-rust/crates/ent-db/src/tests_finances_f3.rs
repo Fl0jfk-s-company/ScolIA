@@ -8795,3 +8795,82 @@ async fn p6_creance_en_perte_refusee_sans_retard_puis_listee() {
     assert!(refuse(ent.passer_en_perte_for_actor(etab, u, r, &inconnue).await));
     assert!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().is_empty());
 }
+
+/// PAY-199 et R-P31 : ce qu'un organisme doit régler et ce qu'un report couvre ne passent pas en perte.
+#[tokio::test]
+async fn p6_perte_exclut_organisme_attendu_et_report() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let el = el_regime(&ent, &c, "Perte", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture,): (Uuid,) = sqlx::query_as(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let (numero, total, foyer): (String, i64, Uuid) = sqlx::query_as(
+        "SELECT numero, total_centimes, foyer_id FROM ent_fac_facture WHERE id = $1",
+    )
+    .bind(facture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = CreancePerteBody { numero, motif: "Irrécouvrable".into() };
+    // Tout est attendu d'un organisme : rien à passer en perte.
+    sqlx::query(
+        "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes,
+                mandatement_attendu_le, cree_par, facture_id)
+         VALUES ($1, $2, 1, 'Mairie', 'Prise en charge', $3, ent_aujourdhui_etab($2), $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(total)
+    .bind(u)
+    .bind(facture)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.is_err());
+    sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = ent_aujourdhui_etab($1) WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Un report demandé suspend aussi la perte.
+    sqlx::query(
+        "INSERT INTO ent_pay_demande (id, etablissement_id, foyer_id, facture_id, echeance_id, nature, date_souhaitee, cree_par)
+         SELECT $1, $2, $3, facture_id, id, 'report', ent_aujourdhui_etab($2) + 30, $4 FROM ent_fac_echeance
+          WHERE facture_id = $5 ORDER BY rang LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(foyer)
+    .bind(u)
+    .bind(facture)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.is_err());
+    sqlx::query("UPDATE ent_pay_demande SET statut = 'refusee' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.unwrap();
+    assert_eq!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().len(), 1);
+}

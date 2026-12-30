@@ -725,6 +725,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
                         <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
                         <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
+                        <Route path=path!("evaluations/revisions") view=modules::evaluations::PageRevisions/>
                         // Socle 21, lot V6 : appréciations (saisie en série, relecture, remarques, banque de phrases).
                         <Route path=path!("evaluations/appreciations") view=modules::evaluations_appreciations::PageAppreciations/>
                         <Route path=path!("evaluations/relecture-appreciations") view=modules::evaluations_appreciations::PageRelecture/>

@@ -52,6 +52,7 @@ mod echanges_ecrans;
 mod personnels_export;
 mod paiements_mandats;
 mod paiements_prelevements;
+mod paiements_demandes;
 mod paiements_plans;
 mod paiements_recouvrement;
 mod paiements_virements;

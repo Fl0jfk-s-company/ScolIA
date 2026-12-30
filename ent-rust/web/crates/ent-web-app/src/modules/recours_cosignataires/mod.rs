@@ -134,7 +134,13 @@ fn Carte(r: RecoursDto, ecriture: Ecriture) -> impl IntoView {
         invalide.set(None);
         ecriture.lancer(async move {
             session::client()
-                .recours_decider(id, &DeciderRecoursBody { accepter, motif: m.trim().to_string() })
+                .recours_decider(
+                    id,
+                    &DeciderRecoursBody {
+                        accepter,
+                        motif: m.trim().to_string(),
+                    },
+                )
                 .await?;
             Ok("Décision enregistrée.".to_string())
         });
@@ -142,11 +148,16 @@ fn Carte(r: RecoursDto, ecriture: Ecriture) -> impl IntoView {
     let aviser = move || {
         let r = reference.get_untracked();
         if r.trim().is_empty() {
-            invalide.set(Some("Indiquez la référence de la remise (numéro de recommandé…).".into()));
+            invalide.set(Some(
+                "Indiquez la référence de la remise (numéro de recommandé…).".into(),
+            ));
             return;
         }
         invalide.set(None);
-        let b = AviserRecoursBody { mode: mode.get_untracked(), reference: r.trim().to_string() };
+        let b = AviserRecoursBody {
+            mode: mode.get_untracked(),
+            reference: r.trim().to_string(),
+        };
         ecriture.lancer(async move {
             session::client().recours_aviser(id, &b).await?;
             Ok("Remise de l'avis enregistrée.".to_string())
@@ -161,7 +172,12 @@ fn Carte(r: RecoursDto, ecriture: Ecriture) -> impl IntoView {
         invalide.set(None);
         ecriture.lancer(async move {
             session::client()
-                .recours_annuler(id, &AnnulerRecoursBody { motif: m.trim().to_string() })
+                .recours_annuler(
+                    id,
+                    &AnnulerRecoursBody {
+                        motif: m.trim().to_string(),
+                    },
+                )
                 .await?;
             Ok("Recours annulé.".to_string())
         });
@@ -214,7 +230,10 @@ fn Carte(r: RecoursDto, ecriture: Ecriture) -> impl IntoView {
 fn Deces(cosignataires: Vec<CosignataireDto>, ecriture: Ecriture) -> impl IntoView {
     let decedes: Vec<String> = cosignataires
         .iter()
-        .filter_map(|c| c.deces_le.map(|d| format!("{} (décès du {})", c.nom, d.format("%d/%m/%Y"))))
+        .filter_map(|c| {
+            c.deces_le
+                .map(|d| format!("{} (décès du {})", c.nom, d.format("%d/%m/%Y")))
+        })
         .collect();
     let mut options = vec![(String::new(), "Choisir un co-signataire".to_string())];
     options.extend(
@@ -242,7 +261,10 @@ fn Deces(cosignataires: Vec<CosignataireDto>, ecriture: Ecriture) -> impl IntoVi
         invalide.set(None);
         ecriture.lancer(async move {
             session::client()
-                .recours_deces(&DecesCosignataireBody { personne_id, date_deces })
+                .recours_deces(&DecesCosignataireBody {
+                    personne_id,
+                    date_deces,
+                })
                 .await?;
             Ok("Décès enregistré : plus aucun recours ni relance vers cette personne.".to_string())
         });

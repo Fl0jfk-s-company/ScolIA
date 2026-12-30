@@ -36,7 +36,7 @@ async fn candidats_tx(
                             AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)))
              OR (p.eleve_id = $2 AND EXISTS (SELECT 1 FROM ent_eleve e
                           WHERE e.etablissement_id = $1 AND e.id = $2
-                            AND e.date_naissance <= (ent_aujourdhui_etab($1) - interval '18 years')::date)))
+                            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)))))
           ORDER BY 2, 1",
     )
     .bind(etab)

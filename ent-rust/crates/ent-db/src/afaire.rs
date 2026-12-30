@@ -289,6 +289,38 @@ pub const NATURES: &[NatureDeclaree] = &[
         public_famille: true,
         ..BASE
     },
+    // Moteur de formulaires et d'accords (socle 18) : le portail famille ne lisait que l'ancien module (29/P3).
+    NatureDeclaree {
+        code: "frm.repondre",
+        socle: 18,
+        objet_type: "frm_eleve",
+        gabarit: "Formulaire à remplir — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "les répondants calculés par le formulaire (titulaires, ou l'élève)",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/frm/a-repondre" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "accord.decider",
+        socle: 18,
+        objet_type: "accord_eleve",
+        gabarit: "Autorisation à donner ou refuser — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "titulaires de l'autorité parentale sollicitables, ou l'élève majeur",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/autorisations" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
     NatureDeclaree {
         code: "rdv.reserver",
         socle: 19,

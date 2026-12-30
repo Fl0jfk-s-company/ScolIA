@@ -3,12 +3,41 @@
 
 use ent_types::sante::PaiCompletDto;
 use ent_web_api::Enfant;
+use ent_web_api::{PaiDetail, VersionPai};
 use uuid::Uuid;
 
 /// Le bouton « Signer » n'est proposé que pour un PAI actif que la famille n'a pas encore signé
 /// (dans sa version courante : toute modification du PAI invalide les signatures).
 pub fn peut_signer(p: &PaiCompletDto) -> bool {
     p.pai.actif && !p.signatures.iter().any(|s| s.partie == "famille")
+}
+
+/// PAI v2 : partie que la personne peut signer sur cette version (mêmes règles que les applis ; le serveur revérifie).
+pub fn partie_a_signer(p: &PaiDetail, v: &VersionPai) -> Option<&'static str> {
+    if v.statut != "a_signer" || v.empreinte.is_empty() {
+        return None;
+    }
+    ["titulaire", "eleve"]
+        .into_iter()
+        .find(|partie| p.lecture == *partie && v.manquantes.iter().any(|m| m == partie))
+}
+
+/// La version à montrer : celle à signer, sinon celle en vigueur.
+pub fn version_montree(p: &PaiDetail) -> Option<&VersionPai> {
+    p.versions
+        .iter()
+        .find(|v| v.statut == "a_signer")
+        .or_else(|| p.versions.iter().find(|v| v.statut == "en_vigueur"))
+}
+
+pub fn libelle_sorties(code: &str) -> &str {
+    match code {
+        "sans_nuitee" => "Sorties sans nuitée",
+        "avec_nuitee" => "Sorties avec nuitée",
+        "avec_conditions" => "Sorties sous conditions",
+        "" => "Sorties : non précisé",
+        autre => autre,
+    }
 }
 
 /// Enfant sélectionné ; le premier si le choix est vide ou inconnu.

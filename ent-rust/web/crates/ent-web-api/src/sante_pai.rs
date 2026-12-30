@@ -98,6 +98,34 @@ pub struct PaiAChef {
     pub empreinte: String,
 }
 
+/// Une ligne du tableau de rentrée (SAN-191) : ce qui reste à faire avant la rentrée.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneRentree {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub a_rediger: bool,
+    pub a_signer: bool,
+    pub ordonnance_attendue: bool,
+    pub a_renouveler: bool,
+    pub reconduction_a_revoir: bool,
+    pub majeur_a_signer: bool,
+    pub trousse_presente: bool,
+}
+
+/// Une ligne du relevé (SAN-313) : ce qui est en place pour chaque élève, sans motif.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneReleve {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub consignes_publiees: i64,
+    pub trousse_presente: bool,
+    pub adultes_formes: i64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct SerieChef {
     pub pai_id: Uuid,
@@ -150,6 +178,15 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
 }
 
 impl ApiClient {
+    pub async fn pai_rentree(&self) -> Result<Vec<LigneRentree>, ApiError> {
+        self.appel(Methode::Get, "/sante/pai-v2/rentree", None)
+            .await
+    }
+
+    pub async fn pai_releve(&self) -> Result<Vec<LigneReleve>, ApiError> {
+        self.appel(Methode::Get, "/sante/pai-v2/releve", None).await
+    }
+
     pub async fn pai_registre(&self) -> Result<Vec<LignePai>, ApiError> {
         self.appel(Methode::Get, "/sante/pai-v2/registre", None)
             .await

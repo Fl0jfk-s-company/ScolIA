@@ -104,7 +104,7 @@ async fn part_impayee(
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if let Some(e) = f.emise_at.map(|e| e.date_naive()) {
+            if let Some(e) = f.emise_at.map(|e| domain_eleve::horloge::date_paris(e)) {
                 if !perdue && e <= mise_en_demeure && e < jour {
                     impaye = f.reste();
                     dates.push(e);
@@ -260,7 +260,7 @@ async fn conditions(
         return Err(conflit("aucune mise en demeure n'a été envoyée à ce foyer"));
     };
     refuser_si_gele(conn, etab, foyer, personne, prepare_le).await?;
-    let Some(part) = part_impayee(conn, etab, foyer, eleve, annee, prepare_le.date_naive()).await? else {
+    let Some(part) = part_impayee(conn, etab, foyer, eleve, annee, domain_eleve::horloge::date_paris(prepare_le)).await? else {
         return Err(conflit("aucune part impayée couverte par la mise en demeure"));
     };
     Ok((dossier, part))

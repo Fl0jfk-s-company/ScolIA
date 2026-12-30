@@ -412,6 +412,8 @@ pub const CONTROLE_BAC: &str = "/web/evaluations/controle-bac";
 pub const SECRETARIAT_BULLETINS: &str = "/web/evaluations/secretariat";
 pub const GUICHET_BULLETINS: &str = "/web/evaluations/guichet-bulletins";
 pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
+/// Demandes de révision de note des familles (socle 21, V7) : professeur du cours, direction.
+pub const REVISIONS_NOTES: &str = "/web/evaluations/revisions";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
@@ -1310,6 +1312,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && (moteur.a("notes.saisir") || moteur.a("notes.lire")) {
         v.push(entree("Appréciations", APPRECIATIONS, NomIcone::Ecole));
+        v.push(entree(
+            "Demandes de révision",
+            REVISIONS_NOTES,
+            NomIcone::Annonce,
+        ));
         v.push(entree("Barème détaillé", BAREME_DETAILLE, NomIcone::Ecole));
         v.push(entree(
             "Évaluations communes",

@@ -124,11 +124,14 @@ pub struct RapportPrenotificationsDto {
 // ── P3b : lots ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// `POST /paiements/lots` : prépare le lot d'un mois (`AAAA-MM`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PreparerLotBody {
     pub mois: String,
     #[serde(default)]
     pub serie: Option<String>,
+    /// Familles retirées de ce lot à la main (PAY-132) : écartées et expliquées, reprises au lot suivant.
+    #[serde(default)]
+    pub exclure_foyers: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -51,6 +51,7 @@ fn Tableau() -> impl IntoView {
                     }).collect_view()}
                     {t.alertes.is_empty().then(|| view! { <p>"Aucune alerte."</p> })}
                     <table>
+                        <caption class="ui-sr">"Flux d'échanges de données"</caption>
                         <thead><tr><th scope="col">"Flux"</th><th scope="col">"Sens"</th><th scope="col">"Dernier passage"</th>
                             <th scope="col">"En attente"</th><th scope="col">"Lignes rejetées"</th></tr></thead>
                         <tbody>
@@ -69,7 +70,10 @@ fn Tableau() -> impl IntoView {
 }
 
 fn option_lot(l: &LotImportResumeDto) -> (String, String) {
-    (l.id.to_string(), format!("{} ({})", l.nom_fichier, l.cree_le.format("%d/%m/%Y")))
+    (
+        l.id.to_string(),
+        format!("{} ({})", l.nom_fichier, l.cree_le.format("%d/%m/%Y")),
+    )
 }
 
 #[component]
@@ -146,7 +150,12 @@ fn Comparaison(c: ComparaisonLotsDto) -> impl IntoView {
 }
 
 #[component]
-fn Disparus(liste: Vec<DisparuDto>, lot: RwSignal<String>, ecriture: Ecriture, rafraichir: Callback<()>) -> impl IntoView {
+fn Disparus(
+    liste: Vec<DisparuDto>,
+    lot: RwSignal<String>,
+    ecriture: Ecriture,
+    rafraichir: Callback<()>,
+) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let vide = liste.is_empty();
     view! {
@@ -190,13 +199,22 @@ fn Bloc(lot: RwSignal<String>) -> impl IntoView {
         let Ok(l) = Uuid::parse_str(&lot.get_untracked()) else {
             return;
         };
-        let b = DeciderBlocBody { champ: champ.get_untracked(), classe: classe.get_untracked(), reprendre };
+        let b = DeciderBlocBody {
+            champ: champ.get_untracked(),
+            classe: classe.get_untracked(),
+            reprendre,
+        };
         ecriture.lancer(async move {
             let r = session::client().imports_decider_bloc(l, &b).await?;
             Ok(if r.refus.is_empty() {
                 format!("{} écart(s) traité(s).", r.traites)
             } else {
-                format!("{} écart(s) traité(s), {} refusé(s) : {}", r.traites, r.refus.len(), r.refus.join(" ; "))
+                format!(
+                    "{} écart(s) traité(s), {} refusé(s) : {}",
+                    r.traites,
+                    r.refus.len(),
+                    r.refus.join(" ; ")
+                )
             })
         });
     };
@@ -230,13 +248,18 @@ fn Exports() -> impl IntoView {
     let destination = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
     let transferer = move || {
-        let (Ok(id), d) = (Uuid::parse_str(eleve.get_untracked().trim()), destination.get_untracked()) else {
+        let (Ok(id), d) = (
+            Uuid::parse_str(eleve.get_untracked().trim()),
+            destination.get_untracked(),
+        ) else {
             return;
         };
         ecriture.lancer(async move {
             let doc = session::client().exporter_transfert(id, &d).await?;
-            let octets = serde_json::to_vec_pretty(&doc).map_err(|e| ApiError::Decodage(e.to_string()))?;
-            enregistrer_telechargement("transfert.json", "application/json", &octets).map_err(ApiError::Invalide)?;
+            let octets =
+                serde_json::to_vec_pretty(&doc).map_err(|e| ApiError::Decodage(e.to_string()))?;
+            enregistrer_telechargement("transfert.json", "application/json", &octets)
+                .map_err(ApiError::Invalide)?;
             Ok("Dossier téléchargé et inscrit au registre des exports.".to_string())
         });
     };

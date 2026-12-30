@@ -306,7 +306,7 @@ impl PgEnt {
     /// ITP-60 et 125 : effectifs à une date (passée ou du jour), par niveau, classe, sexe et régime. Agrégés.
     pub async fn exports_effectifs_a(&self, etab: Uuid, actor: Uuid, role: &str, date: NaiveDate) -> Result<Vec<u8>, EntDbError> {
         self.exiger_export_officiel(etab, actor, role).await?;
-        if date > Utc::now().date_naive() + chrono::Duration::days(1) {
+        if date > domain_eleve::horloge::jour_paris() {
             return Err(refus("les effectifs se comptent à une date passée ou d'aujourd'hui"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;

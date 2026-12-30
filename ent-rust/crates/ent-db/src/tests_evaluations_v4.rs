@@ -590,6 +590,29 @@ async fn v4_rattrapage_collectif_convocation_resultat_echeance_et_historique() {
         let (st, v, _, _) = resultat(&ent, &w, ev, e).await.unwrap();
         assert_eq!((st.as_str(), v), ("a_rattraper", None));
     }
+    // 21/V4 : la famille d'un convoqué est prévenue (ni note ni motif), une seule fois par envoi.
+    let parent_a = crate::tests_formulaires_fo0::parent_en_plus(&ent, w.etab, a, true, false).await;
+    ent.distributeur(crate::outbox::ConfigDistribution {
+        taille_lot: 200,
+        max_tentatives: 3,
+        delai_base: std::time::Duration::ZERO,
+        delai_max: std::time::Duration::ZERO,
+        intervalle: std::time::Duration::from_millis(20),
+        etablissement: Some(w.etab),
+    })
+    .distribuer_tout()
+    .await
+    .unwrap();
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification
+          WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'evaluation_rattrapage'",
+    )
+    .bind(w.etab)
+    .bind(parent_a)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, 1, "convocation notifiée à la famille");
     // Une seule convocation en cours par élève.
     assert!(matches!(
         ent.eva_v4_planifier_rattrapage_for_actor(

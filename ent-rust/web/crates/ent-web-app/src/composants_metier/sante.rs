@@ -70,6 +70,8 @@ pub fn ton_info_famille(code: &str) -> TonEtat {
 pub fn libelle_partie(code: &str) -> &'static str {
     match code {
         "famille" => "Famille",
+        "titulaire" => "Responsable",
+        "eleve" => "Élève",
         "medecin" => "Médecin",
         "chef_etablissement" => "Chef d'établissement",
         "infirmier" => "Infirmier(ère)",
