@@ -3,7 +3,7 @@
 //! jamais modifié sur la fiche : les écarts sont montrés, la correction se fait sur la fiche ou dans le tableur.
 
 use crate::tenant_tx::TenantTx;
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use domain_eleve::{CibleProposition, OrigineProposition, SourceProposition};
 use ent_auth::Action;
 use ent_echanges::differences::{classer, Action as Suite, Classe, Entrant, Val};
