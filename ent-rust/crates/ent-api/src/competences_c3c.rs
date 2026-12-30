@@ -7,7 +7,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::competences_c3c::{DeclarerProjet, ProjetVue, RattachementVue, RattacherEleve};
+use ent_db::competences_c3c::{ApprecierProjet, DeclarerProjet, ProjetEleveVue, ProjetVue, RattachementVue, RattacherEleve};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/competences/projets", post(declarer).get(annee))
         .route("/competences/projets/{id}/cloture", post(clore))
         .route("/competences/projets/eleves", post(rattacher))
+        .route("/competences/projets/appreciations", post(apprecier))
         .route("/competences/eleves/{id}/projets", get(eleve))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -62,6 +63,10 @@ async fn rattacher(State(st): State<AppState>, s: EntSession, Json(c): Json<Ratt
     json(st.ent.competences_projet_rattacher_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
 }
 
-async fn eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ProjetVue>>> {
+async fn apprecier(State(st): State<AppState>, s: EntSession, Json(c): Json<ApprecierProjet>) -> Res<Json<()>> {
+    json(st.ent.competences_projet_apprecier_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
+}
+
+async fn eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ProjetEleveVue>>> {
     json(st.ent.competences_projets_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

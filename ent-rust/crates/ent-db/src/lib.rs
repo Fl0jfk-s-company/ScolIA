@@ -288,6 +288,7 @@ pub mod cdi_pret;
 pub mod cdi_reservation;
 pub mod cdi_serie;
 pub mod competences_c1;
+pub mod competences_c1b;
 pub mod competences_c2;
 pub mod competences_c7;
 pub mod competences_c7b;
@@ -348,6 +349,8 @@ mod tests_evaluations_v15;
 mod tests_competences_c0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]

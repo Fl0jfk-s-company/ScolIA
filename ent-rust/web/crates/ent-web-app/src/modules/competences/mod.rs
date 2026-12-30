@@ -28,6 +28,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
+use ent_web_api::competences::CorrespondanceDto;
 use uuid::Uuid;
 
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
@@ -605,6 +606,9 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
         </section>
         {move || cible_adaptation.get().map(|e| view! { <AdapterUnElement ordinaire=e cible=cible_adaptation ecriture=ecriture/> })}
         {move || cible_modification.get().map(|e| view! { <ModifierUnElement element=e cible=cible_modification ecriture=ecriture/> })}
+        {(d.version.numero > 1).then_some(move || moteur.get().a(GERER).then(|| view! {
+            <Correspondances version_id=version_id ecriture=ecriture/>
+        }))}
         {est_brouillon.then_some(move || moteur.get().a(GERER).then(|| {
             let elements = elements_pour_formulaire.clone();
             let existants = elements.clone();
@@ -858,6 +862,75 @@ fn AjouterElement(
                 }
             }}
         </section>
+    }
+}
+
+/// CMP-114 : quel élément de la version précédente devient quel élément de celle-ci. Rien n'est retenu sans validation.
+#[component]
+fn Correspondances(version_id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let donnees = LocalResource::new(move || {
+        let lire = ouvert.get();
+        async move {
+            if lire {
+                Some(session::client().cmp_correspondance(version_id).await)
+            } else {
+                None
+            }
+        }
+    });
+    view! {
+        <section class="cmp-section" aria-labelledby="cmp-corr">
+            <h2 id="cmp-corr" class="vs-section-titre">"Correspondance avec la version précédente"</h2>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Comparer les deux versions"</Bouton>
+            {move || match donnees.get().flatten() {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+                Some(Ok(c)) => view! { <TableCorrespondances version_id=version_id c=c ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn TableCorrespondances(version_id: Uuid, c: CorrespondanceDto, ecriture: Ecriture) -> impl IntoView {
+    let mut options = vec![(String::new(), "Aucun équivalent".to_string())];
+    options.extend(
+        c.nouveaux
+            .iter()
+            .map(|n| (n.id.to_string(), format!("{} : {}", n.code, n.libelle))),
+    );
+    let choix: Vec<(Uuid, String, RwSignal<String>)> = c
+        .lignes
+        .into_iter()
+        .map(|l| {
+            let initial = l.retenu.or(l.propose).map(|i| i.to_string());
+            (
+                l.ancien.id,
+                format!("{} : {}", l.ancien.code, l.ancien.libelle),
+                RwSignal::new(initial.unwrap_or_default()),
+            )
+        })
+        .collect();
+    let valeurs = StoredValue::new(choix.clone());
+    let enregistrer = Callback::new(move |_| {
+        let paires: Vec<(Uuid, Uuid)> = valeurs.with_value(|v| {
+            v.iter()
+                .filter_map(|(a, _, s)| Uuid::parse_str(&s.get_untracked()).ok().map(|n| (*a, n)))
+                .collect()
+        });
+        ecriture.lancer(async move {
+            let n = session::client()
+                .cmp_poser_correspondance(version_id, &paires)
+                .await?;
+            Ok(format!("{n} correspondance(s) enregistrée(s)."))
+        });
+    });
+    view! {
+        {choix.into_iter().map(|(a, libelle, valeur)| view! {
+            <Selection id=format!("cmp-corr-{a}") libelle=libelle valeur=valeur options=options.clone()/>
+        }).collect_view()}
+        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Valider la correspondance"</Bouton>
     }
 }
 

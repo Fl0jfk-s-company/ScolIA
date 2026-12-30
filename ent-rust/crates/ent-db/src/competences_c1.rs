@@ -893,7 +893,7 @@ async fn c1_journal(conn: &mut PgConnection, etab: Uuid, referentiel: Uuid, vers
 }
 
 /// Événement à enveloppe neutre (l'identifiant seulement) : aucun libellé ni contenu du référentiel.
-async fn c1_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c1_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),

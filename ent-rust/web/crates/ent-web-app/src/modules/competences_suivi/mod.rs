@@ -19,10 +19,11 @@ use ent_types::competences::{EchelleDto, ReferentielDto, VersionDetailDto};
 use ent_types::competences_suivi::{PositionnementDto, SyntheseDto};
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::structure_offre::MatiereDto;
+use ent_web_api::competences_c3c::ProjetEleve;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, OptionSegment,
-    Segmente, Selection, Squelette, TonEtat, Variante,
+    Segmente, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -202,6 +203,7 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
             options=vec![
                 OptionSegment::new("positionnements", "Positionnements"),
                 OptionSegment::new("syntheses", "Synthèses de période"),
+                OptionSegment::new("projets", "Projets"),
                 OptionSegment::new("apercu", "Aperçu famille"),
             ]
             valeur=section
@@ -214,6 +216,7 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
                 // Chaque section a sa propre ressource : une section masquée ne charge rien.
                 match section.get().as_str() {
                     "syntheses" => view! { <SectionSyntheses eleve=eleve echelles=echelles/> }.into_any(),
+                    "projets" => view! { <SectionProjets eleve=eleve/> }.into_any(),
                     "apercu" => view! { <SectionApercu eleve=eleve/> }.into_any(),
                     _ => view! { <SectionPositionnements eleve=eleve echelles=echelles/> }.into_any(),
                 }
@@ -222,9 +225,63 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
     }
 }
 
+/// CMP-145 : les projets de l'élève et son appréciation dans chacun.
+#[component]
+fn SectionProjets(eleve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        version.track();
+        async move { session::client().proj_eleve(eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des projets…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun projet" message="Cet élève n'est rattaché à aucun projet."/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|p| view! { <AppreciationProjet eleve=eleve p=p ecriture=ecriture/> }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn AppreciationProjet(eleve: Uuid, p: ProjetEleve, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(p.appreciation.clone().unwrap_or_default());
+    let erreur = RwSignal::new(None::<String>);
+    let rattachement = p.rattachement_id;
+    let envoyer = Callback::new(move |_| {
+        let t = texte.get_untracked().trim().to_string();
+        if t.chars().count() > 1000 {
+            erreur.set(Some("1000 caractères au plus.".to_string()));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .proj_apprecier(eleve, rattachement, &t)
+                .await?;
+            Ok("Appréciation enregistrée.".to_string())
+        });
+    });
+    view! {
+        <section class="cmpsv-section">
+            <h2 class="vs-section-titre">{p.projet.intitule.clone()}</h2>
+            <ZoneTexte
+                id=format!("cmpsv-proj-{rattachement}")
+                libelle="Appréciation de l'élève dans ce projet".to_string()
+                valeur=texte
+                erreur=Signal::derive(move || erreur.get())
+            />
+            <Bouton en_cours=ecriture.en_cours on_click=envoyer>"Enregistrer"</Bouton>
+        </section>
+    }
+}
+
 /// CMP-149 : l'aperçu avant publication, marqué comme tel.
 #[component]
 fn SectionApercu(eleve: Uuid) -> impl IntoView {
+    let projets = LocalResource::new(move || async move { session::client().proj_eleve(eleve).await });
     let liste =
         LocalResource::new(
             move || async move { session::client().cmpsv_apercu_famille(eleve).await },
@@ -234,6 +291,17 @@ fn SectionApercu(eleve: Uuid) -> impl IntoView {
             niveau=Niveau::Avertissement
             titre="Aperçu : voici comment la famille lira ces observations une fois publiées. Rien n'est publié par cette page."
         />
+        {move || projets.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="cmpsv-section" aria-label="Projets">
+                <h2 class="vs-section-titre">"Projets"</h2>
+                <ul class="cmpsv-liste">
+                    {l.into_iter().map(|p| view! { <li>{match p.appreciation {
+                        Some(a) => format!("{} : {a}", p.projet.intitule),
+                        None => p.projet.intitule,
+                    }}</li> }).collect_view()}
+                </ul>
+            </section>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de l'aperçu…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),

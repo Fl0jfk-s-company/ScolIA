@@ -76,7 +76,7 @@ mod collegues;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
-mod competences;
+pub mod competences;
 mod competences_c2b;
 pub mod competences_c3c;
 pub mod competences_c5;
