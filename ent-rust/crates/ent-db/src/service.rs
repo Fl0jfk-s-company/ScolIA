@@ -6680,6 +6680,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // V0 (D3a, R-V7/R-V8) : la famille et l'élève ne lisent une appréciation qu'avec le
         // bulletin publié de la période ; avant, seul le personnel habilité la voit.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, actor_user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|a| publiees.contains(&a.periode_id));
             // BD3 : avec un bulletin publié, la famille lit la version figée, jamais les tables vivantes (une
@@ -6687,6 +6688,28 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             self.figer_appreciations_publiees(etablissement_id, eleve_id, periode_id, &mut list).await?;
         }
         Ok(list)
+    }
+
+    /// V15 : même refus que la lecture des bulletins (responsable sous interdiction ou gel, ancien élève au-delà
+    /// d'un an), pour que les anciennes routes ne rouvrent pas ce que le bulletin ferme.
+    async fn exiger_lecture_bulletins_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if let Some(r) = Role::parse(role) {
+            let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+            let permis = crate::evaluations_v15::famille_peut_lire_bulletins(
+                &mut tx, etablissement_id, actor_user_id, r, eleve_id, Utc::now(),
+            )
+            .await?;
+            if !permis {
+                return Err(EntDbError::Forbidden);
+            }
+        }
+        Ok(())
     }
 
     /// Remplace les appréciations vivantes des périodes à bulletin publié par celles du contenu figé.
@@ -7086,6 +7109,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // V0 (D3b) : compétences visibles de la famille et de l'élève après publication seulement.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|(p, _)| publiees.contains(p));
             self.figer_competences_publiees(etablissement_id, eleve_id, &mut list).await?;

@@ -315,6 +315,9 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     assert!(introuvable_ou_interdit(ent.bulletins_eleve_for_actor(etab, cast.parent_lea.user_id, "parent", hannah).await));
     assert!(introuvable_ou_interdit(ent.bulletin_pdf_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));
     assert!(introuvable_ou_interdit(ent.bulletin_detail_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));
+    // Les anciennes routes (appréciations, compétences) se ferment avec le bulletin.
+    assert!(introuvable_ou_interdit(ent.list_appreciations_for_actor(etab, lea, "parent", hannah, None).await));
+    assert!(introuvable_ou_interdit(ent.list_evaluations_eleve_for_actor(lea, etab, "parent", hannah, None).await));
     // Le personnel, lui, lit toujours.
     ent.bulletin_detail_for_actor(etab, dir, DIR, b_h).await.unwrap();
 }
