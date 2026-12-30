@@ -31,6 +31,7 @@ pub mod modele;
 pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
+mod non_presentes;
 pub(crate) mod pieces;
 mod recours;
 mod reglages;
@@ -122,6 +123,7 @@ pub fn PageInscriptions() -> impl IntoView {
                 <NouvelleCampagne recharger=recharger/>
                 {move || choisie.get().filter(|c| affectes.contains(c)).map(|c| view! {
                     <importation::ImportAffectes campagne_id=c recharger=recharger/>
+                    <non_presentes::NonPresentes campagne_id=c recharger=recharger/>
                 })}
                 {move || choisie.get().filter(|c| admissions.contains(c)).map(|c| view! {
                     <sessions_tests::SessionsTests campagne_id=c/>

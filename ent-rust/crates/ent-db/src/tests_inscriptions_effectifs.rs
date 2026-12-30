@@ -625,3 +625,83 @@ async fn session_de_tests_d_admission() {
     assert_eq!(apres[0].candidats[0].presence.as_deref(), Some("present"));
     assert!(apres[0].candidats[0].convoque_le.is_some());
 }
+
+/// INS-09 : la décision de passage pose le niveau de la réinscription ; les autres décisions n'y touchent pas.
+#[tokio::test]
+async fn niveau_de_reinscription_apres_le_conseil() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let eleve = cast.eleve_lea_id;
+    let niveau = |code: &'static str, ordre: i16| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO ent_niveau (id, etablissement_id, code, libelle, ordre) VALUES ($1,$2,$3,$3,$4)
+                 ON CONFLICT (etablissement_id, code) DO UPDATE SET ordre = $4",
+            )
+            .bind(uuid::Uuid::new_v4())
+            .bind(etab)
+            .bind(code)
+            .bind(ordre)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    niveau("T-N1", 900).await;
+    niveau("T-N2", 901).await;
+    let n = sqlx::query(
+        "UPDATE ent_eleve_inscription SET niveau_id = (SELECT id FROM ent_niveau WHERE etablissement_id = $1 AND code = 'T-N1')
+          WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert!(n > 0, "le labo inscrit Léa");
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'reinscription','Passage','2071-2072','brouillon')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, statut, eleve_id, eleve_nom, eleve_prenom)
+         VALUES ($1,$2,$3,'reinscription','brouillon',$4,'Passage','Lea')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let lire = || {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT niveau_demande FROM ent_inscription_dossier WHERE id = $1")
+                .bind(dossier)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    for (decision, attendu) in [("aucune", None), ("passage", Some("T-N2")), ("redoublement", Some("T-N1"))] {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool_verif(), etab).await.unwrap();
+        crate::inscriptions_reactions::niveau_apres_conseil_tx(&mut tx, etab, eleve, decision)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(lire().await.as_deref(), attendu, "{decision}");
+    }
+}
