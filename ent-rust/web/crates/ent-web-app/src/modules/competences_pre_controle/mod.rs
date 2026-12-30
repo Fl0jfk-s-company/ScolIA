@@ -118,6 +118,7 @@ fn Resultat(classe: Uuid, periode: Uuid) -> impl IntoView {
                 let avec_syntheses: Vec<ManqueMatiere> = p.matieres.iter().filter(|m| m.syntheses_manquantes > 0).cloned().collect();
                 view! {
                     <p>{texte}</p>
+                    <p><a href=format!("/web/api/competences/pre-controle/export?classe_id={classe}&periode_id={periode}") download>"Tableau d'aide à la saisie du LSU (CSV)"</a></p>
                     {(!p.sans_ine.is_empty()).then(|| view! {
                         <section class="classe-section">
                             <h2>"Élèves sans INE"</h2>

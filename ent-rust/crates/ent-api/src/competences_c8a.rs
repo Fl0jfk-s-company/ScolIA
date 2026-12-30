@@ -18,6 +18,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/competences/pre-controle", get(pre_controle))
         .route("/competences/pre-controle/relance", post(relancer))
+        .route("/competences/pre-controle/export", get(exporter))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -46,4 +47,13 @@ async fn relancer(State(st): State<AppState>, s: EntSession, Json(f): Json<Filtr
         .await
         .map(|n| Json(serde_json::json!({ "personnes": n })))
         .map_err(map_db)
+}
+
+async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<axum::response::Response> {
+    let csv = st
+        .ent
+        .competences_aide_lsu_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
+        .await
+        .map_err(map_db)?;
+    crate::routes::attachment_response(csv.into_bytes(), "aide-saisie-lsu.csv", "text/csv; charset=utf-8")
 }

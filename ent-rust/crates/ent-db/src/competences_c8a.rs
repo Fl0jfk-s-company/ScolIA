@@ -43,6 +43,58 @@ pub struct PreControle {
 }
 
 impl PgEnt {
+    /// CMP-223 : le tableau de travail pour saisir le LSU à la main (une ligne par élève et par matière) : INE, synthèse
+    /// validée, éléments travaillés. Ce n'est **pas** le format officiel d'import (spécification éditeur attendue, C8b).
+    pub async fn competences_aide_lsu_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe: Uuid,
+        periode: Uuid,
+    ) -> Result<String, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Option<String>, String, String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT e.ine, e.nom, e.prenom, m.libelle,
+                    COALESCE((SELECT n.libelle FROM cmp_synthese s JOIN ref_cmp_echelle_niveau n ON n.id = s.niveau_id
+                               WHERE s.etablissement_id = $1 AND s.eleve_id = e.id AND s.matiere_id = m.id
+                                 AND s.periode_id = $3 AND s.statut = 'valide'), ''),
+                    (SELECT t.texte FROM cmp_elements_travailles t WHERE t.etablissement_id = $1 AND t.classe_id = $2
+                        AND t.matiere_id = m.id AND t.periode_id = $3)
+               FROM ent_note_periode p
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.status = 'actif'
+                    AND EXISTS (SELECT 1 FROM ent_affectation f WHERE f.etablissement_id = $1 AND f.eleve_id = e.id
+                                   AND f.classe_id = $2 AND f.date_debut <= p.date_fin AND (f.date_fin IS NULL OR f.date_fin >= p.date_debut))
+               JOIN ent_matiere m ON m.etablissement_id = $1
+                    AND EXISTS (SELECT 1 FROM ent_cours c WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.matiere_id = m.id
+                                  AND (c.ferme_le IS NULL OR c.ferme_le >= p.date_debut))
+              WHERE p.etablissement_id = $1 AND p.id = $3
+              ORDER BY e.nom, e.prenom, e.id, m.libelle",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Cellules protégées contre l'injection de formules dans un tableur.
+        let cellule = |v: &str| {
+            let v = v.replace(['\r', '\n'], " ");
+            let v = if v.starts_with(['=', '+', '-', '@', '\t']) { format!("'{v}") } else { v };
+            format!("\"{}\"", v.replace('"', "\"\""))
+        };
+        let mut csv = String::from("\u{feff}INE;Nom;Prénom;Matière;Synthèse;Éléments travaillés\n");
+        for (ine, nom, prenom, matiere, synthese, elements) in lignes {
+            let l = [ine.unwrap_or_default(), nom, prenom, matiere, synthese, elements.unwrap_or_default()];
+            csv.push_str(&l.iter().map(|x| cellule(x)).collect::<Vec<_>>().join(";"));
+            csv.push('\n');
+        }
+        Ok(csv)
+    }
+
     /// CMP-147 : prévient les professeurs des cours de la classe dont des synthèses manquent (direction). Le message ne
     /// nomme aucun élève ; au plus un par jour et par classe. Rend le nombre de personnes prévenues.
     pub async fn competences_relancer_for_actor(
