@@ -249,9 +249,11 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_avis;
 mod ntf_envois;
 mod ntf_natures;
 mod orientation;
+pub use ntf_avis::{AvisRecu, CanalAvis, PourquoiAvis};
 pub use ntf_envois::*;
 pub use ntf_natures::NatureAvis;
 mod obligations;

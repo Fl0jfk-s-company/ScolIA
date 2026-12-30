@@ -1485,6 +1485,21 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         })
     });
 
+    // Socle 7, lot D6 : les circuits de signature dont l'échéance est passée sont clos, une fois par heure.
+    let echeances_signatures = distributeur_actif().then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.expirer_circuits_tous_etablissements().await {
+                    Ok(n) if n > 0 => tracing::info!(expires = n, "signatures : circuits échus clos"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("signatures : expiration des circuits : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
     // Socle 33, lot VI12 : purge de la visio (détail des connexions à 30 jours, journal, contacts, enregistrements expirés),
     // une fois par jour. Sans service d'enregistrement réel, les fichiers à effacer sont signalés, jamais perdus de vue.
     let purge_visio = distributeur_actif().then(|| {
@@ -1504,6 +1519,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
     });
 
     let resultat = travail.await;
+    if let Some(t) = echeances_signatures {
+        t.abort();
+    }
     if let Some(t) = purge_visio {
         t.abort();
     }

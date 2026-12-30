@@ -1,8 +1,8 @@
 //! Centre de notifications (`/web/mes-notifications`) : les notifications reçues dans l'ENT, regroupées par
 //! jour, les non lues dites en mots. Route d'`ent-api` : `GET /notifications` (les 100 plus récentes, de
-//! l'établissement de la session). Lecture seule : le serveur n'offre pas encore de route « marquer comme
-//! lue », l'écran ne le simule donc pas. Les préférences de canaux restent sur `/web/notifications`.
+//! l'établissement de la session). La liste des notifications est en lecture seule ; les avis du socle 8 (accusé, raison) sont dans `avis`. Les préférences de canaux restent sur `/web/notifications`.
 
+mod avis;
 pub mod modele;
 
 use ent_web_ui::{Annonce, Badge, EnTetePage, EtatVide, LienBouton, Squelette, TonEtat, Variante};
@@ -37,6 +37,7 @@ pub fn PageCentreNotifications() -> impl IntoView {
             <LienBouton href=navigation::ALERTES_URGENCE variante=Variante::Secondaire>"Alertes"</LienBouton>
         </EnTetePage>
         <Annonce message=annonce/>
+        <avis::MesAvis/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des notifications…"/> }.into_any(),
             Some(Err(e)) => {

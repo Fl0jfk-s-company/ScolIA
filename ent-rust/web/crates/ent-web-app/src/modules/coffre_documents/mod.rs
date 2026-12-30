@@ -8,6 +8,7 @@
 mod acces;
 mod envois;
 pub mod modele;
+mod reglages;
 
 use ent_types::documents_coffre::{AccuseDto, FiltreCoffreDto, LigneCoffreDto, NonOuvertDto};
 use ent_types::documents_signature::DemandeLibreServiceDto;
@@ -164,6 +165,7 @@ fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
         </section>
         {move || moteur.get().a("documents.registre.lire").then(|| view! { <Suivi/> })}
         {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
+        {move || moteur.get().a("documents.modeles.parametrer").then(|| view! { <reglages::ReglagesLibreService/> })}
         <acces::AccesTemporaires/>
     }
 }
