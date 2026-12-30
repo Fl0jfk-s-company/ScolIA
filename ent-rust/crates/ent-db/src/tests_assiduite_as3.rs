@@ -1080,3 +1080,23 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     assert!(!h.nom.is_empty());
     assert!(h.demi_journees >= 1 && h.recentes >= 1 && h.non_justifiees >= 1);
 }
+
+#[tokio::test]
+async fn as3_mission_de_delegue_declaree_par_la_vie_scolaire_et_vue_de_l_eleve_sans_detail() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, eleve) = (cast.etablissement_id, hermione(&cast));
+    let jour = aujourdhui(&ent, &cast).await;
+    let corps = ent_types::assiduite::DeclarerMissionBody {
+        eleve_id: eleve, jour, heure_debut: Some(t(10, 0)), heure_fin: Some(t(11, 0)), instance: Some("CVL".into()),
+    };
+    assert!(interdit(ent.declarer_mission_for_actor(etab, cast.parent_lea.user_id, "parent", corps.clone()).await));
+    assert!(interdit(ent.declarer_mission_for_actor(etab, cast.prof.user_id, "prof", corps.clone()).await));
+    let mut trop_loin = corps.clone();
+    trop_loin.jour = jour + chrono::Duration::days(200);
+    assert!(ent.declarer_mission_for_actor(etab, cast.cpe.user_id, "cpe", trop_loin).await.is_err());
+    let s = ent.declarer_mission_for_actor(etab, cast.cpe.user_id, "cpe", corps).await.unwrap();
+    assert_eq!(s.nature, "mission");
+    let vue = ent.missions_eleve_for_actor(etab, cast.cpe.user_id, "cpe", eleve).await.unwrap();
+    assert_eq!(vue.len(), 1);
+    assert_eq!((vue[0].jour, vue[0].heure_debut), (jour, Some(t(10, 0))));
+}

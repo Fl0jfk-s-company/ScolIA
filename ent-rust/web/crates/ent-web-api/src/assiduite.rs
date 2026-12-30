@@ -7,12 +7,13 @@
 use chrono::NaiveDate;
 use ent_types::assiduite::{
     ApercuMasseDto, AppelV2Dto, AvisDemiJourneeDto, BilanMasseDto, CommunicationFamilleDto,
-    ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeposerJustificatifBody,
-    DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto,
-    EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto,
-    LigneMaClasseDto, LotFeuilleBody, LotFeuilleDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto,
-    ParamFamilleDto, PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto,
-    RegleAsdDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
+    ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeclarerMissionBody,
+    DeposerJustificatifBody, DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto,
+    EpisodeVueFamilleDto, EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto,
+    JustificatifDto, LienJustificatifDto, LigneMaClasseDto, LotFeuilleBody, LotFeuilleDto,
+    MissionDelegueDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
+    PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
+    RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -219,6 +220,28 @@ impl ApiClient {
     pub async fn qualifier_masse(&self, s: &SelectionMasseBody) -> Result<BilanMasseDto, ApiError> {
         self.appel(Methode::Post, "/assiduite/episodes/masse", Some(corps(s)?))
             .await
+    }
+
+    /// `POST /assiduite/situations/mission` : mission de représentation d'un délégué (AS-168).
+    pub async fn declarer_mission(&self, m: &DeclarerMissionBody) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/assiduite/situations/mission",
+                Some(serde_json::to_value(m).map_err(|e| ApiError::Decodage(e.to_string()))?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /assiduite/eleves/{id}/missions` (AS-250).
+    pub async fn missions_eleve(&self, eleve_id: Uuid) -> Result<Vec<MissionDelegueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/assiduite/eleves/{eleve_id}/missions"),
+            None,
+        )
+        .await
     }
 
     /// `GET /assiduite/ma-classe` : comptes par élève des classes dont on est professeur principal (AS-237).

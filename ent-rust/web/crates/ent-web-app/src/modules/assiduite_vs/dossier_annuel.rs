@@ -103,6 +103,7 @@ fn Chronologie(eleve_id: Uuid, dossier: DossierAnnuel, ecriture: Ecriture) -> im
         }}
         {ouvert.then(|| view! {
             <super::gestes::DesignerReferent eleve_id=eleve_id ecriture=ecriture/>
+            <super::gestes::MissionDelegue eleve_id=eleve_id ecriture=ecriture/>
             <FormulaireEvenement eleve_id=eleve_id ecriture=ecriture/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

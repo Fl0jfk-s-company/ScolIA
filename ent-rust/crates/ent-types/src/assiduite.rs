@@ -239,6 +239,30 @@ pub struct DetailEpisodeDto {
     pub propositions: Vec<PropositionDto>,
 }
 
+/// Mission de représentation d'un élève délégué (AS-168) : ni absence, ni au bulletin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclarerMissionBody {
+    pub eleve_id: Uuid,
+    pub jour: NaiveDate,
+    #[serde(default)]
+    pub heure_debut: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_fin: Option<NaiveTime>,
+    /// Instance ou réunion (conseil de classe, CVL, CA…), lue par la vie scolaire seulement.
+    #[serde(default)]
+    pub instance: Option<String>,
+}
+
+/// Mission telle que l'élève et sa famille la voient (AS-250) : une « instance », sans détail.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissionDelegueDto {
+    pub jour: NaiveDate,
+    #[serde(default)]
+    pub heure_debut: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_fin: Option<NaiveTime>,
+}
+
 /// Vue de classe du professeur principal (AS-237) : des comptes par élève, aucun motif.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LigneMaClasseDto {

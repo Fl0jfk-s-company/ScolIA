@@ -63,6 +63,8 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/situations", get(situations_jour))
         .route("/assiduite/situations/localisation", post(localiser))
         .route("/assiduite/situations/retard-annonce", post(annoncer_retard))
+        .route("/assiduite/situations/mission", post(declarer_mission))
+        .route("/assiduite/eleves/{eleve_id}/missions", get(missions_eleve))
         .route("/assiduite/situations/{id}/lever", post(lever_situation))
         .route("/assiduite/situations/{id}/texte", get(texte_situation))
         // Accueil : situation d'un élève, lecture unitaire journalisée (AS14b, AS-216)
@@ -308,6 +310,16 @@ async fn localiser(State(state): State<AppState>, session: EntSession, Json(p): 
 
 async fn annoncer_retard(State(state): State<AppState>, session: EntSession, Json(a): Json<AnnoncerRetard>) -> Res<(StatusCode, Json<SituationAsd>)> {
     state.ent.annoncer_retard_for_actor(session.etablissement_id, session.user_id, &session.role, a).await.map(|s| (StatusCode::CREATED, Json(s))).map_err(map_db)
+}
+
+async fn declarer_mission(State(state): State<AppState>, session: EntSession, Json(m): Json<ent_types::assiduite::DeclarerMissionBody>)
+    -> Res<(StatusCode, Json<SituationAsd>)> {
+    state.ent.declarer_mission_for_actor(session.etablissement_id, session.user_id, &session.role, m).await.map(|s| (StatusCode::CREATED, Json(s))).map_err(map_db)
+}
+
+async fn missions_eleve(State(state): State<AppState>, session: EntSession, Path(eleve_id): Path<Uuid>)
+    -> Res<Json<Vec<ent_types::assiduite::MissionDelegueDto>>> {
+    state.ent.missions_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id).await.map(Json).map_err(map_db)
 }
 
 #[derive(Deserialize)]
