@@ -61,8 +61,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
 use modele::{
     filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
-    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, regles_saisies,
-    site_du_niveau, ton_statut, REGIMES,
+    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, preregle_campagne, regles_saisies,
+    site_du_niveau, ton_statut, PROFILS_CAMPAGNE, REGIMES,
 };
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
@@ -316,6 +316,13 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
     let motif = RwSignal::new("facultatif".to_string());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
+    let profil = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if let Some((n, accord)) = preregle_campagne(&profil.get()) {
+            nature.set(n.to_string());
+            deux_responsables.set(accord);
+        }
+    });
     let creer = Callback::new(move |_| {
         let n = match niveaux_depuis_texte(&niveaux.get_untracked()) {
             Ok(n) => n,
@@ -366,6 +373,11 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
             <summary>"Nouvelle campagne"</summary>
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); creer.run(()); }>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Selection id="ins-profil" libelle="Préremplir selon le type d'établissement" valeur=profil options={
+                    std::iter::once((String::new(), "Ne rien préremplir".to_string()))
+                        .chain(PROFILS_CAMPAGNE.iter().map(|(c, l)| (c.to_string(), l.to_string())))
+                        .collect::<Vec<_>>()
+                }/>
                 <Selection id="ins-nature" libelle="Nature" valeur=nature options=vec![
                     ("admission".to_string(), "Admission (nouveaux élèves)".to_string()),
                     ("reinscription".to_string(), "Réinscription (élèves actuels)".to_string()),
