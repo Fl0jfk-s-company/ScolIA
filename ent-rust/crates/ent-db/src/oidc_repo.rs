@@ -294,6 +294,21 @@ impl PgOidcRepo {
         Ok(row.map(|(u,)| u))
     }
 
+    /// Le rattachement de ce compte à ce fournisseur est-il suspendu par la direction ?
+    pub async fn est_suspendu(
+        &self,
+        provider_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_oidc_identity WHERE provider_id = $1 AND user_id = $2 AND suspendu_le IS NOT NULL)",
+        )
+        .bind(provider_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+    }
+
     /// Rattache un `sub` à un compte local. Un `sub` déjà rattaché à un autre compte n'est jamais repris :
     /// `false`. Une personne n'a qu'un compte externe par fournisseur : lier le nouveau retire l'ancien, qui sinon
     /// resterait une porte d'entrée que son écran ne montre pas.
@@ -340,7 +355,7 @@ impl PgOidcRepo {
     pub async fn delier(&self, etablissement_id: Uuid, user_id: Uuid, slug: &str) -> Result<bool, sqlx::Error> {
         let r = sqlx::query(
             "DELETE FROM ent_oidc_identity i USING ent_oidc_provider p \
-              WHERE p.id = i.provider_id AND p.etablissement_id = $1 AND i.user_id = $2 AND p.slug = $3",
+              WHERE p.id = i.provider_id AND p.etablissement_id = $1 AND i.user_id = $2 AND p.slug = $3 AND i.suspendu_le IS NULL",
         )
         .bind(etablissement_id)
         .bind(user_id)

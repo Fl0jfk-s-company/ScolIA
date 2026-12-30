@@ -7,6 +7,9 @@ publish.workspace = true
 description = "Stockage objet : S3-compatible (SigV4) en production, disque/mémoire en labo — objets immuables, empreintes SHA-256"
 
 [dependencies]
+# Chiffrement AES-256 des archives ZIP (format WinZip AE-2) : primitives RustCrypto.
+aes = "0.8"
+sha1 = "0.10"
 base64 = "0.22"
 # Inflate brut maison (sans dépendance externe) : lecture bornée des parties XML d'un document OOXML (M7).
 ent-pdf = { path = "../ent-pdf" }

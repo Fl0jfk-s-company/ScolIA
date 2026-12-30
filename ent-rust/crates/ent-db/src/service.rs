@@ -3066,7 +3066,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if state.etablissement_id != etablissement_id || !self.sso_permis(etablissement_id, user_id, true).await? {
             return Err(EntDbError::Forbidden);
         }
-        if !self.oidc.link_identity(provider.id, &subject, user_id).await? {
+        // Un rattachement suspendu ne se contourne pas en liant un autre compte du même fournisseur.
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !self
+            .oidc
+            .link_identity(provider.id, &subject, user_id)
+            .await?
+        {
             return Err(EntDbError::OidcCompteInconnu);
         }
         self.audit_acces(
@@ -3136,7 +3144,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .collect(),
             redirect_uri: state.redirect_uri.clone(),
         };
-        let identity = exchange_authorization_code(
+        let echange = exchange_authorization_code(
             self.oidc_transport().as_ref(),
             &discovery,
             &config,
@@ -3145,7 +3153,20 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             &state.nonce,
             Utc::now().timestamp(),
         )
-        .await?;
+        .await;
+        let identity = match echange {
+            Ok(i) => i,
+            Err(e) => {
+                self.sso_noter_refus(
+                    state.etablissement_id,
+                    &provider.slug,
+                    "reponse_invalide",
+                    lieur,
+                )
+                .await;
+                return Err(e.into());
+            }
+        };
 
         Ok((state, provider, identity.subject))
     }
@@ -3161,15 +3182,37 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         state_token: &str,
         browser_binding: &str,
     ) -> Result<LoginOutcome, EntDbError> {
-        let (state, provider, subject) = self.oidc_verifier_retour(code, state_token, browser_binding, None).await?;
-        let user_id = self
-            .oidc
-            .find_identity(provider.id, &subject)
-            .await?
-            .ok_or(EntDbError::OidcCompteInconnu)?;
+        let (state, provider, subject) = self
+            .oidc_verifier_retour(code, state_token, browser_binding, None)
+            .await?;
+        let Some(user_id) = self.oidc.find_identity(provider.id, &subject).await? else {
+            self.sso_noter_refus(state.etablissement_id, &provider.slug, "inconnu", None)
+                .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        };
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "suspendu",
+                Some(user_id),
+            )
+            .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        }
         // Les droits ont pu changer depuis la liaison : on les relit. Même réponse que « compte inconnu » (pas
         // d'oracle d'appartenance entre établissements, C1/D-013).
-        if !self.sso_permis(state.etablissement_id, user_id, false).await? {
+        if !self
+            .sso_permis(state.etablissement_id, user_id, false)
+            .await?
+        {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "non_permis",
+                Some(user_id),
+            )
+            .await;
             return Err(EntDbError::OidcCompteInconnu);
         }
         let role = self

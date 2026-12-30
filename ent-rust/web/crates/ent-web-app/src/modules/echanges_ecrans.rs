@@ -3,11 +3,13 @@
 //! Aucune règle métier ici. Les exports destinés aux applications nationales sont des **fichiers de travail non
 //! homologués** : l'écran le dit sur chacun.
 
+use base64::Engine;
 use ent_types::echanges_ecrans::{
     AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
     PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
 };
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
 };
@@ -21,6 +23,7 @@ use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 
 pub const COLONNES_CSV: &str = "nom;prenom;date_naissance;sexe;ine;classe;regime;resp1_nom;resp1_prenom;resp1_email;resp1_telephone;resp1_legal";
 
@@ -50,6 +53,8 @@ pub fn libelle_export(type_export: &str) -> &'static str {
         "oneroster" => "Annuaire OneRoster",
         "sds" => "Annuaire Microsoft School Data Sync",
         "apple" => "Annuaire Apple School Manager",
+        "reversibilite" => "Paquet de réversibilité",
+        "dossier" => "Export du dossier d'un élève",
         _ => "Export",
     }
 }
@@ -631,14 +636,57 @@ pub const FLUX: &[(&str, &str, &str)] = &[
 #[component]
 fn Reversibilite() -> impl IntoView {
     let moteur = use_droits_moteur();
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    // Montré une seule fois : le serveur ne le garde pas.
+    let mot_de_passe = RwSignal::new(None::<String>);
     view! {
         {move || moteur.get().a_etablissement("echanges.reversibilite").then(|| view! {
             <section class="fgc-section" aria-labelledby="exp-reversibilite">
                 <h2 id="exp-reversibilite" class="vs-section-titre">"Reprendre vos données (réversibilité)"</h2>
-                <p>"Un fichier ZIP par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                <p>"Un fichier ZIP chiffré par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                <p>"Une connexion par passkey de moins de 15 minutes est demandée. Le mot de passe de l'archive s'affiche une seule fois ; ouvrez-la avec 7-Zip, WinRAR ou Keka."</p>
+                <RetourEcriture ecriture=ecriture/>
+                {move || mot_de_passe.get().map(|m| view! {
+                    <p>"Mot de passe de l'archive, à noter maintenant : " <code>{m}</code></p>
+                })}
                 {ent_types::echanges_ecrans::PARTIES_REVERSIBILITE.iter().map(|(code, libelle)| view! {
-                    <p><a href=ent_web_api::lien_reversibilite(code) rel="external">{format!("Télécharger : {libelle}")}</a></p>
+                    <p><Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        mot_de_passe.set(None);
+                        ecriture.lancer(async move {
+                            let p = session::client().exporter_reversibilite(code).await?;
+                            let octets = base64::engine::general_purpose::STANDARD
+                                .decode(&p.contenu_base64)
+                                .map_err(|e| ApiError::Decodage(e.to_string()))?;
+                            enregistrer_telechargement(&format!("reversibilite-{code}.zip"), "application/zip", &octets)
+                                .map_err(ApiError::Invalide)?;
+                            mot_de_passe.set(Some(p.mot_de_passe));
+                            Ok("Archive téléchargée.".to_string())
+                        })
+                    })>{format!("Télécharger : {libelle}")}</Bouton></p>
                 }).collect_view()}
+            </section>
+        })}
+    }
+}
+
+/// ITP-131 : « à qui mes données ont été transmises », pour les familles et les élèves majeurs.
+#[component]
+pub fn MesTransmissions() -> impl IntoView {
+    let l = LocalResource::new(|| async {
+        session::client()
+            .mes_transmissions()
+            .await
+            .unwrap_or_default()
+    });
+    view! {
+        {move || l.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="securite__bloc" aria-labelledby="mes-transmissions">
+                <h2 id="mes-transmissions" class="securite__titre">"Exports qui contiennent ces données"</h2>
+                <ul>
+                    {l.into_iter().map(|t| view! {
+                        <li>{format!("{} : {}, {}.", t.le.format("%d/%m/%Y"), libelle_export(&t.type_export), t.personne)}</li>
+                    }).collect_view()}
+                </ul>
             </section>
         })}
     }

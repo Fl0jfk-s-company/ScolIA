@@ -709,7 +709,7 @@ pub use discipline_d2::quotidien as discipline_quotidien;
 pub use discipline_d2::TypePunitionSaisie;
 pub use echanges_ecrans::{
     lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
-    lien_export_periode, lien_export_sds, lien_reversibilite,
+    lien_export_periode, lien_export_sds,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;

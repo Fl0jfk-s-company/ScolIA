@@ -119,3 +119,20 @@ pub const PARTIES_REVERSIBILITE: [(&str, &str); 6] = [
     ("evaluations", "Évaluations et bulletins"),
     ("finances", "Factures, règlements et comptabilité"),
 ];
+
+/// Une transmission de données (ITP-56, ITP-131) : quoi et quand, jamais de valeur.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TransmissionDto {
+    pub type_export: String,
+    pub le: chrono::DateTime<chrono::Utc>,
+    /// Absent pour les familles et les élèves.
+    pub par: Option<String>,
+    pub personne: String,
+}
+
+/// Paquet de réversibilité chiffré : l'archive (base64) et le mot de passe, montré une seule fois.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PaquetChiffreDto {
+    pub mot_de_passe: String,
+    pub contenu_base64: String,
+}

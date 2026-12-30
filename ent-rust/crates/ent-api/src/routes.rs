@@ -7664,6 +7664,7 @@ async fn export_lsl(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
     let csv = state
         .ent
@@ -7682,7 +7683,13 @@ async fn export_lsl(
     tracer_acces(&state, &session, "export", "lsl", "Export LSL").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "lsl", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "lsl",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7701,6 +7708,7 @@ async fn export_lsun(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
     let csv = state
         .ent
@@ -7719,7 +7727,13 @@ async fn export_lsun(
     tracer_acces(&state, &session, "export", "lsun", "Export LSUN").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "lsun", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "lsun",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7860,7 +7874,11 @@ async fn export_onde(
     session: EntSession,
     Query(q): Query<ExportOndeQuery>,
 ) -> Result<Response, (StatusCode, String)> {
-    let perimetre = q.classe.clone().map_or_else(|| "établissement".to_string(), |c| format!("classe {c}"));
+    let classe_tracee = q.classe.clone();
+    let perimetre = q
+        .classe
+        .clone()
+        .map_or_else(|| "établissement".to_string(), |c| format!("classe {c}"));
     let csv = state
         .ent
         .exporter_onde_csv_for_actor(
@@ -7877,7 +7895,13 @@ async fn export_onde(
     tracer_acces(&state, &session, "export", "onde", "Export ONDE").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "onde", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "onde",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7896,6 +7920,7 @@ async fn export_notanet(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let classe = q.classe.clone();
     let periode_id = q.periode_id;
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
@@ -7928,7 +7953,13 @@ async fn export_notanet(
     .await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "notanet", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "notanet",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7956,6 +7987,7 @@ async fn export_parcoursup(
     session: EntSession,
     Query(q): Query<ExportParcoursupQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, année {}", q.classe, q.annee_scolaire);
     let csv = state
         .ent
@@ -7974,7 +8006,13 @@ async fn export_parcoursup(
     tracer_acces(&state, &session, "export", "parcoursup", "Export Parcoursup").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "parcoursup", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "parcoursup",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
