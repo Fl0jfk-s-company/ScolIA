@@ -32,6 +32,7 @@ pub(crate) const DEPLACEES: &[(&str, &str)] = &[
     ("ent_cdt_progression_partage", "matiere_id"),
     ("ent_cours", "matiere_id"),
     ("ent_cpge_colle", "matiere_id"),
+    ("ent_cpge_colle_evaluation", "matiere_id"),
     ("ent_edt_creneau", "matiere_id"),
     ("ent_edt_seance", "matiere_id"),
     ("ent_eva_coef_matiere", "matiere_id"),
