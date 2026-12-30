@@ -119,7 +119,7 @@ fn fenetre_ouverte(c: &LigneCampagne, maintenant: DateTime<Utc>) -> bool {
 }
 
 impl PgEnt {
-    async fn campagne_droit(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
+    pub(super) async fn campagne_droit(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(a.etablissement_id, a.user_id, a.role, Action::AgendaCampagnesGerer)
             .await?
@@ -382,6 +382,14 @@ impl PgEnt {
         );
         let mut crees = 0i64;
         for (hote_id, user_id) in hotes {
+            // Cours, rendez-vous, réunions et plages déclarées de l'hôte ce jour-là : aucun créneau dessus.
+            let occupe = if g.eviter_occupations.unwrap_or(true) {
+                let mut o = self.occupations_agenda(e, user_id, g.jour, g.jour).await?;
+                o.extend(self.occupations_cours(e, user_id, g.jour).await?);
+                o
+            } else {
+                Vec::new()
+            };
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 19))")
                 .bind(user_id)
                 .execute(&mut *tx)
@@ -389,6 +397,10 @@ impl PgEnt {
                 .map_err(db)?;
             for d in &decalages {
                 let local = g.jour.and_time(g.heure_debut) + Duration::minutes(*d);
+                let fin_locale = local + Duration::minutes(i64::from(c.duree_min));
+                if occupe.iter().any(|(deb, fin)| *deb < fin_locale && *fin > local) {
+                    continue;
+                }
                 let r = sqlx::query(&sql)
                     .bind(e)
                     .bind(id)

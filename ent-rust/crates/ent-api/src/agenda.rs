@@ -108,6 +108,9 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/campagnes/{id}/dupliquer", post(campagne_dupliquer))
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
+        .route("/agenda/campagnes/{id}/hotes-classe", post(campagne_hotes_classe))
+        .route("/agenda/campagnes/{id}/sans-rdv", get(campagne_sans_rdv))
+        .route("/agenda/campagnes/{id}/relancer", post(campagne_relancer))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
         .route(
             "/agenda/campagnes/{id}/statut/{action}",
@@ -855,6 +858,27 @@ async fn campagne_dupliquer(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn campagne_hotes_classe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(h): Json<ent_types::agenda::AjouterHotesClasse>,
+) -> Res<Json<CampagneVue>> {
+    Ok(Json(s.ent.agenda_campagne_ajouter_hotes_classe(&acteur(&se), id, h).await.map_err(map_db)?))
+}
+
+async fn campagne_sans_rdv(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::agenda::EleveSansRdv>>> {
+    Ok(Json(s.ent.agenda_campagne_sans_rdv(&acteur(&se), id).await.map_err(map_db)?))
+}
+
+async fn campagne_relancer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    Ok(Json(s.ent.agenda_campagne_relancer(&acteur(&se), id).await.map_err(map_db)?))
 }
 
 async fn campagne_creer(

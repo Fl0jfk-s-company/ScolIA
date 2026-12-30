@@ -2291,9 +2291,26 @@ impl PgEnt {
         Ok(out)
     }
 
+    /// Les cours à l'emploi du temps d'une personne (assurés ou en remplacement) un jour donné.
+    pub(crate) async fn occupations_cours(&self, e: Uuid, u: Uuid, jour: NaiveDate) -> Result<Vec<Occupation>, EntDbError> {
+        let mut c = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let l: Vec<(NaiveTime, NaiveTime)> = sqlx::query_as(
+            "SELECT s.heure_debut, s.heure_fin FROM ent_edt_seance s
+              WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
+                AND (s.prof_user_id = $3 OR s.remplacant_user_id = $3)",
+        )
+        .bind(e)
+        .bind(jour)
+        .bind(u)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().map(|(d, f)| (jour.and_time(d), jour.and_time(f))).collect())
+    }
+
     /// Ce qui occupe une personne dans l'agenda, hors emploi du temps : ses rendez-vous confirmés, les événements
     /// publiés qu'elle organise ou auxquels elle n'a pas répondu non, ses réservations de salle. Jamais le motif.
-    async fn occupations_agenda(
+    pub(crate) async fn occupations_agenda(
         &self,
         e: Uuid,
         u: Uuid,

@@ -461,6 +461,43 @@ impl ApiClient {
     }
 
     /// Rend le nombre de créneaux créés.
+    /// `POST /agenda/campagnes/{id}/hotes-classe` : tous les professeurs d'une classe deviennent hôtes.
+    pub async fn agenda_campagne_hotes_classe(
+        &self,
+        id: Uuid,
+        h: &ent_types::agenda::AjouterHotesClasse,
+    ) -> Result<CampagneVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/hotes-classe"),
+            Some(corps(h)?),
+        )
+        .await
+    }
+
+    /// `GET /agenda/campagnes/{id}/sans-rdv` : élèves dont la famille n'a rien pris.
+    pub async fn agenda_campagne_sans_rdv(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<ent_types::agenda::EleveSansRdv>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/sans-rdv"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /agenda/campagnes/{id}/relancer` : écrit aux responsables ; rend le nombre de personnes prévenues.
+    pub async fn agenda_campagne_relancer(&self, id: Uuid) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/relancer"),
+            None,
+        )
+        .await
+    }
+
     pub async fn agenda_campagne_generer(
         &self,
         id: Uuid,

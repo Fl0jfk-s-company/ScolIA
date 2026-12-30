@@ -839,6 +839,26 @@ pub struct GenererCreneaux {
     pub jour: NaiveDate,
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
+    /// Ne pas proposer de créneau pendant les cours ou les rendez-vous de l'hôte (oui par défaut).
+    #[serde(default)]
+    pub eviter_occupations: Option<bool>,
+}
+
+/// Ajouter comme hôtes tous les professeurs d'une classe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AjouterHotesClasse {
+    pub classe_id: Uuid,
+    /// `sur_place` (défaut), `telephone` ou `visio`.
+    #[serde(default)]
+    pub modalite: Option<String>,
+}
+
+/// Élève dont la famille n'a pris aucun rendez-vous dans une campagne.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveSansRdv {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub classe: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

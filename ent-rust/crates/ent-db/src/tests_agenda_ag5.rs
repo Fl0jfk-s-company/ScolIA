@@ -68,6 +68,7 @@ fn generation(jours: i64, de: (u32, u32), a: (u32, u32)) -> GenererCreneaux {
         jour: domain_eleve::horloge::jour_paris() + Duration::days(jours),
         heure_debut: NaiveTime::from_hms_opt(de.0, de.1, 0).unwrap(),
         heure_fin: NaiveTime::from_hms_opt(a.0, a.1, 0).unwrap(),
+        eviter_occupations: None,
     }
 }
 
@@ -259,6 +260,7 @@ async fn plafond_par_famille_et_generation_evite_les_rendez_vous() {
         jour: debut.date_naive(),
         heure_debut: NaiveTime::from_hms_opt(13, 0, 0).unwrap(),
         heure_fin: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+        eviter_occupations: None,
     }).await.unwrap();
     assert!(crees > 0 && crees < 24, "des créneaux omis autour du rendez-vous existant : {crees}");
     ent.agenda_campagne_statut(&d, v.id, "ouvrir").await.unwrap();
@@ -359,4 +361,33 @@ async fn duplication_et_planning_reserves_au_personnel() {
     assert!(ent.agenda_campagne_planning(&d, Some(v.id)).await.unwrap().is_empty());
     assert!(ent.agenda_campagne_planning(&d, None).await.unwrap().is_empty());
     assert!(ent.agenda_campagne_planning(&parent(&c, c.parent_lea.user_id), None).await.is_err());
+}
+
+#[tokio::test]
+async fn hotes_d_une_classe_familles_sans_rendez_vous_et_relance() {
+    let Some((ent, c)) = labo().await else { return };
+    let d = dir(&c);
+    let etab = c.etablissement_id;
+    let classe = crate::tests_agenda_ag0::classe_4b(&ent, etab).await;
+    crate::tests_agenda_ag0::donner_service(&ent, etab, c.prof.user_id, classe).await;
+    let v = ent.agenda_campagne_creer(&d, nouvelle("Parents-professeurs 4B")).await.unwrap();
+    let v = ent
+        .agenda_campagne_ajouter_hotes_classe(&d, v.id, AjouterHotesClasse { classe_id: classe, modalite: None })
+        .await
+        .unwrap();
+    assert!(!v.hotes.is_empty(), "les professeurs de la classe deviennent hôtes");
+    // Rejoué : rien en double.
+    let v2 = ent
+        .agenda_campagne_ajouter_hotes_classe(&d, v.id, AjouterHotesClasse { classe_id: classe, modalite: None })
+        .await
+        .unwrap();
+    assert_eq!(v2.hotes.len(), v.hotes.len());
+    assert!(ent.agenda_campagne_relancer(&d, v.id).await.is_err(), "pas ouverte : aucun message");
+    let sans = ent.agenda_campagne_sans_rdv(&d, v.id).await.unwrap();
+    assert!(sans.iter().any(|x| x.eleve_id == c.eleve_lea_id), "{sans:?}");
+    assert!(ent.agenda_campagne_sans_rdv(&parent(&c, c.parent_lea.user_id), v.id).await.is_err());
+    ent.agenda_campagne_generer(&d, v.id, generation(10, (17, 0), (18, 0))).await.unwrap();
+    ent.agenda_campagne_statut(&d, v.id, "ouvrir").await.unwrap();
+    assert!(ent.agenda_campagne_relancer(&d, v.id).await.unwrap() > 0);
+    nettoyer_campagnes(&ent, etab).await;
 }
