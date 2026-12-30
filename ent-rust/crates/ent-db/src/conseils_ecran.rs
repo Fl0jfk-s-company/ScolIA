@@ -315,6 +315,15 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        let (rouvert_jusqu_au, rouvert_eleves): (Option<String>, Vec<Uuid>) = sqlx::query_as(
+            "SELECT to_char(rouvert_jusqu_au AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI'), rouvert_eleves \
+               FROM cns_conseil WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let president =
             crate::conseils_b2::president_a(&mut tx, etab, id, designe, serie, maintenant).await?;
         let (president_nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
@@ -417,6 +426,8 @@ impl PgEnt {
             peut_planifier,
             peut_deleguer,
             peut_preparer: acteur,
+            rouvert_jusqu_au,
+            rouvert_eleves,
             preside,
             secretaire_de_seance: secretaire_id == Some(actor),
             moi: actor,

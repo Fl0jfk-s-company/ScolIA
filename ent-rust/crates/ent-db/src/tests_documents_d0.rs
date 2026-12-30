@@ -152,7 +152,7 @@ async fn d0_bulletin_publie_se_telecharge_depuis_le_dossier() {
         etab,
         dir,
         "direction",
-        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None },
+        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false },
     )
     .await
     .unwrap();

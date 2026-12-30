@@ -48,6 +48,14 @@ data class MandatFamille(
     val statut: String = "",
 )
 
+/** Année de cohabitation : solde lu dans la comptabilité, à la date indiquée. */
+@Serializable
+data class SoldeComptabilite(
+    val payeur: String = "",
+    val au: String = "",
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+)
+
 @Serializable
 data class CompteFamille(
     val foyer: String = "",
@@ -57,6 +65,7 @@ data class CompteFamille(
     val factures: List<FactureFamille> = emptyList(),
     val echeances: List<EcheanceFamille> = emptyList(),
     val mandats: List<MandatFamille> = emptyList(),
+    @SerialName("soldes_comptabilite") val soldesComptabilite: List<SoldeComptabilite> = emptyList(),
 )
 
 @Serializable
@@ -137,6 +146,15 @@ object FacturesFamille {
     /** Prochaines échéances non payées, par date, 5 au plus. */
     fun prochaines(c: CompteFamille): List<EcheanceFamille> =
         c.echeances.filter { it.echeance.etat != "payee" }.sortedBy { it.echeance.dateEcheance }.take(5)
+
+    fun soldeComptabilite(s: SoldeComptabilite): String {
+        val etat = when {
+            s.montantCentimes == 0L -> "à jour"
+            s.montantCentimes > 0 -> "reste à payer ${euros(s.montantCentimes)}"
+            else -> "trop-perçu ${euros(-s.montantCentimes)}"
+        }
+        return "Selon la comptabilité au ${date(s.au)}, ${s.payeur} : $etat."
+    }
 
     /** Phrase de solde : jamais un chiffre inventé ; un crédit est dit comme tel. */
     fun solde(c: CompteFamille): String = when {

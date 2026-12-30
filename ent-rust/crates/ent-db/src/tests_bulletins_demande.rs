@@ -52,8 +52,7 @@ async fn demande_d_explication_droits_refus_et_trace() {
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
-        motif: None,
-    };
+        motif: None, sans_conseil: false };
     let rapport = ent
         .generer_bulletins_for_actor(etab, dir, "direction", &gen)
         .await

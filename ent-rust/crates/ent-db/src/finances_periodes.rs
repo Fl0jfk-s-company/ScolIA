@@ -32,7 +32,7 @@ fn suivant(mois: NaiveDate) -> NaiveDate {
 
 /// Le jour de l'établissement, celui que lit aussi la garde de la base : outre-mer, un mois ne finit pas à minuit
 /// heure de Paris.
-async fn jour_etab_tx(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_etab_tx(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
         .bind(etab)
         .fetch_one(conn)
@@ -122,6 +122,23 @@ async fn anomalies_tx(
             });
         }
     }
+    let documents: Vec<(String,)> = sqlx::query_as(
+        "SELECT f.numero FROM ent_fin_document d
+           JOIN ent_fac_facture f ON f.etablissement_id = d.etablissement_id AND f.id = d.facture_id
+          WHERE d.etablissement_id = $1 AND encode(sha256(d.contenu), 'hex') <> d.empreinte
+          ORDER BY f.numero LIMIT 20",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (numero,) in documents {
+        v.push(AnomalieComptableDto {
+            code: "document".into(),
+            libelle: format!("Pièce {numero} : le document conservé ne correspond plus à son empreinte."),
+            bloquante: true,
+        });
+    }
     Ok(v)
 }
 
@@ -180,6 +197,41 @@ async fn prochain_a_clore_tx(
 }
 
 impl PgEnt {
+    /// FAC-200 : le contrôle d'intégrité de chaque nuit. Une anomalie prévient la comptabilité, une fois par jour.
+    pub async fn alerter_integrite_comptable(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let anomalies = anomalies_tx(&mut tx, etab).await?;
+        if anomalies.is_empty() {
+            tx.commit().await.map_err(db)?;
+            return Ok(0);
+        }
+        let comptes = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::FacturationCloturer)
+            .await?;
+        if !comptes.is_empty() {
+            let corps = format!(
+                "{} anomalie(s) dans les pièces comptables : voyez Facturation, Périodes.",
+                anomalies.len()
+            );
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "fin.integrite",
+                titre: "Contrôle des comptes : anomalie",
+                corps: &corps,
+                eleve_id: None,
+                objet_id: etab,
+                cle: format!("fin.integrite:{etab}:{jour}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(anomalies.len())
+    }
+
     /// Les mois (les deux dernières années), leur état, ce qui reste à voir et les anomalies.
     pub async fn periodes_comptables_for_actor(
         &self,

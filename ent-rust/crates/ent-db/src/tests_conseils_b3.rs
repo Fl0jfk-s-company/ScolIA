@@ -672,3 +672,84 @@ async fn droits_et_evenements_b3() {
     assert!(!evs.iter().any(|e| e.to_string().contains("secret")));
     assert_eq!(evs[1]["version"], 1);
 }
+
+/// BUL-170 : un conseil tenu se rouvre avec motif, élèves désignés et délai ; passé le délai ou pour un autre élève,
+/// aucune correction ; refermé, il est de nouveau verrouillé.
+#[tokio::test]
+async fn reouverture_d_un_conseil_tenu() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, prof, cpe) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+        cast.cpe.user_id,
+    );
+    let c = cadre(&ent, etab, dir, prof, cpe).await;
+    ent.ouvrir_seance_a(etab, cpe, CPE, c.conseil, t(10, 17, 31))
+        .await
+        .unwrap();
+    ent.arreter_examen_a(etab, dir, DIR, c.conseil, &arret(c.eleve), t(10, 18, 0))
+        .await
+        .unwrap();
+    let restants = ent
+        .lister_non_examines_a(etab, dir, DIR, c.conseil, t(10, 19, 0))
+        .await
+        .unwrap();
+    ent.arreter_en_lot_a(
+        etab,
+        dir,
+        DIR,
+        c.conseil,
+        &ArretEnLotDto { eleve_ids: restants },
+        t(10, 19, 1),
+    )
+    .await
+    .unwrap();
+    let demande = ReouvertureDto {
+        motif: "Erreur de saisie de l'avis".into(),
+        heures: Some(24),
+        eleve_ids: vec![c.eleve],
+    };
+    en_conflit(
+        ent.rouvrir_conseil_a(etab, dir, DIR, c.conseil, &demande, t(10, 19, 2))
+            .await,
+    );
+    ent.cloturer_seance_a(etab, dir, DIR, c.conseil, t(10, 19, 5))
+        .await
+        .unwrap();
+    interdit(
+        ent.rouvrir_conseil_a(etab, cpe, CPE, c.conseil, &demande, t(11, 9, 0))
+            .await,
+    );
+    ent.rouvrir_conseil_a(etab, dir, DIR, c.conseil, &demande, t(11, 9, 0))
+        .await
+        .unwrap();
+    let mut corrige = arret(c.eleve);
+    corrige.avis_examen = Some("favorable".into());
+    corrige.motif_modification = Some("Correction après réouverture".into());
+    let mut autre = arret(c.autre_eleve);
+    autre.motif_modification = Some("Correction".into());
+    en_conflit(
+        ent.arreter_examen_a(etab, dir, DIR, c.conseil, &autre, t(11, 9, 5))
+            .await,
+    );
+    let x = ent
+        .arreter_examen_a(etab, dir, DIR, c.conseil, &corrige, t(11, 9, 6))
+        .await
+        .unwrap();
+    assert_eq!(x.version, 2);
+    // Échue : plus aucune correction.
+    en_conflit(
+        ent.arreter_examen_a(etab, dir, DIR, c.conseil, &corrige, t(13, 9, 0))
+            .await,
+    );
+    ent.refermer_conseil_a(etab, dir, DIR, c.conseil, t(13, 9, 1))
+        .await
+        .unwrap();
+    en_conflit(
+        ent.arreter_examen_a(etab, dir, DIR, c.conseil, &corrige, t(13, 9, 2))
+            .await,
+    );
+}

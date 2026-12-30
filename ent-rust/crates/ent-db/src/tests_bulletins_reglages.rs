@@ -100,8 +100,7 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
-        motif: None,
-    };
+        motif: None, sans_conseil: false };
     let rapport = ent
         .generer_bulletins_for_actor(etab, dir, "direction", &gen)
         .await

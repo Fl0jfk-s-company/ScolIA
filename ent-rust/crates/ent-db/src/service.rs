@@ -570,7 +570,7 @@ enum GesteRepas {
 /// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
     core: PgEntCore,
-    facturation: PgFacRepo,
+    pub(crate) facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
 }
 

@@ -771,6 +771,54 @@ impl PgEnt {
                     .collect();
                 vue("Impayés par ancienneté :".into(), lignes, "Aucun impayé.")
             }
+            "finances.questions_familles" => {
+                let l = self.contestations_for_actor(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|c| c.statut == "ouverte")
+                    .map(|c| {
+                        format!(
+                            "Pièce {} {}, question du {}",
+                            c.numero,
+                            c.ligne,
+                            jj(c.cree_le.date_naive())
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Questions en attente :".into(),
+                    lignes,
+                    "Aucune question en attente.",
+                )
+            }
+            "finances.brouillons_a_emettre" => {
+                let lignes = self
+                    .resume_brouillons_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .map(|(piece, n, total, nuls)| {
+                        format!("{piece} : {n}, total {}, dont {nuls} à zéro", euros(total))
+                    })
+                    .collect();
+                vue("Brouillons :".into(), lignes, "Aucun brouillon.")
+            }
+            "finances.depots_organismes" => {
+                let lignes = self
+                    .factures_organismes_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .filter(|f| f.statut.as_deref().is_none_or(|s| s == "rejete"))
+                    .map(|f| {
+                        format!(
+                            "Facture {} : {}, {}",
+                            f.numero,
+                            euros(f.total_centimes),
+                            if f.statut.is_some() { "rejetée" } else { "à déposer" }
+                        )
+                    })
+                    .collect();
+                vue("À déposer :".into(), lignes, "Rien à déposer.")
+            }
             "finances.prescription" => {
                 let l = self
                     .alertes_prescription_for_actor(etab, acteur, role)

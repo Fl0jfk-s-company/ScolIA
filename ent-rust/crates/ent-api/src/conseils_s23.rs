@@ -42,6 +42,8 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/seance/ouvrir", post(ouvrir_seance))
         .route("/conseils/{id}/seance/emargement", post(emarger))
         .route("/conseils/{id}/seance/cloturer", post(cloturer))
+        .route("/conseils/{id}/seance/rouvrir", post(rouvrir))
+        .route("/conseils/{id}/seance/refermer", post(refermer))
         .route("/conseils/{id}/examens", get(examens).post(arreter))
         .route("/conseils/{id}/examens/en-lot", post(arreter_en_lot))
         .route("/conseils/{id}/delegues-sortis", post(delegues_sortis))
@@ -355,6 +357,25 @@ async fn arreter_en_lot(
     Json(b): Json<ArretEnLotDto>,
 ) -> Res<Json<usize>> {
     svc!(s, session, arreter_en_lot_a, id, &b, Utc::now()).map(Json)
+}
+
+async fn rouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReouvertureDto>,
+) -> Res<StatusCode> {
+    svc!(s, session, rouvrir_conseil_a, id, &b, Utc::now())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refermer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    svc!(s, session, refermer_conseil_a, id, Utc::now())?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delegues_sortis(

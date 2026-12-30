@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
             get(reductions).post(creer_reduction),
         )
         .route("/finances/reductions/{id}/eleves", post(accorder_reduction))
+        .route("/finances/reductions/{id}/eleves/{eleve}", delete(retirer_reduction))
         .route("/finances/bourses/baremes", get(baremes).post(poser_bareme))
         .route(
             "/finances/echeancier-type",
@@ -55,6 +56,27 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/produits-d-avance", get(produits_d_avance))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
+        .route("/finances/factures/echantillon", post(echantillon))
+        .route("/finances/remises", get(remises).post(remise_periode))
+        .route("/finances/remises/refus", post(refuser_remise))
+        .route("/finances/aides/excedents", get(aides_excedents))
+        .route("/finances/organismes/factures", get(factures_organismes))
+        .route("/finances/creances-perte", get(creances_perte).post(passer_en_perte))
+        .route("/finances/organismes/factures/{id}/depot", post(noter_depot))
+        .route(
+            "/finances/seuil-emission",
+            get(seuil_emission).put(modifier_seuil_emission),
+        )
+        .route("/finances/engagements", get(engagements_a_verifier))
+        .route(
+            "/finances/eleves/{id}/engagement",
+            get(engagement).put(enregistrer_engagement).layer({
+                let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+                axum::extract::DefaultBodyLimit::max(
+                    up.limite_corps_base64(ent_db::upload::UsageFichier::Document),
+                )
+            }),
+        )
         .route("/finances/factures/{id}", get(facture))
         .route("/finances/factures/{id}/avoir", post(avoir))
         // SEPA (FIN-11, FIN-12).
@@ -72,6 +94,28 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/foyers/{id}/compte", get(compte_foyer))
         .route("/finances/foyers/{id}/mode-paiement", put(mode_paiement))
         .route("/finances/famille", get(famille))
+        .route("/finances/famille/factures/{id}", get(facture_famille))
+        .route("/finances/famille/factures/{id}/contestation", post(contester))
+        .route("/finances/famille/contestations", get(mes_contestations))
+        .route("/finances/contestations", get(contestations))
+        .route("/finances/contestations/{id}/reponse", post(repondre_contestation))
+        // Cohabitation avec la comptabilité externe (F14).
+        .route("/finances/cohabitation/exports", post(cohabitation_exporter))
+        .route(
+            "/finances/cohabitation/factures",
+            post(cohabitation_deposer).layer({
+                let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+                axum::extract::DefaultBodyLimit::max(
+                    up.limite_corps_base64(ent_db::upload::UsageFichier::Document),
+                )
+            }),
+        )
+        .route("/finances/cohabitation/ecarts", get(cohabitation_ecarts))
+        .route("/finances/cohabitation/ecarts/{id}/lever", post(cohabitation_lever))
+        .route(
+            "/finances/cohabitation/soldes",
+            post(cohabitation_soldes).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
         // Relances (FIN-13) et export comptable (FIN-16).
         .route("/finances/relances", get(relances))
         .route("/finances/relances/proposer", post(proposer_relances))
@@ -259,7 +303,33 @@ async fn accorder_reduction(
     Json(b): Json<EleveReductionBody>,
 ) -> Res<StatusCode> {
     st.ent
-        .accorder_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.eleve_id)
+        .accorder_reduction_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.eleve_id,
+            b.du,
+            b.au,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreRetrait {
+    au: Option<chrono::NaiveDate>,
+}
+
+async fn retirer_reduction(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, eleve)): Path<(Uuid, Uuid)>,
+    Query(f): Query<FiltreRetrait>,
+) -> Res<StatusCode> {
+    st.ent
+        .retirer_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve, f.au)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -605,6 +675,340 @@ async fn famille(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceFa
     Ok(Json(
         st.ent
             .espace_finances_famille(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Détail famille et contestations (F7) -----------------------------------
+
+async fn facture_famille(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FactureDetailDto>> {
+    Ok(Json(
+        st.ent
+            .facture_famille(s.etablissement_id, s.user_id, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn contester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ContestationBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .contester_for_famille(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mes_contestations(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ContestationDto>>> {
+    Ok(Json(
+        st.ent
+            .mes_contestations(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn contestations(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ContestationDto>>> {
+    Ok(Json(
+        st.ent
+            .contestations_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn repondre_contestation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReponseContestationBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .repondre_contestation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// -- Remises d'ordre et seuil d'émission (F6) -------------------------------
+
+async fn remises(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<PropositionRemiseDto>>> {
+    Ok(Json(
+        st.ent
+            .remises_proposees_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn remise_periode(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RemisePeriodeBody>,
+) -> Res<Json<RemisePeriodeDto>> {
+    Ok(Json(
+        st.ent
+            .remise_periode_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn refuser_remise(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RefusRemiseBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .refuser_remise_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn creances_perte(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<CreancePerteDto>>> {
+    Ok(Json(
+        st.ent
+            .creances_perte_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn passer_en_perte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreancePerteBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .passer_en_perte_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn factures_organismes(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<FactureOrganismeDto>>> {
+    Ok(Json(
+        st.ent
+            .factures_organismes_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn noter_depot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepotOrganismeBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .noter_depot_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreExcedent {
+    annee: String,
+}
+
+async fn aides_excedents(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExcedent>,
+) -> Res<Json<Vec<ExcedentAideDto>>> {
+    Ok(Json(
+        st.ent
+            .aides_excedents_for_actor(s.etablissement_id, s.user_id, &s.role, &f.annee)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn seuil_emission(State(st): State<AppState>, s: EntSession) -> Res<Json<SeuilEmissionDto>> {
+    Ok(Json(
+        st.ent
+            .seuil_emission_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn modifier_seuil_emission(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<SeuilEmissionDto>,
+) -> Res<Json<SeuilEmissionDto>> {
+    Ok(Json(
+        st.ent
+            .modifier_seuil_emission_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Engagements et échantillon (F4) ----------------------------------------
+
+#[derive(Deserialize)]
+struct AnneeRequise {
+    annee: String,
+}
+
+async fn echantillon(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<EmissionBody>,
+) -> Res<Json<EchantillonDto>> {
+    Ok(Json(
+        st.ent
+            .echantillon_emission_for_actor(s.etablissement_id, s.user_id, &s.role, &b.factures)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn engagements_a_verifier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(a): Query<AnneeRequise>,
+) -> Res<Json<Vec<EngagementDto>>> {
+    Ok(Json(
+        st.ent
+            .engagements_a_verifier_for_actor(s.etablissement_id, s.user_id, &s.role, &a.annee)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn engagement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(a): Query<AnneeRequise>,
+) -> Res<Json<EngagementDto>> {
+    Ok(Json(
+        st.ent
+            .engagement_for_actor(s.etablissement_id, s.user_id, &s.role, id, &a.annee)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn enregistrer_engagement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EnregistrerEngagementBody>,
+) -> Res<Json<EngagementDto>> {
+    use base64::Engine;
+    let fichier = match (&b.nom_fichier, &b.contenu_base64) {
+        (Some(n), Some(c)) => Some((
+            n.clone(),
+            base64::engine::general_purpose::STANDARD
+                .decode(c.trim())
+                .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?,
+        )),
+        _ => None,
+    };
+    Ok(Json(
+        st.ent
+            .enregistrer_engagement_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b, fichier)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Cohabitation avec la comptabilité externe (F14) ------------------------
+
+async fn cohabitation_exporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ExportCohabitationBody>,
+) -> Res<Json<ExportCohabitationDto>> {
+    Ok(Json(
+        st.ent
+            .exporter_cohabitation_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_deposer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DepotFactureExterneBody>,
+) -> Res<Json<DepotFactureExterneDto>> {
+    use base64::Engine;
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    Ok(Json(
+        st.ent
+            .deposer_facture_externe_for_actor(s.etablissement_id, s.user_id, &s.role, &b, contenu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_ecarts(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<EcartPayeurDto>>> {
+    Ok(Json(
+        st.ent
+            .ecarts_payeur_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_lever(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LeverEcartBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .lever_ecart_payeur_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.resolution)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn cohabitation_soldes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ImportSoldesBody>,
+) -> Res<Json<ImportSoldesDto>> {
+    Ok(Json(
+        st.ent
+            .importer_soldes_externes_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
             .await
             .map_err(map_db)?,
     ))

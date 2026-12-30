@@ -133,8 +133,7 @@ async fn periode_prete(ent: &PgEnt, cast: &LaboCast, m: &Monde) -> Uuid {
         .generer_bulletins_for_actor(etab, cast.direction.user_id, DIR, &GenererBulletinsBody {
             classe_id: m.classe,
             periode_id: m.periode,
-            motif: None,
-        })
+            motif: None, sans_conseil: false })
         .await
         .unwrap();
     assert_eq!(gen.bulletins.len(), 3);
@@ -375,7 +374,7 @@ async fn rectificatif_archives_registre_et_transfert() {
     ent.saisir_grille_for_actor(etab, prof, "prof", d1, &SaisieGrilleBody { resultats: vec![r(susan, "note", Some(13.0))] }).await.unwrap();
     ent.publier_devoir_for_actor(etab, prof, "prof", d1).await.ok();
     statut(&ent, &cast, &m, "fermee").await;
-    ent.generer_bulletins_for_actor(etab, dir, DIR, &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: Some("Correction d'une note".into()) }).await.unwrap();
+    ent.generer_bulletins_for_actor(etab, dir, DIR, &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: Some("Correction d'une note".into()), sans_conseil: false }).await.unwrap();
     ent.publier_bulletins_for_actor(etab, dir, DIR, &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode }).await.unwrap();
     let (b_s2, v2) = bulletin_publie(&ent, etab, susan, m.periode).await;
     assert_eq!(v2, 2);
