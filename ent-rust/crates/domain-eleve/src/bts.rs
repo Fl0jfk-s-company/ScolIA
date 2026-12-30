@@ -12,7 +12,13 @@ pub const STAGE_PLAFOND_JOURS: i32 = 132;
 /// Pondération des heures d'enseignement en STS pour les maxima de service (décret 2014-940, art. 7).
 pub const PONDERATION_STS_CENTIEMES: i64 = 125;
 
-pub const VOIES: [&str; 5] = ["scolaire", "apprentissage", "formation_continue", "distance", "individuel"];
+pub const VOIES: [&str; 5] = [
+    "scolaire",
+    "apprentissage",
+    "formation_continue",
+    "distance",
+    "individuel",
+];
 pub const MODES: [&str; 4] = ["ccf", "ponctuel", "benefice", "dispense"];
 
 pub fn voie_valide(v: &str) -> bool {
@@ -65,14 +71,20 @@ pub fn mode_deduit(e: &EntreeMode<'_>) -> &'static str {
 
 /// Total des crédits des épreuves obligatoires d'un référentiel : `(credits, facultative)`.
 pub fn total_obligatoire(epreuves: &[(i32, bool)]) -> i32 {
-    epreuves.iter().filter(|(_, fac)| !fac).map(|(c, _)| *c).sum()
+    epreuves
+        .iter()
+        .filter(|(_, fac)| !fac)
+        .map(|(c, _)| *c)
+        .sum()
 }
 
 /// Un référentiel se publie quand ses épreuves obligatoires portent exactement 120 crédits et qu'il y a au plus 2 facultatives.
 pub fn publication_possible(epreuves: &[(i32, bool)]) -> Result<(), String> {
     let total = total_obligatoire(epreuves);
     if total != CREDITS_DIPLOME {
-        return Err(format!("les épreuves obligatoires portent {total} crédits au lieu de {CREDITS_DIPLOME}"));
+        return Err(format!(
+            "les épreuves obligatoires portent {total} crédits au lieu de {CREDITS_DIPLOME}"
+        ));
     }
     if epreuves.iter().filter(|(_, fac)| *fac).count() > 2 {
         return Err("au plus deux épreuves facultatives".to_string());
@@ -119,18 +131,32 @@ mod tests {
     use super::*;
 
     fn e<'a>(voie: &'a str, hab: bool, forme: &'a str, benef: bool) -> EntreeMode<'a> {
-        EntreeMode { voie, habilitation_vivante: hab, forme_voies_ccf: forme, benefice_valide_demande: benef }
+        EntreeMode {
+            voie,
+            habilitation_vivante: hab,
+            forme_voies_ccf: forme,
+            benefice_valide_demande: benef,
+        }
     }
 
     #[test]
     fn table_de_verite_du_mode() {
         assert_eq!(mode_deduit(&e("scolaire", true, "ccf", false)), "ccf");
-        assert_eq!(mode_deduit(&e("scolaire", true, "ponctuel", false)), "ponctuel");
+        assert_eq!(
+            mode_deduit(&e("scolaire", true, "ponctuel", false)),
+            "ponctuel"
+        );
         // Apprenti d'une UFA privée sans arrêté du recteur : ponctuel (CPB-32).
-        assert_eq!(mode_deduit(&e("apprentissage", false, "ccf", false)), "ponctuel");
+        assert_eq!(
+            mode_deduit(&e("apprentissage", false, "ccf", false)),
+            "ponctuel"
+        );
         assert_eq!(mode_deduit(&e("apprentissage", true, "ccf", false)), "ccf");
         assert_eq!(mode_deduit(&e("distance", true, "ccf", false)), "ponctuel");
-        assert_eq!(mode_deduit(&e("individuel", true, "ccf", false)), "ponctuel");
+        assert_eq!(
+            mode_deduit(&e("individuel", true, "ccf", false)),
+            "ponctuel"
+        );
         // Le bénéfice, quand il est demandé et valable, l'emporte ; sans demande il ne s'applique pas d'office.
         assert_eq!(mode_deduit(&e("scolaire", true, "ccf", true)), "benefice");
         assert_eq!(mode_deduit(&e("scolaire", true, "ccf", false)), "ccf");
@@ -169,7 +195,10 @@ mod tests {
     fn alertes_de_stage() {
         // 9 semaines de 5 jours = 45 jours : gratification ; 27 semaines chez un organisme : plafond.
         assert_eq!(alertes_stage(45, 45, 0), vec![AlerteStage::Gratification]);
-        assert_eq!(alertes_stage(150, 140, 0), vec![AlerteStage::Gratification, AlerteStage::Plafond]);
+        assert_eq!(
+            alertes_stage(150, 140, 0),
+            vec![AlerteStage::Gratification, AlerteStage::Plafond]
+        );
         assert_eq!(alertes_stage(20, 20, 30), vec![AlerteStage::SousLeMinimum]);
         assert!(alertes_stage(44, 44, 30).is_empty());
     }

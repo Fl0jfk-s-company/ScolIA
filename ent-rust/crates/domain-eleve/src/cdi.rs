@@ -27,7 +27,9 @@ fn nettoyer_identifiant(brut: &str) -> String {
         .filter(|c| !c.is_whitespace() && *c != '-' && *c != '\u{2010}' && *c != '\u{2011}')
         .collect::<String>()
         .to_ascii_uppercase();
-    for p in ["ISBN-13:", "ISBN-10:", "ISBN13:", "ISBN10:", "ISBN:", "ISBN", "ISSN:", "ISSN"] {
+    for p in [
+        "ISBN-13:", "ISBN-10:", "ISBN13:", "ISBN10:", "ISBN:", "ISBN", "ISSN:", "ISSN",
+    ] {
         if let Some(r) = s.strip_prefix(p) {
             s = r.to_string();
             break;
@@ -37,7 +39,11 @@ fn nettoyer_identifiant(brut: &str) -> String {
 }
 
 fn cle_isbn13(douze: &[u32]) -> u32 {
-    let somme: u32 = douze.iter().enumerate().map(|(i, d)| if i.is_multiple_of(2) { *d } else { 3 * *d }).sum();
+    let somme: u32 = douze
+        .iter()
+        .enumerate()
+        .map(|(i, d)| if i.is_multiple_of(2) { *d } else { 3 * *d })
+        .sum();
     (10 - somme % 10) % 10
 }
 
@@ -66,7 +72,11 @@ pub fn isbn13_depuis(brut: &str) -> Option<String> {
                 c if c.len() == 1 && c.as_bytes()[0].is_ascii_digit() => c.parse::<u32>().ok()?,
                 _ => return None,
             };
-            let somme: u32 = corps.chars().enumerate().map(|(i, c)| (10 - i as u32) * c.to_digit(10).unwrap()).sum::<u32>()
+            let somme: u32 = corps
+                .chars()
+                .enumerate()
+                .map(|(i, c)| (10 - i as u32) * c.to_digit(10).unwrap())
+                .sum::<u32>()
                 + cle_v;
             if !somme.is_multiple_of(11) {
                 return None;
@@ -74,7 +84,10 @@ pub fn isbn13_depuis(brut: &str) -> Option<String> {
             let mut douze: Vec<u32> = vec![9, 7, 8];
             douze.extend(corps.chars().map(|c| c.to_digit(10).unwrap()));
             let k = cle_isbn13(&douze);
-            let mut out: String = douze.iter().map(|d| char::from_digit(*d, 10).unwrap()).collect();
+            let mut out: String = douze
+                .iter()
+                .map(|d| char::from_digit(*d, 10).unwrap())
+                .collect();
             out.push(char::from_digit(k, 10).unwrap());
             Some(out)
         }
@@ -97,8 +110,15 @@ pub fn issn_depuis(brut: &str) -> Option<String> {
         c if c.len() == 1 && c.as_bytes()[0].is_ascii_digit() => c.parse::<u32>().ok()?,
         _ => return None,
     };
-    let somme: u32 = corps.chars().enumerate().map(|(i, c)| (8 - i as u32) * c.to_digit(10).unwrap()).sum::<u32>() + cle_v;
-    somme.is_multiple_of(11).then(|| format!("{}-{}", &s[..4], &s[4..]))
+    let somme: u32 = corps
+        .chars()
+        .enumerate()
+        .map(|(i, c)| (8 - i as u32) * c.to_digit(10).unwrap())
+        .sum::<u32>()
+        + cle_v;
+    somme
+        .is_multiple_of(11)
+        .then(|| format!("{}-{}", &s[..4], &s[4..]))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -145,7 +165,9 @@ pub fn normaliser_texte(s: &str) -> String {
 /// (« Le », « La », « Les », « L' », « Un », « Une », « Des », « The », « A »).
 pub fn normaliser_titre(titre: &str) -> String {
     let n = normaliser_texte(titre);
-    for art in ["le ", "la ", "les ", "l ", "un ", "une ", "des ", "the ", "a ", "an "] {
+    for art in [
+        "le ", "la ", "les ", "l ", "un ", "une ", "des ", "the ", "a ", "an ",
+    ] {
         if let Some(r) = n.strip_prefix(art) {
             if !r.is_empty() {
                 return r.to_string();
@@ -235,7 +257,10 @@ codes! {
 impl NatureNotice {
     /// Une notice de cette nature décrit un document qui a des exemplaires physiques prêtables.
     pub fn physique(self) -> bool {
-        !matches!(self, Self::RessourceNumerique | Self::Article | Self::TravailEleve | Self::Periodique)
+        !matches!(
+            self,
+            Self::RessourceNumerique | Self::Article | Self::TravailEleve | Self::Periodique
+        )
     }
 }
 
@@ -260,7 +285,10 @@ pub fn manuel_degrade(remis: EtatExemplaire, rendu: EtatExemplaire) -> bool {
 pub fn statut_manuel_permis(s: StatutExemplaire) -> bool {
     matches!(
         s,
-        StatutExemplaire::Disponible | StatutExemplaire::ExcluPret | StatutExemplaire::EnReparation | StatutExemplaire::Perdu
+        StatutExemplaire::Disponible
+            | StatutExemplaire::ExcluPret
+            | StatutExemplaire::EnReparation
+            | StatutExemplaire::Perdu
     )
 }
 
@@ -269,7 +297,10 @@ pub fn statut_manuel_permis(s: StatutExemplaire) -> bool {
 /// * un exemplaire `retire` ne change plus (on le « réintègre » par une action dédiée, pas par un statut) ;
 /// * un exemplaire en prêt ou réservé ne change pas à la main : on enregistre le retour d'abord ;
 /// * on ne passe pas à la main à `en_pret`, `reserve` ni `retire` (désherbage = action dédiée avec motif et devenir).
-pub fn refus_transition_statut(de: StatutExemplaire, vers: StatutExemplaire) -> Option<&'static str> {
+pub fn refus_transition_statut(
+    de: StatutExemplaire,
+    vers: StatutExemplaire,
+) -> Option<&'static str> {
     if de == vers {
         return Some("l'exemplaire a déjà ce statut");
     }
@@ -299,7 +330,11 @@ fn cle_mod10(chiffres: &str) -> u32 {
         .enumerate()
         .map(|(i, c)| {
             let d = c.to_digit(10).unwrap_or(0);
-            if i.is_multiple_of(2) { 3 * d } else { d }
+            if i.is_multiple_of(2) {
+                3 * d
+            } else {
+                d
+            }
         })
         .sum();
     (10 - somme % 10) % 10
@@ -318,7 +353,9 @@ pub fn code_barres_depuis_numero(n: u64) -> Option<String> {
 /// Le code lu au scanner est-il un code-barres CDI bien formé (clé juste) ?
 pub fn code_barres_valide(code: &str) -> bool {
     let c = code.trim();
-    let Some(r) = c.strip_prefix("CDI") else { return false };
+    let Some(r) = c.strip_prefix("CDI") else {
+        return false;
+    };
     r.len() == CODE_BARRES_CHIFFRES + 1
         && r.chars().all(|x| x.is_ascii_digit())
         && cle_mod10(&r[..CODE_BARRES_CHIFFRES]) == r.chars().last().unwrap().to_digit(10).unwrap()
@@ -357,7 +394,9 @@ pub fn regle_par_defaut(c: CategorieEmprunteur) -> (i32, i32, i32) {
 /// Durée par défaut d'une nature plus courte que la règle générale (DVD, revues : une semaine).
 pub fn duree_nature_par_defaut(n: NatureNotice) -> Option<i32> {
     match n {
-        NatureNotice::Dvd | NatureNotice::Cd | NatureNotice::Periodique | NatureNotice::Numero => Some(7),
+        NatureNotice::Dvd | NatureNotice::Cd | NatureNotice::Periodique | NatureNotice::Numero => {
+            Some(7)
+        }
         _ => None,
     }
 }
@@ -377,8 +416,12 @@ pub fn refus_pret(
 ) -> Option<&'static str> {
     match statut {
         StatutExemplaire::Disponible => {}
-        StatutExemplaire::EnPret => return Some("l'exemplaire est déjà prêté : enregistrer son retour"),
-        StatutExemplaire::Reserve => return Some("l'exemplaire est mis de côté pour une réservation"),
+        StatutExemplaire::EnPret => {
+            return Some("l'exemplaire est déjà prêté : enregistrer son retour")
+        }
+        StatutExemplaire::Reserve => {
+            return Some("l'exemplaire est mis de côté pour une réservation")
+        }
         StatutExemplaire::ExcluPret => return Some("document en consultation sur place"),
         StatutExemplaire::EnReparation => return Some("l'exemplaire est en réparation"),
         StatutExemplaire::Perdu => return Some("l'exemplaire est déclaré perdu"),
@@ -389,7 +432,9 @@ pub fn refus_pret(
     }
     if !derogation {
         if en_retard > 0 {
-            return Some("l'emprunteur a un document en retard : le rendre, ou déroger avec un motif");
+            return Some(
+                "l'emprunteur a un document en retard : le rendre, ou déroger avec un motif",
+            );
         }
         if en_cours >= maximum {
             return Some("nombre maximum de documents atteint : déroger avec un motif");
@@ -427,8 +472,15 @@ mod tests {
     fn l_echeance_glisse_a_la_prochaine_ouverture() {
         let d = |j| chrono::NaiveDate::from_ymd_opt(2027, 2, j).unwrap();
         assert_eq!(prochaine_ouverture(d(3), |_| false), d(3));
-        assert_eq!(prochaine_ouverture(d(6), |x| x >= d(6) && x <= d(21)), d(22));
-        assert_eq!(prochaine_ouverture(d(3), |_| true), d(3), "jamais ouvert : la date reste");
+        assert_eq!(
+            prochaine_ouverture(d(6), |x| x >= d(6) && x <= d(21)),
+            d(22)
+        );
+        assert_eq!(
+            prochaine_ouverture(d(3), |_| true),
+            d(3),
+            "jamais ouvert : la date reste"
+        );
     }
 
     #[test]
@@ -442,8 +494,14 @@ mod tests {
 
     #[test]
     fn isbn13_valide_et_nettoye() {
-        assert_eq!(isbn13_depuis("978-2-07-040850-4").as_deref(), Some("9782070408504"));
-        assert_eq!(isbn13_depuis("ISBN 978 2 07 040850 4").as_deref(), Some("9782070408504"));
+        assert_eq!(
+            isbn13_depuis("978-2-07-040850-4").as_deref(),
+            Some("9782070408504")
+        );
+        assert_eq!(
+            isbn13_depuis("ISBN 978 2 07 040850 4").as_deref(),
+            Some("9782070408504")
+        );
         assert_eq!(isbn13_depuis("9782070408505"), None, "clé fausse");
         assert_eq!(isbn13_depuis("9772070408504"), None, "préfixe hors 978/979");
         assert_eq!(isbn13_depuis(""), None);
@@ -453,9 +511,15 @@ mod tests {
     #[test]
     fn isbn10_converti_en_isbn13() {
         // Le Petit Prince (Gallimard) 2-07-040850-7 ↔ 978-2-07-040850-4
-        assert_eq!(isbn13_depuis("2-07-040850-7").as_deref(), Some("9782070408504"));
+        assert_eq!(
+            isbn13_depuis("2-07-040850-7").as_deref(),
+            Some("9782070408504")
+        );
         // Clé X.
-        assert_eq!(isbn13_depuis("080442957X").as_deref(), Some("9780804429573"));
+        assert_eq!(
+            isbn13_depuis("080442957X").as_deref(),
+            Some("9780804429573")
+        );
         assert_eq!(isbn13_depuis("2070408509"), None);
     }
 
@@ -472,9 +536,16 @@ mod tests {
     fn titre_normalise_sans_accent_ni_article() {
         assert_eq!(normaliser_titre("L'Étranger"), "etranger");
         assert_eq!(normaliser_titre("Le Petit Prince"), "petit prince");
-        assert_eq!(normaliser_titre("  Les   Misérables — Tome 1 "), "miserables tome 1");
+        assert_eq!(
+            normaliser_titre("  Les   Misérables — Tome 1 "),
+            "miserables tome 1"
+        );
         assert_eq!(normaliser_titre("Œuvres complètes"), "oeuvres completes");
-        assert_eq!(normaliser_titre("La"), "la", "un titre réduit à l'article le garde");
+        assert_eq!(
+            normaliser_titre("La"),
+            "la",
+            "un titre réduit à l'article le garde"
+        );
         assert_eq!(normaliser_titre(""), "");
         assert_eq!(normaliser_texte("Amélie  Nothomb!"), "amelie nothomb");
     }
@@ -500,10 +571,19 @@ mod tests {
         assert_eq!(refus_transition_statut(Disponible, EnReparation), None);
         assert_eq!(refus_transition_statut(EnReparation, Disponible), None);
         assert_eq!(refus_transition_statut(Disponible, Perdu), None);
-        assert!(refus_transition_statut(Disponible, EnPret).is_some(), "le prêt est un fait, pas un statut libre");
+        assert!(
+            refus_transition_statut(Disponible, EnPret).is_some(),
+            "le prêt est un fait, pas un statut libre"
+        );
         assert!(refus_transition_statut(Disponible, Reserve).is_some());
-        assert!(refus_transition_statut(Disponible, Retire).is_some(), "le retrait passe par le désherbage");
-        assert!(refus_transition_statut(EnPret, Disponible).is_some(), "retour d'abord");
+        assert!(
+            refus_transition_statut(Disponible, Retire).is_some(),
+            "le retrait passe par le désherbage"
+        );
+        assert!(
+            refus_transition_statut(EnPret, Disponible).is_some(),
+            "retour d'abord"
+        );
         assert!(refus_transition_statut(Retire, Disponible).is_some());
         assert!(refus_transition_statut(Disponible, Disponible).is_some());
     }
@@ -520,7 +600,9 @@ mod tests {
         assert!(!code_barres_valide(&faux.into_iter().collect::<String>()));
         assert_eq!(code_barres_depuis_numero(0), None);
         assert_eq!(code_barres_depuis_numero(100_000_000), None);
-        assert!(code_barres_valide(&code_barres_depuis_numero(99_999_999).unwrap()));
+        assert!(code_barres_valide(
+            &code_barres_depuis_numero(99_999_999).unwrap()
+        ));
         // Deux numéros voisins donnent deux codes distincts.
         assert_ne!(code_barres_depuis_numero(12), code_barres_depuis_numero(13));
     }
@@ -528,7 +610,10 @@ mod tests {
     #[test]
     fn code_barres_saisi() {
         assert!(code_barres_saisi_admis("BCDI-4521"));
-        assert!(!code_barres_saisi_admis("CDI000000013"), "préfixe réservé au compteur");
+        assert!(
+            !code_barres_saisi_admis("CDI000000013"),
+            "préfixe réservé au compteur"
+        );
         assert!(!code_barres_saisi_admis("cdi1234"));
         assert!(!code_barres_saisi_admis("ab"));
         assert!(!code_barres_saisi_admis("a b c"));
@@ -538,23 +623,48 @@ mod tests {
     fn controle_du_pret() {
         use StatutExemplaire::*;
         assert_eq!(refus_pret(Disponible, true, 3, 0, 0, false), None);
-        assert!(refus_pret(EnPret, true, 3, 0, 0, true).is_some(), "un exemplaire prêté ne se prête pas, même avec dérogation");
+        assert!(
+            refus_pret(EnPret, true, 3, 0, 0, true).is_some(),
+            "un exemplaire prêté ne se prête pas, même avec dérogation"
+        );
         assert!(refus_pret(ExcluPret, true, 3, 0, 0, true).is_some());
-        assert!(refus_pret(Disponible, false, 3, 0, 0, true).is_some(), "nature non prêtable");
-        assert!(refus_pret(Disponible, true, 3, 3, 0, false).is_some(), "maximum atteint");
-        assert_eq!(refus_pret(Disponible, true, 3, 3, 0, true), None, "dérogation");
-        assert!(refus_pret(Disponible, true, 3, 1, 1, false).is_some(), "R-CDI7 : le retard bloque le prêt suivant");
+        assert!(
+            refus_pret(Disponible, false, 3, 0, 0, true).is_some(),
+            "nature non prêtable"
+        );
+        assert!(
+            refus_pret(Disponible, true, 3, 3, 0, false).is_some(),
+            "maximum atteint"
+        );
+        assert_eq!(
+            refus_pret(Disponible, true, 3, 3, 0, true),
+            None,
+            "dérogation"
+        );
+        assert!(
+            refus_pret(Disponible, true, 3, 1, 1, false).is_some(),
+            "R-CDI7 : le retard bloque le prêt suivant"
+        );
         assert_eq!(refus_pret(Disponible, true, 3, 1, 1, true), None);
     }
 
     #[test]
     fn regles_par_defaut() {
-        assert_eq!(regle_par_defaut(CategorieEmprunteur::EleveCollege), (3, 21, 1));
-        assert_eq!(regle_par_defaut(CategorieEmprunteur::Personnel), (10, 56, 1));
+        assert_eq!(
+            regle_par_defaut(CategorieEmprunteur::EleveCollege),
+            (3, 21, 1)
+        );
+        assert_eq!(
+            regle_par_defaut(CategorieEmprunteur::Personnel),
+            (10, 56, 1)
+        );
         assert_eq!(duree_nature_par_defaut(NatureNotice::Dvd), Some(7));
         assert_eq!(duree_nature_par_defaut(NatureNotice::Livre), None);
         let j = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        assert_eq!(echeance(j, 21), chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+        assert_eq!(
+            echeance(j, 21),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap()
+        );
         assert_eq!(CategorieEmprunteur::TOUS.len(), 5);
     }
 }

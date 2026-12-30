@@ -72,7 +72,10 @@ impl Allergene {
 
     /// Rang réglementaire (1 à 14), le même que `ent_repas_allergene.rang`.
     pub fn rang(self) -> usize {
-        Self::TOUS.iter().position(|a| *a == self).map_or(0, |i| i + 1)
+        Self::TOUS
+            .iter()
+            .position(|a| *a == self)
+            .map_or(0, |i| i + 1)
     }
 }
 
@@ -96,9 +99,14 @@ impl PresenceAllergene {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Present, Self::Traces, Self::Absent, Self::NonRenseigne]
-            .into_iter()
-            .find(|p| p.as_str() == s.trim())
+        [
+            Self::Present,
+            Self::Traces,
+            Self::Absent,
+            Self::NonRenseigne,
+        ]
+        .into_iter()
+        .find(|p| p.as_str() == s.trim())
     }
 }
 
@@ -111,7 +119,9 @@ pub struct AllergenesPlat {
 impl Default for AllergenesPlat {
     /// Un plat neuf : tout est « non renseigné ».
     fn default() -> Self {
-        Self { presences: [PresenceAllergene::NonRenseigne; 14] }
+        Self {
+            presences: [PresenceAllergene::NonRenseigne; 14],
+        }
     }
 }
 
@@ -126,7 +136,10 @@ impl AllergenesPlat {
 
     /// Les allergènes encore « non renseigné » (R-RS20), dans l'ordre réglementaire.
     pub fn manquants(&self) -> Vec<Allergene> {
-        Allergene::TOUS.into_iter().filter(|a| self.presence(*a) == PresenceAllergene::NonRenseigne).collect()
+        Allergene::TOUS
+            .into_iter()
+            .filter(|a| self.presence(*a) == PresenceAllergene::NonRenseigne)
+            .collect()
     }
 
     pub fn complet(&self) -> bool {
@@ -161,8 +174,14 @@ pub enum CategoriePlat {
 }
 
 impl CategoriePlat {
-    pub const TOUTES: [CategoriePlat; 6] =
-        [Self::Entree, Self::Plat, Self::Accompagnement, Self::Laitage, Self::Dessert, Self::Autre];
+    pub const TOUTES: [CategoriePlat; 6] = [
+        Self::Entree,
+        Self::Plat,
+        Self::Accompagnement,
+        Self::Laitage,
+        Self::Dessert,
+        Self::Autre,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -193,8 +212,14 @@ pub enum LabelPlat {
 }
 
 impl LabelPlat {
-    pub const TOUS: [LabelPlat; 6] =
-        [Self::Bio, Self::LabelRouge, Self::Aop, Self::Igp, Self::PecheDurable, Self::FaitMaison];
+    pub const TOUS: [LabelPlat; 6] = [
+        Self::Bio,
+        Self::LabelRouge,
+        Self::Aop,
+        Self::Igp,
+        Self::PecheDurable,
+        Self::FaitMaison,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -229,8 +254,12 @@ impl RefusPlat {
             Self::LibelleInvalide => "libellé du plat : 1 à 160 caractères",
             Self::OrigineInvalide => "origine de la viande : 1 à 80 caractères, ou aucune",
             Self::CategorieInconnue => "catégorie de plat inconnue",
-            Self::AllergeneInconnu => "allergène inconnu (les 14 allergènes réglementaires seulement)",
-            Self::PresenceInconnue => "présence d'allergène inconnue (présent, traces, absent, non renseigné)",
+            Self::AllergeneInconnu => {
+                "allergène inconnu (les 14 allergènes réglementaires seulement)"
+            }
+            Self::PresenceInconnue => {
+                "présence d'allergène inconnue (présent, traces, absent, non renseigné)"
+            }
             Self::LabelInconnu => "label inconnu",
         }
     }
@@ -249,7 +278,9 @@ pub fn valider_libelle_plat(s: &str) -> Result<String, RefusPlat> {
 pub fn valider_origine_viande(s: Option<&str>) -> Result<Option<String>, RefusPlat> {
     match s.map(str::trim) {
         None | Some("") => Ok(None),
-        Some(t) if t.chars().count() > 80 || t.chars().any(char::is_control) => Err(RefusPlat::OrigineInvalide),
+        Some(t) if t.chars().count() > 80 || t.chars().any(char::is_control) => {
+            Err(RefusPlat::OrigineInvalide)
+        }
         Some(t) => Ok(Some(t.to_string())),
     }
 }
@@ -257,7 +288,11 @@ pub fn valider_origine_viande(s: Option<&str>) -> Result<Option<String>, RefusPl
 /// R-RS20 : parmi des plats (libellé, déclarations), ceux qui ne sont pas publiables, avec leurs allergènes
 /// « non renseigné ». Vide : tout peut être publié.
 pub fn plats_non_publiables(plats: &[(String, AllergenesPlat)]) -> Vec<(&str, Vec<Allergene>)> {
-    plats.iter().filter(|(_, a)| !a.complet()).map(|(l, a)| (l.as_str(), a.manquants())).collect()
+    plats
+        .iter()
+        .filter(|(_, a)| !a.complet())
+        .map(|(l, a)| (l.as_str(), a.manquants()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -295,9 +330,16 @@ mod tests {
         assert!(plats_non_publiables(&[("Gratin".to_string(), a.clone())]).is_empty());
         assert_eq!(
             a.contenus(),
-            vec![(Allergene::Gluten, PresenceAllergene::Traces), (Allergene::Lait, PresenceAllergene::Present)]
+            vec![
+                (Allergene::Gluten, PresenceAllergene::Traces),
+                (Allergene::Lait, PresenceAllergene::Present)
+            ]
         );
-        assert!(a.a_signaler(Allergene::Lait) && a.a_signaler(Allergene::Gluten) && !a.a_signaler(Allergene::Soja));
+        assert!(
+            a.a_signaler(Allergene::Lait)
+                && a.a_signaler(Allergene::Gluten)
+                && !a.a_signaler(Allergene::Soja)
+        );
     }
 
     #[test]
@@ -308,24 +350,45 @@ mod tests {
         }
         a.poser(Allergene::Sesame, PresenceAllergene::NonRenseigne);
         let plats = vec![("Houmous".to_string(), a)];
-        assert_eq!(plats_non_publiables(&plats), vec![("Houmous", vec![Allergene::Sesame])]);
+        assert_eq!(
+            plats_non_publiables(&plats),
+            vec![("Houmous", vec![Allergene::Sesame])]
+        );
     }
 
     #[test]
     fn dans_le_doute_on_signale() {
         let a = AllergenesPlat::default();
-        assert!(a.a_signaler(Allergene::Arachides), "non renseigné : signalé à la cuisine");
+        assert!(
+            a.a_signaler(Allergene::Arachides),
+            "non renseigné : signalé à la cuisine"
+        );
     }
 
     #[test]
     fn libelles_et_origines() {
-        assert_eq!(valider_libelle_plat("  Hachis parmentier ").unwrap(), "Hachis parmentier");
+        assert_eq!(
+            valider_libelle_plat("  Hachis parmentier ").unwrap(),
+            "Hachis parmentier"
+        );
         assert_eq!(valider_libelle_plat("   "), Err(RefusPlat::LibelleInvalide));
-        assert_eq!(valider_libelle_plat("a\nb"), Err(RefusPlat::LibelleInvalide));
-        assert_eq!(valider_libelle_plat(&"x".repeat(161)), Err(RefusPlat::LibelleInvalide));
+        assert_eq!(
+            valider_libelle_plat("a\nb"),
+            Err(RefusPlat::LibelleInvalide)
+        );
+        assert_eq!(
+            valider_libelle_plat(&"x".repeat(161)),
+            Err(RefusPlat::LibelleInvalide)
+        );
         assert_eq!(valider_origine_viande(Some("  ")).unwrap(), None);
-        assert_eq!(valider_origine_viande(Some("France")).unwrap().as_deref(), Some("France"));
-        assert_eq!(valider_origine_viande(Some(&"y".repeat(81))), Err(RefusPlat::OrigineInvalide));
+        assert_eq!(
+            valider_origine_viande(Some("France")).unwrap().as_deref(),
+            Some("France")
+        );
+        assert_eq!(
+            valider_origine_viande(Some(&"y".repeat(81))),
+            Err(RefusPlat::OrigineInvalide)
+        );
     }
 
     #[test]
@@ -336,7 +399,12 @@ mod tests {
         for l in LabelPlat::TOUS {
             assert_eq!(LabelPlat::parse(l.as_str()), Some(l));
         }
-        for p in [PresenceAllergene::Present, PresenceAllergene::Traces, PresenceAllergene::Absent, PresenceAllergene::NonRenseigne] {
+        for p in [
+            PresenceAllergene::Present,
+            PresenceAllergene::Traces,
+            PresenceAllergene::Absent,
+            PresenceAllergene::NonRenseigne,
+        ] {
             assert_eq!(PresenceAllergene::parse(p.as_str()), Some(p));
         }
         assert_eq!(CategoriePlat::parse("boisson"), None);

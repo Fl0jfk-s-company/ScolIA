@@ -79,7 +79,11 @@ pub fn minutes_presence(h: &Horaires, du: NaiveDate, au: NaiveDate) -> u32 {
     let mut jour = du;
     let mut total = 0u32;
     while jour <= au {
-        total += h.plages_du(jour).iter().map(|p| u32::from(p.duree())).sum::<u32>();
+        total += h
+            .plages_du(jour)
+            .iter()
+            .map(|p| u32::from(p.duree()))
+            .sum::<u32>();
         jour += Duration::days(1);
     }
     total
@@ -133,9 +137,7 @@ pub struct FaitsReglementaires {
 impl FaitsReglementaires {
     /// Le régime des travaux réglementés (dérogations, aptitude) ne concerne que les mineurs.
     pub fn regime_mineur(&self) -> bool {
-        self.travaux_reglementes
-            && !self.observation_seule
-            && age_au(self.naissance, self.du) < 18
+        self.travaux_reglementes && !self.observation_seule && age_au(self.naissance, self.du) < 18
     }
 }
 
@@ -193,7 +195,10 @@ pub fn controler_reglementaire(f: &FaitsReglementaires) -> Vec<Controle> {
             &mut v,
             &f.derogations_etablissement,
             f,
-            ("derogation_etablissement", "derogation_etablissement_expire"),
+            (
+                "derogation_etablissement",
+                "derogation_etablissement_expire",
+            ),
         );
         controler_derogation(
             &mut v,
@@ -227,7 +232,12 @@ pub fn controler_reglementaire(f: &FaitsReglementaires) -> Vec<Controle> {
             .map(|h| h.valide_jusqu_au.unwrap_or(NaiveDate::MAX))
             .max();
         match couvre {
-            None => v.push(controle("habilitation_electrique", Niveau::Bloquant, None, 0)),
+            None => v.push(controle(
+                "habilitation_electrique",
+                Niveau::Bloquant,
+                None,
+                0,
+            )),
             Some(fin) if fin < f.au => v.push(controle(
                 "habilitation_expire",
                 Niveau::Alerte,
@@ -245,14 +255,25 @@ pub fn controler_reglementaire(f: &FaitsReglementaires) -> Vec<Controle> {
     }
     if total > r.gratification_jours * r.minutes_par_jour {
         match f.gratification_horaire_centimes {
-            None => v.push(controle("gratification_sans_clause", Niveau::Bloquant, None, jours)),
-            Some(m) if m < f.gratification_min_debut => {
-                v.push(controle("gratification_sous_minimum", Niveau::Bloquant, None, jours))
-            }
+            None => v.push(controle(
+                "gratification_sans_clause",
+                Niveau::Bloquant,
+                None,
+                jours,
+            )),
+            Some(m) if m < f.gratification_min_debut => v.push(controle(
+                "gratification_sous_minimum",
+                Niveau::Bloquant,
+                None,
+                jours,
+            )),
             // Le minimum augmente pendant le stage : la convention doit prévoir la hausse.
-            Some(m) if m < f.gratification_min_fin => {
-                v.push(controle("gratification_hausse", Niveau::Alerte, None, jours))
-            }
+            Some(m) if m < f.gratification_min_fin => v.push(controle(
+                "gratification_hausse",
+                Niveau::Alerte,
+                None,
+                jours,
+            )),
             Some(_) => {}
         }
     } else if total >= r.gratification_alerte_jours * r.minutes_par_jour {
@@ -308,10 +329,14 @@ pub fn exigences_reglementaires(f: &FaitsReglementaires, controles: &[Controle])
         ));
     }
     if f.habilitation_requise {
-        v.push(selon("habilitation_electrique", bloque("habilitation_electrique")));
+        v.push(selon(
+            "habilitation_electrique",
+            bloque("habilitation_electrique"),
+        ));
     }
     let r = regles_au(f.du);
-    if f.minutes_stage.saturating_add(f.minutes_autres) > r.gratification_jours * r.minutes_par_jour {
+    if f.minutes_stage.saturating_add(f.minutes_autres) > r.gratification_jours * r.minutes_par_jour
+    {
         v.push(selon(
             "gratification",
             bloque("gratification_sans_clause") || bloque("gratification_sous_minimum"),
@@ -415,8 +440,14 @@ mod tests {
         assert_eq!(regles_au(d(2000, 1, 1)).gratification_jours, 44);
         assert_eq!(echeance(d(2024, 3, 1), 36), d(2027, 2, 28));
         assert_eq!(echeance(d(2026, 10, 1), 12), d(2027, 9, 30));
-        assert_eq!(annee_enseignement(d(2027, 8, 31)), (d(2026, 9, 1), d(2027, 8, 31)));
-        assert_eq!(annee_enseignement(d(2027, 9, 1)), (d(2027, 9, 1), d(2028, 8, 31)));
+        assert_eq!(
+            annee_enseignement(d(2027, 8, 31)),
+            (d(2026, 9, 1), d(2027, 8, 31))
+        );
+        assert_eq!(
+            annee_enseignement(d(2027, 9, 1)),
+            (d(2027, 9, 1), d(2028, 8, 31))
+        );
     }
 
     #[test]
@@ -427,20 +458,60 @@ mod tests {
 
     #[test]
     fn travaux_reglementes_table_de_cas() {
-        assert!(codes(&travaux_conformes()).is_empty(), "{:?}", codes(&travaux_conformes()));
+        assert!(
+            codes(&travaux_conformes()).is_empty(),
+            "{:?}",
+            codes(&travaux_conformes())
+        );
         type Cas = (&'static str, fn(&mut FaitsReglementaires), &'static str);
         let cas: &[Cas] = &[
-            ("observation", |f| f.observation_seule = true, "travaux_observation"),
+            (
+                "observation",
+                |f| f.observation_seule = true,
+                "travaux_observation",
+            ),
             ("14 ans", |f| f.naissance = d(2013, 1, 1), "travaux_age"),
-            ("pas de déclaration de l'établissement", |f| f.derogations_etablissement.clear(), "derogation_etablissement"),
-            ("déclaration échue", |f| f.derogations_etablissement = vec![d(2023, 9, 1)], "derogation_etablissement"),
-            ("déclarée après le début", |f| f.derogations_etablissement = vec![d(2027, 3, 2)], "derogation_etablissement"),
-            ("organisme absent", |f| f.derogation_organisme = None, "derogation_organisme"),
-            ("organisme échu pendant le stage", |f| f.derogation_organisme = Some(d(2024, 3, 3)), "derogation_organisme_expire"),
+            (
+                "pas de déclaration de l'établissement",
+                |f| f.derogations_etablissement.clear(),
+                "derogation_etablissement",
+            ),
+            (
+                "déclaration échue",
+                |f| f.derogations_etablissement = vec![d(2023, 9, 1)],
+                "derogation_etablissement",
+            ),
+            (
+                "déclarée après le début",
+                |f| f.derogations_etablissement = vec![d(2027, 3, 2)],
+                "derogation_etablissement",
+            ),
+            (
+                "organisme absent",
+                |f| f.derogation_organisme = None,
+                "derogation_organisme",
+            ),
+            (
+                "organisme échu pendant le stage",
+                |f| f.derogation_organisme = Some(d(2024, 3, 3)),
+                "derogation_organisme_expire",
+            ),
             ("aucun avis", |f| f.aptitude = None, "aptitude"),
-            ("avis non favorable", |f| f.aptitude.as_mut().unwrap().favorable = false, "aptitude"),
-            ("avis échu la veille (CSG-70)", |f| f.aptitude.as_mut().unwrap().valide_jusqu_au = d(2027, 2, 28), "aptitude"),
-            ("avis échu pendant", |f| f.aptitude.as_mut().unwrap().valide_jusqu_au = d(2027, 3, 3), "aptitude_expire"),
+            (
+                "avis non favorable",
+                |f| f.aptitude.as_mut().unwrap().favorable = false,
+                "aptitude",
+            ),
+            (
+                "avis échu la veille (CSG-70)",
+                |f| f.aptitude.as_mut().unwrap().valide_jusqu_au = d(2027, 2, 28),
+                "aptitude",
+            ),
+            (
+                "avis échu pendant",
+                |f| f.aptitude.as_mut().unwrap().valide_jusqu_au = d(2027, 3, 3),
+                "aptitude_expire",
+            ),
         ];
         for (nom, modifier, attendu) in cas {
             let mut f = travaux_conformes();
@@ -481,10 +552,34 @@ mod tests {
         let cas = [
             (vec![], Some("habilitation_electrique")),
             (vec![h], None),
-            (vec![Habilitation { carnet_formation: false, ..h }], Some("habilitation_electrique")),
-            (vec![Habilitation { delivree_le: d(2027, 3, 2), ..h }], Some("habilitation_electrique")),
-            (vec![Habilitation { valide_jusqu_au: Some(d(2027, 2, 28)), ..h }], Some("habilitation_electrique")),
-            (vec![Habilitation { valide_jusqu_au: Some(d(2027, 3, 3)), ..h }], Some("habilitation_expire")),
+            (
+                vec![Habilitation {
+                    carnet_formation: false,
+                    ..h
+                }],
+                Some("habilitation_electrique"),
+            ),
+            (
+                vec![Habilitation {
+                    delivree_le: d(2027, 3, 2),
+                    ..h
+                }],
+                Some("habilitation_electrique"),
+            ),
+            (
+                vec![Habilitation {
+                    valide_jusqu_au: Some(d(2027, 2, 28)),
+                    ..h
+                }],
+                Some("habilitation_electrique"),
+            ),
+            (
+                vec![Habilitation {
+                    valide_jusqu_au: Some(d(2027, 3, 3)),
+                    ..h
+                }],
+                Some("habilitation_expire"),
+            ),
         ];
         for (liste, attendu) in cas {
             let mut f = faits();
@@ -508,7 +603,12 @@ mod tests {
             (45, 0, Some(450), &[]),
             (132, 0, Some(450), &[]),
             (133, 0, Some(450), &["plafond_six_mois"]),
-            (100, 40, None, &["plafond_six_mois", "gratification_sans_clause"]),
+            (
+                100,
+                40,
+                None,
+                &["plafond_six_mois", "gratification_sans_clause"],
+            ),
         ];
         for (s, a, clause, attendu) in cas {
             let mut f = faits();
@@ -558,7 +658,10 @@ mod tests {
         use crate::stage_dossier::Plage;
         let mut h = Horaires::default();
         for i in 0..5 {
-            h.semaine_type[i] = vec![Plage { debut: 540, fin: 960 }];
+            h.semaine_type[i] = vec![Plage {
+                debut: 540,
+                fin: 960,
+            }];
         }
         h.exceptions.push((d(2027, 3, 3), vec![]));
         assert_eq!(minutes_presence(&h, d(2027, 3, 1), d(2027, 3, 7)), 4 * 420);
@@ -572,10 +675,38 @@ mod tests {
         };
         let cas = [
             (base, "faible"),
-            (FaitsRisque { mineur: true, ..base }, "faible"),
-            (FaitsRisque { mineur: true, organisme_nouveau: true, ..base }, "moyen"),
-            (FaitsRisque { mineur: true, travaux_reglementes: true, ..base }, "eleve"),
-            (FaitsRisque { mineur: true, organisme_nouveau: true, visite_prevue: false, ..base }, "eleve"),
+            (
+                FaitsRisque {
+                    mineur: true,
+                    ..base
+                },
+                "faible",
+            ),
+            (
+                FaitsRisque {
+                    mineur: true,
+                    organisme_nouveau: true,
+                    ..base
+                },
+                "moyen",
+            ),
+            (
+                FaitsRisque {
+                    mineur: true,
+                    travaux_reglementes: true,
+                    ..base
+                },
+                "eleve",
+            ),
+            (
+                FaitsRisque {
+                    mineur: true,
+                    organisme_nouveau: true,
+                    visite_prevue: false,
+                    ..base
+                },
+                "eleve",
+            ),
         ];
         for (f, attendu) in cas {
             assert_eq!(indicateur_risque(f).0, attendu, "{f:?}");

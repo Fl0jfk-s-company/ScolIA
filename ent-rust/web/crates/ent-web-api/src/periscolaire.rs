@@ -438,6 +438,23 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /famille/periscolaire/seances/{id}/depart` : départ anticipé annoncé (ou retiré).
+    pub async fn famille_depart_annonce(
+        &self,
+        seance: Uuid,
+        eleve_id: Uuid,
+        heure: Option<chrono::NaiveTime>,
+        avec: &str,
+        retirer: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/famille/periscolaire/seances/{seance}/depart"),
+            Some(json!({ "eleve_id": eleve_id, "heure": heure, "avec": avec, "retirer": retirer })),
+        )
+        .await
+    }
+
     /// `POST /famille/periscolaire/seances/{id}/absence` : « ne viendra pas » (ou retrait de l'annonce).
     pub async fn famille_absence_periscolaire(
         &self,

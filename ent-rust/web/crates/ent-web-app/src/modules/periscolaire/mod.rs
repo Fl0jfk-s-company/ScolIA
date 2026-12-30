@@ -645,19 +645,19 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
         let c = session::client();
         let appel = c.periscolaire_lire_appel(seance).await?;
         // La liste proposée par le serveur (grille du jour et exceptions), complétée de l'appel déjà fait.
-        let mut inscrits: Vec<Uuid> = c
-            .periscolaire_attendus(seance)
-            .await?
+        let attendus = c.periscolaire_attendus(seance).await?;
+        let annonces: Vec<(Uuid, String)> = attendus
             .iter()
-            .map(|a| a.eleve_id)
+            .filter_map(|a| a.annonce.clone().map(|t| (a.eleve_id, t)))
             .collect();
+        let mut inscrits: Vec<Uuid> = attendus.iter().map(|a| a.eleve_id).collect();
         for p in &appel.presences {
             if !inscrits.contains(&p.eleve_id) {
                 inscrits.push(p.eleve_id);
             }
         }
         let noms = libelles_eleves(inscrits.clone()).await;
-        Ok::<_, ent_web_api::ApiError>((appel, inscrits, noms))
+        Ok::<_, ent_web_api::ApiError>((appel, inscrits, noms, annonces))
     });
     view! {
         <section class="per-section" aria-labelledby="per-appel">
@@ -665,8 +665,8 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de l'appel…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
-                Some(Ok((_, inscrits, _))) if inscrits.is_empty() => view! { <EtatVide titre="Aucun inscrit" message="Aucun élève n'est attendu à cette séance."/> }.into_any(),
-                Some(Ok((appel, inscrits, noms))) => {
+                Some(Ok((_, inscrits, _, _))) if inscrits.is_empty() => view! { <EtatVide titre="Aucun inscrit" message="Aucun élève n'est attendu à cette séance."/> }.into_any(),
+                Some(Ok((appel, inscrits, noms, annonces))) => {
                     let lignes: Vec<(Uuid, String, RwSignal<String>)> = inscrits.into_iter().map(|e| {
                         let deja = appel.presences.iter().find(|p| p.eleve_id == e).map(|p| p.statut.clone());
                         (e, nom_eleve(&noms, e), RwSignal::new(deja.unwrap_or_else(|| "present".to_string())))
@@ -682,6 +682,7 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
                     };
                     view! {
                         {lignes.into_iter().map(|(e, nom, st)| view! {
+                            {annonces.iter().find(|(x, _)| *x == e).map(|(_, t)| view! { <p class="ui-message" role="status"><strong>{format!("{nom} : {t}")}</strong></p> })}
                             <RemiseEleve seance=seance eleve=e nom=nom.clone() ecriture=ecriture/>
                             <GroupeChoix
                                 nom=format!("per-appel-{e}")

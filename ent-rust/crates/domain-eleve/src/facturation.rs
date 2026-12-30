@@ -51,7 +51,8 @@ pub struct FactureLigne {
 
 impl FactureLigne {
     pub fn total_centimes(&self) -> i64 {
-        self.montant_unitaire_centimes.saturating_mul(i64::from(self.quantite))
+        self.montant_unitaire_centimes
+            .saturating_mul(i64::from(self.quantite))
     }
 }
 
@@ -789,10 +790,7 @@ mod tests {
         let d3 = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
         let ec = plan_echeancier_parts_egales(&emise, vec![d1, d2, d3]).unwrap();
         assert_eq!(ec.len(), 3);
-        assert_eq!(
-            ec.iter().map(|e| e.montant_centimes).sum::<i64>(),
-            10001
-        );
+        assert_eq!(ec.iter().map(|e| e.montant_centimes).sum::<i64>(), 10001);
         let today = NaiveDate::from_ymd_opt(2026, 10, 15).unwrap();
         let vues = couvrir_echeances(&ec, 4000, today);
         assert_eq!(vues[0].couverture, EcheanceCouverture::Payee);

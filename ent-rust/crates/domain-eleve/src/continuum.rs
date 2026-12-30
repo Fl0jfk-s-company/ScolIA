@@ -229,14 +229,13 @@ pub fn annee_relative(annee: &str, delta: i32) -> Result<String, DomainError> {
 /// « 1BTS », « 2CAP », « 1CPGE » : une année d'un autre cursus, jamais la Première ni la Seconde.
 fn hors_lycee_general(classe: &str) -> bool {
     let c = classe.to_ascii_lowercase();
-    ["bts", "cap", "cpge", "dcg", "dnmade"].iter().any(|f| c.contains(f))
+    ["bts", "cap", "cpge", "dcg", "dnmade"]
+        .iter()
+        .any(|f| c.contains(f))
 }
 
 /// Infère un niveau lisible depuis classe (« 4B ») ou MEF (« MEF4 »).
-pub fn niveau_depuis_classe_ou_mef(
-    classe: Option<&str>,
-    mef: Option<&str>,
-) -> Option<String> {
+pub fn niveau_depuis_classe_ou_mef(classe: Option<&str>, mef: Option<&str>) -> Option<String> {
     if let Some(c) = classe.filter(|c| !hors_lycee_general(c)) {
         let t = c.trim();
         // « 4B » → « 4e » ; « 2nde3 » et « 1A » : la seconde et la première ne s'écrivent pas « 2e » ni « 1e ».
@@ -447,10 +446,22 @@ pub fn plan_enregistrer_scolarite_annee(
         etablissement_id: cmd.etablissement_id,
         eleve_id: cmd.eleve_id,
         annee_scolaire: annee,
-        niveau: cmd.niveau.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-        mef: cmd.mef.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-        classe: cmd.classe.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-        regime: cmd.regime.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        niveau: cmd
+            .niveau
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        mef: cmd
+            .mef
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        classe: cmd
+            .classe
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        regime: cmd
+            .regime
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
         statut: cmd.statut,
         source: cmd.source,
         passage_juridique: cmd.passage_juridique,
@@ -477,7 +488,9 @@ pub fn plan_montee_rapide(
     let niveau_src = courante
         .niveau
         .clone()
-        .or_else(|| niveau_depuis_classe_ou_mef(courante.classe.as_deref(), courante.mef.as_deref()))
+        .or_else(|| {
+            niveau_depuis_classe_ou_mef(courante.classe.as_deref(), courante.mef.as_deref())
+        })
         .ok_or(DomainError::NiveauInconnu)?;
     let niveau_dst = niveau_suivant(&niveau_src).ok_or(DomainError::NiveauSansSuite)?;
     let mef_dst = courante
@@ -582,7 +595,9 @@ pub struct PoserExigenceDoc {
     pub actor_user_id: Option<String>,
 }
 
-pub fn plan_poser_exigence_doc(cmd: PoserExigenceDoc) -> Result<ExigenceDocReinscription, DomainError> {
+pub fn plan_poser_exigence_doc(
+    cmd: PoserExigenceDoc,
+) -> Result<ExigenceDocReinscription, DomainError> {
     let code = cmd.code.trim().to_ascii_uppercase();
     let libelle = cmd.libelle.trim().to_string();
     let annee = cmd.annee_cible.trim().to_string();
@@ -628,7 +643,9 @@ pub fn assert_vannes_documents(
     if manquants.is_empty() {
         Ok(())
     } else {
-        Err(DomainError::DocumentsReinscriptionManquants(manquants.join(",")))
+        Err(DomainError::DocumentsReinscriptionManquants(
+            manquants.join(","),
+        ))
     }
 }
 
@@ -702,7 +719,11 @@ mod tests {
         };
         let planned = plan_montee_rapide(
             &courante,
-            &[(OptionNature::Academique, "LV1_ANG".into(), "Anglais LV1".into())],
+            &[(
+                OptionNature::Academique,
+                "LV1_ANG".into(),
+                "Anglais LV1".into(),
+            )],
             MonteeRapide {
                 etablissement_id: etab,
                 eleve_id: eleve,
@@ -741,7 +762,11 @@ mod tests {
             ("1BTS", None),
             ("2 CAP", None),
         ] {
-            assert_eq!(niveau_depuis_classe_ou_mef(Some(classe), None).as_deref(), niveau, "{classe}");
+            assert_eq!(
+                niveau_depuis_classe_ou_mef(Some(classe), None).as_deref(),
+                niveau,
+                "{classe}"
+            );
         }
         assert_eq!(normalize_niveau("2e"), "2nde");
         assert_eq!(normalize_niveau("1e"), "1re");

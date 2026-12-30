@@ -913,6 +913,29 @@ async fn la_famille_annonce_une_absence_avant_la_seance_seulement() {
     assert!(cal
         .iter()
         .any(|x| x.seance_id == s[0].id && x.absent_annonce));
+    // R-PS36 : l'annonce ne retire pas l'élève des attendus, elle s'affiche avec son auteur.
+    c.ent
+        .depart_annonce_for_actor(
+            etab,
+            parent,
+            s[0].id,
+            &DepartAnnonceBody {
+                eleve_id: lea,
+                heure: chrono::NaiveTime::from_hms_opt(16, 30, 0),
+                avec: Some("sa grand-mère".into()),
+                retirer: false,
+            },
+        )
+        .await
+        .unwrap();
+    let attendus = c
+        .ent
+        .attendus_seance_for_actor(etab, dir, "direction", s[0].id)
+        .await
+        .unwrap();
+    let ligne = attendus.iter().find(|x| x.eleve_id == lea).unwrap();
+    let annonce = ligne.annonce.as_deref().unwrap();
+    assert!(annonce.contains("Absence annoncée") && annonce.contains("16:30"));
     // Un autre parent n'a aucune autorité sur cet enfant.
     assert!(c
         .ent
@@ -1206,7 +1229,7 @@ async fn la_purge_demande_une_regle_validee_et_la_base_refuse_la_suppression_hor
         .periscolaire_purges_apercu_a(c.etab, dpo, "personnel", plus_tard)
         .await
         .unwrap();
-    assert_eq!(v.len(), 3);
+    assert_eq!(v.len(), 5);
     assert!(v.iter().all(|x| x.jusqu_au.is_none() && x.lignes == 0));
     assert!(c
         .ent

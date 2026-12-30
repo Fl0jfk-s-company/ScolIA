@@ -180,9 +180,7 @@ impl GroupesAutorises {
     /// Ancien niveau d'identité exprimé en groupes (compatibilité des appelants).
     pub fn depuis_niveau(niveau: NiveauIdentite) -> Self {
         let manque = EtatGroupe::Masque(RaisonMasquage::DroitManquant);
-        let mut g = Self {
-            etats: [manque; 6],
-        };
+        let mut g = Self { etats: [manque; 6] };
         g.etats[GroupeChamps::Designation.rang()] = EtatGroupe::Ouvert;
         match niveau {
             NiveauIdentite::Complet => {
@@ -227,10 +225,9 @@ impl GroupesAutorises {
                         _ => Some(g.action()),
                     },
                     message: match r {
-                        RaisonMasquage::DroitManquant => format!(
-                            "Votre rôle n'ouvre pas {} de l'élève.",
-                            self.article(g)
-                        ),
+                        RaisonMasquage::DroitManquant => {
+                            format!("Votre rôle n'ouvre pas {} de l'élève.", self.article(g))
+                        }
                         RaisonMasquage::HorsPortee => format!(
                             "{} : cet élève est hors de votre périmètre.",
                             capitaliser(g.libelle())
@@ -404,9 +401,24 @@ mod tests {
     fn messages_de_masquage_bien_accordes() {
         let g = GroupesAutorises::depuis_niveau(NiveauIdentite::Reduit);
         let messages: Vec<String> = g.masques().into_iter().map(|m| m.message).collect();
-        assert!(messages.iter().any(|m| m.contains("n'ouvre pas les identifiants")), "{messages:?}");
-        assert!(messages.iter().any(|m| m.contains("n'ouvre pas les données sensibles")), "{messages:?}");
-        assert!(messages.iter().all(|m| !m.contains("l'données") && !m.contains("la identifiants") && !m.contains("la historique")), "{messages:?}");
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("n'ouvre pas les identifiants")),
+            "{messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("n'ouvre pas les données sensibles")),
+            "{messages:?}"
+        );
+        assert!(
+            messages.iter().all(|m| !m.contains("l'données")
+                && !m.contains("la identifiants")
+                && !m.contains("la historique")),
+            "{messages:?}"
+        );
     }
 
     #[test]
@@ -418,7 +430,9 @@ mod tests {
         assert!(sante.ouvert(GroupeChamps::EtatCivil) && !sante.ouvert(GroupeChamps::Identifiants));
         let reduit = GroupesAutorises::depuis_niveau(NiveauIdentite::Reduit);
         assert_eq!(reduit.niveau(), NiveauIdentite::Reduit);
-        assert!(reduit.ouvert(GroupeChamps::Designation) && !reduit.ouvert(GroupeChamps::Scolarite));
+        assert!(
+            reduit.ouvert(GroupeChamps::Designation) && !reduit.ouvert(GroupeChamps::Scolarite)
+        );
     }
 
     #[test]
@@ -442,7 +456,9 @@ mod tests {
             EtatGroupe::Masque(RaisonMasquage::DroitManquant)
         );
         let m = p.pour(dehors).masques();
-        assert!(m.iter().any(|x| x.groupe == "scolarite" && x.raison == "hors_portee"));
+        assert!(m
+            .iter()
+            .any(|x| x.groupe == "scolarite" && x.raison == "hors_portee"));
         assert!(m
             .iter()
             .any(|x| x.groupe == "etat_civil" && x.action == Some("eleves.etat_civil.lire")));
@@ -461,7 +477,10 @@ mod tests {
             assert!(g.ouvert(ouvert), "{ouvert:?}");
         }
         for ferme in [GroupeChamps::Historique, GroupeChamps::Sensible] {
-            assert_eq!(g.etat(ferme), EtatGroupe::Masque(RaisonMasquage::ReserveAuPersonnel));
+            assert_eq!(
+                g.etat(ferme),
+                EtatGroupe::Masque(RaisonMasquage::ReserveAuPersonnel)
+            );
         }
         // Les réserves absolues n'annoncent pas d'action à demander.
         assert!(g.masques().iter().all(|m| m.action.is_none()));

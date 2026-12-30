@@ -1,9 +1,7 @@
 //! Rappels automatiques d'échéances facture — J-3 et en retard.
 //! Canal P1 : enregistrement traçable + message famille (fil messagerie).
 
-use crate::facturation::{
-    couvrir_echeances, Echeance, EcheanceCouverture, Facture, FactureStatut,
-};
+use crate::facturation::{couvrir_echeances, Echeance, EcheanceCouverture, Facture, FactureStatut};
 use crate::DomainError;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -238,18 +236,8 @@ mod tests {
     fn candidat_j_moins_3_et_retard() {
         let f = facture(10000);
         let today = NaiveDate::from_ymd_opt(2026, 10, 13).unwrap();
-        let e1 = ech(
-            f.id,
-            f.etablissement_id,
-            today + Duration::days(3),
-            5000,
-        );
-        let e2 = ech(
-            f.id,
-            f.etablissement_id,
-            today - Duration::days(2),
-            5000,
-        );
+        let e1 = ech(f.id, f.etablissement_id, today + Duration::days(3), 5000);
+        let e2 = ech(f.id, f.etablissement_id, today - Duration::days(2), 5000);
         // Rang order matters for couverture — rebuild with rang
         let mut e1 = e1;
         e1.rang = 1;

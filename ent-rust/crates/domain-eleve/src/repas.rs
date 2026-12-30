@@ -380,7 +380,9 @@ pub struct PoserDispenseRepas {
     pub actor_user_id: Option<String>,
 }
 
-pub fn plan_poser_dispense_repas(cmd: PoserDispenseRepas) -> Result<EleveDispenseRepas, DomainError> {
+pub fn plan_poser_dispense_repas(
+    cmd: PoserDispenseRepas,
+) -> Result<EleveDispenseRepas, DomainError> {
     if cmd.etablissement_id.is_nil() {
         return Err(DomainError::Event(
             ent_events::EventBusError::MissingEtablissement,
@@ -446,10 +448,7 @@ pub fn inscrit_activite_kind_au_jour_avec_dispenses(
         else {
             continue;
         };
-        if dispenses
-            .iter()
-            .any(|d| dispense_couvre(d, act.id, jour))
-        {
+        if dispenses.iter().any(|d| dispense_couvre(d, act.id, jour)) {
             continue;
         }
         return true;
@@ -478,9 +477,7 @@ pub fn compter_jours_facturables(
         if jour == fin {
             break;
         }
-        jour = jour
-            .succ_opt()
-            .ok_or(DomainError::DispenseRepasInvalide)?;
+        jour = jour.succ_opt().ok_or(DomainError::DispenseRepasInvalide)?;
     }
     Ok(n)
 }
@@ -529,7 +526,15 @@ pub fn agreger_volumes_repas(
     fin: NaiveDate,
     kind_filtre: Option<RepasActiviteKind>,
 ) -> Result<Vec<VolumeRepasJour>, DomainError> {
-    agreger_volumes_repas_hors(grilles, activites, dispenses, debut, fin, kind_filtre, &|_, _, _| false)
+    agreger_volumes_repas_hors(
+        grilles,
+        activites,
+        dispenses,
+        debut,
+        fin,
+        kind_filtre,
+        &|_, _, _| false,
+    )
 }
 
 /// [`agreger_volumes_repas`] en écartant aussi les repas retirés par une autre source (`retire`) : fermeture,
@@ -569,9 +574,9 @@ pub fn agreger_volumes_repas_hors(
                     g.eleve_id == eleve_id
                         && g.activite_id == act.id
                         && grille_couvre_jour(g, jour)
-                        && !dispenses.iter().any(|d| {
-                            d.eleve_id == eleve_id && dispense_couvre(d, act.id, jour)
-                        })
+                        && !dispenses
+                            .iter()
+                            .any(|d| d.eleve_id == eleve_id && dispense_couvre(d, act.id, jour))
                         && !retire(eleve_id, act.id, jour)
                 });
                 if prevu {
@@ -591,9 +596,7 @@ pub fn agreger_volumes_repas_hors(
         if jour == fin {
             break;
         }
-        jour = jour
-            .succ_opt()
-            .ok_or(DomainError::DispenseRepasInvalide)?;
+        jour = jour.succ_opt().ok_or(DomainError::DispenseRepasInvalide)?;
     }
     Ok(out)
 }
@@ -700,9 +703,9 @@ pub fn plan_enregistrer_passage_badge(
         g.eleve_id == cmd.eleve_id
             && g.activite_id == cmd.activite_id
             && grille_couvre_jour(g, cmd.jour)
-            && !dispenses
-                .iter()
-                .any(|d| d.eleve_id == cmd.eleve_id && dispense_couvre(d, cmd.activite_id, cmd.jour))
+            && !dispenses.iter().any(|d| {
+                d.eleve_id == cmd.eleve_id && dispense_couvre(d, cmd.activite_id, cmd.jour)
+            })
     });
     if !prevu {
         return Err(DomainError::PassageBadgeRefuse);
@@ -826,7 +829,12 @@ mod tests {
             actif: true,
         };
         let mer = NaiveDate::from_ymd_opt(2026, 10, 14).unwrap();
-        assert!(inscrit_activite_kind_au_jour(std::slice::from_ref(&g), std::slice::from_ref(&act), RepasActiviteKind::Midi, mer));
+        assert!(inscrit_activite_kind_au_jour(
+            std::slice::from_ref(&g),
+            std::slice::from_ref(&act),
+            RepasActiviteKind::Midi,
+            mer
+        ));
         let d = plan_poser_dispense_repas(PoserDispenseRepas {
             etablissement_id: etab,
             eleve_id: eleve,
@@ -846,8 +854,15 @@ mod tests {
         ));
         let debut = NaiveDate::from_ymd_opt(2026, 10, 12).unwrap(); // lun
         let fin = NaiveDate::from_ymd_opt(2026, 10, 16).unwrap(); // ven
-        let sans = compter_jours_facturables(std::slice::from_ref(&g), std::slice::from_ref(&act), &[], RepasActiviteKind::Midi, debut, fin)
-            .unwrap();
+        let sans = compter_jours_facturables(
+            std::slice::from_ref(&g),
+            std::slice::from_ref(&act),
+            &[],
+            RepasActiviteKind::Midi,
+            debut,
+            fin,
+        )
+        .unwrap();
         let avec = compter_jours_facturables(
             std::slice::from_ref(&g),
             std::slice::from_ref(&act),

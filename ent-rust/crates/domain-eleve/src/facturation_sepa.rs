@@ -286,11 +286,7 @@ pub fn plan_planifier_prelevement(
         return Err(DomainError::EncaissementDepasse);
     }
     let short = facture.numero.chars().take(12).collect::<String>();
-    let end_to_end_id = format!(
-        "SEPA-{}-{}",
-        short,
-        &Uuid::new_v4().to_string()[..8]
-    );
+    let end_to_end_id = format!("SEPA-{}-{}", short, &Uuid::new_v4().to_string()[..8]);
     Ok(PrelevementSepa {
         id: Uuid::new_v4(),
         etablissement_id: cmd.etablissement_id,
@@ -432,23 +428,16 @@ pub fn render_sepa_pain008(
             .copied()
             .unwrap_or("RCUR");
         let date = l.prelevement.date_execution;
-        if let Some(g) = groups
-            .iter_mut()
-            .find(|(d, s, _)| *d == date && *s == seq)
-        {
+        if let Some(g) = groups.iter_mut().find(|(d, s, _)| *d == date && *s == seq) {
             g.2.push(l);
         } else {
             groups.push((date, seq, vec![l]));
         }
     }
 
-    let mut xml = String::from(
-        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
-    );
+    let mut xml = String::from(r#"<?xml version="1.0" encoding="UTF-8"?>"#);
     xml.push('\n');
-    xml.push_str(
-        r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02">"#,
-    );
+    xml.push_str(r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02">"#);
     xml.push_str("<CstmrDrctDbtInitn>");
     xml.push_str("<GrpHdr>");
     xml.push_str(&format!("<MsgId>{}</MsgId>", xml_escape(msg_id)));
@@ -617,8 +606,14 @@ mod tests {
 
     #[test]
     fn iban_masque() {
-        assert_eq!(masquer_iban("FR76 3000 6000 0112 3456 7890 189"), "FR76 •••• 0189");
-        assert_eq!(masquer_iban("fr7630006000011234567890189"), "FR76 •••• 0189");
+        assert_eq!(
+            masquer_iban("FR76 3000 6000 0112 3456 7890 189"),
+            "FR76 •••• 0189"
+        );
+        assert_eq!(
+            masquer_iban("fr7630006000011234567890189"),
+            "FR76 •••• 0189"
+        );
         assert_eq!(masquer_iban("FR76"), "••••");
         assert_eq!(masquer_iban(""), "••••");
     }
@@ -729,8 +724,14 @@ mod tests {
         assert!(xml.contains("FR72ZZZ123456"));
         // F0 (25 §4.1, EPC au 15/11/2026) : aucune adresse non structurée (`AdrLine`) ;
         // le fichier ne porte aucune adresse postale du tout.
-        assert!(!xml.contains("AdrLine"), "adresse non structurée dans le pain.008");
-        assert!(!xml.contains("PstlAdr"), "aucune adresse postale attendue en F0");
+        assert!(
+            !xml.contains("AdrLine"),
+            "adresse non structurée dans le pain.008"
+        );
+        assert!(
+            !xml.contains("PstlAdr"),
+            "aucune adresse postale attendue en F0"
+        );
 
         let rej = plan_rejeter_prelevement(&p, "AC04").unwrap();
         assert_eq!(rej.statut, PrelevementStatut::Rejete);

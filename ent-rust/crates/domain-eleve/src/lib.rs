@@ -7,398 +7,150 @@
 //! Pattern : `plan_*` (invariants + événement) puis apply (repo + bus).
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
+mod absence;
+mod absence_rh;
+pub mod anniversaire;
+mod annonce;
 pub mod brouillon;
 pub mod bts;
-mod absence;
-pub mod horloge;
-mod annonce;
-pub mod anniversaire;
-pub mod simulateur;
-pub mod publication;
-mod carnet;
-mod champs;
-mod continuum;
-mod document;
-mod dossier;
-mod identifiant;
-mod scolarite;
-mod identite;
-mod proposition;
-mod invitation;
-mod fiche_sante;
-mod fiche_sante_pdf;
-mod pai;
-mod infirmerie;
-mod psy;
-mod psy_pdf;
-mod edt;
-mod facturation;
-mod facturation_ogec;
-mod facturation_pdf;
-mod facturation_rappel;
-mod facturation_sepa;
-mod messagerie;
-mod cahier_texte;
-mod competence;
-mod notes;
 mod bulletin_pdf;
 pub mod bulletin_trame;
-mod pdf_commun;
-mod repas_badge;
-mod repas_qr;
-mod periode;
+mod cahier_texte;
+mod carnet;
+mod cdi;
+mod champs;
+mod competence;
+mod conseil_classe;
+pub mod conseil_planif;
+mod continuum;
+pub mod csv_travail;
+mod dispense_vs;
+mod doc_signer;
+mod document;
+mod dossier;
+mod doublon;
 mod ecole;
 mod ecole_appel;
 mod ecole_cahier;
 mod ecole_commune;
 mod ecole_livret;
 mod ecole_onde;
+mod edt;
+mod edt_contrainte;
+pub mod edt_moteur;
+/// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.
+pub mod evaluation;
+pub mod evaluation_moteur;
+mod facturation;
+mod facturation_ogec;
+mod facturation_pdf;
+mod facturation_rappel;
+mod facturation_sepa;
+mod fiche_sante;
+mod fiche_sante_pdf;
+mod filiere;
+mod fusion;
+mod homonyme;
+pub mod horloge;
+mod identifiant;
+mod identite;
+mod indicateur;
+mod ine;
+mod infirmerie;
+mod info_comp;
+mod inscription_suivi;
+mod internat;
+mod invitation;
+mod journal;
+mod lsl_export;
+mod lsun_export;
+mod menu_cantine;
+mod messagerie;
+mod notanet_export;
+mod notes;
+mod onde_export;
+mod pai;
+pub mod paie_rh;
+mod param_etab;
+mod parcoursup_export;
+mod pdf_commun;
+mod periode;
+pub mod pilotage;
+mod proposition;
+mod protection;
+mod psy;
+mod psy_pdf;
+pub mod publication;
+mod quotient;
+pub mod repartition_voeux;
 mod repas;
-mod repas_r0;
-mod cdi;
+mod repas_badge;
 mod repas_droit;
-mod repas_r3_r9_r12;
 mod repas_menus;
 mod repas_plats;
+mod repas_qr;
+mod repas_r0;
+mod repas_r3_r9_r12;
+pub mod residence;
 mod retard;
-mod sortie;
-mod internat;
-mod dispense_vs;
-mod journal;
-mod doc_signer;
-mod conseil_classe;
-pub mod conseil_planif;
-pub mod paie_rh;
-mod info_comp;
-mod vacances;
-mod homonyme;
-mod doublon;
-mod fusion;
-mod menu_cantine;
-mod quotient;
-mod tva;
-mod trombi;
-mod param_etab;
 mod salle;
-mod filiere;
-mod inscription_suivi;
-mod ine;
-mod lsl_export;
-mod onde_export;
-mod tarif_conso;
-mod notanet_export;
-mod parcoursup_export;
-pub mod pilotage;
+mod scolarite;
+pub mod simulateur;
+mod sortie;
 mod stage;
 pub mod stage_allocation;
 pub mod stage_dossier;
 mod stage_param;
 pub mod stage_reglementaire;
-mod edt_contrainte;
-pub mod edt_moteur;
-mod absence_rh;
-mod lsun_export;
-pub mod csv_travail;
-pub mod repartition_voeux;
-pub mod residence;
-mod protection;
-mod indicateur;
-/// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.
-pub mod evaluation;
-pub mod evaluation_moteur;
+mod tarif_conso;
+mod trombi;
+mod tva;
+mod vacances;
 
 pub use absence::{
     annee_scolaire_de, corps_alerte_seuil, debut_annee_scolaire, module_absences_voit_absent,
-    module_cantine_voit_absent, plan_accepter_justificatif, plan_annuler_vers_present,
-    plan_annuler_soumission_justificatif, plan_clore_signal_absence, plan_declare_absence,
-    plan_justifier_absence,
-    plan_prendre_en_charge_signal, plan_refuser_justificatif, sujet_alerte_seuil, today_utc,
-    Absence, AbsenceRepository, AbsenceStatut, CloreSignalAbsence, DecisionAbsence, DeclareAbsence,
-    InMemoryAbsenceRepo, JustifierAbsence, PlannedAbsence, PrendreEnChargeSignal, SignalAbsence,
-    SignalAbsenceStatut, SEUIL_ABSENCES_DEFAUT,
-};
-pub use document::{
-    grant_est_actif, plan_ajouter_dispositif, plan_decider_grant, plan_demander_grant,
-    plan_deposer_document, AjouterDispositif, DeciderGrant, DemanderGrant, DeposerDocument,
-    DispositifKind, DocConfidentialite, DocTiroir, DocumentGrant, EleveDispositif, EleveDocument,
-    GrantStatus,
-};
-pub use champs::{
-    EtatGroupe, GroupeChamps, GroupesAutorises, MasqueChamps, PorteeGroupe, ProfilChamps,
-    RaisonMasquage,
-};
-pub use dossier::{
-    age_ans_au, assert_parts_paiement, plan_ajouter_option, plan_update_identite, AjouterOption,
-    DossierEleve, DossierSections, EleveOption, LienDossier, OptionNature, UpdateIdentite,
-};
-pub use scolarite::{
-    date_changement_autorisee, date_majorite, est_majeur_le, planifier_cloture as planifier_cloture_scolarisation,
-    planifier_ouverture as planifier_ouverture_scolarisation, prochaine_date_autorisee, se_chevauchent,
-    statut_derive, CloturePlanifiee, CodeModalite, DatesChangement, DemandeCloture, DemandeOuverture,
-    Etablissement as EtablissementScolarite, ErreurScolarite, EtatInscription, MotifDerogationRegime, MotifEntree,
-    MotifSortie, NatureCapacite, OuverturePlanifiee, Periode as PeriodeScolarisation, StatutApprenant,
-    StatutEleve, TypeEtablissement, TypeMobilite,
-};
-pub use identifiant::{
-    motif_valide as motif_identifiant_valide, normaliser_valeur as normaliser_identifiant,
-    transition_permise as transition_identifiant_permise, utilisable_pour_export as identifiant_utilisable_pour_export,
-    ErreurIdentifiant, ProvenanceIdentifiant, StatutIdentifiant, SystemeIdentifiant,
-};
-pub use proposition::{
-    champ as champ_catalogue, champ_catalogue_de, champ_catalogue_du_systeme, evaluer_auto,
-    modif_depuis_valeurs, nom_regle_auto, reglage_profil, valeur_identite, regles_auto_profil, statut_final, valider_regle_auto,
-    valider_reglage, verifier_acceptation, verifier_depot,
-    verifier_modification_directe, vient_de_la_source_qui_fait_foi, CibleProposition,
-    ContexteAuto, DefChamp, Deposant, ErreurProposition, ModificationLocale, OrigineProposition,
-    ProfilEtablissement, RaisonNonAuto, ReglageChamp, SaisieFamille, SourceFoi, SourceProposition,
-    TypeValeur, CATALOGUE as CATALOGUE_CHAMPS_ELEVE, MOMENTS_OBLIGATOIRE, MOTIFS_REFUS,
-};
-pub use identite::{
-    filtrer_historique as filtrer_historique_identite, planifier_version as planifier_version_identite,
-    source_valide as source_identite_valide, ChampIdentite, DemandeVersion, ErreurIdentite,
-    IdentiteVersion, ModifIdentite, NatureVersion, VersionPlanifiee,
-};
-pub use protection::{
-    decoder_prenoms, encoder_prenoms, famille_peut_proposer_coordonnee, normaliser_mesures,
-    normaliser_usages, valider_motif_confidentialite, valider_motif_coordonnee, valider_motif_levee,
-    valider_motif_photo, valider_periode_mesure, ChampScelle, ErreurProtection, MesureConfidentialite,
-    SourcePhoto, StatutPhoto, TypeCoordonneeEleve, COORDONNEES_VIVANTES_MAX_PAR_TYPE, MARQUEUR_SCELLE,
-    MOTIFS_COORDONNEE, MOTIFS_LEVEE, MOTIFS_PHOTO, MOTIF_CONFIDENTIALITE_MAX, PHOTOS_EN_ATTENTE_MAX,
-    USAGES_COORDONNEE_ELEVE,
-};
-pub use indicateur::{
-    contrat_tuile, indicateur as indicateur_catalogue, indicateurs_de_l_evenement, ContratTuile, DefIndicateur,
-    Gravite, RaisonTuile, CATALOGUE_INDICATEURS, CONTRATS_TUILES, EVENEMENTS_ECOUTES,
-};
-pub use invitation::{
-    email_compte_eleve_defaut, generer_mot_de_passe_temporaire, plan_inviter_compte_eleve,
-    EleveInvitation, InvitationPlanifiee, InvitationStatut, InviterCompteEleve,
-};
-pub use fiche_sante::{
-    plan_upsert_fiche_sante, vue_famille as vue_fiche_sante_famille, FicheSante, UpsertFicheSante,
-};
-pub use fiche_sante_pdf::{
-    plan_resume_fiche_sante, render_resume_fiche_sante_pdf, GenererResumeFicheSante,
-    ResumeFicheSante,
-};
-pub use pai::{
-    plan_attacher_ordonnance_pai, plan_signer_pai_famille, plan_upsert_pai,
-    vue_famille as vue_pai_famille, AttacherOrdonnancePai, Pai, PaiPiece, PaiPieceMeta,
-    SignerPaiFamille, UpsertPai, PAI_PIECE_MAX_OCTETS,
-};
-pub use infirmerie::{
-    plan_creer_passage_infirmerie, vue_famille as vue_passage_infirmerie_famille,
-    CreerPassageInfirmerie, PassageInfirmerie, PassageInfirmerieMotif,
-};
-pub use psy::{
-    plan_changer_statut_rdv_psy, plan_creer_entretien_psy, plan_creer_rdv_psy,
-    plan_upsert_dossier_psy, vue_dossier_famille, vue_famille as vue_entretien_psy_famille,
-    vue_rdv_famille, ChangerStatutRdvPsy, CreerEntretienPsy, CreerRdvPsy, DossierPsy,
-    EntretienPsy, EntretienPsyKind, RdvPsy, RdvPsyStatut, UpsertDossierPsy,
-};
-pub use psy_pdf::{
-    plan_courrier_orientation_psy, render_courrier_orientation_pdf, CourrierOrientationPsy,
-    GenererCourrierOrientationPsy,
-};
-pub use edt::{
-    liste_courte,
-    creneau_actif_semaine, decrire_conflits, detect_conflits_edt, lignes_nouvelles, grille_edt_defaut, lundi_iso, parse_edt_import_csv,
-    parse_edt_pronote_csv, plan_affecter_edt_creneau, plan_configurer_edt_calendrier_ab,
-    plan_poser_edt_exception, resolve_pronote_lignes, semaine_ab_au_jour, slot_interdit_soft,
-    solve_edt_greedy, solve_edt_greedy_soft, AffecterEdtCreneau, ConfigurerEdtCalendrierAb,
-    EdtCalendrierAb, EdtConflict, EdtConflictKind, EdtContrainteSoft, EdtCreneauAffecte,
-    EdtDemande, EdtException, EdtExceptionKind, EdtImportLigne, EdtImportParseError,
-    EdtImportReport, EdtPronoteLigne, EdtSemaineAb, EdtSlot, EdtSolveReport, PoserEdtException,
-};
-pub use lsun_export::{
-    domaine_depuis_matiere, plan_exporter_lsun, render_lsun_csv, ExporterLsun, LigneLsun,
-};
-pub use competence::{
-    plan_creer_competence_item, plan_evaluer_competence, render_livret_competences_pdf,
-    CompetenceItem, CreerCompetenceItem, EvaluerCompetence, EvaluationCompetence,
-    LigneLivretCompetence, LivretCompetences, NiveauMaitrise,
-};
-pub use sortie::{
-    a_cours_autre_site_apres, appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
-    evaluer_controle_sortie, evaluer_controle_sortie_avec_contexte, normalize_sortie_regime,
-    plan_controle_sortie, plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
-    plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
-    plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
-    ControleSortie, ControleSortieContexteSite, ControleSortieSource, ControleSortieVerdict,
-    DeciderDemandeSortie, DemandeSortieExceptionnelle, DemandeSortieStatut,
-    DemanderSortieExceptionnelle, RecapSortieEleve, SortieCreneau, SortieEdtApercu, SortieParamEtab,
-    SortieRegime, SortieRegleNiveau, SortieRegleRegime, UpsertAutorisationSortie,
-    UpsertSortieParamEtab, UpsertSortieRegleNiveau, UpsertSortieRegleRegime,
-};
-pub use internat::{
-    mots_de_sante_detectes, nuit_paris, pic_occupation, plan_affecter_eleve_internat,
-    plan_clore_affectation_internat, plan_creer_chambre_internat, plan_creer_suivi_internat,
-    plan_modifier_chambre_internat, plan_pointer_presence_internat, rythme_en_vigueur,
-    AffectationInternat, AffecterEleveInternat, ChambreGenre, ChambreInternat, ContexteAffectation,
-    CreerChambreInternat, CreerSuiviInternat, EtatChambre, ModifierChambreInternat,
-    PointerPresenceInternat, PresenceInternat, PresenceInternatStatut, PublicChambre,
-    RecapInternatEleve, RegimeCode, Rythme, SuiviInternat, CAPACITE_MAX_CHAMBRE,
-    CORRESPONDANCES_REGIME, MOTIFS_AFFECTATION, MOTIFS_CORRECTION, SUIVI_MAX_CARACTERES,
-};
-pub use dispense_vs::{
-    dispense_vs_couvre, plan_clore_dispense_vs, plan_poser_dispense_vs, DispenseVs, DispenseVsMotif,
-    DispenseVsStatut, PoserDispenseVs,
-};
-pub use journal::{plan_enregistrer_journal, EnregistrerJournal, JournalEntree};
-pub use doc_signer::{
-    plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
-    DocSignerStatut, PublierDocASigner, SignerDocASigner,
-};
-pub use annonce::{
-    plan_creer_annonce, Annonce, AudienceAnnonce, CreerAnnonce, StatutAnnonce,
-};
-pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
-pub use conseil_classe::{
-    plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
-    ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
-};
-pub use info_comp::{
-    plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
-    InfoCompType, InfoCompValeur, UpsertInfoCompValeur,
-};
-pub use vacances::{
-    jour_est_ferme, plan_creer_periode_vacances, CreerPeriodeVacances, PeriodeVacances,
-    VacancesKind,
-};
-pub use doublon::{
-    cle_nom as cle_nom_doublon, evaluer as evaluer_doublon, paire_ordonnee, IdentiteDoublon,
-    RaisonDoublon, ScoreDoublon, SEUIL_DOUBLON,
-};
-pub use fusion::{
-    domaine_fusion, domaine_protege, table_eleve, tables_a_deplacer, Strategie as StrategieFusion, TableEleve, DELAI_DEFUSION_JOURS,
-    TABLES_ELEVE,
-};
-pub use homonyme::{
-    normalize_identite, plan_rechercher_homonymes, score_homonyme, HomonymeCandidat,
-    RechercherHomonymes,
-};
-pub use menu_cantine::{plan_upsert_menu_cantine, MenuCantineJour, UpsertMenuCantine};
-pub use quotient::{plan_upsert_quotient_foyer, QuotientFoyer, UpsertQuotientFoyer};
-pub use tva::{
-    ht_depuis_ttc, plan_creer_taux_tva, ttc_depuis_ht, CreerTauxTva, TauxTva,
-};
-pub use trombi::{plan_poser_photo_eleve, PoserPhotoEleve, TrombiEntree};
-pub use param_etab::{plan_upsert_param_etab, ParamEtab, UpsertParamEtab};
-pub use salle::{plan_creer_salle, CreerSalle, Salle};
-pub use filiere::{
-    plan_creer_filiere, plan_poser_voeu, CreerFiliere, Filiere, PoserVoeu, VoeuInscription,
-};
-pub use inscription_suivi::{
-    plan_upsert_inscription_suivi, InscriptionEtapeKind, InscriptionSuivi, UpsertInscriptionSuivi,
-};
-pub use ine::normalize_ine;
-pub use lsl_export::{
-    plan_exporter_lsl, render_lsl_csv, ExporterLsl, LigneLsl,
-};
-pub use onde_export::{
-    plan_exporter_onde, render_onde_csv, ExporterOnde, LigneOnde,
-};
-pub use tarif_conso::{
-    plan_creer_tarif_conso, tarif_couvre, CreerTarifConso, TarifConso,
-};
-pub use notanet_export::{
-    plan_exporter_notanet, render_notanet_csv, ExporterNotanet, LigneNotanet,
-};
-pub use parcoursup_export::{
-    plan_exporter_parcoursup, render_parcoursup_csv, ExporterParcoursup, LigneParcoursup,
-};
-pub use stage_dossier as dossier_stage;
-pub use stage_param::{
-    periode as periode_stage, valider_contact, valider_etat_organisme, valider_organisme,
-    valider_parametres, valider_periode, valider_publics, valider_site, ContactSaisie,
-    ModifierOrganisme, ModifierParametres, PeriodeSaisie, PublicPeriode, SiteSaisie,
-    ETATS_ORGANISME, MOTIFS_ETAT_ORGANISME, TYPES_ORGANISME,
-};
-pub use stage::{
-    plan_creer_convention_stage, plan_creer_entreprise, ConventionStage, CreerConventionStage,
-    CreerEntreprise, Entreprise, siret_cle_valide, statut as statut_stage, StageErreur,
-};
-pub use edt_contrainte::{
-    plan_creer_edt_contrainte, CreerEdtContrainte, EdtContrainte, EdtContrainteKind,
+    module_cantine_voit_absent, plan_accepter_justificatif, plan_annuler_soumission_justificatif,
+    plan_annuler_vers_present, plan_clore_signal_absence, plan_declare_absence,
+    plan_justifier_absence, plan_prendre_en_charge_signal, plan_refuser_justificatif,
+    sujet_alerte_seuil, today_utc, Absence, AbsenceRepository, AbsenceStatut, CloreSignalAbsence,
+    DecisionAbsence, DeclareAbsence, InMemoryAbsenceRepo, JustifierAbsence, PlannedAbsence,
+    PrendreEnChargeSignal, SignalAbsence, SignalAbsenceStatut, SEUIL_ABSENCES_DEFAUT,
 };
 pub use absence_rh::{
     plan_annuler_absence_rh, plan_declarer_absence_rh, plan_refuser_absence_rh,
     plan_valider_absence_rh, AbsenceRh, DeclarerAbsenceRh,
 };
-pub use cahier_texte::{
-    plan_creer_cahier_texte, CahierTexteEntree, CreerCahierTexte,
+pub use annonce::{plan_creer_annonce, Annonce, AudienceAnnonce, CreerAnnonce, StatutAnnonce};
+pub use bulletin_pdf::{
+    assert_periode_bulletin, plan_bulletin_eleve, render_bulletin_pdf, rendre_pdf_lignes,
+    BulletinEleve, LigneBulletinMatiere,
 };
-pub use periode::{
-    day_before, en_effectif_au_jour, module_appel_classe_au, plan_cutover, plan_open_initial,
-    valeur_au, AttributKind, ChangeAttribut, CutoverOp, ElevePeriode, InMemoryPeriodeRepo,
-    PeriodeRepository, PlannedCutover,
-};
-pub use repas::{
-    agreger_volumes_repas, agreger_volumes_repas_hors, bourse_deductible_facture, compter_jours_facturables, dispense_couvre,
-    grille_couvre_jour, inscrit_activite_kind_au_jour,
-    inscrit_activite_kind_au_jour_avec_dispenses, plan_affecter_bourse,
-    plan_annuler_dispense_repas, plan_creer_bourse_type, plan_creer_repas_activite,
-    plan_decider_bourse, plan_enregistrer_passage_badge, plan_exporter_volumes_repas,
-    plan_annuler_passage, plan_poser_dispense_repas, plan_poser_grille_repas, render_volumes_cuisine_csv, AffecterBourse,
-    BourseStatus, BourseType, CreerBourseType, CreerRepasActivite, DeciderBourse, DispenseSource,
-    EleveBourse,
-    EleveDispenseRepas, EleveGrilleRepas, EnregistrerPassageBadge, ExporterVolumesRepas,
-    JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
-    RepasActiviteKind, VolumeRepasJour,
+pub use cahier_texte::{plan_creer_cahier_texte, CahierTexteEntree, CreerCahierTexte};
+pub use carnet::{
+    corps_notif_carnet, plan_creer_carnet_entree, plan_signer_carnet_entree, sujet_notif_carnet,
+    CarnetCategorie, CarnetEntree, CreerCarnetEntree, SignerCarnetEntree,
 };
 pub use cdi::lieu;
 pub use cdi::{
-    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
-    normaliser_titre, manuel_degrade, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
-    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
-    duree_nature_par_defaut, echeance as echeance_pret, prochaine_ouverture, refus_pret, regle_par_defaut, CategorieEmprunteur,
+    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide,
+    duree_nature_par_defaut, echeance as echeance_pret, isbn13_depuis, issn_depuis, manuel_degrade,
+    normaliser_texte, normaliser_titre, prochaine_ouverture, refus_pret, refus_transition_statut,
+    regle_par_defaut, Adaptation, CategorieEmprunteur, DevenirRetrait, DomaineExemplaire,
+    EtatExemplaire, ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
 };
-pub use repas_qr::{
-    charge_qr_repas, est_qr_repas, geste_self_dans_les_temps, verifier_qr_repas, GESTE_SELF_AVANCE_MINUTES,
-    GESTE_SELF_VALIDITE_HEURES, PREFIXE_QR_REPAS,
+pub use champs::{
+    EtatGroupe, GroupeChamps, GroupesAutorises, MasqueChamps, PorteeGroupe, ProfilChamps,
+    RaisonMasquage,
 };
-pub use repas_badge::{
-    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
+pub use competence::{
+    plan_creer_competence_item, plan_evaluer_competence, render_livret_competences_pdf,
+    CompetenceItem, CreerCompetenceItem, EvaluationCompetence, EvaluerCompetence,
+    LigneLivretCompetence, LivretCompetences, NiveauMaitrise,
 };
-pub use repas_menus::{
-    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
-    MotifModificationMenu, OptionMenu, PlatDuMenu,
-};
-pub use repas_plats::{
-    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
-    LabelPlat, PresenceAllergene, RefusPlat,
-};
-pub use ecole::{cycle_niveau, niveau_second_degre, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
-pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
-pub use ecole_livret::{
-    appreciation_valide, domaine_du_niveau, livret_complet, domaines_livret, maitrise_connue, periode_connue, APPRECIATION_MAX, MAITRISES,
-    PERIODES,
-};
-pub use ecole_onde::{
-    controler as controler_export_onde, rendre_csv as rendre_csv_onde_ecole, Anomalie as AnomalieOnde,
-    LigneOndeEcole, VERSION_FORMAT as VERSION_FORMAT_ONDE,
-};
-pub use ecole_commune::{
-    rendre_csv as rendre_csv_commune, LigneCommune, VERSION_FORMAT as VERSION_FORMAT_COMMUNE,
-};
-pub use ecole_appel::{
-    compter_non_justifiees, motif_connu, motif_legitime, periode_comptage, valider_ligne, AbsenceDemiJournee,
-    DemiJournee, RefusLigne, StatutAppel, MOTIFS_ABSENCE,
-};
-pub use repas_droit::{
-    calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,
-    FormuleCode, SourceNonRepas, StatutDroit, limite_reservation,
-};
-pub use repas_r3_r9_r12::{
-    consigne_alimentaire, decider_carte, effectif_corrige, egalim_valide, grammes_par_convive, information_egalim,
-    pesee_valide, repartir_options, taux_presence, temoin_conserve_jusqu_au, temperature_conforme, Carte, FaitsCarte,
-    InstantPrevision, RaisonCarte, GRAMMES_MAX, NATURES_PESEE, POINTS_TEMPERATURE,
-};
-pub use repas_r0::{
-    controle_jour_dispense,controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
-    CauseDispense, CausePassage, NatureRefus, RefusRepas, SaisiePosteriori, DELAI_A_POSTERIORI_JOURS,
-    HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS, PREFIXE_EMPREINTE_BADGE,
+pub use conseil_classe::{
+    plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier, ConseilClasseStatut,
+    CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use continuum::{
     annee_relative, annees_continuum, assert_vanne_acompte, assert_vannes_documents,
@@ -412,51 +164,298 @@ pub use continuum::{
     OuvrirCampagneReinscription, PlannedMontee, PoserExigenceDoc, ReinscriptionCampagne,
     ScolariteAnnee, ScolariteAnneeStatut, ScolariteSource,
 };
-pub use carnet::{
-    corps_notif_carnet, plan_creer_carnet_entree, plan_signer_carnet_entree, sujet_notif_carnet,
-    CarnetCategorie, CarnetEntree, CreerCarnetEntree, SignerCarnetEntree,
+pub use dispense_vs::{
+    dispense_vs_couvre, plan_clore_dispense_vs, plan_poser_dispense_vs, DispenseVs,
+    DispenseVsMotif, DispenseVsStatut, PoserDispenseVs,
 };
-pub use facturation::{
-    couvrir_echeances, numero_quittance, plan_creer_facture, plan_echeancier_parts_egales,
-    plan_emettre_facture, plan_emettre_quittance, plan_encaisser, plan_ligne_cantine_depuis_passages,
-    plan_poser_echeancier, reste_a_payer, total_deductions_lignes, ventiler_bourse_sur_echeances,
-    CreerFacture, Echeance, EcheanceCmd, EcheanceCouverture, EcheanceVue, Encaissement,
-    EncaisserFacture, Facture, FactureLigne, FactureStatut, LigneFactureCmd, MoyenPaiement,
-    numero_provisoire, PoserEcheancier, Quittance, NATURE_CANTINE_BADGE,
-    NATURE_REINSCRIPTION_ACOMPTE, PREFIXE_NUMERO_PROVISOIRE,
+pub use doc_signer::{
+    plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
+    DocSignerStatut, PublierDocASigner, SignerDocASigner,
 };
-pub use facturation_ogec::{
-    plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport,
+pub use document::{
+    grant_est_actif, plan_ajouter_dispositif, plan_decider_grant, plan_demander_grant,
+    plan_deposer_document, AjouterDispositif, DeciderGrant, DemanderGrant, DeposerDocument,
+    DispositifKind, DocConfidentialite, DocTiroir, DocumentGrant, EleveDispositif, EleveDocument,
+    GrantStatus,
+};
+pub use dossier::{
+    age_ans_au, assert_parts_paiement, plan_ajouter_option, plan_update_identite, AjouterOption,
+    DossierEleve, DossierSections, EleveOption, LienDossier, OptionNature, UpdateIdentite,
+};
+pub use doublon::{
+    cle_nom as cle_nom_doublon, evaluer as evaluer_doublon, paire_ordonnee, IdentiteDoublon,
+    RaisonDoublon, ScoreDoublon, SEUIL_DOUBLON,
+};
+pub use ecole::{
+    cycle_niveau, niveau_second_degre, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux,
+    TypeEcole, NIVEAUX_MAX_PAR_CLASSE,
+};
+pub use ecole_appel::{
+    compter_non_justifiees, motif_connu, motif_legitime, periode_comptage, valider_ligne,
+    AbsenceDemiJournee, DemiJournee, RefusLigne, StatutAppel, MOTIFS_ABSENCE,
+};
+pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
+pub use ecole_commune::{
+    rendre_csv as rendre_csv_commune, LigneCommune, VERSION_FORMAT as VERSION_FORMAT_COMMUNE,
+};
+pub use ecole_livret::{
+    appreciation_valide, domaine_du_niveau, domaines_livret, livret_complet, maitrise_connue,
+    periode_connue, APPRECIATION_MAX, MAITRISES, PERIODES,
+};
+pub use ecole_onde::{
+    controler as controler_export_onde, rendre_csv as rendre_csv_onde_ecole,
+    Anomalie as AnomalieOnde, LigneOndeEcole, VERSION_FORMAT as VERSION_FORMAT_ONDE,
+};
+pub use edt::{
+    creneau_actif_semaine, decrire_conflits, detect_conflits_edt, grille_edt_defaut,
+    lignes_nouvelles, liste_courte, lundi_iso, parse_edt_import_csv, parse_edt_pronote_csv,
+    plan_affecter_edt_creneau, plan_configurer_edt_calendrier_ab, plan_poser_edt_exception,
+    resolve_pronote_lignes, semaine_ab_au_jour, slot_interdit_soft, solve_edt_greedy,
+    solve_edt_greedy_soft, AffecterEdtCreneau, ConfigurerEdtCalendrierAb, EdtCalendrierAb,
+    EdtConflict, EdtConflictKind, EdtContrainteSoft, EdtCreneauAffecte, EdtDemande, EdtException,
+    EdtExceptionKind, EdtImportLigne, EdtImportParseError, EdtImportReport, EdtPronoteLigne,
+    EdtSemaineAb, EdtSlot, EdtSolveReport, PoserEdtException,
+};
+pub use edt_contrainte::{
+    plan_creer_edt_contrainte, CreerEdtContrainte, EdtContrainte, EdtContrainteKind,
 };
 pub use ent_pdf::Habillage;
-pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf, ClientProfessionnel, MentionsFacture};
+pub use facturation::{
+    couvrir_echeances, numero_provisoire, numero_quittance, plan_creer_facture,
+    plan_echeancier_parts_egales, plan_emettre_facture, plan_emettre_quittance, plan_encaisser,
+    plan_ligne_cantine_depuis_passages, plan_poser_echeancier, reste_a_payer,
+    total_deductions_lignes, ventiler_bourse_sur_echeances, CreerFacture, Echeance, EcheanceCmd,
+    EcheanceCouverture, EcheanceVue, Encaissement, EncaisserFacture, Facture, FactureLigne,
+    FactureStatut, LigneFactureCmd, MoyenPaiement, PoserEcheancier, Quittance,
+    NATURE_CANTINE_BADGE, NATURE_REINSCRIPTION_ACOMPTE, PREFIXE_NUMERO_PROVISOIRE,
+};
+pub use facturation_ogec::{plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport};
+pub use facturation_pdf::{
+    euros_centimes, render_facture_pdf, render_quittance_pdf, ClientProfessionnel, MentionsFacture,
+};
 pub use facturation_rappel::{
     corps_rappel, plan_candidats_rappel, plan_creer_rappel, sujet_rappel, RappelCanal,
     RappelCandidat, RappelFacture, RappelKind, RAPPEL_J_MOINS,
 };
 pub use facturation_sepa::{
-    generer_rum, iban_modulo_97_valide, masquer_iban, moyen_prelevement, normalize_iban, plan_creer_mandat_sepa, plan_executer_prelevement,
-    plan_marquer_exporte, plan_planifier_prelevement, plan_rejeter_prelevement,
-    plan_revoquer_mandat, plan_sepa_crediteur, render_sepa_csv, render_sepa_pain008,
-    CreerMandatSepa, MandatSepa, MandatSepaStatut, PlanifierPrelevement, PrelevementSepa,
-    PrelevementStatut, SepaCrediteur, SepaLigneExport,
+    generer_rum, iban_modulo_97_valide, masquer_iban, moyen_prelevement, normalize_iban,
+    plan_creer_mandat_sepa, plan_executer_prelevement, plan_marquer_exporte,
+    plan_planifier_prelevement, plan_rejeter_prelevement, plan_revoquer_mandat,
+    plan_sepa_crediteur, render_sepa_csv, render_sepa_pain008, CreerMandatSepa, MandatSepa,
+    MandatSepaStatut, PlanifierPrelevement, PrelevementSepa, PrelevementStatut, SepaCrediteur,
+    SepaLigneExport,
 };
+pub use fiche_sante::{
+    plan_upsert_fiche_sante, vue_famille as vue_fiche_sante_famille, FicheSante, UpsertFicheSante,
+};
+pub use fiche_sante_pdf::{
+    plan_resume_fiche_sante, render_resume_fiche_sante_pdf, GenererResumeFicheSante,
+    ResumeFicheSante,
+};
+pub use filiere::{
+    plan_creer_filiere, plan_poser_voeu, CreerFiliere, Filiere, PoserVoeu, VoeuInscription,
+};
+pub use fusion::{
+    domaine_fusion, domaine_protege, table_eleve, tables_a_deplacer, Strategie as StrategieFusion,
+    TableEleve, DELAI_DEFUSION_JOURS, TABLES_ELEVE,
+};
+pub use homonyme::{
+    normalize_identite, plan_rechercher_homonymes, score_homonyme, HomonymeCandidat,
+    RechercherHomonymes,
+};
+pub use identifiant::{
+    motif_valide as motif_identifiant_valide, normaliser_valeur as normaliser_identifiant,
+    transition_permise as transition_identifiant_permise,
+    utilisable_pour_export as identifiant_utilisable_pour_export, ErreurIdentifiant,
+    ProvenanceIdentifiant, StatutIdentifiant, SystemeIdentifiant,
+};
+pub use identite::{
+    filtrer_historique as filtrer_historique_identite,
+    planifier_version as planifier_version_identite, source_valide as source_identite_valide,
+    ChampIdentite, DemandeVersion, ErreurIdentite, IdentiteVersion, ModifIdentite, NatureVersion,
+    VersionPlanifiee,
+};
+pub use indicateur::{
+    contrat_tuile, indicateur as indicateur_catalogue, indicateurs_de_l_evenement, ContratTuile,
+    DefIndicateur, Gravite, RaisonTuile, CATALOGUE_INDICATEURS, CONTRATS_TUILES,
+    EVENEMENTS_ECOUTES,
+};
+pub use ine::normalize_ine;
+pub use infirmerie::{
+    plan_creer_passage_infirmerie, vue_famille as vue_passage_infirmerie_famille,
+    CreerPassageInfirmerie, PassageInfirmerie, PassageInfirmerieMotif,
+};
+pub use info_comp::{
+    plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
+    InfoCompType, InfoCompValeur, UpsertInfoCompValeur,
+};
+pub use inscription_suivi::{
+    plan_upsert_inscription_suivi, InscriptionEtapeKind, InscriptionSuivi, UpsertInscriptionSuivi,
+};
+pub use internat::{
+    mots_de_sante_detectes, nuit_paris, pic_occupation, plan_affecter_eleve_internat,
+    plan_clore_affectation_internat, plan_creer_chambre_internat, plan_creer_suivi_internat,
+    plan_modifier_chambre_internat, plan_pointer_presence_internat, rythme_en_vigueur,
+    AffectationInternat, AffecterEleveInternat, ChambreGenre, ChambreInternat, ContexteAffectation,
+    CreerChambreInternat, CreerSuiviInternat, EtatChambre, ModifierChambreInternat,
+    PointerPresenceInternat, PresenceInternat, PresenceInternatStatut, PublicChambre,
+    RecapInternatEleve, RegimeCode, Rythme, SuiviInternat, CAPACITE_MAX_CHAMBRE,
+    CORRESPONDANCES_REGIME, MOTIFS_AFFECTATION, MOTIFS_CORRECTION, SUIVI_MAX_CARACTERES,
+};
+pub use invitation::{
+    email_compte_eleve_defaut, generer_mot_de_passe_temporaire, plan_inviter_compte_eleve,
+    EleveInvitation, InvitationPlanifiee, InvitationStatut, InviterCompteEleve,
+};
+pub use journal::{plan_enregistrer_journal, EnregistrerJournal, JournalEntree};
+pub use lsl_export::{plan_exporter_lsl, render_lsl_csv, ExporterLsl, LigneLsl};
+pub use lsun_export::{
+    domaine_depuis_matiere, plan_exporter_lsun, render_lsun_csv, ExporterLsun, LigneLsun,
+};
+pub use menu_cantine::{plan_upsert_menu_cantine, MenuCantineJour, UpsertMenuCantine};
 pub use messagerie::{
     appliquer_modele, enrichir_messages_lues, plan_accuser_lecture, plan_archiver_fil,
-    plan_attacher_piece, plan_classer_fil, plan_creer_msg_modele, plan_ouvrir_fil, plan_repondre_fil,
-    AccuserLecture, ArchiverFil, AttacherPiece, ClasserFil, ContexteModele, CreerMsgModele,
-    Message, MessageLue, MsgAccuse, MsgFil, MsgModele, MsgPiece, MsgPieceMeta, MsgPriorite,
-    OuvrirFil, RepondreFil, MSG_CORPS_MAX_CARACTERES, MSG_PIECES_MAX_PAR_MESSAGE,
+    plan_attacher_piece, plan_classer_fil, plan_creer_msg_modele, plan_ouvrir_fil,
+    plan_repondre_fil, AccuserLecture, ArchiverFil, AttacherPiece, ClasserFil, ContexteModele,
+    CreerMsgModele, Message, MessageLue, MsgAccuse, MsgFil, MsgModele, MsgPiece, MsgPieceMeta,
+    MsgPriorite, OuvrirFil, RepondreFil, MSG_CORPS_MAX_CARACTERES, MSG_PIECES_MAX_PAR_MESSAGE,
     MSG_PIECE_MAX_OCTETS, MSG_SUJET_MAX_CARACTERES,
+};
+pub use notanet_export::{
+    plan_exporter_notanet, render_notanet_csv, ExporterNotanet, LigneNotanet,
 };
 pub use notes::{
     moyenne_sur_20, plan_creer_devoir, plan_creer_note_periode, plan_saisir_appreciation,
     Appreciation, CreerDevoir, CreerNotePeriode, Devoir, MoyenneMatiere, NoteLue, NotePeriode,
     NotePeriodeStatut, NotePourMoyenne, SaisirAppreciation,
 };
-pub use bulletin_pdf::{
-    assert_periode_bulletin, plan_bulletin_eleve, render_bulletin_pdf, rendre_pdf_lignes, BulletinEleve,
-    LigneBulletinMatiere,
+pub use onde_export::{plan_exporter_onde, render_onde_csv, ExporterOnde, LigneOnde};
+pub use pai::{
+    plan_attacher_ordonnance_pai, plan_signer_pai_famille, plan_upsert_pai,
+    vue_famille as vue_pai_famille, AttacherOrdonnancePai, Pai, PaiPiece, PaiPieceMeta,
+    SignerPaiFamille, UpsertPai, PAI_PIECE_MAX_OCTETS,
+};
+pub use param_etab::{plan_upsert_param_etab, ParamEtab, UpsertParamEtab};
+pub use parcoursup_export::{
+    plan_exporter_parcoursup, render_parcoursup_csv, ExporterParcoursup, LigneParcoursup,
+};
+pub use periode::{
+    day_before, en_effectif_au_jour, module_appel_classe_au, plan_cutover, plan_open_initial,
+    valeur_au, AttributKind, ChangeAttribut, CutoverOp, ElevePeriode, InMemoryPeriodeRepo,
+    PeriodeRepository, PlannedCutover,
+};
+pub use proposition::{
+    champ as champ_catalogue, champ_catalogue_de, champ_catalogue_du_systeme, evaluer_auto,
+    modif_depuis_valeurs, nom_regle_auto, reglage_profil, regles_auto_profil, statut_final,
+    valeur_identite, valider_reglage, valider_regle_auto, verifier_acceptation, verifier_depot,
+    verifier_modification_directe, vient_de_la_source_qui_fait_foi, CibleProposition, ContexteAuto,
+    DefChamp, Deposant, ErreurProposition, ModificationLocale, OrigineProposition,
+    ProfilEtablissement, RaisonNonAuto, ReglageChamp, SaisieFamille, SourceFoi, SourceProposition,
+    TypeValeur, CATALOGUE as CATALOGUE_CHAMPS_ELEVE, MOMENTS_OBLIGATOIRE, MOTIFS_REFUS,
+};
+pub use protection::{
+    decoder_prenoms, encoder_prenoms, famille_peut_proposer_coordonnee, normaliser_mesures,
+    normaliser_usages, valider_motif_confidentialite, valider_motif_coordonnee,
+    valider_motif_levee, valider_motif_photo, valider_periode_mesure, ChampScelle,
+    ErreurProtection, MesureConfidentialite, SourcePhoto, StatutPhoto, TypeCoordonneeEleve,
+    COORDONNEES_VIVANTES_MAX_PAR_TYPE, MARQUEUR_SCELLE, MOTIFS_COORDONNEE, MOTIFS_LEVEE,
+    MOTIFS_PHOTO, MOTIF_CONFIDENTIALITE_MAX, PHOTOS_EN_ATTENTE_MAX, USAGES_COORDONNEE_ELEVE,
+};
+pub use psy::{
+    plan_changer_statut_rdv_psy, plan_creer_entretien_psy, plan_creer_rdv_psy,
+    plan_upsert_dossier_psy, vue_dossier_famille, vue_famille as vue_entretien_psy_famille,
+    vue_rdv_famille, ChangerStatutRdvPsy, CreerEntretienPsy, CreerRdvPsy, DossierPsy, EntretienPsy,
+    EntretienPsyKind, RdvPsy, RdvPsyStatut, UpsertDossierPsy,
+};
+pub use psy_pdf::{
+    plan_courrier_orientation_psy, render_courrier_orientation_pdf, CourrierOrientationPsy,
+    GenererCourrierOrientationPsy,
+};
+pub use quotient::{plan_upsert_quotient_foyer, QuotientFoyer, UpsertQuotientFoyer};
+pub use repas::{
+    agreger_volumes_repas, agreger_volumes_repas_hors, bourse_deductible_facture,
+    compter_jours_facturables, dispense_couvre, grille_couvre_jour, inscrit_activite_kind_au_jour,
+    inscrit_activite_kind_au_jour_avec_dispenses, plan_affecter_bourse,
+    plan_annuler_dispense_repas, plan_annuler_passage, plan_creer_bourse_type,
+    plan_creer_repas_activite, plan_decider_bourse, plan_enregistrer_passage_badge,
+    plan_exporter_volumes_repas, plan_poser_dispense_repas, plan_poser_grille_repas,
+    render_volumes_cuisine_csv, AffecterBourse, BourseStatus, BourseType, CreerBourseType,
+    CreerRepasActivite, DeciderBourse, DispenseSource, EleveBourse, EleveDispenseRepas,
+    EleveGrilleRepas, EnregistrerPassageBadge, ExporterVolumesRepas, JoursMasque, PassageRepas,
+    PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite, RepasActiviteKind,
+    VolumeRepasJour,
+};
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge,
+    LONGUEUR_CODE_BADGE,
+};
+pub use repas_droit::{
+    calculer_droit, causes_classees, expliquer_droit, limite_reservation, service_ouvert_le,
+    CauseNonRepas, Droit, EntreeDroit, FormuleCode, SourceNonRepas, StatutDroit,
+};
+pub use repas_menus::{
+    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien,
+    ControlePublication, MotifModificationMenu, OptionMenu, PlatDuMenu,
+};
+pub use repas_plats::{
+    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat,
+    CategoriePlat, LabelPlat, PresenceAllergene, RefusPlat,
+};
+pub use repas_qr::{
+    charge_qr_repas, est_qr_repas, geste_self_dans_les_temps, verifier_qr_repas,
+    GESTE_SELF_AVANCE_MINUTES, GESTE_SELF_VALIDITE_HEURES, PREFIXE_QR_REPAS,
+};
+pub use repas_r0::{
+    controle_jour_dispense, controle_jour_dispense_regle, controle_jour_passage, empreinte_badge,
+    heure_limite_defaut, heure_paris, CauseDispense, CausePassage, NatureRefus, RefusRepas,
+    SaisiePosteriori, DELAI_A_POSTERIORI_JOURS, HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS,
+    PREFIXE_EMPREINTE_BADGE,
+};
+pub use repas_r3_r9_r12::{
+    consigne_alimentaire, decider_carte, effectif_corrige, egalim_valide, grammes_par_convive,
+    information_egalim, pesee_valide, repartir_options, taux_presence, temoin_conserve_jusqu_au,
+    temperature_conforme, Carte, FaitsCarte, InstantPrevision, RaisonCarte, GRAMMES_MAX,
+    NATURES_PESEE, POINTS_TEMPERATURE,
+};
+pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
+pub use salle::{plan_creer_salle, CreerSalle, Salle};
+pub use scolarite::{
+    date_changement_autorisee, date_majorite, est_majeur_le,
+    planifier_cloture as planifier_cloture_scolarisation,
+    planifier_ouverture as planifier_ouverture_scolarisation, prochaine_date_autorisee,
+    se_chevauchent, statut_derive, CloturePlanifiee, CodeModalite, DatesChangement, DemandeCloture,
+    DemandeOuverture, ErreurScolarite, Etablissement as EtablissementScolarite, EtatInscription,
+    MotifDerogationRegime, MotifEntree, MotifSortie, NatureCapacite, OuverturePlanifiee,
+    Periode as PeriodeScolarisation, StatutApprenant, StatutEleve, TypeEtablissement, TypeMobilite,
+};
+pub use sortie::{
+    a_cours_autre_site_apres, appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
+    evaluer_controle_sortie, evaluer_controle_sortie_avec_contexte, normalize_sortie_regime,
+    plan_controle_sortie, plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
+    plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
+    plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
+    ControleSortie, ControleSortieContexteSite, ControleSortieSource, ControleSortieVerdict,
+    DeciderDemandeSortie, DemandeSortieExceptionnelle, DemandeSortieStatut,
+    DemanderSortieExceptionnelle, RecapSortieEleve, SortieCreneau, SortieEdtApercu,
+    SortieParamEtab, SortieRegime, SortieRegleNiveau, SortieRegleRegime, UpsertAutorisationSortie,
+    UpsertSortieParamEtab, UpsertSortieRegleNiveau, UpsertSortieRegleRegime,
+};
+pub use stage::{
+    plan_creer_convention_stage, plan_creer_entreprise, siret_cle_valide, statut as statut_stage,
+    ConventionStage, CreerConventionStage, CreerEntreprise, Entreprise, StageErreur,
+};
+pub use stage_dossier as dossier_stage;
+pub use stage_param::{
+    periode as periode_stage, valider_contact, valider_etat_organisme, valider_organisme,
+    valider_parametres, valider_periode, valider_publics, valider_site, ContactSaisie,
+    ModifierOrganisme, ModifierParametres, PeriodeSaisie, PublicPeriode, SiteSaisie,
+    ETATS_ORGANISME, MOTIFS_ETAT_ORGANISME, TYPES_ORGANISME,
+};
+pub use tarif_conso::{plan_creer_tarif_conso, tarif_couvre, CreerTarifConso, TarifConso};
+pub use trombi::{plan_poser_photo_eleve, PoserPhotoEleve, TrombiEntree};
+pub use tva::{ht_depuis_ttc, plan_creer_taux_tva, ttc_depuis_ht, CreerTauxTva, TauxTva};
+pub use vacances::{
+    jour_est_ferme, plan_creer_periode_vacances, CreerPeriodeVacances, PeriodeVacances,
+    VacancesKind,
 };
 
 use ent_events::{
@@ -963,20 +962,36 @@ pub fn plan_create(cmd: CreateEleve) -> Result<PlannedMutation, DomainError> {
     };
 
     let mut periodes_initiales = Vec::new();
-    if let Some(p) = plan_open_initial(&eleve, AttributKind::Classe, cmd.classe.as_deref().unwrap_or(""), debut_periodes)
-    {
+    if let Some(p) = plan_open_initial(
+        &eleve,
+        AttributKind::Classe,
+        cmd.classe.as_deref().unwrap_or(""),
+        debut_periodes,
+    ) {
         periodes_initiales.push(p);
     }
-    if let Some(p) = plan_open_initial(&eleve, AttributKind::Regime, cmd.regime.as_deref().unwrap_or(""), debut_periodes)
-    {
+    if let Some(p) = plan_open_initial(
+        &eleve,
+        AttributKind::Regime,
+        cmd.regime.as_deref().unwrap_or(""),
+        debut_periodes,
+    ) {
         periodes_initiales.push(p);
     }
-    if let Some(p) = plan_open_initial(&eleve, AttributKind::Mef, cmd.mef.as_deref().unwrap_or(""), debut_periodes)
-    {
+    if let Some(p) = plan_open_initial(
+        &eleve,
+        AttributKind::Mef,
+        cmd.mef.as_deref().unwrap_or(""),
+        debut_periodes,
+    ) {
         periodes_initiales.push(p);
     }
-    if let Some(p) = plan_open_initial(&eleve, AttributKind::Site, cmd.site.as_deref().unwrap_or(""), debut_periodes)
-    {
+    if let Some(p) = plan_open_initial(
+        &eleve,
+        AttributKind::Site,
+        cmd.site.as_deref().unwrap_or(""),
+        debut_periodes,
+    ) {
         periodes_initiales.push(p);
     }
 
@@ -1039,7 +1054,11 @@ pub fn plan_change_status(
 }
 
 /// Sortie datée : plus d'effectif après la date ; historique conservé.
-pub fn plan_sortir(current: &Eleve, cmd: SortirEleve, today: NaiveDate) -> Result<PlannedSortie, DomainError> {
+pub fn plan_sortir(
+    current: &Eleve,
+    cmd: SortirEleve,
+    today: NaiveDate,
+) -> Result<PlannedSortie, DomainError> {
     if current.etablissement_id != cmd.etablissement_id {
         return Err(DomainError::TenantMismatch);
     }

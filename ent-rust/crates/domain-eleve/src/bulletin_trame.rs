@@ -508,7 +508,11 @@ pub fn valider(b: &BulletinTrame) -> Vec<ErreurTrame> {
         }
     }
     fini("moyenne générale", b.moyenne_generale, &mut e);
-    fini("moyenne générale de la classe", b.moyenne_generale_classe, &mut e);
+    fini(
+        "moyenne générale de la classe",
+        b.moyenne_generale_classe,
+        &mut e,
+    );
     for t in b.professeur_principal.iter().chain(&b.phrase_pied) {
         court("professeur principal ou phrase de bas de page", t, &mut e);
     }
@@ -903,7 +907,10 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
         for x in liste {
             let mut corps = String::new();
             if !x.elements_programme.is_empty() {
-                corps.push_str(&format!("Travaillé : {}.", x.elements_programme.join(" ; ")));
+                corps.push_str(&format!(
+                    "Travaillé : {}.",
+                    x.elements_programme.join(" ; ")
+                ));
             }
             if let Some(s) = &x.synthese_competences {
                 if !corps.is_empty() {
@@ -932,7 +939,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
                 ligne.push(x.evolution.map(ecart).unwrap_or_default());
             }
             let stats = x.groupe.as_ref().filter(|s| stats_visibles(s));
-            if (a.moyenne_classe || a.min_max) && x.groupe.as_ref().is_some_and(|s| !stats_visibles(s)) {
+            if (a.moyenne_classe || a.min_max)
+                && x.groupe.as_ref().is_some_and(|s| !stats_visibles(s))
+            {
                 g.note(
                     "—",
                     "statistique non communiquée : moins de 5 élèves, pour protéger chacun.",
@@ -956,7 +965,11 @@ fn enseignements_sans_note(d: &mut Document, b: &BulletinTrame, g: &mut Glossair
     d.sous_titre("Ce qui a été travaillé et où en est l'élève");
     for x in &b.enseignements {
         d.texte(
-            &format!("{} — {}", libelle_avec_professeur(x), texte_resultat(&x.resultat, g)),
+            &format!(
+                "{} — {}",
+                libelle_avec_professeur(x),
+                texte_resultat(&x.resultat, g)
+            ),
             Police::HelveticaGras,
             10.5,
             Align::Gauche,
@@ -1296,12 +1309,25 @@ mod tests {
         b.enseignements[0].evolution = Some(-1.5);
         let sans = texte(&b, Exemplaire::Famille);
         assert!(!sans.contains("Évol.") && !sans.contains("Rang") && !sans.contains("11,2"));
-        b.affichage = Affichage { coefficient: true, moyenne_classe: true, min_max: true, evolution: true };
+        b.affichage = Affichage {
+            coefficient: true,
+            moyenne_classe: true,
+            min_max: true,
+            evolution: true,
+        };
         b.rang = Some((3, 24));
         b.professeur_principal = Some("M. Petit".into());
         b.phrase_pied = Some("À conserver sans limitation de durée.".into());
         let avec = texte(&b, Exemplaire::Famille);
-        for attendu in ["Roux", "Lettres", "−1,5", "3 sur 24", "M. Petit", "11,2", "À conserver"] {
+        for attendu in [
+            "Roux",
+            "Lettres",
+            "−1,5",
+            "3 sur 24",
+            "M. Petit",
+            "11,2",
+            "À conserver",
+        ] {
             assert!(avec.contains(attendu), "{attendu} absent : {avec}");
         }
     }

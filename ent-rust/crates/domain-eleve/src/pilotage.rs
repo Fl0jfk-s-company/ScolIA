@@ -70,7 +70,11 @@ pub enum ErreurPilotage {
 
 /// Seuil appliqué : le plus haut entre celui de la version de l'indicateur, celui de sa classe de sensibilité et celui que
 /// l'établissement a choisi. L'établissement peut monter k, **jamais le baisser** : un choix inférieur au seuil de l'indicateur est refusé.
-pub fn k_applique(k_defaut: i64, sensibilite: Sensibilite, k_etablissement: Option<i64>) -> Result<i64, ErreurPilotage> {
+pub fn k_applique(
+    k_defaut: i64,
+    sensibilite: Sensibilite,
+    k_etablissement: Option<i64>,
+) -> Result<i64, ErreurPilotage> {
     if sensibilite == Sensibilite::S2 {
         return Err(ErreurPilotage::ReserveAuService);
     }
@@ -138,7 +142,12 @@ pub fn masquage_secondaire(diffusions: &mut [Vec<Diffusion>], effectifs: &[Vec<i
     }
 }
 
-fn proteger(d: &mut [Vec<Diffusion>], eff: &[Vec<i64>], cases: &[(usize, usize)], protegee: &mut bool) -> bool {
+fn proteger(
+    d: &mut [Vec<Diffusion>],
+    eff: &[Vec<i64>],
+    cases: &[(usize, usize)],
+    protegee: &mut bool,
+) -> bool {
     let masquees = cases.iter().filter(|&&(i, j)| d[i][j].masquee()).count();
     if masquees != 1 {
         return false;
@@ -147,7 +156,12 @@ fn proteger(d: &mut [Vec<Diffusion>], eff: &[Vec<i64>], cases: &[(usize, usize)]
         .iter()
         .copied()
         .filter(|&(i, j)| d[i][j] == Diffusion::Publiable)
-        .min_by(|&(i1, j1), &(i2, j2)| eff[i1][j1].cmp(&eff[i2][j2]).then(Ordering::Equal).then((i1, j1).cmp(&(i2, j2))));
+        .min_by(|&(i1, j1), &(i2, j2)| {
+            eff[i1][j1]
+                .cmp(&eff[i2][j2])
+                .then(Ordering::Equal)
+                .then((i1, j1).cmp(&(i2, j2)))
+        });
     match cible {
         Some((i, j)) => {
             d[i][j] = Diffusion::MasqueSecondaire;
@@ -180,16 +194,26 @@ impl TauxAffiche {
 
 /// Règle 8 : un taux sur un effectif de base inférieur à 30 est arrondi à l'unité (« ≈ 12 % ») ; sinon une décimale. Calcul en entiers
 /// (arrondi à la demi-unité supérieure). `None` si le dénominateur est nul ou si le numérateur dépasse le dénominateur.
-pub fn arrondir_taux(numerateur: i64, denominateur: i64, effectif_base: i64) -> Option<TauxAffiche> {
+pub fn arrondir_taux(
+    numerateur: i64,
+    denominateur: i64,
+    effectif_base: i64,
+) -> Option<TauxAffiche> {
     if denominateur <= 0 || numerateur < 0 || numerateur > denominateur {
         return None;
     }
     if effectif_base < EFFECTIF_TAUX_PRECIS {
         let unites = (numerateur * 100 * 2 + denominateur) / (2 * denominateur);
-        Some(TauxAffiche { dixiemes: unites * 10, approche: true })
+        Some(TauxAffiche {
+            dixiemes: unites * 10,
+            approche: true,
+        })
     } else {
         let dixiemes = (numerateur * 1000 * 2 + denominateur) / (2 * denominateur);
-        Some(TauxAffiche { dixiemes, approche: false })
+        Some(TauxAffiche {
+            dixiemes,
+            approche: false,
+        })
     }
 }
 
@@ -218,7 +242,11 @@ impl Finesse {
 
 /// Règle 6 : jamais plus fin que la période minimale de l'indicateur ; le jour n'existe que pour l'établissement entier ; la semaine est la
 /// plus fine pour une classe. Pas d'intervalle libre : la période est choisie dans le calendrier.
-pub fn periode_permise(demandee: Finesse, minimale: Finesse, etablissement_entier: bool) -> Result<(), ErreurPilotage> {
+pub fn periode_permise(
+    demandee: Finesse,
+    minimale: Finesse,
+    etablissement_entier: bool,
+) -> Result<(), ErreurPilotage> {
     if demandee < minimale {
         return Err(ErreurPilotage::PeriodeTropFine);
     }
@@ -231,7 +259,18 @@ pub fn periode_permise(demandee: Finesse, minimale: Finesse, etablissement_entie
 /// Axes interdits partout (règle 7). Un code d'axe du catalogue n'a jamais ces racines ; le contrôle sert de garde si un axe est ajouté.
 pub fn axe_interdit_partout(code: &str) -> bool {
     const RACINES: [&str; 12] = [
-        "sante", "handicap", "medical", "religion", "origine", "nationalite", "opinion", "greve", "orientation", "pap", "pps", "ulis",
+        "sante",
+        "handicap",
+        "medical",
+        "religion",
+        "origine",
+        "nationalite",
+        "opinion",
+        "greve",
+        "orientation",
+        "pap",
+        "pps",
+        "ulis",
     ];
     RACINES.iter().any(|r| code.contains(r)) || code.contains("upe2a") || code.contains("segpa")
 }
@@ -263,7 +302,10 @@ pub fn croisement_permis(
         if sensibilite == Sensibilite::S1 && a.interdit_s1 && b.interdit_s1 {
             return Err(ErreurPilotage::CroisementInterdit);
         }
-        if interdits.iter().any(|&(x, y)| (x == a.code && y == b.code) || (x == b.code && y == a.code)) {
+        if interdits
+            .iter()
+            .any(|&(x, y)| (x == a.code && y == b.code) || (x == b.code && y == a.code))
+        {
             return Err(ErreurPilotage::CroisementInterdit);
         }
     }
@@ -271,7 +313,16 @@ pub fn croisement_permis(
 }
 
 /// Profils de tableau de bord (`47_PILOTAGE.md` §10.2). Les familles et les élèves n'ont aucun tableau de pilotage.
-pub const PROFILS_TABLEAU: [&str; 8] = ["direction", "adjoint", "cpe", "secretariat", "gestion", "professeur", "inclusion", "dpo"];
+pub const PROFILS_TABLEAU: [&str; 8] = [
+    "direction",
+    "adjoint",
+    "cpe",
+    "secretariat",
+    "gestion",
+    "professeur",
+    "inclusion",
+    "dpo",
+];
 /// Largeurs permises sur la grille de 12 colonnes.
 pub const LARGEURS_TUILE: [i16; 4] = [4, 6, 8, 12];
 pub const TUILES_MAX: usize = 20;
@@ -284,7 +335,11 @@ pub fn profil_tableau_valide(code: &str) -> bool {
 /// Profils de tableau qu'une personne peut ouvrir (R-PI : un tableau n'est pas visible hors du profil). La direction voit tous les
 /// profils, comme quiconque règle le pilotage (« voir comme », valeurs toujours limitées à ses propres droits) ; les autres voient le
 /// leur, plus « dpo » si elles arbitrent les demandes de droits.
-pub fn profils_permis(role: &str, regle_le_pilotage: bool, arbitre_droits: bool) -> Vec<&'static str> {
+pub fn profils_permis(
+    role: &str,
+    regle_le_pilotage: bool,
+    arbitre_droits: bool,
+) -> Vec<&'static str> {
     if regle_le_pilotage || matches!(role, "admin" | "direction") {
         return PROFILS_TABLEAU.to_vec();
     }
@@ -308,9 +363,25 @@ pub fn profils_permis(role: &str, regle_le_pilotage: bool, arbitre_droits: bool)
 /// indicateurs ne sont pas encore au catalogue reçoit un tableau vide, jamais une tuile à zéro (R-PI26).
 pub fn modele_par_defaut(profil: &str) -> Vec<(&'static str, i16)> {
     match profil {
-        "direction" => vec![("effectifs.au_jour", 4), ("assiduite.taux_absence", 4), ("effectifs.prevision_rentree", 4), ("inscriptions.entonnoir", 6), ("assiduite.eleves_seuil_r131_7", 6)],
-        "cpe" => vec![("assiduite.taux_absence", 6), ("assiduite.retards", 6), ("assiduite.eleves_seuil_r131_7", 4), ("assiduite.delai_regularisation", 4)],
-        "secretariat" => vec![("effectifs.au_jour", 8), ("effectifs.entrees", 4), ("effectifs.sorties", 4), ("inscriptions.entonnoir", 4)],
+        "direction" => vec![
+            ("effectifs.au_jour", 4),
+            ("assiduite.taux_absence", 4),
+            ("effectifs.prevision_rentree", 4),
+            ("inscriptions.entonnoir", 6),
+            ("assiduite.eleves_seuil_r131_7", 6),
+        ],
+        "cpe" => vec![
+            ("assiduite.taux_absence", 6),
+            ("assiduite.retards", 6),
+            ("assiduite.eleves_seuil_r131_7", 4),
+            ("assiduite.delai_regularisation", 4),
+        ],
+        "secretariat" => vec![
+            ("effectifs.au_jour", 8),
+            ("effectifs.entrees", 4),
+            ("effectifs.sorties", 4),
+            ("inscriptions.entonnoir", 4),
+        ],
         "professeur" => vec![("assiduite.taux_absence", 6)],
         _ => Vec::new(),
     }
@@ -319,8 +390,13 @@ pub fn modele_par_defaut(profil: &str) -> Vec<(&'static str, i16)> {
 /// Valide une composition : au plus `TUILES_MAX` tuiles, largeurs de la grille, pas deux fois la même tuile.
 pub fn composition_valide(tuiles: &[(String, i16)]) -> bool {
     tuiles.len() <= TUILES_MAX
-        && tuiles.iter().all(|(c, l)| !c.trim().is_empty() && c.len() <= 80 && LARGEURS_TUILE.contains(l))
-        && tuiles.iter().enumerate().all(|(i, (c, _))| tuiles.iter().skip(i + 1).all(|(d, _)| d != c))
+        && tuiles
+            .iter()
+            .all(|(c, l)| !c.trim().is_empty() && c.len() <= 80 && LARGEURS_TUILE.contains(l))
+        && tuiles
+            .iter()
+            .enumerate()
+            .all(|(i, (c, _))| tuiles.iter().skip(i + 1).all(|(d, _)| d != c))
 }
 
 #[cfg(test)]
@@ -328,45 +404,97 @@ mod tests {
     use super::*;
 
     fn cel(base: i64, compl: Option<i64>) -> Cellule {
-        Cellule { effectif_base: base, effectif_complement: compl, incomplet: false }
+        Cellule {
+            effectif_base: base,
+            effectif_complement: compl,
+            incomplet: false,
+        }
     }
-    const R5: Regles = Regles { k: 5, complement: false };
+    const R5: Regles = Regles {
+        k: 5,
+        complement: false,
+    };
 
     #[test]
     fn seuil_primaire() {
-        assert_eq!(diffusion_primaire(cel(4, None), R5), Diffusion::MasquePrimaire);
+        assert_eq!(
+            diffusion_primaire(cel(4, None), R5),
+            Diffusion::MasquePrimaire
+        );
         assert_eq!(diffusion_primaire(cel(5, None), R5), Diffusion::Publiable);
         assert_eq!(diffusion_primaire(cel(0, None), R5), Diffusion::SansObjet);
-        assert_eq!(diffusion_primaire(Cellule { incomplet: true, ..cel(50, None) }, R5), Diffusion::Incomplet);
+        assert_eq!(
+            diffusion_primaire(
+                Cellule {
+                    incomplet: true,
+                    ..cel(50, None)
+                },
+                R5
+            ),
+            Diffusion::Incomplet
+        );
     }
 
     #[test]
     fn complement_masque_la_part_qui_revele_les_exceptions() {
-        let r = Regles { k: 10, complement: true };
+        let r = Regles {
+            k: 10,
+            complement: true,
+        };
         // « tous les élèves de la 3C sauf 2 » : 28 concernés, 2 non concernés.
-        assert_eq!(diffusion_primaire(cel(28, Some(2)), r), Diffusion::MasquePrimaire);
-        assert_eq!(diffusion_primaire(cel(18, Some(12)), r), Diffusion::Publiable);
+        assert_eq!(
+            diffusion_primaire(cel(28, Some(2)), r),
+            Diffusion::MasquePrimaire
+        );
+        assert_eq!(
+            diffusion_primaire(cel(18, Some(12)), r),
+            Diffusion::Publiable
+        );
         // Sans contrôle du complément (indicateur non sensible), la même cellule est publiée.
-        assert_eq!(diffusion_primaire(cel(28, Some(2)), Regles { k: 10, complement: false }), Diffusion::Publiable);
+        assert_eq!(
+            diffusion_primaire(
+                cel(28, Some(2)),
+                Regles {
+                    k: 10,
+                    complement: false
+                }
+            ),
+            Diffusion::Publiable
+        );
     }
 
     #[test]
     fn l_etablissement_monte_k_et_ne_le_baisse_pas() {
         assert_eq!(k_applique(5, Sensibilite::S0, None), Ok(5));
         assert_eq!(k_applique(5, Sensibilite::S0, Some(8)), Ok(8));
-        assert_eq!(k_applique(10, Sensibilite::S1, Some(5)), Err(ErreurPilotage::SeuilBaisse));
+        assert_eq!(
+            k_applique(10, Sensibilite::S1, Some(5)),
+            Err(ErreurPilotage::SeuilBaisse)
+        );
         assert_eq!(k_applique(10, Sensibilite::S1, None), Ok(10));
-        assert_eq!(k_applique(5, Sensibilite::S0, Some(3)), Err(ErreurPilotage::SeuilInvalide));
-        assert_eq!(k_applique(5, Sensibilite::S2, None), Err(ErreurPilotage::ReserveAuService));
+        assert_eq!(
+            k_applique(5, Sensibilite::S0, Some(3)),
+            Err(ErreurPilotage::SeuilInvalide)
+        );
+        assert_eq!(
+            k_applique(5, Sensibilite::S2, None),
+            Err(ErreurPilotage::ReserveAuService)
+        );
         // Un indicateur S0 dont la version exige 7 : on ne descend pas sous 7.
-        assert_eq!(k_applique(7, Sensibilite::S0, Some(6)), Err(ErreurPilotage::SeuilBaisse));
+        assert_eq!(
+            k_applique(7, Sensibilite::S0, Some(6)),
+            Err(ErreurPilotage::SeuilBaisse)
+        );
     }
 
     #[test]
     fn masquage_secondaire_d_une_case_isolee() {
         use Diffusion::*;
         // Une seule case masquée dans la ligne 0 et dans la colonne 1 : le total la révélerait.
-        let mut d = vec![vec![Publiable, MasquePrimaire, Publiable], vec![Publiable, Publiable, Publiable]];
+        let mut d = vec![
+            vec![Publiable, MasquePrimaire, Publiable],
+            vec![Publiable, Publiable, Publiable],
+        ];
         let e = vec![vec![40, 3, 25], vec![30, 22, 60]];
         assert!(masquage_secondaire(&mut d, &e));
         // Ligne 0 : la plus petite case publiable est (0,2) = 25 (contre (0,0) = 40) ; colonne 1 : la plus petite publiable est (1,1) = 22.
@@ -411,7 +539,13 @@ mod tests {
 
     #[test]
     fn taux_arrondis_selon_l_effectif() {
-        assert_eq!(arrondir_taux(3, 25, 25).unwrap(), TauxAffiche { dixiemes: 120, approche: true });
+        assert_eq!(
+            arrondir_taux(3, 25, 25).unwrap(),
+            TauxAffiche {
+                dixiemes: 120,
+                approche: true
+            }
+        );
         assert_eq!(arrondir_taux(3, 25, 25).unwrap().texte(), "≈ 12 %");
         assert_eq!(arrondir_taux(1, 8, 8).unwrap().texte(), "≈ 13 %");
         assert_eq!(arrondir_taux(37, 120, 120).unwrap().texte(), "30,8 %");
@@ -423,8 +557,14 @@ mod tests {
     #[test]
     fn periodes() {
         assert!(periode_permise(Finesse::Jour, Finesse::Jour, true).is_ok());
-        assert_eq!(periode_permise(Finesse::Jour, Finesse::Jour, false), Err(ErreurPilotage::PeriodeTropFine));
-        assert_eq!(periode_permise(Finesse::Semaine, Finesse::Mois, true), Err(ErreurPilotage::PeriodeTropFine));
+        assert_eq!(
+            periode_permise(Finesse::Jour, Finesse::Jour, false),
+            Err(ErreurPilotage::PeriodeTropFine)
+        );
+        assert_eq!(
+            periode_permise(Finesse::Semaine, Finesse::Mois, true),
+            Err(ErreurPilotage::PeriodeTropFine)
+        );
         assert!(periode_permise(Finesse::Annee, Finesse::Mois, false).is_ok());
         assert_eq!(Finesse::depuis("trimestre"), Some(Finesse::Periode));
         assert_eq!(Finesse::depuis("quinzaine"), None);
@@ -432,19 +572,50 @@ mod tests {
 
     #[test]
     fn axes_et_croisements() {
-        let niv = Axe { code: "niv", interdit_s1: false };
-        let div = Axe { code: "div", interdit_s1: true };
-        let sx = Axe { code: "sx", interdit_s1: true };
+        let niv = Axe {
+            code: "niv",
+            interdit_s1: false,
+        };
+        let div = Axe {
+            code: "div",
+            interdit_s1: true,
+        };
+        let sx = Axe {
+            code: "sx",
+            interdit_s1: true,
+        };
         assert!(croisement_permis(Sensibilite::S0, &[niv, div], &[]).is_ok());
-        assert!(croisement_permis(Sensibilite::S0, &[div, sx], &[]).is_ok(), "permis hors indicateur sensible");
-        assert_eq!(croisement_permis(Sensibilite::S1, &[div, sx], &[]), Err(ErreurPilotage::CroisementInterdit));
-        assert_eq!(croisement_permis(Sensibilite::S0, &[niv, div, sx], &[]), Err(ErreurPilotage::TropDAxes));
-        assert_eq!(croisement_permis(Sensibilite::S0, &[niv, div], &[("div", "niv")]), Err(ErreurPilotage::CroisementInterdit));
+        assert!(
+            croisement_permis(Sensibilite::S0, &[div, sx], &[]).is_ok(),
+            "permis hors indicateur sensible"
+        );
         assert_eq!(
-            croisement_permis(Sensibilite::S0, &[Axe { code: "handicap", interdit_s1: false }], &[]),
+            croisement_permis(Sensibilite::S1, &[div, sx], &[]),
+            Err(ErreurPilotage::CroisementInterdit)
+        );
+        assert_eq!(
+            croisement_permis(Sensibilite::S0, &[niv, div, sx], &[]),
+            Err(ErreurPilotage::TropDAxes)
+        );
+        assert_eq!(
+            croisement_permis(Sensibilite::S0, &[niv, div], &[("div", "niv")]),
+            Err(ErreurPilotage::CroisementInterdit)
+        );
+        assert_eq!(
+            croisement_permis(
+                Sensibilite::S0,
+                &[Axe {
+                    code: "handicap",
+                    interdit_s1: false
+                }],
+                &[]
+            ),
             Err(ErreurPilotage::AxeInterdit)
         );
-        assert_eq!(croisement_permis(Sensibilite::S2, &[niv], &[]), Err(ErreurPilotage::ReserveAuService));
+        assert_eq!(
+            croisement_permis(Sensibilite::S2, &[niv], &[]),
+            Err(ErreurPilotage::ReserveAuService)
+        );
         assert!(axe_interdit_partout("motif_medical") && !axe_interdit_partout("niv"));
     }
 
@@ -453,16 +624,30 @@ mod tests {
         assert!(composition_valide(&[("a".into(), 4), ("b".into(), 12)]));
         assert!(!composition_valide(&[("a".into(), 5)]));
         assert!(!composition_valide(&[("a".into(), 4), ("a".into(), 6)]));
-        assert!(!composition_valide(&(0..21).map(|i| (format!("c{i}"), 4)).collect::<Vec<_>>()));
+        assert!(!composition_valide(
+            &(0..21).map(|i| (format!("c{i}"), 4)).collect::<Vec<_>>()
+        ));
         for p in PROFILS_TABLEAU {
-            let m: Vec<(String, i16)> = modele_par_defaut(p).into_iter().map(|(c, l)| (c.to_string(), l)).collect();
+            let m: Vec<(String, i16)> = modele_par_defaut(p)
+                .into_iter()
+                .map(|(c, l)| (c.to_string(), l))
+                .collect();
             assert!(composition_valide(&m), "{p}");
         }
         assert!(profil_tableau_valide("cpe") && !profil_tableau_valide("famille"));
         assert_eq!(profils_permis("cpe", false, false), vec!["cpe"]);
-        assert_eq!(profils_permis("prof", false, true), vec!["professeur", "dpo"]);
+        assert_eq!(
+            profils_permis("prof", false, true),
+            vec!["professeur", "dpo"]
+        );
         assert!(profils_permis("parent", false, false).is_empty());
-        assert_eq!(profils_permis("direction", false, false).len(), PROFILS_TABLEAU.len());
-        assert_eq!(profils_permis("cpe", true, false).len(), PROFILS_TABLEAU.len());
+        assert_eq!(
+            profils_permis("direction", false, false).len(),
+            PROFILS_TABLEAU.len()
+        );
+        assert_eq!(
+            profils_permis("cpe", true, false).len(),
+            PROFILS_TABLEAU.len()
+        );
     }
 }

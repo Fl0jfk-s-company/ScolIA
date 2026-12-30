@@ -131,6 +131,7 @@ fn etapes(categorie: &str) -> Vec<(&'static str, String)> {
                 ("ent_internat_i3_fait", format!("etablissement_id = $1 AND (absence_id IN ({absences}) OR sortie_id IN ({sorties}))")),
                 ("ent_internat_absence", format!("etablissement_id = $1 AND id IN ({absences})")),
                 ("ent_internat_sortie", format!("etablissement_id = $1 AND id IN ({sorties})")),
+                ("ent_internat_permission", format!("etablissement_id = $1 AND nuit <= $2 AND {}", libre("ent_internat_permission.eleve_id"))),
             ]
         }
         "journal_lectures" => vec![(

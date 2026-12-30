@@ -31,7 +31,11 @@ fn code_du_jour(secret: Uuid, eleve: Uuid, jour: NaiveDate) -> String {
 
 /// Contenu du QR d'un élève pour un jour.
 pub fn charge_qr_repas(secret: Uuid, eleve: Uuid, jour: NaiveDate) -> String {
-    format!("{PREFIXE_QR_REPAS}{}.{}", eleve.simple(), code_du_jour(secret, eleve, jour))
+    format!(
+        "{PREFIXE_QR_REPAS}{}.{}",
+        eleve.simple(),
+        code_du_jour(secret, eleve, jour)
+    )
 }
 
 /// Ce qu'un lecteur a lu est-il un QR de repas (bon ou périmé) ?
@@ -68,18 +72,38 @@ mod tests {
         let qr = charge_qr_repas(secret, eleve, jour(14));
         assert!(est_qr_repas(&qr));
         assert_eq!(verifier_qr_repas(&qr, secret, jour(14)), Some(eleve));
-        assert_eq!(verifier_qr_repas(&qr.to_lowercase(), secret, jour(14)), Some(eleve));
-        assert_eq!(verifier_qr_repas(&qr, secret, jour(15)), None, "périmé le lendemain");
+        assert_eq!(
+            verifier_qr_repas(&qr.to_lowercase(), secret, jour(14)),
+            Some(eleve)
+        );
+        assert_eq!(
+            verifier_qr_repas(&qr, secret, jour(15)),
+            None,
+            "périmé le lendemain"
+        );
         assert_eq!(verifier_qr_repas(&qr, Uuid::from_u128(8), jour(14)), None);
-        let autre = format!("{PREFIXE_QR_REPAS}{}.{}", Uuid::from_u128(43).simple(), qr.rsplit('.').next().unwrap());
-        assert_eq!(verifier_qr_repas(&autre, secret, jour(14)), None, "le code d'un autre ne sert pas");
-        assert_eq!(verifier_qr_repas("SR1.n-importe-quoi", secret, jour(14)), None);
+        let autre = format!(
+            "{PREFIXE_QR_REPAS}{}.{}",
+            Uuid::from_u128(43).simple(),
+            qr.rsplit('.').next().unwrap()
+        );
+        assert_eq!(
+            verifier_qr_repas(&autre, secret, jour(14)),
+            None,
+            "le code d'un autre ne sert pas"
+        );
+        assert_eq!(
+            verifier_qr_repas("SR1.n-importe-quoi", secret, jour(14)),
+            None
+        );
         assert!(!est_qr_repas("0123456789ABCDEF"));
     }
 
     #[test]
     fn un_geste_vaut_quarante_huit_heures_sans_venir_du_futur() {
-        let m = DateTime::parse_from_rfc3339("2026-12-14T12:00:00Z").unwrap().with_timezone(&Utc);
+        let m = DateTime::parse_from_rfc3339("2026-12-14T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         assert!(geste_self_dans_les_temps(m, m));
         assert!(geste_self_dans_les_temps(m + Duration::minutes(4), m));
         assert!(!geste_self_dans_les_temps(m + Duration::minutes(6), m));

@@ -39,7 +39,11 @@ pub const CORRESPONDANCES_REGIME: &[(&str, &str, RegimeCode)] = &[
     ("scolarite", "interne", RegimeCode::Interne),
     ("historique", "e", RegimeCode::Externe),
     ("historique", "demi-pension", RegimeCode::DemiPensionnaire),
-    ("historique", "demi_pensionnaire", RegimeCode::DemiPensionnaire),
+    (
+        "historique",
+        "demi_pensionnaire",
+        RegimeCode::DemiPensionnaire,
+    ),
     ("historique", "1/2p", RegimeCode::DemiPensionnaire),
     ("historique", "1/2 p", RegimeCode::DemiPensionnaire),
     ("historique", "i", RegimeCode::Interne),
@@ -346,7 +350,10 @@ pub fn plan_modifier_chambre_internat(
         c.bureau = v;
     }
     if let Some(n) = &cmd.notes_entretien {
-        let n = n.as_ref().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        let n = n
+            .as_ref()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
         if n.as_ref().is_some_and(|t| t.chars().count() > 300) {
             return Err(DomainError::InternatChambreInvalide);
         }
@@ -465,7 +472,9 @@ pub fn plan_affecter_eleve_internat(
         return Err(DomainError::InternatRegimeRequis);
     }
     // R-IT11 : public de la chambre contre le sexe d'état civil ; dérogation de la direction.
-    let public = chambre.public.ok_or(DomainError::InternatPublicIncompatible)?;
+    let public = chambre
+        .public
+        .ok_or(DomainError::InternatPublicIncompatible)?;
     let attendu = ctx.sexe.as_deref().and_then(PublicChambre::pour_sexe);
     if attendu != Some(public) && !ctx.derogation_public {
         return Err(DomainError::InternatPublicIncompatible);
@@ -673,8 +682,7 @@ pub fn plan_pointer_presence_internat(
     affectation: &AffectationInternat,
     nuit_courante: NaiveDate,
 ) -> Result<PresenceInternat, DomainError> {
-    if cmd.etablissement_id != affectation.etablissement_id
-        || cmd.eleve_id != affectation.eleve_id
+    if cmd.etablissement_id != affectation.etablissement_id || cmd.eleve_id != affectation.eleve_id
     {
         return Err(DomainError::TenantMismatch);
     }
@@ -759,34 +767,109 @@ fn base_etendue(c: char) -> Option<&'static str> {
     let u = c as u32;
     let plages: &[(u32, u32, &str)] = &[
         // Latin étendu B.
-        (0x0180, 0x0183, "b"), (0x0187, 0x0188, "c"), (0x0189, 0x018C, "d"), (0x0191, 0x0192, "f"),
-        (0x0193, 0x0193, "g"), (0x0197, 0x0197, "i"), (0x0198, 0x0199, "k"), (0x019A, 0x019A, "l"),
-        (0x019D, 0x019E, "n"), (0x019F, 0x01A1, "o"), (0x01A4, 0x01A5, "p"), (0x01AB, 0x01AE, "t"),
-        (0x01AF, 0x01B0, "u"), (0x01B2, 0x01B2, "v"), (0x01B3, 0x01B4, "y"), (0x01B5, 0x01B6, "z"),
-        (0x01C4, 0x01C6, "dz"), (0x01C7, 0x01C9, "lj"), (0x01CA, 0x01CC, "nj"), (0x01CD, 0x01CE, "a"),
-        (0x01CF, 0x01D0, "i"), (0x01D1, 0x01D2, "o"), (0x01D3, 0x01DC, "u"), (0x01DE, 0x01E1, "a"),
-        (0x01E2, 0x01E3, "ae"), (0x01E4, 0x01E7, "g"), (0x01E8, 0x01E9, "k"), (0x01EA, 0x01ED, "o"),
-        (0x01F0, 0x01F0, "j"), (0x01F1, 0x01F3, "dz"), (0x01F4, 0x01F5, "g"), (0x01F8, 0x01F9, "n"),
-        (0x01FA, 0x01FB, "a"), (0x01FC, 0x01FD, "ae"), (0x01FE, 0x01FF, "o"), (0x0200, 0x0203, "a"),
-        (0x0204, 0x0207, "e"), (0x0208, 0x020B, "i"), (0x020C, 0x020F, "o"), (0x0210, 0x0213, "r"),
-        (0x0214, 0x0217, "u"), (0x0218, 0x0219, "s"), (0x021A, 0x021B, "t"), (0x021E, 0x021F, "h"),
-        (0x0220, 0x0220, "n"), (0x0224, 0x0225, "z"), (0x0226, 0x0227, "a"), (0x0228, 0x0229, "e"),
-        (0x022A, 0x0231, "o"), (0x0232, 0x0233, "y"), (0x0234, 0x0234, "l"), (0x0235, 0x0235, "n"),
-        (0x0236, 0x0236, "t"), (0x0243, 0x0243, "b"), (0x0244, 0x0244, "u"), (0x0246, 0x0247, "e"),
-        (0x0248, 0x0249, "j"), (0x024A, 0x024B, "q"), (0x024C, 0x024D, "r"), (0x024E, 0x024F, "y"),
+        (0x0180, 0x0183, "b"),
+        (0x0187, 0x0188, "c"),
+        (0x0189, 0x018C, "d"),
+        (0x0191, 0x0192, "f"),
+        (0x0193, 0x0193, "g"),
+        (0x0197, 0x0197, "i"),
+        (0x0198, 0x0199, "k"),
+        (0x019A, 0x019A, "l"),
+        (0x019D, 0x019E, "n"),
+        (0x019F, 0x01A1, "o"),
+        (0x01A4, 0x01A5, "p"),
+        (0x01AB, 0x01AE, "t"),
+        (0x01AF, 0x01B0, "u"),
+        (0x01B2, 0x01B2, "v"),
+        (0x01B3, 0x01B4, "y"),
+        (0x01B5, 0x01B6, "z"),
+        (0x01C4, 0x01C6, "dz"),
+        (0x01C7, 0x01C9, "lj"),
+        (0x01CA, 0x01CC, "nj"),
+        (0x01CD, 0x01CE, "a"),
+        (0x01CF, 0x01D0, "i"),
+        (0x01D1, 0x01D2, "o"),
+        (0x01D3, 0x01DC, "u"),
+        (0x01DE, 0x01E1, "a"),
+        (0x01E2, 0x01E3, "ae"),
+        (0x01E4, 0x01E7, "g"),
+        (0x01E8, 0x01E9, "k"),
+        (0x01EA, 0x01ED, "o"),
+        (0x01F0, 0x01F0, "j"),
+        (0x01F1, 0x01F3, "dz"),
+        (0x01F4, 0x01F5, "g"),
+        (0x01F8, 0x01F9, "n"),
+        (0x01FA, 0x01FB, "a"),
+        (0x01FC, 0x01FD, "ae"),
+        (0x01FE, 0x01FF, "o"),
+        (0x0200, 0x0203, "a"),
+        (0x0204, 0x0207, "e"),
+        (0x0208, 0x020B, "i"),
+        (0x020C, 0x020F, "o"),
+        (0x0210, 0x0213, "r"),
+        (0x0214, 0x0217, "u"),
+        (0x0218, 0x0219, "s"),
+        (0x021A, 0x021B, "t"),
+        (0x021E, 0x021F, "h"),
+        (0x0220, 0x0220, "n"),
+        (0x0224, 0x0225, "z"),
+        (0x0226, 0x0227, "a"),
+        (0x0228, 0x0229, "e"),
+        (0x022A, 0x0231, "o"),
+        (0x0232, 0x0233, "y"),
+        (0x0234, 0x0234, "l"),
+        (0x0235, 0x0235, "n"),
+        (0x0236, 0x0236, "t"),
+        (0x0243, 0x0243, "b"),
+        (0x0244, 0x0244, "u"),
+        (0x0246, 0x0247, "e"),
+        (0x0248, 0x0249, "j"),
+        (0x024A, 0x024B, "q"),
+        (0x024C, 0x024D, "r"),
+        (0x024E, 0x024F, "y"),
         // Latin étendu additionnel.
-        (0x1E00, 0x1E01, "a"), (0x1E02, 0x1E07, "b"), (0x1E08, 0x1E09, "c"), (0x1E0A, 0x1E13, "d"),
-        (0x1E14, 0x1E1D, "e"), (0x1E1E, 0x1E1F, "f"), (0x1E20, 0x1E21, "g"), (0x1E22, 0x1E2B, "h"),
-        (0x1E2C, 0x1E2F, "i"), (0x1E30, 0x1E35, "k"), (0x1E36, 0x1E3D, "l"), (0x1E3E, 0x1E43, "m"),
-        (0x1E44, 0x1E4B, "n"), (0x1E4C, 0x1E53, "o"), (0x1E54, 0x1E57, "p"), (0x1E58, 0x1E5F, "r"),
-        (0x1E60, 0x1E69, "s"), (0x1E6A, 0x1E71, "t"), (0x1E72, 0x1E7B, "u"), (0x1E7C, 0x1E7F, "v"),
-        (0x1E80, 0x1E89, "w"), (0x1E8A, 0x1E8D, "x"), (0x1E8E, 0x1E8F, "y"), (0x1E90, 0x1E95, "z"),
-        (0x1E96, 0x1E96, "h"), (0x1E97, 0x1E97, "t"), (0x1E98, 0x1E98, "w"), (0x1E99, 0x1E99, "y"),
-        (0x1E9A, 0x1E9A, "a"), (0x1E9B, 0x1E9D, "s"), (0x1E9E, 0x1E9E, "ss"), (0x1EA0, 0x1EB7, "a"),
-        (0x1EB8, 0x1EC7, "e"), (0x1EC8, 0x1ECB, "i"), (0x1ECC, 0x1EE3, "o"), (0x1EE4, 0x1EF1, "u"),
+        (0x1E00, 0x1E01, "a"),
+        (0x1E02, 0x1E07, "b"),
+        (0x1E08, 0x1E09, "c"),
+        (0x1E0A, 0x1E13, "d"),
+        (0x1E14, 0x1E1D, "e"),
+        (0x1E1E, 0x1E1F, "f"),
+        (0x1E20, 0x1E21, "g"),
+        (0x1E22, 0x1E2B, "h"),
+        (0x1E2C, 0x1E2F, "i"),
+        (0x1E30, 0x1E35, "k"),
+        (0x1E36, 0x1E3D, "l"),
+        (0x1E3E, 0x1E43, "m"),
+        (0x1E44, 0x1E4B, "n"),
+        (0x1E4C, 0x1E53, "o"),
+        (0x1E54, 0x1E57, "p"),
+        (0x1E58, 0x1E5F, "r"),
+        (0x1E60, 0x1E69, "s"),
+        (0x1E6A, 0x1E71, "t"),
+        (0x1E72, 0x1E7B, "u"),
+        (0x1E7C, 0x1E7F, "v"),
+        (0x1E80, 0x1E89, "w"),
+        (0x1E8A, 0x1E8D, "x"),
+        (0x1E8E, 0x1E8F, "y"),
+        (0x1E90, 0x1E95, "z"),
+        (0x1E96, 0x1E96, "h"),
+        (0x1E97, 0x1E97, "t"),
+        (0x1E98, 0x1E98, "w"),
+        (0x1E99, 0x1E99, "y"),
+        (0x1E9A, 0x1E9A, "a"),
+        (0x1E9B, 0x1E9D, "s"),
+        (0x1E9E, 0x1E9E, "ss"),
+        (0x1EA0, 0x1EB7, "a"),
+        (0x1EB8, 0x1EC7, "e"),
+        (0x1EC8, 0x1ECB, "i"),
+        (0x1ECC, 0x1EE3, "o"),
+        (0x1EE4, 0x1EF1, "u"),
         (0x1EF2, 0x1EF9, "y"),
     ];
-    plages.iter().find(|(d, f, _)| (*d..=*f).contains(&u)).map(|(_, _, b)| *b)
+    plages
+        .iter()
+        .find(|(d, f, _)| (*d..=*f).contains(&u))
+        .map(|(_, _, b)| *b)
 }
 
 /// Marques combinantes et caractères invisibles qu'on retire du texte (avant **et** après la mise en minuscule).
@@ -1073,10 +1156,16 @@ mod tests {
             plan_affecter_eleve_internat(cmd(&ch), &ch, &ctx_ok()).unwrap_err(),
             DomainError::InternatPublicIncompatible
         );
-        let derog = ContexteAffectation { derogation_public: true, ..ctx_ok() };
+        let derog = ContexteAffectation {
+            derogation_public: true,
+            ..ctx_ok()
+        };
         assert!(plan_affecter_eleve_internat(cmd(&ch), &ch, &derog).is_ok());
         // Sexe inconnu : pas de devinette.
-        let inconnu = ContexteAffectation { sexe: None, ..ctx_ok() };
+        let inconnu = ContexteAffectation {
+            sexe: None,
+            ..ctx_ok()
+        };
         assert_eq!(
             plan_affecter_eleve_internat(cmd(&ch), &ch, &inconnu).unwrap_err(),
             DomainError::InternatPublicIncompatible
@@ -1093,28 +1182,43 @@ mod tests {
     #[test]
     fn affectation_interdiction_contact_accessibilite_capacite() {
         let ch = chambre(1, PublicChambre::Garcons);
-        let interdit = ContexteAffectation { interdits_sans_derogation: 1, ..ctx_ok() };
+        let interdit = ContexteAffectation {
+            interdits_sans_derogation: 1,
+            ..ctx_ok()
+        };
         assert_eq!(
             plan_affecter_eleve_internat(cmd(&ch), &ch, &interdit).unwrap_err(),
             DomainError::InternatInterdictionContact
         );
-        let pmr = ContexteAffectation { besoin_accessibilite: true, ..ctx_ok() };
+        let pmr = ContexteAffectation {
+            besoin_accessibilite: true,
+            ..ctx_ok()
+        };
         assert_eq!(
             plan_affecter_eleve_internat(cmd(&ch), &ch, &pmr).unwrap_err(),
             DomainError::InternatAccessibiliteRequise
         );
-        let plein = ContexteAffectation { pic_occupants: 1, ..ctx_ok() };
+        let plein = ContexteAffectation {
+            pic_occupants: 1,
+            ..ctx_ok()
+        };
         assert_eq!(
             plan_affecter_eleve_internat(cmd(&ch), &ch, &plein).unwrap_err(),
             DomainError::InternatChambrePleine
         );
-        let deja = ContexteAffectation { deja_affecte: true, ..ctx_ok() };
+        let deja = ContexteAffectation {
+            deja_affecte: true,
+            ..ctx_ok()
+        };
         assert_eq!(
             plan_affecter_eleve_internat(cmd(&ch), &ch, &deja).unwrap_err(),
             DomainError::InternatDejaAffecte
         );
         let ok = plan_affecter_eleve_internat(
-            AffecterEleveInternat { lit: Some(" lit 2 ".into()), ..cmd(&ch) },
+            AffecterEleveInternat {
+                lit: Some(" lit 2 ".into()),
+                ..cmd(&ch)
+            },
             &ch,
             &ctx_ok(),
         )
@@ -1165,25 +1269,38 @@ mod tests {
     #[test]
     fn modifier_chambre_refuse_sous_l_occupation() {
         let ch = chambre(4, PublicChambre::Garcons);
-        let reduire = |cap| ModifierChambreInternat { capacite: Some(cap), ..Default::default() };
+        let reduire = |cap| ModifierChambreInternat {
+            capacite: Some(cap),
+            ..Default::default()
+        };
         assert_eq!(
             plan_modifier_chambre_internat(&ch, &reduire(2), 3, true).unwrap_err(),
             DomainError::InternatCapaciteSousOccupation
         );
         assert_eq!(
-            plan_modifier_chambre_internat(&ch, &reduire(3), 3, true).unwrap().capacite,
+            plan_modifier_chambre_internat(&ch, &reduire(3), 3, true)
+                .unwrap()
+                .capacite,
             3
         );
-        let fermer = ModifierChambreInternat { etat: Some(EtatChambre::Fermee), ..Default::default() };
+        let fermer = ModifierChambreInternat {
+            etat: Some(EtatChambre::Fermee),
+            ..Default::default()
+        };
         assert_eq!(
             plan_modifier_chambre_internat(&ch, &fermer, 1, true).unwrap_err(),
             DomainError::InternatChambreOccupee
         );
         assert_eq!(
-            plan_modifier_chambre_internat(&ch, &fermer, 0, false).unwrap().etat,
+            plan_modifier_chambre_internat(&ch, &fermer, 0, false)
+                .unwrap()
+                .etat,
             EtatChambre::Fermee
         );
-        let public = ModifierChambreInternat { public: Some(PublicChambre::Filles), ..Default::default() };
+        let public = ModifierChambreInternat {
+            public: Some(PublicChambre::Filles),
+            ..Default::default()
+        };
         assert_eq!(
             plan_modifier_chambre_internat(&ch, &public, 1, true).unwrap_err(),
             DomainError::InternatChambreOccupee
@@ -1207,7 +1324,12 @@ mod tests {
         }
     }
 
-    fn pointage(etab: Uuid, eleve: Uuid, jour: NaiveDate, motif: Option<&str>) -> PointerPresenceInternat {
+    fn pointage(
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+        motif: Option<&str>,
+    ) -> PointerPresenceInternat {
         PointerPresenceInternat {
             etablissement_id: etab,
             eleve_id: eleve,
@@ -1238,15 +1360,28 @@ mod tests {
         let (etab, eleve) = (Uuid::new_v4(), Uuid::new_v4());
         let aff = affectation(etab, eleve);
         let courante = d(2026, 9, 10);
-        assert!(plan_pointer_presence_internat(pointage(etab, eleve, courante, None), &aff, courante).is_ok());
+        assert!(plan_pointer_presence_internat(
+            pointage(etab, eleve, courante, None),
+            &aff,
+            courante
+        )
+        .is_ok());
         assert_eq!(
-            plan_pointer_presence_internat(pointage(etab, eleve, d(2026, 9, 11), None), &aff, courante)
-                .unwrap_err(),
+            plan_pointer_presence_internat(
+                pointage(etab, eleve, d(2026, 9, 11), None),
+                &aff,
+                courante
+            )
+            .unwrap_err(),
             DomainError::InternatNuitFuture
         );
         assert_eq!(
-            plan_pointer_presence_internat(pointage(etab, eleve, d(2026, 9, 9), None), &aff, courante)
-                .unwrap_err(),
+            plan_pointer_presence_internat(
+                pointage(etab, eleve, d(2026, 9, 9), None),
+                &aff,
+                courante
+            )
+            .unwrap_err(),
             DomainError::InternatMotifRequis
         );
         assert!(plan_pointer_presence_internat(
@@ -1289,11 +1424,18 @@ mod tests {
     #[test]
     fn rythme_versionne_et_soirs_attendus() {
         let v1 = Rythme::DEFAUT;
-        let v2 = Rythme { mercredi: false, ..Rythme::DEFAUT };
+        let v2 = Rythme {
+            mercredi: false,
+            ..Rythme::DEFAUT
+        };
         let versions = [(d(2026, 9, 1), v1), (d(2027, 2, 3), v2)];
         // Mercredi 20 janvier 2027 : version 1 (attendu) ; mercredi 10 février : version 2 (rentre).
-        assert!(rythme_en_vigueur(&versions, d(2027, 1, 20)).unwrap().attend(d(2027, 1, 20)));
-        assert!(!rythme_en_vigueur(&versions, d(2027, 2, 10)).unwrap().attend(d(2027, 2, 10)));
+        assert!(rythme_en_vigueur(&versions, d(2027, 1, 20))
+            .unwrap()
+            .attend(d(2027, 1, 20)));
+        assert!(!rythme_en_vigueur(&versions, d(2027, 2, 10))
+            .unwrap()
+            .attend(d(2027, 2, 10)));
         assert!(rythme_en_vigueur(&versions, d(2026, 8, 31)).is_none());
         // Dimanche soir attendu, vendredi non (S-4100).
         assert!(Rythme::DEFAUT.attend(d(2026, 11, 8)));
@@ -1309,10 +1451,7 @@ mod tests {
         assert_eq!(pic_occupation(&a, d(2026, 9, 10)), 1);
         // Une arrivée le 5 octobre alors que l'autre est partie le 30 septembre : jamais 2.
         assert_eq!(pic_occupation(&a, d(2026, 9, 1)), 1);
-        let b = vec![
-            (d(2026, 9, 1), None),
-            (d(2026, 9, 15), None),
-        ];
+        let b = vec![(d(2026, 9, 1), None), (d(2026, 9, 15), None)];
         assert_eq!(pic_occupation(&b, d(2026, 9, 1)), 2);
     }
 
@@ -1326,7 +1465,11 @@ mod tests {
             visible_famille: visible,
             actor_user_id: Uuid::new_v4(),
         };
-        assert!(!plan_creer_suivi_internat(mk("Calme ce soir", true)).unwrap().visible_famille);
+        assert!(
+            !plan_creer_suivi_internat(mk("Calme ce soir", true))
+                .unwrap()
+                .visible_famille
+        );
         assert!(plan_creer_suivi_internat(mk(&"x".repeat(300), false)).is_ok());
         assert_eq!(
             plan_creer_suivi_internat(mk(&"x".repeat(301), false)).unwrap_err(),
@@ -1347,14 +1490,31 @@ mod tests {
         assert!(mots_de_sante_detectes("diabète"));
         // M1 : racines ajoutées, textes décomposés (NFD), « œ », pleine chasse, caractères invisibles.
         for t in [
-            "hospitalisé", "fracture du bras", "blessé au pied", "douleurs", "nausées", "une plaie",
-            "automutilation", "anorexie", "fie\u{0300}vre", "e\u{0301}pilepsie", "ＦＩＥＶＲＥ",
-            "fi\u{00AD}evre", "fi\u{200B}evre", "DÉPRESSION", "dépre\u{0301}ssion",
+            "hospitalisé",
+            "fracture du bras",
+            "blessé au pied",
+            "douleurs",
+            "nausées",
+            "une plaie",
+            "automutilation",
+            "anorexie",
+            "fie\u{0300}vre",
+            "e\u{0301}pilepsie",
+            "ＦＩＥＶＲＥ",
+            "fi\u{00AD}evre",
+            "fi\u{200B}evre",
+            "DÉPRESSION",
+            "dépre\u{0301}ssion",
         ] {
             assert!(mots_de_sante_detectes(t), "{t}");
         }
-        assert_eq!(replier_en_ascii("Œuvre ÆTHER façade ñ"), "oeuvre aether facade n");
-        assert!(!mots_de_sante_detectes("S'est bien intégré, rangé sa chambre"));
+        assert_eq!(
+            replier_en_ascii("Œuvre ÆTHER façade ñ"),
+            "oeuvre aether facade n"
+        );
+        assert!(!mots_de_sante_detectes(
+            "S'est bien intégré, rangé sa chambre"
+        ));
         assert!(!mots_de_sante_detectes("maladroit mais gentil"));
         assert!(!mots_de_sante_detectes("Il pleut, il pait calmement"));
     }
@@ -1364,18 +1524,27 @@ mod tests {
     #[test]
     fn repli_ligatures_latin_etendu_marques_et_invisibles() {
         // Ligatures U+FB00–FB06.
-        assert_eq!(replier_en_ascii("\u{FB00}\u{FB01}\u{FB02}\u{FB03}\u{FB04}\u{FB05}\u{FB06}"), "fffiflffifflstst");
+        assert_eq!(
+            replier_en_ascii("\u{FB00}\u{FB01}\u{FB02}\u{FB03}\u{FB04}\u{FB05}\u{FB06}"),
+            "fffiflffifflstst"
+        );
         assert!(mots_de_sante_detectes("\u{FB01}evre"), "ﬁevre");
         assert!(mots_de_sante_detectes("\u{FB01}\u{00E8}vre"), "ﬁèvre");
         // Latin étendu B (U+0180–024F) : « ǎ », « ȇ », « ơ », « ƫ », « ǆ ».
         assert_eq!(replier_en_ascii("ǍȆƠƫǅ"), "aeotdz");
         assert!(mots_de_sante_detectes("diab\u{0229}te"), "ȩ proche de e");
         assert!(mots_de_sante_detectes("m\u{0229}dicament"), "ȩ → e");
-        assert!(mots_de_sante_detectes("fi\u{1EC7}vre"), "ệ du Latin étendu additionnel");
+        assert!(
+            mots_de_sante_detectes("fi\u{1EC7}vre"),
+            "ệ du Latin étendu additionnel"
+        );
         assert!(mots_de_sante_detectes("\u{1E1E}IEVRE"), "Ḟ → f");
         assert_eq!(replier_en_ascii("ḂḃẠạỆệṦṧẞ"), "bbaaeessss");
         // Marques combinantes hors U+0300–036F.
-        for marque in ['\u{1AB0}', '\u{1AC0}', '\u{1DC0}', '\u{1DFF}', '\u{20D0}', '\u{20FF}', '\u{FE20}', '\u{FE2F}'] {
+        for marque in [
+            '\u{1AB0}', '\u{1AC0}', '\u{1DC0}', '\u{1DFF}', '\u{20D0}', '\u{20FF}', '\u{FE20}',
+            '\u{FE2F}',
+        ] {
             let t = format!("fi{marque}evre");
             assert!(mots_de_sante_detectes(&t), "marque {marque:?}");
         }
@@ -1387,7 +1556,10 @@ mod tests {
         // La mise en minuscule produit elle-même une marque (« İ » → « i » + U+0307) : refiltrée après.
         assert_eq!(replier_en_ascii("F\u{0130}EVRE"), "fievre");
         assert!(mots_de_sante_detectes("F\u{0130}EVRE"), "FİEVRE");
-        assert!(mots_de_sante_detectes("M\u{00C9}D\u{0130}CAMENT"), "MÉDİCAMENT");
+        assert!(
+            mots_de_sante_detectes("M\u{00C9}D\u{0130}CAMENT"),
+            "MÉDİCAMENT"
+        );
         // Rien de plus : un texte sans rapport reste libre, y compris avec des lettres étendues.
         assert!(!mots_de_sante_detectes("Ơn a rangé sa chambre ǎ ȇ ṧ ệ"));
     }

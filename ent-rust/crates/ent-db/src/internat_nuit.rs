@@ -1490,6 +1490,8 @@ impl PgEnt {
             })
             .map(|l| l.eleve_id)
             .collect();
+        let mut permissions =
+            crate::internat_permissions::permissions_nuit_tx(&mut tx, etab, appel.nuit).await?;
         let figes: HashSet<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
         ecarts.extend(actuel.keys().filter(|e| !figes.contains(e)).copied());
         ecarts.sort();
@@ -1534,6 +1536,9 @@ impl PgEnt {
                     lit_numero: l.lit_numero,
                     statut: l.statut,
                     motif_code: l.motif_code.as_deref().map(|m| motif_public(m).to_string()),
+                    permission: permissions
+                        .remove(&l.eleve_id)
+                        .filter(|_| !caches.contains(&l.eleve_id)),
                     marque: m.map(|m| m.marque.clone()),
                     marque_a: m.map(|m| m.a),
                     marque_par_user_id: m.map(|m| m.par_user_id),

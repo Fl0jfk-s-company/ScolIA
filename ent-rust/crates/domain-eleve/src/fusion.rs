@@ -48,21 +48,47 @@ pub struct TableEleve {
 impl TableEleve {
     /// Colonnes qui identifient une ligne **indépendamment de l'élève** (la clé sans `eleve_id`).
     pub fn cle_hors_eleve(&self) -> Vec<&'static str> {
-        self.cle.iter().copied().filter(|c| *c != "eleve_id").collect()
+        self.cle
+            .iter()
+            .copied()
+            .filter(|c| *c != "eleve_id")
+            .collect()
     }
 }
 
 const fn d(table: &'static str, cle: &'static [&'static str]) -> TableEleve {
-    TableEleve { table, cle, strategie: Strategie::Deplacer, raison: "", condition: "" }
+    TableEleve {
+        table,
+        cle,
+        strategie: Strategie::Deplacer,
+        raison: "",
+        condition: "",
+    }
 }
 
 /// Déplace seulement les lignes qui vérifient `condition` (SQL, alias `t`) ; le reste demeure sur l'absorbé.
-const fn dc(table: &'static str, cle: &'static [&'static str], condition: &'static str) -> TableEleve {
-    TableEleve { table, cle, strategie: Strategie::Deplacer, raison: "", condition }
+const fn dc(
+    table: &'static str,
+    cle: &'static [&'static str],
+    condition: &'static str,
+) -> TableEleve {
+    TableEleve {
+        table,
+        cle,
+        strategie: Strategie::Deplacer,
+        raison: "",
+        condition,
+    }
 }
 
 const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static str) -> TableEleve {
-    TableEleve { table, cle, strategie: Strategie::Reste, raison, condition: "" }
+    TableEleve {
+        table,
+        cle,
+        strategie: Strategie::Reste,
+        raison,
+        condition: "",
+    }
 }
 
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
@@ -453,6 +479,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_part_inscription", &["id"], "inscription à une offre partenaire : datée, avec engagement et signature donnés pour cette fiche ; reste sur la fiche concernée, une nouvelle inscription se fait sur la fiche gardée"),
     r("ent_pay_recours", &["id"], "recours décidé sur le contrat signé pour cette fiche : acte daté, jamais déplacé ni réécrit"),
     r("ent_per_a_facturer", &["id"], "ligne à facturer d'une inscription périscolaire (socle 43) : liée à l'inscription, dont l'élève ne change pas ; reste sur la fiche où elle est née"),
+    r("ent_internat_permission", &["id"], "permission particulière d'une nuit d'internat : fait daté, reste sur la fiche concernée"),
+    r("ent_per_annonce", &["id"], "annonce de la famille pour une séance (absence, départ) : fait daté, reste sur la fiche concernée"),
     r("ent_per_depart", &["id"], "départ pointé à la fin d'une activité (seul, car, internat) : fait daté, reste sur la fiche concernée"),
     r("ent_per_inscription", &["id"], "inscription à une activité (socle 43) : élève immuable (garde de la base) ; reste sur la fiche concernée, une nouvelle inscription se fait sur la fiche gardée"),
     r("ent_per_ponctuel", &["id"], "exception d'un jour (étude, garderie) : fait daté d'une séance, reste sur la fiche concernée"),
@@ -811,7 +839,9 @@ pub fn table_eleve(nom: &str) -> Option<&'static TableEleve> {
 
 /// Tables dont les lignes passent à l'élève conservé, dans l'ordre du registre.
 pub fn tables_a_deplacer() -> impl Iterator<Item = &'static TableEleve> {
-    TABLES_ELEVE.iter().filter(|t| t.strategie == Strategie::Deplacer)
+    TABLES_ELEVE
+        .iter()
+        .filter(|t| t.strategie == Strategie::Deplacer)
 }
 
 #[cfg(test)]
@@ -844,11 +874,25 @@ mod tests {
 
     #[test]
     fn historiques_immuables_restent_sur_l_absorbe() {
-        for t in ["ent_journal_modif", "ent_metier_event", "ent_eleve_identite", "ent_bulletin"] {
+        for t in [
+            "ent_journal_modif",
+            "ent_metier_event",
+            "ent_eleve_identite",
+            "ent_bulletin",
+        ] {
             assert_eq!(table_eleve(t).unwrap().strategie, Strategie::Reste, "{t}");
         }
-        for t in ["ent_note_archive", "ent_absence", "ent_eleve_inscription", "ent_eleve_identifiant"] {
-            assert_eq!(table_eleve(t).unwrap().strategie, Strategie::Deplacer, "{t}");
+        for t in [
+            "ent_note_archive",
+            "ent_absence",
+            "ent_eleve_inscription",
+            "ent_eleve_identifiant",
+        ] {
+            assert_eq!(
+                table_eleve(t).unwrap().strategie,
+                Strategie::Deplacer,
+                "{t}"
+            );
         }
     }
 
@@ -863,14 +907,24 @@ mod tests {
         assert!(domaine_protege("ent_fiche_sante"));
         assert!(!domaine_protege("ent_absence"));
         // Toute table du registre a un domaine nommé (pas de « Autres données » par oubli).
-        let sans: Vec<_> = TABLES_ELEVE.iter().filter(|t| domaine_fusion(t.table) == "Autres données").map(|t| t.table).collect();
+        let sans: Vec<_> = TABLES_ELEVE
+            .iter()
+            .filter(|t| domaine_fusion(t.table) == "Autres données")
+            .map(|t| t.table)
+            .collect();
         assert!(sans.is_empty(), "tables sans domaine : {sans:?}");
     }
 
     #[test]
     fn cle_hors_eleve() {
-        assert_eq!(table_eleve("ent_travail_eleve").unwrap().cle_hors_eleve(), vec!["travail_id"]);
-        assert_eq!(table_eleve("ent_note_archive").unwrap().cle_hors_eleve(), vec!["id"]);
+        assert_eq!(
+            table_eleve("ent_travail_eleve").unwrap().cle_hors_eleve(),
+            vec!["travail_id"]
+        );
+        assert_eq!(
+            table_eleve("ent_note_archive").unwrap().cle_hors_eleve(),
+            vec!["id"]
+        );
         assert_eq!(
             table_eleve("ent_eleve_compte").unwrap().cle_hors_eleve(),
             vec!["etablissement_id"]

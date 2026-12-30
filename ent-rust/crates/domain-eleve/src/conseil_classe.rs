@@ -65,9 +65,13 @@ impl MentionConseil {
             "complement" | "complément" | "complementaires" => Some(Self::Complement),
             "encouragements" => Some(Self::Encouragements),
             // Anciens codes « avertissement » acceptés et reclassés en mises en garde.
-            "mise_en_garde_travail" | "mise en garde travail" | "avertissement_travail"
+            "mise_en_garde_travail"
+            | "mise en garde travail"
+            | "avertissement_travail"
             | "avertissement travail" => Some(Self::MiseEnGardeTravail),
-            "mise_en_garde_conduite" | "mise en garde conduite" | "avertissement_conduite"
+            "mise_en_garde_conduite"
+            | "mise en garde conduite"
+            | "avertissement_conduite"
             | "avertissement conduite" => Some(Self::MiseEnGardeConduite),
             "aucune" | "sans" | "" => Some(Self::Aucune),
             _ => None,

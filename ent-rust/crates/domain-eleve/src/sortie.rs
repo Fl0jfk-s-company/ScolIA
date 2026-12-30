@@ -289,7 +289,9 @@ pub struct UpsertSortieParamEtab {
     pub actor_user_id: Uuid,
 }
 
-pub fn plan_upsert_sortie_param(cmd: UpsertSortieParamEtab) -> Result<SortieParamEtab, DomainError> {
+pub fn plan_upsert_sortie_param(
+    cmd: UpsertSortieParamEtab,
+) -> Result<SortieParamEtab, DomainError> {
     if cmd.etablissement_id.is_nil() {
         return Err(DomainError::Event(
             ent_events::EventBusError::MissingEtablissement,
@@ -363,7 +365,12 @@ pub fn evaluer_controle_sortie(
     demandes_jour: &[DemandeSortieExceptionnelle],
     creneau: SortieCreneau,
 ) -> (ControleSortieVerdict, ControleSortieSource, String) {
-    evaluer_controle_sortie_avec_contexte(auth, demandes_jour, creneau, &ControleSortieContexteSite::default())
+    evaluer_controle_sortie_avec_contexte(
+        auth,
+        demandes_jour,
+        creneau,
+        &ControleSortieContexteSite::default(),
+    )
 }
 
 pub fn evaluer_controle_sortie_avec_contexte(
@@ -381,9 +388,9 @@ pub fn evaluer_controle_sortie_avec_contexte(
             );
         }
     }
-    let exception_acceptee = demandes_jour.iter().any(|d| {
-        d.creneau == creneau && d.statut == DemandeSortieStatut::Acceptee
-    });
+    let exception_acceptee = demandes_jour
+        .iter()
+        .any(|d| d.creneau == creneau && d.statut == DemandeSortieStatut::Acceptee);
     if exception_acceptee {
         return (
             ControleSortieVerdict::Autorisee,
@@ -391,9 +398,9 @@ pub fn evaluer_controle_sortie_avec_contexte(
             "demande exceptionnelle acceptée".into(),
         );
     }
-    let exception_en_attente = demandes_jour.iter().any(|d| {
-        d.creneau == creneau && d.statut == DemandeSortieStatut::EnAttente
-    });
+    let exception_en_attente = demandes_jour
+        .iter()
+        .any(|d| d.creneau == creneau && d.statut == DemandeSortieStatut::EnAttente);
     if let Some(a) = auth {
         if a.autorise_creneau(creneau) {
             return (
@@ -405,9 +412,7 @@ pub fn evaluer_controle_sortie_avec_contexte(
     }
     if ctx.autoriser_changement_site {
         if let (Some(portail), Some(now)) = (ctx.site_portail.as_deref(), ctx.maintenant) {
-            if let Some(site_dest) =
-                a_cours_autre_site_apres(portail, now, &ctx.creneaux_apres)
-            {
+            if let Some(site_dest) = a_cours_autre_site_apres(portail, now, &ctx.creneaux_apres) {
                 return (
                     ControleSortieVerdict::Autorisee,
                     ControleSortieSource::AutreSite,

@@ -48,7 +48,11 @@ impl fmt::Display for TypeEcole {
 /// Rang d'un niveau du premier degré : PS 0, MS 1, GS 2, CP 3, CE1 4, CE2 5, CM1 6, CM2 7.
 /// Insensible à la casse et aux séparateurs (« ce1 », « CE-1 », « CE 1 »).
 pub fn rang_niveau(code: &str) -> Option<u8> {
-    let c: String = code.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
+    let c: String = code
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
     match c.as_str() {
         "PS" | "TPS" => Some(0),
         "MS" => Some(1),
@@ -65,9 +69,16 @@ pub fn rang_niveau(code: &str) -> Option<u8> {
 /// Niveau du collège, du lycée ou du supérieur (6E, 3e, 2NDE, 1RE, TLE, CAP, BTS…). Un libellé propre à l'école (« CP-CE1 »,
 /// « ULIS ») n'en est pas un : dans le doute, une classe d'école reste proposée aux écrans de l'école.
 pub fn niveau_second_degre(code: &str) -> bool {
-    let c: String = code.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
+    let c: String = code
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
     rang_niveau(&c).is_none()
-        && (c.starts_with(|x: char| x.is_ascii_digit() || x == 'T') || ["CAP", "BTS", "BAC", "CPGE", "SECONDE", "PREMIERE"].iter().any(|p| c.starts_with(p)))
+        && (c.starts_with(|x: char| x.is_ascii_digit() || x == 'T')
+            || ["CAP", "BTS", "BAC", "CPGE", "SECONDE", "PREMIERE"]
+                .iter()
+                .any(|p| c.starts_with(p)))
 }
 
 /// Cycle d'un niveau du premier degré : 1 (PS-GS), 2 (CP-CE2), 3 (CM1-CM2).
@@ -142,7 +153,16 @@ mod tests {
         for n in ["6E", "3ème", "2NDE", "1RE", "TLE", "TG", "CAP1", "BTS 2"] {
             assert!(niveau_second_degre(n), "{n}");
         }
-        for n in ["PS", "TPS", "GS", "CP", "CM2", "CP-CE1", "ULIS", "Maternelle"] {
+        for n in [
+            "PS",
+            "TPS",
+            "GS",
+            "CP",
+            "CM2",
+            "CP-CE1",
+            "ULIS",
+            "Maternelle",
+        ] {
             assert!(!niveau_second_degre(n), "{n}");
         }
     }
@@ -171,10 +191,25 @@ mod tests {
         assert!(valider_niveaux(Elementaire, &["CE1", "CE2"]).is_ok());
         assert!(valider_niveaux(Maternelle, &["PS", "MS", "GS"]).is_ok());
         assert_eq!(valider_niveaux(Primaire, &[]), Err(RefusNiveaux::Vide));
-        assert_eq!(valider_niveaux(Primaire, &["PS", "MS", "GS", "CP"]), Err(RefusNiveaux::Trop(4)));
-        assert!(matches!(valider_niveaux(Maternelle, &["GS", "CP"]), Err(RefusNiveaux::Incompatible(_))));
-        assert!(matches!(valider_niveaux(Elementaire, &["MS"]), Err(RefusNiveaux::Incompatible(_))));
-        assert!(matches!(valider_niveaux(Primaire, &["CP", "cp"]), Err(RefusNiveaux::Doublon(_))));
-        assert!(matches!(valider_niveaux(Primaire, &["5EME"]), Err(RefusNiveaux::Inconnu(_))));
+        assert_eq!(
+            valider_niveaux(Primaire, &["PS", "MS", "GS", "CP"]),
+            Err(RefusNiveaux::Trop(4))
+        );
+        assert!(matches!(
+            valider_niveaux(Maternelle, &["GS", "CP"]),
+            Err(RefusNiveaux::Incompatible(_))
+        ));
+        assert!(matches!(
+            valider_niveaux(Elementaire, &["MS"]),
+            Err(RefusNiveaux::Incompatible(_))
+        ));
+        assert!(matches!(
+            valider_niveaux(Primaire, &["CP", "cp"]),
+            Err(RefusNiveaux::Doublon(_))
+        ));
+        assert!(matches!(
+            valider_niveaux(Primaire, &["5EME"]),
+            Err(RefusNiveaux::Inconnu(_))
+        ));
     }
 }

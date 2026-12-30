@@ -249,7 +249,9 @@ fn lignes_numerotees<T>(
         if line.is_empty() || line.chars().all(|c| c == ';') {
             continue;
         }
-        if let Some(l) = lire(i, line).map_err(|e| EdtImportParseError::Ligne(i + 1, Box::new(e)))? {
+        if let Some(l) =
+            lire(i, line).map_err(|e| EdtImportParseError::Ligne(i + 1, Box::new(e)))?
+        {
             out.push(l);
         }
     }
@@ -277,9 +279,7 @@ fn times_overlap(
 }
 
 fn semaines_chevauchent(a: EdtSemaineAb, b: EdtSemaineAb) -> bool {
-    matches!(a, EdtSemaineAb::Toutes)
-        || matches!(b, EdtSemaineAb::Toutes)
-        || a == b
+    matches!(a, EdtSemaineAb::Toutes) || matches!(b, EdtSemaineAb::Toutes) || a == b
 }
 
 /// Ligne Pronote avant résolution e-mail → user_id.
@@ -338,8 +338,7 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             return Err(EdtImportParseError::Columns);
         }
         if i == 0
-            && (parts[0].eq_ignore_ascii_case("classe")
-                || parts[0].eq_ignore_ascii_case("class"))
+            && (parts[0].eq_ignore_ascii_case("classe") || parts[0].eq_ignore_ascii_case("class"))
         {
             return Ok(None);
         }
@@ -352,10 +351,8 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
         if prof_email.is_empty() || !prof_email.contains('@') {
             return Err(EdtImportParseError::ProfEmail);
         }
-        let jour_semaine =
-            parse_jour_pronote(parts[3]).ok_or(EdtImportParseError::JourPronote)?;
-        let heure_debut =
-            parse_time_pronote(parts[4]).ok_or(EdtImportParseError::Heure)?;
+        let jour_semaine = parse_jour_pronote(parts[3]).ok_or(EdtImportParseError::JourPronote)?;
+        let heure_debut = parse_time_pronote(parts[4]).ok_or(EdtImportParseError::Heure)?;
         let heure_fin = parse_time_pronote(parts[5]).ok_or(EdtImportParseError::Heure)?;
         if heure_fin <= heure_debut {
             return Err(EdtImportParseError::Plage);
@@ -430,9 +427,7 @@ pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportP
             return Err(EdtImportParseError::EmptyField);
         }
         let prof_user_id = Uuid::parse_str(parts[2]).map_err(|_| EdtImportParseError::Prof)?;
-        let jour_semaine: i16 = parts[3]
-            .parse()
-            .map_err(|_| EdtImportParseError::Jour)?;
+        let jour_semaine: i16 = parts[3].parse().map_err(|_| EdtImportParseError::Jour)?;
         if !(1..=7).contains(&jour_semaine) {
             return Err(EdtImportParseError::Jour);
         }
@@ -530,11 +525,7 @@ pub fn detect_conflits_edt(
             }
         }
     }
-    let ok_count = if conflicts.is_empty() {
-        lines.len()
-    } else {
-        0
-    };
+    let ok_count = if conflicts.is_empty() { lines.len() } else { 0 };
     EdtImportReport {
         lines: lines.len(),
         ok_count,
@@ -599,14 +590,18 @@ pub fn decrire_conflits(report: &EdtImportReport, lines: &[EdtImportLigne]) -> V
         } else {
             "par une autre ligne du fichier"
         };
-        messages.push(format!(
-            "{} {} {}, {jour} {}-{} : {pris} {par}",
-            l.classe,
-            l.matiere_libelle,
-            l.salle.as_deref().unwrap_or(""),
-            l.heure_debut.format("%H:%M"),
-            l.heure_fin.format("%H:%M"),
-        ).replace("  ", " ").replace(" ,", ","));
+        messages.push(
+            format!(
+                "{} {} {}, {jour} {}-{} : {pris} {par}",
+                l.classe,
+                l.matiere_libelle,
+                l.salle.as_deref().unwrap_or(""),
+                l.heure_debut.format("%H:%M"),
+                l.heure_fin.format("%H:%M"),
+            )
+            .replace("  ", " ")
+            .replace(" ,", ","),
+        );
     }
     messages
 }
@@ -683,7 +678,12 @@ pub fn plan_poser_edt_exception(cmd: PoserEdtException) -> Result<EdtException, 
     }
     let (remplacant, salle) = match cmd.kind {
         EdtExceptionKind::Annulation => {
-            if cmd.remplacant_user_id.is_some() || cmd.nouvelle_salle.as_ref().is_some_and(|s| !s.trim().is_empty()) {
+            if cmd.remplacant_user_id.is_some()
+                || cmd
+                    .nouvelle_salle
+                    .as_ref()
+                    .is_some_and(|s| !s.trim().is_empty())
+            {
                 return Err(DomainError::EdtExceptionInvalide);
             }
             (None, None)
@@ -775,11 +775,7 @@ fn slot_duree_ok(slot: &EdtSlot, duree_minutes: i32) -> bool {
     mins >= duree_minutes
 }
 
-fn ligne_from_demande_slot(
-    index: usize,
-    d: &EdtDemande,
-    slot: &EdtSlot,
-) -> EdtImportLigne {
+fn ligne_from_demande_slot(index: usize, d: &EdtDemande, slot: &EdtSlot) -> EdtImportLigne {
     let fin = if d.duree_minutes > 0
         && d.duree_minutes < (slot.heure_fin - slot.heure_debut).num_minutes() as i32
     {

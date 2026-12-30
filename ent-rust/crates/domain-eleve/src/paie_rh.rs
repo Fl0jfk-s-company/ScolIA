@@ -168,7 +168,8 @@ pub fn conge_millis(
     chomes: &std::collections::BTreeSet<chrono::NaiveDate>,
 ) -> i64 {
     use chrono::{Datelike, Duration, Timelike};
-    let mut jours: std::collections::BTreeMap<chrono::NaiveDate, (bool, bool)> = std::collections::BTreeMap::new();
+    let mut jours: std::collections::BTreeMap<chrono::NaiveDate, (bool, bool)> =
+        std::collections::BTreeMap::new();
     for &(debut, fin) in intervalles {
         let mut j = debut.date();
         while j.and_time(chrono::NaiveTime::MIN) < fin {
@@ -188,7 +189,10 @@ pub fn conge_millis(
             }
         }
     }
-    jours.values().map(|&(apres_midi, matin)| if apres_midi || matin { 500 } else { 1000 }).sum()
+    jours
+        .values()
+        .map(|&(apres_midi, matin)| if apres_midi || matin { 500 } else { 1000 })
+        .sum()
 }
 
 #[cfg(test)]
@@ -197,7 +201,10 @@ mod tests_conge_millis {
     use chrono::NaiveDate;
 
     fn h(j: u32, heure: u32) -> chrono::NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 11, j).unwrap().and_hms_opt(heure, 0, 0).unwrap()
+        NaiveDate::from_ymd_opt(2026, 11, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
     }
 
     #[test]
@@ -206,9 +213,15 @@ mod tests_conge_millis {
         // Lundi 2 novembre : après-midi seule, matin seul, journée entière.
         assert_eq!(conge_millis(&[(h(2, 13), h(2, 18))], &rien), 500);
         assert_eq!(conge_millis(&[(h(2, 8), h(2, 12))], &rien), 500);
-        assert_eq!(conge_millis(&[(h(2, 8), h(2, 12)), (h(2, 14), h(2, 18))], &rien), 1000);
+        assert_eq!(
+            conge_millis(&[(h(2, 8), h(2, 12)), (h(2, 14), h(2, 18))], &rien),
+            1000
+        );
         // Plages du lundi seulement : la semaine entre deux plages n'est pas débitée.
-        assert_eq!(conge_millis(&[(h(2, 0), h(3, 0)), (h(9, 0), h(10, 0))], &rien), 2000);
+        assert_eq!(
+            conge_millis(&[(h(2, 0), h(3, 0)), (h(9, 0), h(10, 0))], &rien),
+            2000
+        );
         // Du lundi au lundi suivant inclus, le mercredi 11 férié en moins.
         let chomes = [NaiveDate::from_ymd_opt(2026, 11, 11).unwrap()].into();
         assert_eq!(conge_millis(&[(h(9, 0), h(17, 0))], &chomes), 5000);
@@ -315,7 +328,8 @@ pub fn conges_decomptes_milli(
 ) -> i64 {
     use chrono::{Datelike, Duration, NaiveTime};
     type Intervalle = (chrono::NaiveDateTime, chrono::NaiveDateTime);
-    let travaille = |j: &chrono::NaiveDate| j.weekday().number_from_monday() <= 5 && !chomes.contains(j);
+    let travaille =
+        |j: &chrono::NaiveDate| j.weekday().number_from_monday() <= 5 && !chomes.contains(j);
     // L'intervalle est [début, fin[ : la fin reculée de trois heures tombe sur le dernier jour d'absence.
     let dernier = |i: &Intervalle| (i.1 - Duration::hours(3)).date().max(i.0.date());
     let mut tries = intervalles.to_vec();
@@ -323,7 +337,12 @@ pub fn conges_decomptes_milli(
     let mut blocs: Vec<Vec<Intervalle>> = Vec::new();
     for i in tries {
         match blocs.last_mut() {
-            Some(b) if b.iter().any(|x| i.0.date() <= dernier(x) + Duration::days(1)) => b.push(i),
+            Some(b)
+                if b.iter()
+                    .any(|x| i.0.date() <= dernier(x) + Duration::days(1)) =>
+            {
+                b.push(i)
+            }
             _ => blocs.push(vec![i]),
         }
     }
@@ -339,10 +358,19 @@ pub fn conges_decomptes_milli(
             // Une absence qui s'achève en matinée un jour travaillé : reprise le jour même, rien n'est compté après.
             let fin = b.iter().map(|x| x.1).max().unwrap_or(b[0].1);
             let heure = |h| NaiveTime::from_hms_opt(h, 0, 0).unwrap_or_default();
-            let matinee = travaille(&au) && fin.date() == au && fin.time() > heure(3) && fin.time() <= heure(13);
-            let entiers = du.iter_days().take_while(|j| *j <= au).filter(travaille).count() as i64 * 1000;
+            let matinee = travaille(&au)
+                && fin.date() == au
+                && fin.time() > heure(3)
+                && fin.time() <= heure(13);
+            let entiers = du
+                .iter_days()
+                .take_while(|j| *j <= au)
+                .filter(travaille)
+                .count() as i64
+                * 1000;
             let travaillees = (entiers - presents).max(0);
-            (conges_pris_milli(du, au, mode, matinee, &|j| chomes.contains(&j)) - travaillees).max(0)
+            (conges_pris_milli(du, au, mode, matinee, &|j| chomes.contains(&j)) - travaillees)
+                .max(0)
         })
         .sum()
 }
@@ -354,12 +382,18 @@ mod tests_conges_decomptes {
 
     /// Novembre 2026 : le 2 est un lundi, le 11 un mercredi.
     fn h(j: u32, heure: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 11, j).unwrap().and_hms_opt(heure, 0, 0).unwrap()
+        NaiveDate::from_ymd_opt(2026, 11, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
     }
 
     fn deux(i: &[(NaiveDateTime, NaiveDateTime)], chomes: &[u32]) -> (i64, i64) {
         let c = chomes.iter().map(|j| h(*j, 0).date()).collect();
-        (conges_decomptes_milli(i, CONGES_OUVRABLES, &c), conges_decomptes_milli(i, CONGES_OUVRES, &c))
+        (
+            conges_decomptes_milli(i, CONGES_OUVRABLES, &c),
+            conges_decomptes_milli(i, CONGES_OUVRES, &c),
+        )
     }
 
     #[test]
@@ -368,7 +402,10 @@ mod tests_conges_decomptes {
         assert_eq!(deux(&[(h(2, 0), h(7, 0))], &[]), (6_000, 5_000));
         assert_eq!(deux(&[(h(9, 0), h(14, 0))], &[11]), (5_000, 4_000));
         // Vendredi puis lundi, en deux plages : comme une seule absence.
-        assert_eq!(deux(&[(h(6, 0), h(7, 0)), (h(9, 0), h(10, 0))], &[]), (3_000, 2_000));
+        assert_eq!(
+            deux(&[(h(6, 0), h(7, 0)), (h(9, 0), h(10, 0))], &[]),
+            (3_000, 2_000)
+        );
         // Un samedi ou un férié seul ne coûte rien.
         assert_eq!(deux(&[(h(7, 0), h(8, 0))], &[]), (0, 0));
         assert_eq!(deux(&[(h(11, 0), h(12, 0))], &[11]), (0, 0));
@@ -382,9 +419,15 @@ mod tests_conges_decomptes {
         // Départ le lundi à midi, reprise le mercredi après-midi.
         assert_eq!(deux(&[(h(2, 12), h(4, 12))], &[]), (2_000, 2_000));
         // Lundi matin et mardi après-midi : un jour en tout, pas deux.
-        assert_eq!(deux(&[(h(2, 8), h(2, 12)), (h(3, 13), h(3, 18))], &[]), (1_000, 1_000));
+        assert_eq!(
+            deux(&[(h(2, 8), h(2, 12)), (h(3, 13), h(3, 18))], &[]),
+            (1_000, 1_000)
+        );
         // Matin et après-midi du même jour en deux plages : un jour.
-        assert_eq!(deux(&[(h(2, 8), h(2, 12)), (h(2, 13), h(2, 18))], &[]), (1_000, 1_000));
+        assert_eq!(
+            deux(&[(h(2, 8), h(2, 12)), (h(2, 13), h(2, 18))], &[]),
+            (1_000, 1_000)
+        );
     }
 
     #[test]

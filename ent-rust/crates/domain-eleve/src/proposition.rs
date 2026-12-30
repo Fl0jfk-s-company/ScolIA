@@ -386,7 +386,12 @@ const fn civil(
 
 /// Catalogue des champs proposables et paramétrables. L'ordre est celui des écrans.
 pub const CATALOGUE: &[DefChamp] = &[
-    civil("nom_naissance", "Nom de naissance", TypeValeur::Texte, false),
+    civil(
+        "nom_naissance",
+        "Nom de naissance",
+        TypeValeur::Texte,
+        false,
+    ),
     DefChamp {
         code: "nom_usage",
         libelle: "Nom d'usage",
@@ -413,11 +418,36 @@ pub const CATALOGUE: &[DefChamp] = &[
         usage: true,
     },
     civil("sexe", "Sexe à l'état civil", TypeValeur::Sexe, true),
-    civil("date_naissance", "Date de naissance", TypeValeur::Date, false),
-    civil("naissance_commune", "Commune de naissance", TypeValeur::Texte, false),
-    civil("naissance_commune_cog", "Code commune de naissance", TypeValeur::Code, false),
-    civil("naissance_pays_cog", "Code pays de naissance", TypeValeur::Code, false),
-    civil("naissance_lieu_etranger", "Ville de naissance à l'étranger", TypeValeur::Texte, false),
+    civil(
+        "date_naissance",
+        "Date de naissance",
+        TypeValeur::Date,
+        false,
+    ),
+    civil(
+        "naissance_commune",
+        "Commune de naissance",
+        TypeValeur::Texte,
+        false,
+    ),
+    civil(
+        "naissance_commune_cog",
+        "Code commune de naissance",
+        TypeValeur::Code,
+        false,
+    ),
+    civil(
+        "naissance_pays_cog",
+        "Code pays de naissance",
+        TypeValeur::Code,
+        false,
+    ),
+    civil(
+        "naissance_lieu_etranger",
+        "Ville de naissance à l'étranger",
+        TypeValeur::Texte,
+        false,
+    ),
     DefChamp {
         code: "ine",
         libelle: "INE",
@@ -556,7 +586,9 @@ pub fn valeur_identite(v: &IdentiteVersion, champ: &str) -> Option<Value> {
 /// Construit la modification d'identité qui porte les valeurs proposées (`null` retire un
 /// champ facultatif). Les valeurs sont normalisées et contrôlées plus tard par
 /// `planifier_version`, qui reste la seule autorité sur les formats.
-pub fn modif_depuis_valeurs(champs: &[(String, Value)]) -> Result<ModifIdentite, ErreurProposition> {
+pub fn modif_depuis_valeurs(
+    champs: &[(String, Value)],
+) -> Result<ModifIdentite, ErreurProposition> {
     let mauvais = ErreurProposition::Invalide("valeur proposée de forme invalide");
     let texte = |v: &Value| -> Result<Option<String>, ErreurProposition> {
         match v {
@@ -572,7 +604,9 @@ pub fn modif_depuis_valeurs(champs: &[(String, Value)]) -> Result<ModifIdentite,
             "nom_usage" => m.nom_usage = Some(texte(v)?),
             "prenom_usage" => m.prenom_usage = Some(texte(v)?),
             "prenoms" => {
-                let Value::Array(a) = v else { return Err(mauvais) };
+                let Value::Array(a) = v else {
+                    return Err(mauvais);
+                };
                 m.prenoms = Some(
                     a.iter()
                         .map(|p| p.as_str().map(str::to_string).ok_or(mauvais))
@@ -583,10 +617,9 @@ pub fn modif_depuis_valeurs(champs: &[(String, Value)]) -> Result<ModifIdentite,
             "date_naissance" => {
                 m.date_naissance = Some(match texte(v)? {
                     None => None,
-                    Some(s) => Some(
-                        NaiveDate::parse_from_str(&s, "%Y-%m-%d")
-                            .map_err(|_| ErreurProposition::Invalide("date de naissance : AAAA-MM-JJ"))?,
-                    ),
+                    Some(s) => Some(NaiveDate::parse_from_str(&s, "%Y-%m-%d").map_err(|_| {
+                        ErreurProposition::Invalide("date de naissance : AAAA-MM-JJ")
+                    })?),
                 })
             }
             "naissance_commune" => m.naissance_commune = Some(texte(v)?),
@@ -663,7 +696,8 @@ pub fn valider_reglage(def: &DefChamp, r: &ReglageChamp) -> Result<(), ErreurPro
             "un champ masqué ne peut pas être ouvert à la famille",
         ));
     }
-    if r.source_qui_fait_foi != SourceFoi::Scolia && !def.sources_foi.contains(&r.source_qui_fait_foi)
+    if r.source_qui_fait_foi != SourceFoi::Scolia
+        && !def.sources_foi.contains(&r.source_qui_fait_foi)
     {
         return Err(ErreurProposition::Invalide(
             "cette source ne peut pas faire foi pour ce champ",
@@ -1023,12 +1057,13 @@ pub fn reglage_profil(profil: ProfilEtablissement, code: &str) -> Option<Reglage
     r.obligatoire_a = match code {
         "nom_naissance" | "prenoms" => vec!["creation".into()],
         "date_naissance" => vec!["inscription".into()],
-        "ine" if matches!(
-            profil,
-            ProfilEtablissement::Public
-                | ProfilEtablissement::PriveSousContrat
-                | ProfilEtablissement::PriveSousContratLogicielAgree
-        ) =>
+        "ine"
+            if matches!(
+                profil,
+                ProfilEtablissement::Public
+                    | ProfilEtablissement::PriveSousContrat
+                    | ProfilEtablissement::PriveSousContratLogicielAgree
+            ) =>
         {
             vec!["export_bee".into()]
         }
@@ -1046,9 +1081,7 @@ pub fn regles_auto_profil(profil: ProfilEtablissement) -> Vec<(&'static str, Sou
     CATALOGUE
         .iter()
         .filter(|d| !d.sensible && !d.usage)
-        .filter(|d| {
-            reglage_profil(profil, d.code).is_some_and(|r| r.source_qui_fait_foi.externe())
-        })
+        .filter(|d| reglage_profil(profil, d.code).is_some_and(|r| r.source_qui_fait_foi.externe()))
         .map(|d| (d.code, SourceProposition::Import))
         .collect()
 }
@@ -1122,7 +1155,10 @@ mod tests {
         ] {
             let d = champ(code).unwrap_or_else(|| panic!("{code} absent du catalogue"));
             assert_eq!(d.cible, cible);
-            assert!(!d.cible.applicable(), "{code} ne passe pas par la file des propositions");
+            assert!(
+                !d.cible.applicable(),
+                "{code} ne passe pas par la file des propositions"
+            );
             assert!(!d.sensible && !d.usage);
             for p in ProfilEtablissement::PROPOSES {
                 let r = reglage_profil(p, code).unwrap();
@@ -1132,7 +1168,9 @@ mod tests {
                 assert_eq!(r.saisie_famille, SaisieFamille::Proposer);
             }
             // Jamais de règle automatique : ces champs n'ont pas de flux machine.
-            assert!(regles_auto_profil(ProfilEtablissement::Public).iter().all(|(c, _)| *c != code));
+            assert!(regles_auto_profil(ProfilEtablissement::Public)
+                .iter()
+                .all(|(c, _)| *c != code));
         }
     }
 
@@ -1141,7 +1179,8 @@ mod tests {
         for p in ProfilEtablissement::PROPOSES {
             for d in CATALOGUE {
                 let r = reglage_profil(p, d.code).unwrap();
-                valider_reglage(d, &r).unwrap_or_else(|e| panic!("{} / {} : {e}", p.code(), d.code));
+                valider_reglage(d, &r)
+                    .unwrap_or_else(|e| panic!("{} / {} : {e}", p.code(), d.code));
             }
             for (champ_code, source) in regles_auto_profil(p) {
                 let d = champ(champ_code).unwrap();
@@ -1158,7 +1197,11 @@ mod tests {
         for code in ["nom_naissance", "date_naissance", "prenoms", "sexe", "ine"] {
             let r = reglage_public(code);
             assert_eq!(r.source_qui_fait_foi, SourceFoi::Siecle, "{code}");
-            assert_eq!(r.modification_locale, ModificationLocale::Interdite, "{code}");
+            assert_eq!(
+                r.modification_locale,
+                ModificationLocale::Interdite,
+                "{code}"
+            );
             assert!(verifier_modification_directe(&r).is_err());
         }
         // Le nom et le prénom d'usage restent locaux et libres.
@@ -1169,7 +1212,10 @@ mod tests {
             assert_eq!(r.saisie_famille, SaisieFamille::Non);
         }
         // Les autres profils laissent le secrétariat corriger.
-        for p in [ProfilEtablissement::PriveSousContrat, ProfilEtablissement::HorsContrat] {
+        for p in [
+            ProfilEtablissement::PriveSousContrat,
+            ProfilEtablissement::HorsContrat,
+        ] {
             let r = reglage_profil(p, "nom_naissance").unwrap();
             assert_eq!(r.source_qui_fait_foi, SourceFoi::Scolia);
             assert!(verifier_modification_directe(&r).is_ok());
@@ -1185,7 +1231,12 @@ mod tests {
         let mut r = reglage_public("nom_naissance");
         r.verrouille = true;
         assert!(verifier_modification_directe(&r).is_err());
-        assert!(verifier_acceptation(&r, SourceProposition::Import, Some(OrigineProposition::Siecle)).is_err());
+        assert!(verifier_acceptation(
+            &r,
+            SourceProposition::Import,
+            Some(OrigineProposition::Siecle)
+        )
+        .is_err());
         let d = champ("nom_naissance").unwrap();
         let c = ContexteAuto {
             def: d,
@@ -1202,14 +1253,27 @@ mod tests {
     fn acceptation_champ_interdit_seule_la_source_qui_fait_foi() {
         let r = reglage_public("nom_naissance");
         // La demande d'une famille ou d'un personnel ne peut qu'être refusée.
-        for s in [SourceProposition::Famille, SourceProposition::Personnel, SourceProposition::Eleve] {
+        for s in [
+            SourceProposition::Famille,
+            SourceProposition::Personnel,
+            SourceProposition::Eleve,
+        ] {
             assert!(verifier_acceptation(&r, s, None).is_err(), "{s:?}");
         }
         // Un import SIECLE (ou AAF, BEE) est accepté ; un import d'une autre origine non.
-        for o in [OrigineProposition::Siecle, OrigineProposition::Aaf, OrigineProposition::Bee] {
+        for o in [
+            OrigineProposition::Siecle,
+            OrigineProposition::Aaf,
+            OrigineProposition::Bee,
+        ] {
             assert!(verifier_acceptation(&r, SourceProposition::Import, Some(o)).is_ok());
         }
-        assert!(verifier_acceptation(&r, SourceProposition::Import, Some(OrigineProposition::Reprise)).is_err());
+        assert!(verifier_acceptation(
+            &r,
+            SourceProposition::Import,
+            Some(OrigineProposition::Reprise)
+        )
+        .is_err());
         assert!(verifier_acceptation(&r, SourceProposition::Import, None).is_err());
         // Champ libre : tout est acceptable par une personne.
         let libre = ReglageChamp::defaut();
@@ -1236,7 +1300,12 @@ mod tests {
     fn regle_auto_explicite_sans_conflit_et_source_qui_fait_foi() {
         let d = champ("nom_naissance").unwrap();
         let r = reglage_public("nom_naissance");
-        let ok = contexte(d, &r, SourceProposition::Import, Some(OrigineProposition::Siecle));
+        let ok = contexte(
+            d,
+            &r,
+            SourceProposition::Import,
+            Some(OrigineProposition::Siecle),
+        );
         assert_eq!(evaluer_auto(ok), Ok(()));
         // Sans règle active : rien ne s'applique seul.
         let mut c = ok;
@@ -1247,7 +1316,12 @@ mod tests {
         c.conflit = true;
         assert_eq!(evaluer_auto(c), Err(RaisonNonAuto::ConflitAvecLaFiche));
         // Un import qui n'est pas de l'autorité qui fait foi.
-        let c = contexte(d, &r, SourceProposition::Import, Some(OrigineProposition::Reprise));
+        let c = contexte(
+            d,
+            &r,
+            SourceProposition::Import,
+            Some(OrigineProposition::Reprise),
+        );
         assert_eq!(evaluer_auto(c), Err(RaisonNonAuto::SourceNeFaitPasFoi));
         let c = contexte(d, &r, SourceProposition::Import, None);
         assert_eq!(evaluer_auto(c), Err(RaisonNonAuto::SourceNeFaitPasFoi));
@@ -1257,11 +1331,21 @@ mod tests {
         // Champ sensible : jamais.
         let sensible = champ("prenom_usage").unwrap();
         let rs = reglage_public("prenom_usage");
-        let c = contexte(sensible, &rs, SourceProposition::Import, Some(OrigineProposition::Siecle));
+        let c = contexte(
+            sensible,
+            &rs,
+            SourceProposition::Import,
+            Some(OrigineProposition::Siecle),
+        );
         assert_eq!(evaluer_auto(c), Err(RaisonNonAuto::ChampSensible));
         let prenoms = champ("prenoms").unwrap();
         let rp = reglage_public("prenoms");
-        let c = contexte(prenoms, &rp, SourceProposition::Import, Some(OrigineProposition::Siecle));
+        let c = contexte(
+            prenoms,
+            &rp,
+            SourceProposition::Import,
+            Some(OrigineProposition::Siecle),
+        );
         assert_eq!(evaluer_auto(c), Err(RaisonNonAuto::ChampSensible));
     }
 
@@ -1271,7 +1355,9 @@ mod tests {
         let public = regles_auto_profil(ProfilEtablissement::Public);
         assert!(public.contains(&("nom_naissance", SourceProposition::Import)));
         assert!(public.contains(&("ine", SourceProposition::Import)));
-        assert!(!public.iter().any(|(c, _)| ["prenoms", "sexe", "prenom_usage"].contains(c)));
+        assert!(!public
+            .iter()
+            .any(|(c, _)| ["prenoms", "sexe", "prenom_usage"].contains(c)));
         assert!(regles_auto_profil(ProfilEtablissement::PremierDegre)
             .contains(&("date_naissance", SourceProposition::Import)));
         // Les autres profils : aucune règle automatique par défaut.
@@ -1321,10 +1407,19 @@ mod tests {
 
     #[test]
     fn correspondances_champs_identite_et_systemes() {
-        assert_eq!(champ_catalogue_de(ChampIdentite::RangPrenomUsuel), Some("prenoms"));
-        assert_eq!(champ_catalogue_de(ChampIdentite::DateNaissanceStatut), Some("date_naissance"));
+        assert_eq!(
+            champ_catalogue_de(ChampIdentite::RangPrenomUsuel),
+            Some("prenoms")
+        );
+        assert_eq!(
+            champ_catalogue_de(ChampIdentite::DateNaissanceStatut),
+            Some("date_naissance")
+        );
         assert_eq!(champ_catalogue_de(ChampIdentite::NomEcritureOrigine), None);
-        for def in CATALOGUE.iter().filter(|d| d.cible == CibleProposition::Identite) {
+        for def in CATALOGUE
+            .iter()
+            .filter(|d| d.cible == CibleProposition::Identite)
+        {
             // Chaque champ d'identité du catalogue est atteignable depuis un ChampIdentite.
             assert!(
                 [
@@ -1345,7 +1440,10 @@ mod tests {
                 def.code
             );
         }
-        assert_eq!(champ_catalogue_du_systeme(SystemeIdentifiant::Ine), Some("ine"));
+        assert_eq!(
+            champ_catalogue_du_systeme(SystemeIdentifiant::Ine),
+            Some("ine")
+        );
         assert_eq!(champ_catalogue_du_systeme(SystemeIdentifiant::Badge), None);
     }
 
@@ -1384,10 +1482,16 @@ mod tests {
             enregistre_le: chrono::Utc::now(),
             enregistre_par: None,
         };
-        for d in CATALOGUE.iter().filter(|d| d.cible == CibleProposition::Identite) {
+        for d in CATALOGUE
+            .iter()
+            .filter(|d| d.cible == CibleProposition::Identite)
+        {
             assert!(valeur_identite(&v, d.code).is_some(), "{}", d.code);
         }
-        assert_eq!(valeur_identite(&v, "date_naissance"), Some(json!("2011-05-03")));
+        assert_eq!(
+            valeur_identite(&v, "date_naissance"),
+            Some(json!("2011-05-03"))
+        );
         assert_eq!(valeur_identite(&v, "nom_usage"), Some(Value::Null));
         assert_eq!(valeur_identite(&v, "ine"), None);
         let m = modif_depuis_valeurs(&[
@@ -1400,7 +1504,10 @@ mod tests {
         assert_eq!(m.nom_naissance.as_deref(), Some("Durand"));
         assert_eq!(m.prenoms.as_ref().map(Vec::len), Some(2));
         assert_eq!(m.nom_usage, Some(None));
-        assert_eq!(m.date_naissance, NaiveDate::from_ymd_opt(2011, 5, 4).map(Some));
+        assert_eq!(
+            m.date_naissance,
+            NaiveDate::from_ymd_opt(2011, 5, 4).map(Some)
+        );
         // Formes invalides.
         assert!(modif_depuis_valeurs(&[("nom_naissance".into(), Value::Null)]).is_err());
         assert!(modif_depuis_valeurs(&[("nom_naissance".into(), json!(12))]).is_err());
@@ -1424,9 +1531,15 @@ mod tests {
         assert!(CibleProposition::Identite.applicable());
         assert!(!CibleProposition::NouvelEleve.applicable());
         assert!(!CibleProposition::Photo.applicable());
-        assert_eq!(ModificationLocale::parse("interdite"), Some(ModificationLocale::Interdite));
+        assert_eq!(
+            ModificationLocale::parse("interdite"),
+            Some(ModificationLocale::Interdite)
+        );
         assert_eq!(SourceFoi::parse("famille"), Some(SourceFoi::Famille));
-        assert_eq!(OrigineProposition::Aaf.provenance_identifiant(), "import_aaf");
+        assert_eq!(
+            OrigineProposition::Aaf.provenance_identifiant(),
+            "import_aaf"
+        );
         assert_eq!(SourceProposition::Famille.source_identite(), "famille");
     }
 }

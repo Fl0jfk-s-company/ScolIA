@@ -295,7 +295,10 @@ pub fn plan_ouvrir_fil(cmd: OuvrirFil) -> Result<(MsgFil, Message), DomainError>
     Ok((fil, msg))
 }
 
-pub fn plan_repondre_fil(fil: &MsgFil, cmd: RepondreFil) -> Result<(Message, DateTime<Utc>), DomainError> {
+pub fn plan_repondre_fil(
+    fil: &MsgFil,
+    cmd: RepondreFil,
+) -> Result<(Message, DateTime<Utc>), DomainError> {
     if fil.etablissement_id != cmd.etablissement_id || fil.id != cmd.fil_id {
         return Err(DomainError::TenantMismatch);
     }
@@ -445,7 +448,11 @@ pub fn plan_classer_fil(fil: &MsgFil, cmd: &ClasserFil) -> Result<MsgFil, Domain
             let d = raw.trim().to_ascii_lowercase();
             if d.is_empty() {
                 None
-            } else if d.len() > 40 || !d.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            } else if d.len() > 40
+                || !d
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
                 return Err(DomainError::MsgBoiteInvalide);
             } else {
                 Some(d)
@@ -469,7 +476,8 @@ pub fn enrichir_messages_lues(
     messages
         .iter()
         .map(|m| {
-            let sur_msg: Vec<&MsgAccuse> = accuses.iter().filter(|a| a.message_id == m.id).collect();
+            let sur_msg: Vec<&MsgAccuse> =
+                accuses.iter().filter(|a| a.message_id == m.id).collect();
             let pcs: Vec<MsgPieceMeta> = pieces
                 .iter()
                 .filter(|p| p.message_id == m.id)
@@ -663,10 +671,7 @@ mod tests {
             actor_user_id: Uuid::new_v4(),
         })
         .unwrap();
-        let fil = MsgFil {
-            id: fil_id,
-            ..fil
-        };
+        let fil = MsgFil { id: fil_id, ..fil };
         let ok = plan_classer_fil(
             &fil,
             &ClasserFil {

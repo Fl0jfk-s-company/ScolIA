@@ -6,8 +6,8 @@
 
 use crate::{
     normalize_ine, CarnetEntree, DomainError, Eleve, EleveBourse, EleveDispenseRepas,
-    EleveDispositif, EleveDocument, EleveGrilleRepas, ElevePeriode, OptionAnnee,
-    ScolariteAnnee, NiveauIdentite,
+    EleveDispositif, EleveDocument, EleveGrilleRepas, ElevePeriode, NiveauIdentite, OptionAnnee,
+    ScolariteAnnee,
 };
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -163,9 +163,7 @@ pub fn age_ans_au(date_naissance: NaiveDate, jour: NaiveDate) -> u32 {
 }
 
 /// Invariant dur : somme des parts des payeurs **par élève** = 100 %, ou aucun payeur.
-pub fn assert_parts_paiement(
-    parts: &[(bool, Option<i16>)],
-) -> Result<(), DomainError> {
+pub fn assert_parts_paiement(parts: &[(bool, Option<i16>)]) -> Result<(), DomainError> {
     let payeurs: Vec<i16> = parts
         .iter()
         .filter(|(est, _)| *est)

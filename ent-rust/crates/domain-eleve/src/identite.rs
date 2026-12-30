@@ -1173,7 +1173,10 @@ mod tests {
         adoption.sensible = true;
         adoption.effet_du = d(2026, 10, 15);
         let vue = filtrer_historique(vec![ancienne.clone(), adoption.clone()], false);
-        assert!(vue.is_empty(), "ni Chang ni Diggory pour le secrétariat : {vue:?}");
+        assert!(
+            vue.is_empty(),
+            "ni Chang ni Diggory pour le secrétariat : {vue:?}"
+        );
         let tout = filtrer_historique(vec![ancienne, adoption], true);
         assert_eq!(tout.len(), 2);
     }

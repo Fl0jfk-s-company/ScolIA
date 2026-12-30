@@ -74,7 +74,10 @@ pub fn plan_resume_fiche_sante(
 }
 
 /// PDF résumé santé — champs famille uniquement.
-pub fn render_resume_fiche_sante_pdf(habillage: &ent_pdf::Habillage, r: &ResumeFicheSante) -> Vec<u8> {
+pub fn render_resume_fiche_sante_pdf(
+    habillage: &ent_pdf::Habillage,
+    r: &ResumeFicheSante,
+) -> Vec<u8> {
     let mut lines = vec![
         "Résumé santé élève".into(),
         String::new(),
@@ -121,7 +124,12 @@ pub fn render_resume_fiche_sante_pdf(habillage: &ent_pdf::Habillage, r: &ResumeF
     }
     lines.push(String::new());
     lines.push("Document famille — aucune note infirmiere confidentielle.".into());
-    crate::pdf_commun::rendre_habille("Résumé santé élève", Some(r.date_document), habillage, &lines)
+    crate::pdf_commun::rendre_habille(
+        "Résumé santé élève",
+        Some(r.date_document),
+        habillage,
+        &lines,
+    )
 }
 
 #[cfg(test)]

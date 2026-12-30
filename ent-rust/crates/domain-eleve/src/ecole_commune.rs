@@ -43,7 +43,12 @@ pub fn rendre_csv(
     let mut out = entete.join(";");
     out.push('\n');
     for l in lignes {
-        let mut cols = vec![champ(&l.nom), champ(&l.prenom), champ(&l.classe), champ(&l.niveaux.join("+"))];
+        let mut cols = vec![
+            champ(&l.nom),
+            champ(&l.prenom),
+            champ(&l.classe),
+            champ(&l.niveaux.join("+")),
+        ];
         if avec_naissance {
             cols.push(champ(l.date_naissance.as_deref().unwrap_or("")));
         }
@@ -81,11 +86,22 @@ mod tests {
 
     #[test]
     fn colonnes_limitees_par_la_convention() {
-        assert_eq!(rendre_csv(&[l()], false, false, false, false), "nom;prenom;classe;niveaux\nDurand;Léa;CE1;CE1\n");
-        assert_eq!(rendre_csv(&[l()], true, false, false, false).lines().next().unwrap(), "nom;prenom;classe;niveaux;date_naissance");
+        assert_eq!(
+            rendre_csv(&[l()], false, false, false, false),
+            "nom;prenom;classe;niveaux\nDurand;Léa;CE1;CE1\n"
+        );
+        assert_eq!(
+            rendre_csv(&[l()], true, false, false, false)
+                .lines()
+                .next()
+                .unwrap(),
+            "nom;prenom;classe;niveaux;date_naissance"
+        );
         let tout = rendre_csv(&[l()], true, true, false, false);
         assert!(tout.ends_with("2018-04-02;dp\n"));
         assert!(!rendre_csv(&[l()], false, false, false, false).contains("2018"));
-        assert!(rendre_csv(&[l()], false, false, true, true).ends_with("lun mar;Garderie du soir\n"));
+        assert!(
+            rendre_csv(&[l()], false, false, true, true).ends_with("lun mar;Garderie du soir\n")
+        );
     }
 }

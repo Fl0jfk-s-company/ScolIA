@@ -343,6 +343,21 @@ pub struct SeanceFamilleDto {
     /// La famille (ou le personnel) a signalé que l'élève ne viendra pas ce jour-là.
     #[serde(default)]
     pub absent_annonce: bool,
+    /// Départ anticipé annoncé (`16:30`).
+    #[serde(default)]
+    pub depart_annonce: Option<NaiveTime>,
+}
+
+/// `POST /famille/periscolaire/seances/{id}/depart` : départ anticipé annoncé (heure), ou retrait de l'annonce.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DepartAnnonceBody {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub heure: Option<NaiveTime>,
+    #[serde(default)]
+    pub avec: Option<String>,
+    #[serde(default)]
+    pub retirer: bool,
 }
 
 /// `POST /famille/periscolaire/seances/{id}/absence` : annoncer (ou retirer l'annonce) d'une absence.
@@ -501,6 +516,9 @@ pub struct AttenduDto {
     pub etat: String,
     /// Ajouté pour ce soir seulement.
     pub ponctuel: bool,
+    /// Absence ou départ annoncé par la famille (information : l'élève reste attendu).
+    #[serde(default)]
+    pub annonce: Option<String>,
 }
 
 /// `GET /periscolaire/activites/{id}/grille` : les jours où chaque inscrit reste.
@@ -540,6 +558,9 @@ pub struct HorsCoursLigneDto {
     /// Suppléant, sinon responsable ; absent = personne de désigné.
     pub encadrant: Option<String>,
     pub ponctuel: bool,
+    /// Absence ou départ annoncé par la famille (l'élève reste attendu).
+    #[serde(default)]
+    pub annonce: Option<String>,
     /// `attendu`, `present`, `absent`, `excuse`, `remis`, `ne_reste_pas`, `annulee`.
     pub situation: String,
 }

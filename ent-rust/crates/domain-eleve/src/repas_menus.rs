@@ -47,7 +47,8 @@ pub enum MotifModificationMenu {
 }
 
 impl MotifModificationMenu {
-    pub const TOUS: [MotifModificationMenu; 4] = [Self::Rupture, Self::Livraison, Self::Erreur, Self::Autre];
+    pub const TOUS: [MotifModificationMenu; 4] =
+        [Self::Rupture, Self::Livraison, Self::Erreur, Self::Autre];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -112,7 +113,9 @@ pub fn controler_publication(plats: &[PlatDuMenu]) -> ControlePublication {
 /// R-RS21 : un plat ou une option végétarienne dans le menu du jour. Avertissement (pas un blocage) à la
 /// publication : au moins un menu végétarien dans la semaine (L. 230-5-6).
 pub fn a_un_choix_vegetarien(plats: &[PlatDuMenu]) -> bool {
-    plats.iter().any(|p| p.vegetarien || p.option == Some(OptionMenu::Vegetarien))
+    plats
+        .iter()
+        .any(|p| p.vegetarien || p.option == Some(OptionMenu::Vegetarien))
 }
 
 /// La semaine (les menus publiés ou à publier de lundi à dimanche) offre-t-elle au moins un choix végétarien ?
@@ -125,7 +128,12 @@ mod tests {
     use super::*;
 
     fn plat(l: &str, veg: bool, manquants: Vec<Allergene>) -> PlatDuMenu {
-        PlatDuMenu { libelle: l.into(), vegetarien: veg, option: None, manquants }
+        PlatDuMenu {
+            libelle: l.into(),
+            vegetarien: veg,
+            option: None,
+            manquants,
+        }
     }
 
     #[test]
@@ -136,9 +144,15 @@ mod tests {
 
     #[test]
     fn un_plat_non_renseigne_bloque_et_est_nomme() {
-        let c = controler_publication(&[plat("Riz", true, vec![]), plat("Houmous", true, vec![Allergene::Sesame])]);
+        let c = controler_publication(&[
+            plat("Riz", true, vec![]),
+            plat("Houmous", true, vec![Allergene::Sesame]),
+        ]);
         assert!(!c.publiable());
-        assert_eq!(c.bloquants, vec![("Houmous".to_string(), vec![Allergene::Sesame])]);
+        assert_eq!(
+            c.bloquants,
+            vec![("Houmous".to_string(), vec![Allergene::Sesame])]
+        );
     }
 
     #[test]

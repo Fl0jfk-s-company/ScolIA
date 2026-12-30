@@ -106,6 +106,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/famille/periscolaire/calendrier", get(calendrier_famille))
         .route(
+            "/famille/periscolaire/seances/{id}/depart",
+            post(depart_famille),
+        )
+        .route(
             "/famille/periscolaire/seances/{id}/absence",
             post(absence_famille),
         )
@@ -739,12 +743,33 @@ async fn hors_cours(
         .map_err(map_db)
 }
 
+async fn depart_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartAnnonceBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .exiger_appareil_reconnu(se.etablissement_id, se.user_id, se.session_id)
+        .await
+        .map_err(map_db)?;
+    s.ent
+        .depart_annonce_for_actor(se.etablissement_id, se.user_id, id, &b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
 async fn absence_famille(
     State(s): State<AppState>,
     se: EntSession,
     Path(id): Path<Uuid>,
     Json(b): Json<AbsenceFamilleBody>,
 ) -> Res<StatusCode> {
+    s.ent
+        .exiger_appareil_reconnu(se.etablissement_id, se.user_id, se.session_id)
+        .await
+        .map_err(map_db)?;
     s.ent
         .absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b)
         .await

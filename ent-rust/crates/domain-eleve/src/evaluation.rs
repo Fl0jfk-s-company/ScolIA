@@ -497,11 +497,17 @@ fn moyenne_attr(x: Option<f64>) -> String {
 pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    x.push_str(&format!("<!-- {} -->\n", AVERTISSEMENT_LIVRETS.replace("--", "-")));
+    x.push_str(&format!(
+        "<!-- {} -->\n",
+        AVERTISSEMENT_LIVRETS.replace("--", "-")
+    ));
     x.push_str("<lsun-bilans xmlns=\"urn:scolia:export-de-travail:livret-periode\" schemaVersion=\"NV\" officiel=\"non\">\n");
     x.push_str("  <entete>\n");
     x.push_str("    <editeur>ScolIA</editeur>\n    <application>ScolIA ENT</application>\n");
-    x.push_str(&format!("    <etablissement>{}</etablissement>\n", xml_echapper(&l.uai)));
+    x.push_str(&format!(
+        "    <etablissement>{}</etablissement>\n",
+        xml_echapper(&l.uai)
+    ));
     x.push_str("  </entete>\n  <donnees>\n");
     // Disciplines (dédoublonnées par code, ordre d'apparition).
     let mut disciplines: Vec<(String, String)> = Vec::new();
@@ -547,7 +553,11 @@ pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
             i + 1
         ));
         for m in &e.matieres {
-            let idx = disciplines.iter().position(|(c, _)| *c == m.code).unwrap_or(0) + 1;
+            let idx = disciplines
+                .iter()
+                .position(|(c, _)| *c == m.code)
+                .unwrap_or(0)
+                + 1;
             let eval = if m.moyenne.is_some() { "false" } else { "true" };
             x.push_str(&format!(
                 "          <acquis discipline-ref=\"DI{idx}\" moyenne-eleve=\"{}\" moyenne-structure=\"{}\" eleve-non-note=\"{eval}\">\n",
@@ -555,13 +565,19 @@ pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
                 moyenne_attr(m.moyenne_classe)
             ));
             if let Some(a) = &m.appreciation {
-                x.push_str(&format!("            <appreciation>{}</appreciation>\n", xml_echapper(a)));
+                x.push_str(&format!(
+                    "            <appreciation>{}</appreciation>\n",
+                    xml_echapper(a)
+                ));
             }
             x.push_str("          </acquis>\n");
         }
         x.push_str("        </liste-acquis>\n");
         if let Some(a) = &e.appreciation_generale {
-            x.push_str(&format!("        <acquis-conseils>{}</acquis-conseils>\n", xml_echapper(a)));
+            x.push_str(&format!(
+                "        <acquis-conseils>{}</acquis-conseils>\n",
+                xml_echapper(a)
+            ));
         }
         x.push_str(&format!(
             "        <vie-scolaire nb-retards=\"{}\" nb-abs-justifiees=\"{}\" nb-abs-injustifiees=\"{}\"/>\n",
@@ -591,7 +607,10 @@ pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
                 ));
             }
             x.push_str("        </socle>\n");
-            x.push_str(&format!("        <synthese>{}</synthese>\n", xml_echapper(&b.synthese)));
+            x.push_str(&format!(
+                "        <synthese>{}</synthese>\n",
+                xml_echapper(&b.synthese)
+            ));
             x.push_str("      </bilan-cycle>\n");
         }
         x.push_str("    </bilans-cycle>\n");
@@ -605,7 +624,10 @@ pub fn rendre_lsu_xml(l: &LivretPeriode) -> String {
 pub fn rendre_lsl_xml(l: &LivretPeriode) -> String {
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    x.push_str(&format!("<!-- {} -->\n", AVERTISSEMENT_LIVRETS.replace("--", "-")));
+    x.push_str(&format!(
+        "<!-- {} -->\n",
+        AVERTISSEMENT_LIVRETS.replace("--", "-")
+    ));
     x.push_str(&format!(
         "<scolia-lsl version=\"0.1\" uai=\"{}\" millesime=\"{}\" periode=\"{}\">\n",
         xml_echapper(&l.uai),
@@ -626,7 +648,9 @@ pub fn rendre_lsl_xml(l: &LivretPeriode) -> String {
                 xml_echapper(&m.code),
                 xml_echapper(&m.libelle),
                 m.moyenne.map(|v| format!("{v:.2}")).unwrap_or_default(),
-                m.moyenne_classe.map(|v| format!("{v:.2}")).unwrap_or_default()
+                m.moyenne_classe
+                    .map(|v| format!("{v:.2}"))
+                    .unwrap_or_default()
             ));
             if let Some(a) = &m.appreciation {
                 x.push_str(&xml_echapper(a));
@@ -755,9 +779,15 @@ mod tests {
     #[test]
     fn coefficients_et_baremes() {
         // 15/20 coef 1, 8/10 coef 2 (=16/20) → (15 + 32) / 3 = 15,666… → 15,67
-        assert_eq!(m(&[note(15.0, 20.0, 1.0), note(8.0, 10.0, 2.0)]), Some(15.67));
+        assert_eq!(
+            m(&[note(15.0, 20.0, 1.0), note(8.0, 10.0, 2.0)]),
+            Some(15.67)
+        );
         // coef décimal : 10/20 coef 0,5 ; 20/20 coef 1,5 → (5 + 30) / 2 = 17,5
-        assert_eq!(m(&[note(10.0, 20.0, 0.5), note(20.0, 20.0, 1.5)]), Some(17.5));
+        assert_eq!(
+            m(&[note(10.0, 20.0, 0.5), note(20.0, 20.0, 1.5)]),
+            Some(17.5)
+        );
         // barème 40 et note décimale : 33,5/40 = 16,75
         assert_eq!(m(&[note(33.5, 40.0, 1.0)]), Some(16.75));
     }
@@ -796,7 +826,10 @@ mod tests {
     #[test]
     fn zero_est_une_note() {
         assert_eq!(m(&[note(0.0, 20.0, 1.0)]), Some(0.0));
-        assert_eq!(m(&[note(0.0, 20.0, 1.0), note(20.0, 20.0, 1.0)]), Some(10.0));
+        assert_eq!(
+            m(&[note(0.0, 20.0, 1.0), note(20.0, 20.0, 1.0)]),
+            Some(10.0)
+        );
     }
 
     #[test]
@@ -806,14 +839,32 @@ mod tests {
             ;
         assert_eq!(x.arrondie(Arrondi::Centieme), 12.34);
         // (12,34 + 12,35) / 2 = 12,345 → 12,35
-        let s = statistiques(&[Moyenne::depuis_centiemes(1234), Moyenne::depuis_centiemes(1235)])
-            .unwrap();
+        let s = statistiques(&[
+            Moyenne::depuis_centiemes(1234),
+            Moyenne::depuis_centiemes(1235),
+        ])
+        .unwrap();
         assert_eq!(s.moyenne.arrondie(Arrondi::Centieme), 12.35);
-        assert_eq!(Moyenne::depuis_centiemes(1225).arrondie(Arrondi::Dixieme), 12.3);
-        assert_eq!(Moyenne::depuis_centiemes(1224).arrondie(Arrondi::Dixieme), 12.2);
-        assert_eq!(Moyenne::depuis_centiemes(1225).arrondie(Arrondi::DemiPoint), 12.5);
-        assert_eq!(Moyenne::depuis_centiemes(1224).arrondie(Arrondi::DemiPoint), 12.0);
-        assert_eq!(Moyenne::depuis_centiemes(1275).arrondie(Arrondi::DemiPoint), 13.0);
+        assert_eq!(
+            Moyenne::depuis_centiemes(1225).arrondie(Arrondi::Dixieme),
+            12.3
+        );
+        assert_eq!(
+            Moyenne::depuis_centiemes(1224).arrondie(Arrondi::Dixieme),
+            12.2
+        );
+        assert_eq!(
+            Moyenne::depuis_centiemes(1225).arrondie(Arrondi::DemiPoint),
+            12.5
+        );
+        assert_eq!(
+            Moyenne::depuis_centiemes(1224).arrondie(Arrondi::DemiPoint),
+            12.0
+        );
+        assert_eq!(
+            Moyenne::depuis_centiemes(1275).arrondie(Arrondi::DemiPoint),
+            13.0
+        );
         // 2/3 → 0,67 ; 1/3 → 0,33
         assert_eq!(m(&[note(2.0, 3.0, 1.0)]), Some(13.33));
     }
@@ -828,10 +879,20 @@ mod tests {
         // 1/3 (6,666…) et 2/3 (13,333…) : générale exacte 10 → 10 (et non 6,67+13,33=20/2=10 par chance)
         let x = moyenne_matiere(&[note(1.0, 3.0, 1.0)], &R).unwrap();
         let y = moyenne_matiere(&[note(2.0, 3.0, 1.0)], &R).unwrap();
-        assert_eq!(moyenne_generale(&[(x, 1.0), (y, 1.0)]).unwrap().arrondie(Arrondi::Centieme), 10.0);
+        assert_eq!(
+            moyenne_generale(&[(x, 1.0), (y, 1.0)])
+                .unwrap()
+                .arrondie(Arrondi::Centieme),
+            10.0
+        );
         // 1/3 seul coef 2 + 20 coef 1 : (13,333… + 20) / 3 = 11,111… → 11,11
         let z = Moyenne::depuis_centiemes(2000);
-        assert_eq!(moyenne_generale(&[(x, 2.0), (z, 1.0)]).unwrap().arrondie(Arrondi::Centieme), 11.11);
+        assert_eq!(
+            moyenne_generale(&[(x, 2.0), (z, 1.0)])
+                .unwrap()
+                .arrondie(Arrondi::Centieme),
+            11.11
+        );
     }
 
     #[test]
@@ -864,8 +925,14 @@ mod tests {
 
     #[test]
     fn validation_saisie() {
-        assert_eq!(valider_resultat(StatutResultat::Note, Some(12.5), 20.0), Ok(12.5));
-        assert_eq!(valider_resultat(StatutResultat::Note, Some(20.0), 20.0), Ok(20.0));
+        assert_eq!(
+            valider_resultat(StatutResultat::Note, Some(12.5), 20.0),
+            Ok(12.5)
+        );
+        assert_eq!(
+            valider_resultat(StatutResultat::Note, Some(20.0), 20.0),
+            Ok(20.0)
+        );
         assert_eq!(
             valider_resultat(StatutResultat::Note, Some(20.01), 20.0),
             Err(ErreurSaisie::HorsBareme)
@@ -882,8 +949,14 @@ mod tests {
             valider_resultat(StatutResultat::Note, Some(f64::NAN), 20.0),
             Err(ErreurSaisie::Format)
         );
-        assert_eq!(valider_resultat(StatutResultat::Note, None, 20.0), Err(ErreurSaisie::Incoherent));
-        assert_eq!(valider_resultat(StatutResultat::Absent, None, 20.0), Ok(0.0));
+        assert_eq!(
+            valider_resultat(StatutResultat::Note, None, 20.0),
+            Err(ErreurSaisie::Incoherent)
+        );
+        assert_eq!(
+            valider_resultat(StatutResultat::Absent, None, 20.0),
+            Ok(0.0)
+        );
         assert_eq!(
             valider_resultat(StatutResultat::Dispense, Some(3.0), 20.0),
             Err(ErreurSaisie::Incoherent)
@@ -901,7 +974,10 @@ mod tests {
     #[test]
     fn ligne_invalide_ignoree() {
         // Une ligne déjà en base mais hors barème (donnée ancienne) n'entre pas dans le calcul.
-        assert_eq!(m(&[note(25.0, 20.0, 1.0), note(10.0, 20.0, 1.0)]), Some(10.0));
+        assert_eq!(
+            m(&[note(25.0, 20.0, 1.0), note(10.0, 20.0, 1.0)]),
+            Some(10.0)
+        );
         assert_eq!(m(&[note(10.0, 0.0, 1.0)]), None);
     }
 
@@ -962,8 +1038,16 @@ mod tests {
             return;
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        std::fs::write(dir.join("lsu_reference_scolia.xml"), rendre_lsu_xml(&livret())).unwrap();
-        std::fs::write(dir.join("lsl_reference_scolia.xml"), rendre_lsl_xml(&livret())).unwrap();
+        std::fs::write(
+            dir.join("lsu_reference_scolia.xml"),
+            rendre_lsu_xml(&livret()),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("lsl_reference_scolia.xml"),
+            rendre_lsl_xml(&livret()),
+        )
+        .unwrap();
     }
 
     /// Conformité au **format documenté** (fichier de référence du dépôt) : aucun fichier

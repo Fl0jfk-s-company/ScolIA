@@ -261,7 +261,10 @@ pub fn plan_demander_grant(cmd: DemanderGrant) -> Result<DocumentGrant, DomainEr
         duration_days: cmd.duration_days,
         decided_by_user_id: None,
         expires_at: None,
-        note: cmd.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
+        note: cmd
+            .note
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty()),
     })
 }
 
@@ -290,8 +293,7 @@ pub fn plan_decider_grant(
 
 /// Grant actif = granted + (pas d'expiry ou expiry future).
 pub fn grant_est_actif(g: &DocumentGrant, now: chrono::DateTime<Utc>) -> bool {
-    g.status == GrantStatus::Granted
-        && g.expires_at.map(|e| e > now).unwrap_or(false)
+    g.status == GrantStatus::Granted && g.expires_at.map(|e| e > now).unwrap_or(false)
 }
 
 pub fn plan_ajouter_dispositif(cmd: AjouterDispositif) -> Result<EleveDispositif, DomainError> {

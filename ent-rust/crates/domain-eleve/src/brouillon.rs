@@ -189,8 +189,16 @@ pub fn normaliser_decimal(s: &str) -> String {
     let ent = ent.trim_start_matches('0');
     let ent = if ent.is_empty() { "0" } else { ent };
     let frac = frac.trim_end_matches('0');
-    let corps = if frac.is_empty() { ent.to_string() } else { format!("{ent}.{frac}") };
-    if neg && corps != "0" { format!("-{corps}") } else { corps }
+    let corps = if frac.is_empty() {
+        ent.to_string()
+    } else {
+        format!("{ent}.{frac}")
+    };
+    if neg && corps != "0" {
+        format!("-{corps}")
+    } else {
+        corps
+    }
 }
 
 fn decimal_valide(s: &str) -> bool {
@@ -261,7 +269,10 @@ mod tests {
     use super::*;
 
     fn p(nom: &str, v: Valeur) -> Parametre {
-        Parametre { nom: nom.into(), valeur: v }
+        Parametre {
+            nom: nom.into(),
+            valeur: v,
+        }
     }
 
     #[test]
@@ -279,7 +290,10 @@ mod tests {
         ];
         for etat in Etat::TOUS {
             for ev in Evenement::TOUS {
-                let attendu = permises.iter().find(|(e, v, _)| *e == etat && *v == ev).map(|(_, _, s)| *s);
+                let attendu = permises
+                    .iter()
+                    .find(|(e, v, _)| *e == etat && *v == ev)
+                    .map(|(_, _, s)| *s);
                 assert_eq!(transition(etat, ev).ok(), attendu, "{etat:?} + {ev:?}");
             }
         }
@@ -288,7 +302,12 @@ mod tests {
     #[test]
     fn les_etats_finals_ne_repartent_jamais() {
         for etat in Etat::TOUS.into_iter().filter(|e| e.est_final()) {
-            assert!(Evenement::TOUS.into_iter().all(|v| transition(etat, v).is_err()), "{etat:?}");
+            assert!(
+                Evenement::TOUS
+                    .into_iter()
+                    .all(|v| transition(etat, v).is_err()),
+                "{etat:?}"
+            );
         }
         assert!(!Etat::Propose.est_final() && !Etat::Confirme.est_final());
     }
@@ -310,17 +329,30 @@ mod tests {
         let e2 = empreinte("absence.justifier", &[b, a], "etat-1");
         assert_eq!(e1, e2);
         assert_eq!(e1.len(), 64);
-        assert!(e1.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+        assert!(e1
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
     }
 
     #[test]
     fn tout_changement_modifie_l_empreinte() {
-        let base = [p("n", Valeur::Entier(3)), p("t", Valeur::TexteCourt("ab".into()))];
+        let base = [
+            p("n", Valeur::Entier(3)),
+            p("t", Valeur::TexteCourt("ab".into())),
+        ];
         let ref_ = empreinte("c", &base, "s");
         assert_ne!(ref_, empreinte("d", &base, "s"), "commande");
         assert_ne!(ref_, empreinte("c", &base, "autre"), "état simulé");
-        assert_ne!(ref_, empreinte("c", &[p("n", Valeur::Entier(4)), base[1].clone()], "s"), "valeur");
-        assert_ne!(ref_, empreinte("c", &[p("m", Valeur::Entier(3)), base[1].clone()], "s"), "nom");
+        assert_ne!(
+            ref_,
+            empreinte("c", &[p("n", Valeur::Entier(4)), base[1].clone()], "s"),
+            "valeur"
+        );
+        assert_ne!(
+            ref_,
+            empreinte("c", &[p("m", Valeur::Entier(3)), base[1].clone()], "s"),
+            "nom"
+        );
         assert_ne!(ref_, empreinte("c", &base[..1], "s"), "paramètre retiré");
         // Même texte, autre type : ne se confond pas.
         assert_ne!(
@@ -331,7 +363,15 @@ mod tests {
 
     #[test]
     fn un_decimal_a_une_seule_forme_canonique() {
-        for (brut, canon) in [("12.500000", "12.5"), ("12.5", "12.5"), ("007", "7"), ("-0.000", "0"), ("0.0", "0"), ("-3.10", "-3.1"), ("5", "5")] {
+        for (brut, canon) in [
+            ("12.500000", "12.5"),
+            ("12.5", "12.5"),
+            ("007", "7"),
+            ("-0.000", "0"),
+            ("0.0", "0"),
+            ("-3.10", "-3.1"),
+            ("5", "5"),
+        ] {
             assert_eq!(normaliser_decimal(brut), canon, "{brut}");
         }
         assert_eq!(
@@ -351,8 +391,14 @@ mod tests {
     #[test]
     fn les_parametres_mal_formes_sont_refuses() {
         assert!(verifier_parametres(&[p("ok_1", Valeur::Booleen(true))]).is_ok());
-        assert_eq!(verifier_parametres(&[p("Ok", Valeur::Booleen(true))]), Err(ParametreInvalide::Nom));
-        assert_eq!(verifier_parametres(&[p("", Valeur::Booleen(true))]), Err(ParametreInvalide::Nom));
+        assert_eq!(
+            verifier_parametres(&[p("Ok", Valeur::Booleen(true))]),
+            Err(ParametreInvalide::Nom)
+        );
+        assert_eq!(
+            verifier_parametres(&[p("", Valeur::Booleen(true))]),
+            Err(ParametreInvalide::Nom)
+        );
         assert_eq!(
             verifier_parametres(&[p("a", Valeur::Entier(1)), p("a", Valeur::Entier(2))]),
             Err(ParametreInvalide::Doublon)
@@ -365,7 +411,10 @@ mod tests {
             );
         }
         for bon in ["0", "-12.50", "1234.000001"] {
-            assert!(verifier_parametres(&[p("d", Valeur::Decimal(bon.into()))]).is_ok(), "{bon}");
+            assert!(
+                verifier_parametres(&[p("d", Valeur::Decimal(bon.into()))]).is_ok(),
+                "{bon}"
+            );
         }
         assert!(verifier_parametres(&[p("t", Valeur::TexteCourt("a\nb".into()))]).is_err());
         assert!(verifier_parametres(&[p("t", Valeur::TexteCourt("x".repeat(201)))]).is_err());
