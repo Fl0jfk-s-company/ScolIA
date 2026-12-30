@@ -19,6 +19,7 @@ mod decision_famille;
 mod decisions;
 mod departs;
 mod frais;
+mod importation;
 mod effectifs;
 mod famille;
 mod invitations;
@@ -97,15 +98,24 @@ pub fn PageInscriptions() -> impl IntoView {
                 <AccesRefuse message="La gestion des inscriptions est réservée aux personnes qui en ont le droit."/>
             }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(liste)) => view! {
+            Some(Ok(liste)) => {
+                let affectes: Vec<Uuid> = liste
+                    .iter()
+                    .filter(|c| c.nature == "affectes" && c.statut != "fermee" && c.statut != "archivee")
+                    .map(|c| c.id)
+                    .collect();
+                view! {
                 <ListeCampagnes campagnes=liste choisie=choisie recharger=recharger/>
                 <NouvelleCampagne recharger=recharger/>
+                {move || choisie.get().filter(|c| affectes.contains(c)).map(|c| view! {
+                    <importation::ImportAffectes campagne_id=c recharger=recharger/>
+                })}
                 {move || choisie.get().map(|c| view! { <lot::PretsAValider campagne_id=c/> })}
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}
                 <lot::RelancesFamilles/>
                 <departs::SectionDeparts/>
                 <invitations::SectionInvitations/>
-            }.into_any(),
+            }.into_any()},
         }}
     }
 }
@@ -356,6 +366,7 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
                 <Selection id="ins-nature" libelle="Nature" valeur=nature options=vec![
                     ("admission".to_string(), "Admission (nouveaux élèves)".to_string()),
                     ("reinscription".to_string(), "Réinscription (élèves actuels)".to_string()),
+                    ("affectes".to_string(), "Élèves affectés par l'administration".to_string()),
                 ]/>
                 <ChampTexte id="ins-libelle" libelle="Libellé" valeur=libelle requis=true/>
                 <ChampTexte id="ins-annee" libelle="Année cible" valeur=annee requis=true placeholder="2027-2028"/>

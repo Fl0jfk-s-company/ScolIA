@@ -143,6 +143,7 @@ pub mod inscriptions;
 pub mod inscriptions_decisions;
 pub mod inscriptions_effectifs;
 pub mod inscriptions_frais;
+pub mod inscriptions_import;
 pub mod inscriptions_justification;
 pub mod inscriptions_pieces;
 pub mod inscriptions_recours;

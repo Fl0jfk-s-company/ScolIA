@@ -2690,7 +2690,7 @@ impl PgEnt {
 
     /// Ligne de responsable d'un dossier. Une adresse à protéger n'est **jamais** en clair (colonne
     /// `adresse` vide, valeur scellée) ; la référence de « ne pas solliciter » est scellée.
-    async fn inserer_responsable_tx(
+    pub(crate) async fn inserer_responsable_tx(
         conn: &mut PgConnection,
         etab: Uuid,
         dossier_id: Uuid,

@@ -335,3 +335,55 @@ async fn frais_regles_remplissent_la_condition() {
     tx.commit().await.unwrap();
     assert!(remplie(&ent, id).await);
 }
+
+/// I11 : l'aperçu n'écrit rien, l'import crée des dossiers « affectés » (jamais d'élève), un second passage n'ajoute rien.
+#[tokio::test]
+async fn import_des_eleves_affectes() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'affectes','Affectés','2067-2068','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut corps = ent_types::inscriptions_import::ImportAffectesBody {
+        contenu: "nom;prenom;date_naissance;resp1_nom;resp1_email\nTableur;Zoé;01/03/2014;Tableur;parent.tableur@exemple.fr\n"
+            .into(),
+        appliquer: false,
+    };
+    let apercu = ent
+        .importer_affectes_for_actor(etab, dir, role, camp, &corps)
+        .await
+        .unwrap();
+    assert_eq!((apercu.crees, apercu.lignes[0].sort.as_str()), (0, "a_creer"));
+    corps.appliquer = true;
+    let fait = ent
+        .importer_affectes_for_actor(etab, dir, role, camp, &corps)
+        .await
+        .unwrap();
+    assert_eq!((fait.crees, fait.lignes[0].sort.as_str()), (1, "cree"));
+    let encore = ent
+        .importer_affectes_for_actor(etab, dir, role, camp, &corps)
+        .await
+        .unwrap();
+    assert_eq!((encore.crees, encore.lignes[0].sort.as_str()), (0, "deja_present"));
+    let eleves: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Tableur'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(eleves, 0, "des dossiers, jamais des élèves");
+    assert!(matches!(
+        ent.importer_affectes_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, &corps)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+}

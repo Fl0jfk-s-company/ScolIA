@@ -183,6 +183,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /inscriptions/campagnes/{id}/affectes` : lire ou importer la liste des élèves affectés.
+    pub async fn inscription_importer_affectes(
+        &self,
+        campagne: Uuid,
+        b: &crate::ImportAffectesBody,
+    ) -> Result<crate::ImportAffectesDto, ApiError> {
+        self.appel(Methode::Post, &format!("/inscriptions/campagnes/{campagne}/affectes"), corps(b)?)
+            .await
+    }
+
     /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
     pub async fn inscription_frais(
         &self,

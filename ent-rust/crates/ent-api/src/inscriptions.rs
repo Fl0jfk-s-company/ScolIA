@@ -65,6 +65,10 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/dossiers/{id}/justification", get(justification))
         .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
+        .route(
+            "/inscriptions/campagnes/{id}/affectes",
+            post(importer_affectes).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
+        )
         .route("/inscriptions/effectifs", get(effectifs))
         .route("/inscriptions/effectifs/instantanes", post(prendre_instantane))
         .route("/inscriptions/dossiers", get(dossiers))
@@ -1208,6 +1212,21 @@ async fn facturer_frais(
         state
             .ent
             .facturer_frais_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn importer_affectes(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_import::ImportAffectesBody>,
+) -> Res<Json<ent_types::inscriptions_import::ImportAffectesDto>> {
+    Ok(Json(
+        state
+            .ent
+            .importer_affectes_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
             .await
             .map_err(map)?,
     ))
