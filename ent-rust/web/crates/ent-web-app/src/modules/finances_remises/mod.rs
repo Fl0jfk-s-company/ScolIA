@@ -163,6 +163,7 @@ fn Periode(apres: Callback<()>) -> impl IntoView {
 #[component]
 fn Seuil() -> impl IntoView {
     let saisie = RwSignal::new(String::new());
+    let plafond = RwSignal::new(String::new());
     let lu = LocalResource::new(|| async { session::client().seuil_emission().await });
     Effect::new(move |_| {
         if let Some(Ok(s)) = lu.get() {
@@ -171,27 +172,33 @@ fn Seuil() -> impl IntoView {
                 s.seuil_centimes / 100,
                 s.seuil_centimes % 100
             ));
+            plafond.set((s.plafond_reductions_bps / 100).to_string());
         }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
     view! {
         <section class="fgc-section" aria-labelledby="rem-seuil">
-            <h2 id="rem-seuil" class="vs-section-titre">"Seuil d'émission"</h2>
+            <h2 id="rem-seuil" class="vs-section-titre">"Seuil d'émission et plafond des réductions"</h2>
             <p>"Une pièce faite seulement de consommations, sous ce montant, attend la suivante. Zéro : aucun seuil."</p>
             <form class="pile" on:submit=move |ev| {
                 ev.prevent_default();
                 let Some(c) = centimes(&saisie.get_untracked()) else {
                     return ecriture.erreur.set(Some("Montant entre 0 et 1 000 €.".into()));
                 };
+                let Some(pct) = plafond.get_untracked().trim().parse::<i32>().ok().filter(|p| (0..=100).contains(p)) else {
+                    return ecriture.erreur.set(Some("Plafond entre 0 et 100 %.".into()));
+                };
+                let b = SeuilEmissionDto { seuil_centimes: c, plafond_reductions_bps: pct * 100 };
                 ecriture.lancer(async move {
-                    session::client().modifier_seuil_emission(&SeuilEmissionDto { seuil_centimes: c }).await?;
-                    Ok("Seuil enregistré.".to_string())
+                    session::client().modifier_seuil_emission(&b).await?;
+                    Ok("Réglages enregistrés.".to_string())
                 });
             } novalidate=true>
                 <ChampTexte id="rem-seuil-montant" libelle="Montant en euros" valeur=saisie/>
+                <ChampTexte id="rem-plafond" libelle="Réductions cumulées, au plus (% de la ligne ; 100 : aucun plafond)" valeur=plafond/>
                 {move || lu.get().and_then(Result::err).map(|e| view! { <Alerte niveau=Niveau::Erreur titre=e.to_string()/> })}
                 <RetourEcriture ecriture=ecriture/>
-                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer le seuil"</Bouton>
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
             </form>
         </section>
     }

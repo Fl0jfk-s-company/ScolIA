@@ -1476,6 +1476,7 @@ pub(crate) async fn lignes_annuelles(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
+    let plafond_reductions = crate::finances_remises::plafond_reductions_tx(conn, etab).await?;
     let mut rangs: HashMap<Uuid, i64> = HashMap::new();
     for foyer in &tous_foyers {
         rangs.insert(*foyer, rang_fratrie(conn, etab, *foyer, eleve_id).await?);
@@ -1871,8 +1872,11 @@ pub(crate) async fn lignes_annuelles(
                 let individuelles = reductions
                     .iter()
                     .filter(|r| r.2 != "fratrie" && r.6 && r.5.contains(art_categorie));
+                // Plafond du cumul (F8) : les réductions, dans l'ordre fratrie puis individuelles, s'arrêtent à la limite.
+                let mut reste_reductions = calcul::remise_haute(part, plafond_reductions);
                 for r in fratrie.into_iter().chain(individuelles) {
-                    let remise = calcul::remise_haute(part, r.4);
+                    let remise = calcul::remise_haute(part, r.4).min(reste_reductions);
+                    reste_reductions -= remise;
                     if remise == 0 {
                         continue;
                     }
@@ -4624,6 +4628,56 @@ impl PgEnt {
         })
     }
 
+    /// Retire une réduction accordée à un élève (F8) : les brouillons sont corrigés, les pièces émises restent.
+    pub async fn retirer_reduction_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        reduction: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationReductions)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let annee: Option<String> = sqlx::query_scalar(
+            "SELECT r.annee_scolaire FROM ent_fin_reduction r
+               JOIN ent_fin_reduction_eleve x ON x.etablissement_id = r.etablissement_id AND x.reduction_id = r.id
+              WHERE r.etablissement_id = $1 AND r.id = $2 AND x.eleve_id = $3",
+        )
+        .bind(etab)
+        .bind(reduction)
+        .bind(eleve)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let annee = annee.ok_or_else(introuvable)?;
+        sqlx::query(
+            "DELETE FROM ent_fin_reduction_eleve WHERE etablissement_id = $1 AND reduction_id = $2 AND eleve_id = $3",
+        )
+        .bind(etab)
+        .bind(reduction)
+        .bind(eleve)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        retirer_lignes_en_brouillon(
+            &mut tx,
+            etab,
+            eleve,
+            &format!("annuel:{annee}:%:red:{reduction}:%"),
+            None,
+        )
+        .await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "reduction.retirer", "reduction")
+                .eleve(eleve),
+        )
+        .await?;
+        tx.commit().await.map_err(db)
+    }
+
     /// Au-delà du seuil de l'établissement (le même que pour un geste commercial, réglable), seule la direction accorde.
     pub async fn accorder_reduction_for_actor(
         &self,
@@ -6227,6 +6281,7 @@ struct LigneDetailRow {
     montant_unitaire_centimes: i64,
     periode_debut: Option<NaiveDate>,
     periode_fin: Option<NaiveDate>,
+    source_cle: Option<String>,
 }
 
 pub(crate) async fn detail_tx(
@@ -6237,7 +6292,7 @@ pub(crate) async fn detail_tx(
     let f = facture_row(conn, etab, id).await?;
     let lignes: Vec<LigneDetailRow> = sqlx::query_as(
         "SELECT l.id, l.eleve_id, e.prenom || ' ' || e.nom AS eleve, l.libelle, l.categorie, l.quantite,
-                l.montant_unitaire_centimes, l.periode_debut, l.periode_fin
+                l.montant_unitaire_centimes, l.periode_debut, l.periode_fin, l.source_cle
            FROM ent_fac_ligne l
            LEFT JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.facture_id = $2
@@ -6276,6 +6331,12 @@ pub(crate) async fn detail_tx(
         lignes: lignes
             .into_iter()
             .map(|l| LigneFactureDto {
+                explication: Some(crate::finances_explication::explication_ligne(
+                    l.source_cle.as_deref(),
+                    l.categorie.as_deref(),
+                    l.periode_debut,
+                    l.periode_fin,
+                )),
                 id: l.id,
                 eleve_id: l.eleve_id,
                 eleve: l.eleve,

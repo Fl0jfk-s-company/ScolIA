@@ -8614,6 +8614,7 @@ async fn f6_remise_de_periode_refus_et_seuil() {
 
     let seuil = SeuilEmissionDto {
         seuil_centimes: 500,
+        plafond_reductions_bps: 5_000,
     };
     ent.modifier_seuil_emission_for_actor(etab, u, r, &seuil)
         .await
@@ -8622,4 +8623,108 @@ async fn f6_remise_de_periode_refus_et_seuil() {
         ent.seuil_emission_for_actor(etab, u, r).await.unwrap(),
         seuil
     );
+}
+
+/// F7 : la famille payeuse lit d'où vient chaque ligne et conteste ; un autre compte ne voit rien ; la réponse
+/// revient à la famille.
+#[tokio::test]
+async fn f7_detail_explique_et_contestation_repondue() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let el = el_regime(&ent, &c, "F7", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (u, r) = compta(&c);
+    let (facture,): (Uuid,) = sqlx::query_as(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let parent = c.parent_lea.user_id;
+    assert!(introuvable(ent.facture_famille(etab, parent, facture).await), "brouillon invisible");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let d = ent.facture_famille(etab, parent, facture).await.unwrap();
+    assert!(d.lignes.iter().all(|l| l.explication.as_deref().is_some_and(|e| e.ends_with('.'))));
+    assert!(introuvable(ent.facture_famille(etab, Uuid::new_v4(), facture).await));
+    let q = ContestationBody {
+        ligne_id: Some(d.lignes[0].id),
+        message: "Pourquoi ce montant ?".into(),
+    };
+    ent.contester_for_famille(etab, parent, "parent", facture, &q).await.unwrap();
+    let file = ent.contestations_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(file.len(), 1);
+    let rep = ReponseContestationBody { reponse: "Tarif voté de la demi-pension.".into() };
+    ent.repondre_contestation_for_actor(etab, u, r, file[0].id, &rep).await.unwrap();
+    let vues = ent.mes_contestations(etab, parent).await.unwrap();
+    assert_eq!(vues[0].statut, "traitee");
+    assert!(vues[0].reponse.is_some());
+}
+
+/// F8 : les réductions cumulées s'arrêtent au plafond de l'établissement ; retirée à l'élève, la réduction quitte le
+/// brouillon.
+#[tokio::test]
+async fn f8_plafond_des_reductions_et_retrait() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "F8", "demi_pension").await;
+    let mut ids = Vec::new();
+    for (code, taux) in [("F8A", 6_000), ("F8B", 6_000)] {
+        let red = ent
+            .creer_reduction_for_actor(
+                etab,
+                u,
+                r,
+                &ReductionBody {
+                    annee_scolaire: ANNEE.into(),
+                    code: code.into(),
+                    libelle: code.into(),
+                    nature: "autre".into(),
+                    rang_min: None,
+                    taux_bps: taux,
+                    categories: vec!["restauration".into()],
+                },
+            )
+            .await
+            .unwrap();
+        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el)
+            .await
+            .unwrap();
+        ids.push(red.id);
+    }
+    let regle = SeuilEmissionDto {
+        seuil_centimes: 0,
+        plafond_reductions_bps: 8_000,
+    };
+    ent.modifier_seuil_emission_for_actor(etab, u, r, &regle)
+        .await
+        .unwrap();
+    facturer(&ent, etab, el).await;
+    let sommes = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COALESCE(sum(montant_unitaire_centimes) FILTER (WHERE categorie = 'restauration'), 0)::bigint,
+                    COALESCE(sum(montant_unitaire_centimes) FILTER (WHERE categorie = 'reduction'), 0)::bigint
+               FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+        )
+        .bind(etab)
+        .bind(el)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let (du, rendu) = sommes().await;
+    assert!(du > 0 && rendu < 0, "{du} {rendu}");
+    assert!(-rendu <= du * 8 / 10 + 12, "plafonné à 80 % : {du} {rendu}");
+    for id in ids {
+        ent.retirer_reduction_for_actor(etab, u, r, id, el)
+            .await
+            .unwrap();
+    }
+    assert_eq!(sommes().await.1, 0);
 }

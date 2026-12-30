@@ -41,6 +41,7 @@ pub fn PageFinancesFamille() -> impl IntoView {
             Some(Ok(e)) => view! {
                 {e.paiement_en_ligne.map(|p| view! { <Alerte niveau=Niveau::Info titre=p.message/> })}
                 {e.comptes.into_iter().map(|c| view! { <Compte compte=c/> }).collect_view()}
+                <super::detail::MesQuestions/>
             }.into_any(),
         }}
     }
@@ -140,6 +141,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                     }).collect_view()}
                 </tbody>
             </table></div>
+            <super::detail::Pieces factures=compte.factures.clone()/>
         </section>
     }
 }

@@ -315,6 +315,18 @@ fn CarteReduction(r: ReductionDto, accorder: bool, ecriture: Ecriture) -> impl I
                         {format!("Accorder à {nom}")}
                     </Bouton>
                 })}
+                {move || choix.get().map(|(eid, nom)| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        libelle_accessible=format!("Retirer la réduction à {nom}")
+                        on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().retirer_reduction(id, eid).await?;
+                                Ok("Réduction retirée ; les brouillons sont corrigés, les pièces émises restent.".to_string())
+                            });
+                        })>
+                        {format!("Retirer à {nom}")}
+                    </Bouton>
+                })}
             })}
         </li>
     }

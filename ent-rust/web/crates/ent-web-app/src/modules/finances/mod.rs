@@ -10,6 +10,7 @@
 //! Routes d'`ent-api` : `/finances/*`. Le serveur décide de tout (droits, montants,
 //! répartition entre payeurs, transitions) ; l'écran affiche et relaie.
 
+mod detail;
 mod famille;
 pub mod modele;
 mod periodes;
@@ -64,6 +65,10 @@ pub fn PageComptabilite() -> impl IntoView {
                 " "
                 <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
                     "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_contestations::ADRESSE_CONTESTATIONS variante=Variante::Secondaire>
+                    "Questions des familles"
                 </LienBouton>
                 " "
                 <LienBouton href=crate::modules::finances_remises::ADRESSE_REMISES variante=Variante::Secondaire>

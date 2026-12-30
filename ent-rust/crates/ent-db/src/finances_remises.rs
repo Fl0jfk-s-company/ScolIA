@@ -403,8 +403,12 @@ impl PgEnt {
             .await?;
         let mut tx = self.fin_tx(etab).await?;
         let seuil_centimes = seuil_tx(&mut tx, etab).await?;
+        let plafond_reductions_bps = plafond_reductions_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        Ok(SeuilEmissionDto { seuil_centimes })
+        Ok(SeuilEmissionDto {
+            seuil_centimes,
+            plafond_reductions_bps,
+        })
     }
 
     pub async fn modifier_seuil_emission_for_actor(
@@ -419,14 +423,20 @@ impl PgEnt {
         if !(0..=100_000).contains(&b.seuil_centimes) {
             return Err(invalide("seuil entre 0 et 1 000 €"));
         }
+        if !(0..=10_000).contains(&b.plafond_reductions_bps) {
+            return Err(invalide("plafond des réductions entre 0 et 100 %"));
+        }
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query(
-            "INSERT INTO ent_fin_seuil_emission (etablissement_id, seuil_centimes, maj_par) VALUES ($1, $2, $3)
-             ON CONFLICT (etablissement_id) DO UPDATE SET seuil_centimes = $2, maj_le = now(), maj_par = $3",
+            "INSERT INTO ent_fin_seuil_emission (etablissement_id, seuil_centimes, maj_par, plafond_reductions_bps)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (etablissement_id)
+             DO UPDATE SET seuil_centimes = $2, maj_le = now(), maj_par = $3, plafond_reductions_bps = $4",
         )
         .bind(etab)
         .bind(b.seuil_centimes)
         .bind(actor)
+        .bind(b.plafond_reductions_bps)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -446,6 +456,21 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(b.clone())
     }
+}
+
+/// Plafond du cumul des réductions (F8), en points de base ; 10000 tant que rien n'est réglé.
+pub(crate) async fn plafond_reductions_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<i32, EntDbError> {
+    let lu: Option<(i32,)> = sqlx::query_as(
+        "SELECT plafond_reductions_bps FROM ent_fin_seuil_emission WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(lu.map_or(10_000, |l| l.0))
 }
 
 async fn seuil_tx(conn: &mut PgConnection, etab: Uuid) -> Result<i64, EntDbError> {

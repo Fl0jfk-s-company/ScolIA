@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
             get(reductions).post(creer_reduction),
         )
         .route("/finances/reductions/{id}/eleves", post(accorder_reduction))
+        .route("/finances/reductions/{id}/eleves/{eleve}", delete(retirer_reduction))
         .route("/finances/bourses/baremes", get(baremes).post(poser_bareme))
         .route(
             "/finances/echeancier-type",
@@ -89,6 +90,11 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/foyers/{id}/compte", get(compte_foyer))
         .route("/finances/foyers/{id}/mode-paiement", put(mode_paiement))
         .route("/finances/famille", get(famille))
+        .route("/finances/famille/factures/{id}", get(facture_famille))
+        .route("/finances/famille/factures/{id}/contestation", post(contester))
+        .route("/finances/famille/contestations", get(mes_contestations))
+        .route("/finances/contestations", get(contestations))
+        .route("/finances/contestations/{id}/reponse", post(repondre_contestation))
         // Cohabitation avec la comptabilité externe (F14).
         .route("/finances/cohabitation/exports", post(cohabitation_exporter))
         .route(
@@ -294,6 +300,18 @@ async fn accorder_reduction(
 ) -> Res<StatusCode> {
     st.ent
         .accorder_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.eleve_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retirer_reduction(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, eleve)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    st.ent
+        .retirer_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -642,6 +660,71 @@ async fn famille(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceFa
             .await
             .map_err(map_db)?,
     ))
+}
+
+// -- Détail famille et contestations (F7) -----------------------------------
+
+async fn facture_famille(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FactureDetailDto>> {
+    Ok(Json(
+        st.ent
+            .facture_famille(s.etablissement_id, s.user_id, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn contester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ContestationBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .contester_for_famille(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mes_contestations(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ContestationDto>>> {
+    Ok(Json(
+        st.ent
+            .mes_contestations(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn contestations(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ContestationDto>>> {
+    Ok(Json(
+        st.ent
+            .contestations_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn repondre_contestation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReponseContestationBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .repondre_contestation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // -- Remises d'ordre et seuil d'émission (F6) -------------------------------

@@ -1579,6 +1579,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_ecart_payeur", "finances", Portee::Etablissement).perso(),
     t("ent_fin_echantillon", "finances", Portee::Etablissement).exc(Exception::SansHorodatage, "trace technique d'un échantillon relu, datée par cree_le"),
     t("ent_fin_echeancier_type", "finances", Portee::Etablissement).exc(Exception::SansHorodatage, "paramétrage financier sans historique"),
+    t("ent_fin_contestation", "finances", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "question datée par cree_le, réponse par traitee_le"),
     t("ent_fin_engagement", "finances", Portee::Etablissement).perso(),
     t("ent_fin_engagement_signataire", "finances", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "lien entre un engagement et son signataire, daté par l'engagement"),
     t("ent_fin_entite_facturation", "finances", Portee::Etablissement),

@@ -582,4 +582,56 @@ impl ApiClient {
         self.appel(Methode::Put, "/finances/seuil-emission", Some(corps(b)?))
             .await
     }
+
+    // -- Détail famille et contestations (F7) ----------------------------------
+
+    pub async fn facture_famille(&self, id: Uuid) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/famille/factures/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn contester(&self, facture: Uuid, b: &ContestationBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/famille/factures/{facture}/contestation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn mes_contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/famille/contestations", None)
+            .await
+    }
+
+    pub async fn contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/contestations", None)
+            .await
+    }
+
+    pub async fn repondre_contestation(
+        &self,
+        id: Uuid,
+        b: &ReponseContestationBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/contestations/{id}/reponse"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn retirer_reduction(&self, reduction: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Delete,
+            &format!("/finances/reductions/{reduction}/eleves/{eleve}"),
+            None,
+        )
+        .await
+    }
 }

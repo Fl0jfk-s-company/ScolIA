@@ -300,6 +300,9 @@ pub struct LigneFactureDto {
     pub total_centimes: i64,
     pub periode_debut: Option<NaiveDate>,
     pub periode_fin: Option<NaiveDate>,
+    /// D'où vient la ligne, en une phrase (F7).
+    #[serde(default)]
+    pub explication: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -950,4 +953,43 @@ pub struct RemisePeriodeDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeuilEmissionDto {
     pub seuil_centimes: i64,
+    /// Part maximale d'une ligne que les réductions cumulées peuvent retirer, en points de base (F8).
+    #[serde(default = "sans_plafond")]
+    pub plafond_reductions_bps: i32,
+}
+
+fn sans_plafond() -> i32 {
+    10_000
+}
+
+// ---------------------------------------------------------------------------
+// Contestations (socle 24, lot F7)
+// ---------------------------------------------------------------------------
+
+/// Question d'une famille sur une pièce, ou sur l'une de ses lignes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ContestationBody {
+    #[serde(default)]
+    pub ligne_id: Option<Uuid>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestationDto {
+    pub id: Uuid,
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub foyer: String,
+    /// Libellé de la ligne visée ; vide quand la question porte sur la pièce.
+    pub ligne: String,
+    pub message: String,
+    /// `ouverte` ou `traitee`.
+    pub statut: String,
+    pub reponse: Option<String>,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ReponseContestationBody {
+    pub reponse: String,
 }
