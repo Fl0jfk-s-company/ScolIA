@@ -92,6 +92,15 @@ impl ApiClient {
         .await
     }
 
+    pub async fn examens_campagne_retirer(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/examens/campagnes-amenagement/{id}/eleves/{eleve}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn examens_campagne_informer(&self, id: Uuid) -> Result<usize, ApiError> {
         let r: Traites = self
             .appel(

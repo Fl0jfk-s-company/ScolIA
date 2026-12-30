@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/campagnes-amenagement", get(campagnes).post(campagne_ouvrir))
         .route("/examens/campagnes-amenagement/{id}/eleves", get(campagne_eleves).post(campagne_ajouter))
         .route("/examens/campagnes-amenagement/{id}/information", post(campagne_informer))
+        .route("/examens/campagnes-amenagement/{id}/eleves/{eleve}", axum::routing::delete(campagne_retirer))
         .route("/examens/campagnes-amenagement/{id}/eleves/{eleve}/depot", post(campagne_depot))
         .route("/examens/eleves/{id}/demandes-amenagement", get(mes_demandes))
         .layer(axum::middleware::map_response(sans_cache))
@@ -108,6 +109,11 @@ async fn campagne_eleves(State(st): State<AppState>, s: EntSession, Path(id): Pa
 
 async fn campagne_ajouter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(a): Json<Ajout>) -> Res<StatusCode> {
     st.ent.examens_campagne_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, a.eleve_id).await
+        .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn campagne_retirer(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    st.ent.examens_campagne_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve).await
         .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 

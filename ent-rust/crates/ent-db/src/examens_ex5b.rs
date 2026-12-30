@@ -82,10 +82,38 @@ impl PgEnt {
              SELECT gen_random_uuid(), $1, $2, x.eleve_id FROM (
                 SELECT eleve_id FROM ent_inc_dossier WHERE etablissement_id = $1 AND piste IN ('pap', 'mdph') AND etape <> 'clos'
                 UNION SELECT eleve_id FROM ent_exa_amenagement_decision WHERE etablissement_id = $1) x
+              JOIN ent_eleve el ON el.etablissement_id = $1 AND el.id = x.eleve_id AND el.status = 'actif' AND el.fusionne_dans IS NULL
+               AND (el.date_sortie IS NULL OR el.date_sortie > $4)
+              LEFT JOIN LATERAL (
+                 SELECT lower(COALESCE(n.code, c.niveau)) AS niveau FROM ent_affectation a
+                   JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+                   LEFT JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+                  WHERE a.etablissement_id = $1 AND a.eleve_id = x.eleve_id AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4)
+                  ORDER BY a.date_debut DESC LIMIT 1) niv ON true
+             -- Niveau de l'examen quand il se déduit du code ; un niveau inconnu reste proposé (retirable avant l'information).
+             WHERE $3::text IS NULL OR niv.niveau IS NULL OR niv.niveau ~ $3
              ON CONFLICT DO NOTHING")
-            .bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
+            .bind(etab).bind(id).bind(niveaux_de(&code)).bind(jour).execute(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Retire un élève proposé à tort, tant qu'il n'a pas été informé.
+    pub async fn examens_campagne_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let informe: Option<bool> = sqlx::query_scalar(
+            "SELECT informe_le IS NOT NULL FROM ent_exa_campagne_eleve WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 FOR UPDATE")
+            .bind(etab).bind(campagne).bind(eleve).fetch_optional(&mut *tx).await.map_err(db)?;
+        match informe {
+            None => return Err(introuvable()),
+            Some(true) => return Err(refus(RefusMetier::Conflit, "La famille a déjà été informée.")),
+            Some(false) => {}
+        }
+        sqlx::query("DELETE FROM ent_exa_campagne_eleve WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND informe_le IS NULL")
+            .bind(etab).bind(campagne).bind(eleve).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Ajoute un élève signalé à la main.
@@ -93,6 +121,11 @@ impl PgEnt {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_campagne WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab).bind(campagne).fetch_one(&mut *tx).await.map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
         sqlx::query("INSERT INTO ent_exa_campagne_eleve (id, etablissement_id, campagne_id, eleve_id)
                      SELECT $1, $2, c.id, $4 FROM ent_exa_campagne c WHERE c.etablissement_id = $2 AND c.id = $3 ON CONFLICT DO NOTHING")
             .bind(Uuid::new_v4()).bind(etab).bind(campagne).bind(eleve).execute(&mut *tx).await.map_err(db)?;
@@ -186,7 +219,10 @@ impl PgEnt {
         let l: Vec<(Uuid, Uuid, i32)> = sqlx::query_as(
             "SELECT e.campagne_id, e.eleve_id, (c.date_limite - $2::date)::int FROM ent_exa_campagne_eleve e
                JOIN ent_exa_campagne c ON c.etablissement_id = e.etablissement_id AND c.id = e.campagne_id
-              WHERE e.etablissement_id = $1 AND e.informe_le IS NOT NULL AND e.depose_le IS NULL AND c.date_limite - $2::date BETWEEN 0 AND 15")
+              WHERE e.etablissement_id = $1 AND e.informe_le IS NOT NULL AND e.depose_le IS NULL AND c.date_limite - $2::date BETWEEN 0 AND 15
+                -- Pas de relance dans la foulée d'une information faite après le palier.
+                AND (e.informe_le AT TIME ZONE COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris'))::date
+                    < c.date_limite - CASE WHEN c.date_limite - $2::date <= 3 THEN 3 ELSE 15 END")
             .bind(etab).bind(jour).fetch_all(&mut *tx).await.map_err(db)?;
         let mut n = 0;
         for (campagne, eleve, reste) in l {
@@ -212,7 +248,11 @@ impl PgEnt {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
             }
-            total += self.examens_campagnes_relancer(etab).await?;
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.examens_campagnes_relancer(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "relance de campagne d'aménagement"),
+            }
         }
         Ok(total)
     }
@@ -230,6 +270,15 @@ impl PgEnt {
             .bind(etab).bind(session).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter().map(|(code, candidats)| MesureServie { code, candidats }).collect())
+    }
+}
+
+/// Niveaux de classe d'un examen (expression régulière sur le code en minuscules), quand il se déduit.
+fn niveaux_de(examen: &str) -> Option<&'static str> {
+    match examen {
+        "dnb" | "brevet" | "cfg" => Some("^(3|troisi)"),
+        c if c.starts_with("bac") => Some("^(1|premi|t)"),
+        _ => None,
     }
 }
 

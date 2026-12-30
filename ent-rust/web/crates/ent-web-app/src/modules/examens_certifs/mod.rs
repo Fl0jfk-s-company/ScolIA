@@ -760,6 +760,11 @@ fn LigneCampagne(
                         view! {
                             <li>
                                 {format!("{} {} : {etat}", e.prenom, e.nom)}
+                                {e.informe_le.is_none().then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().examens_campagne_retirer(id, eleve).await.map(|()| "Élève retiré de la campagne.".to_string())
+                                    }))>"Retirer"</Bouton>
+                                })}
                                 {e.depose_le.is_none().then(|| view! {
                                     <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
                                         session::client().examens_campagne_deposer(id, eleve).await.map(|()| "Dépôt enregistré.".to_string())

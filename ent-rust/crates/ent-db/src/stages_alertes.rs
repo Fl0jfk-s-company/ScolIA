@@ -112,7 +112,11 @@ impl PgEnt {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
             }
-            total += self.stages_alerter_incompletes(etab).await?;
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.stages_alerter_incompletes(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "avis de convention non signée"),
+            }
         }
         Ok(total)
     }

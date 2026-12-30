@@ -833,6 +833,17 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
         .first()
         .expect("un personnel")
         .id;
+    let mut autre = corps_creation(&cast, &dec);
+    autre.eleve_id = cast.eleve_tom_id;
+    ent.creer_dossier_stage_for_actor(etab, adm, "administratif", autre)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_stage_parametre (etablissement_id, max_stagiaires_referent) VALUES ($1, 1)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET max_stagiaires_referent = 1")
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
     let acteur = crate::ref_commun::Acteur {
         etablissement_id: etab,
         user_id: adm,
@@ -842,7 +853,7 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
         .stages_affecter_referent_for_actor(&acteur, periode, referent)
         .await
         .unwrap();
-    assert_eq!((r.affectes, r.restants), (1, 0));
+    assert_eq!((r.affectes, r.restants), (1, 1), "maximum de stagiaires par référent");
     let r = ent
         .stages_affecter_referent_for_actor(&acteur, periode, referent)
         .await
