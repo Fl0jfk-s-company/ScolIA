@@ -2,7 +2,7 @@
 -- notes, qui ne lisaient que la table de simulation du port (`eva_dispense_port`). La fonction reste le seul point de
 -- lecture ; elle ne rend que la nature, jamais de motif ni d'incapacités (R-S4).
 CREATE OR REPLACE FUNCTION eva_dispense_a_la_date(p_etab uuid, p_eleve uuid, p_matiere uuid, p_jour date)
-RETURNS text LANGUAGE sql STABLE AS $$
+RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT x.nature
       FROM (
         SELECT d.nature, d.id
