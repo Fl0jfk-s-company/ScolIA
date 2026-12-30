@@ -853,6 +853,127 @@ impl PgEnt {
         self.edt_placement_lire(a, placement_id).await
     }
 
+    /// Pose ou lève le **verrou** d'un ou plusieurs placements d'un brouillon (EDT-124, 128) : un placement
+    /// verrouillé ne bouge ni à la main ni à la génération. Rend le nombre de placements changés.
+    pub async fn edt_placements_verrouiller(
+        &self,
+        a: &Acteur<'_>,
+        version_id: Uuid,
+        placement_ids: &[Uuid],
+        verrouiller: bool,
+    ) -> Result<u64, EntDbError> {
+        self.exiger_edt(a, Action::EdtGerer).await?;
+        let e = a.etablissement_id;
+        if placement_ids.is_empty() || placement_ids.len() > 2000 {
+            return Err(invalide());
+        }
+        let mut tx = TenantTx::begin(self.pool(), e).await?;
+        Self::exiger_brouillon(&mut tx, e, version_id).await?;
+        let connus: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_edt_placement WHERE etablissement_id = $1 AND version_id = $2 AND id = ANY($3)",
+        )
+        .bind(e)
+        .bind(version_id)
+        .bind(placement_ids)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if connus as usize != placement_ids.iter().collect::<HashSet<_>>().len() {
+            return Err(introuvable());
+        }
+        let n = sqlx::query(
+            "UPDATE ent_edt_placement SET verrouille = $4, modifie_le = now()
+              WHERE etablissement_id = $1 AND version_id = $2 AND id = ANY($3) AND verrouille <> $4",
+        )
+        .bind(e)
+        .bind(version_id)
+        .bind(placement_ids)
+        .bind(verrouiller)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
+    /// Échange le jour et le premier créneau de deux placements d'un même brouillon (EDT-129) : chacun garde sa
+    /// durée, ses semaines et ses salles. Refusé si l'un est verrouillé, hors grille, ou si une durée ne tient pas
+    /// à la nouvelle place. Le même échange l'annule.
+    pub async fn edt_placements_echanger(
+        &self,
+        a: &Acteur<'_>,
+        premier: Uuid,
+        second: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.exiger_edt(a, Action::EdtGerer).await?;
+        let e = a.etablissement_id;
+        if premier == second {
+            return Err(invalide());
+        }
+        let mut tx = TenantTx::begin(self.pool(), e).await?;
+        let lignes: Vec<PlacementRow> = sqlx::query_as(&format!(
+            "{SELECT_PLACEMENT} WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE"
+        ))
+        .bind(e)
+        .bind(vec![premier, second])
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let [x, y] = lignes.as_slice() else {
+            return Err(introuvable());
+        };
+        if x.version_id != y.version_id {
+            return Err(invalide());
+        }
+        if x.verrouille || y.verrouille {
+            return Err(conflit());
+        }
+        for (moi, autre) in [(x, y), (y, x)] {
+            let (Some(code), Some(duree)) = (autre.creneau_debut_code.clone(), moi.duree_creneaux) else {
+                return Err(conflit());
+            };
+            let pos = PositionPlacement {
+                jour_semaine: autre.jour_semaine,
+                creneau_debut_code: code,
+                duree_creneaux: duree,
+                semaine_type: moi.semaine_type.clone(),
+                lieux: Vec::new(),
+            };
+            Self::valider_position(&mut tx, e, x.version_id, &pos).await?;
+            sqlx::query(
+                "UPDATE ent_edt_placement SET jour_semaine = $3, creneau_debut_code = $4, modifie_le = now()
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(e)
+            .bind(moi.id)
+            .bind(pos.jour_semaine)
+            .bind(&pos.creneau_debut_code)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// La version existe, est un brouillon et n'est pas annoncée.
+    async fn exiger_brouillon(tx: &mut sqlx::PgConnection, e: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
+        let (etat, annoncee): (String, bool) = sqlx::query_as(
+            "SELECT etat, annoncee_le IS NOT NULL FROM ent_edt_version WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(e)
+        .bind(version_id)
+        .fetch_optional(tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if etat != "brouillon" || annoncee {
+            return Err(conflit());
+        }
+        Ok(())
+    }
+
     /// Retire un placement d'un **brouillon** (sa pièce, et son besoin s'il ne reste plus de pièce).
     /// Jamais sur une version publiée ni sur un placement verrouillé.
     pub async fn edt_placement_retirer(

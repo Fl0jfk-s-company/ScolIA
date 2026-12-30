@@ -183,6 +183,29 @@ fn date_phrase(d: NaiveDate) -> String {
     date_longue(d).to_lowercase()
 }
 
+/// Un changement de dernière minute, en une phrase.
+pub fn phrase_changement(c: &ent_types::edt_t4::ChangementAConfirmerDto) -> String {
+    let quoi = match c.type_changement.as_str() {
+        "intervenant" => "Remplacement à assurer",
+        "changement_lieu" => "Salle changée",
+        "changement_horaire" => "Horaire changé",
+        "deplacement" => "Cours déplacé",
+        _ => "Cours ajouté",
+    };
+    let salle = c
+        .salle
+        .as_deref()
+        .map(|s| format!(", salle {s}"))
+        .unwrap_or_default();
+    format!(
+        "{quoi} : {} {}, le {} à {}{salle}",
+        c.matiere_libelle,
+        c.classe,
+        c.jour.format("%d/%m"),
+        c.heure_debut.format("%H:%M")
+    )
+}
+
 /// « 08:00 – 09:00 ».
 pub fn horaire(debut: NaiveTime, fin: NaiveTime) -> String {
     format!("{} – {}", debut.format("%H:%M"), fin.format("%H:%M"))
@@ -190,6 +213,14 @@ pub fn horaire(debut: NaiveTime, fin: NaiveTime) -> String {
 
 /// Mention de statut en toutes lettres (jamais la couleur seule) ; `None` pour un cours normal.
 pub fn mention_statut(s: &SeanceSemaineDto) -> Option<String> {
+    let base = mention_de_base(s);
+    match (base, s.remplacement_etat.clone()) {
+        (Some(b), Some(r)) => Some(format!("{b} · {r}")),
+        (b, r) => b.or(r),
+    }
+}
+
+fn mention_de_base(s: &SeanceSemaineDto) -> Option<String> {
     match StatutSeance::depuis(&s.statut) {
         StatutSeance::Prevue | StatutSeance::Inconnu => None,
         StatutSeance::Annulee => Some("Cours annulé".into()),
@@ -393,6 +424,7 @@ mod tests {
             prof_nom: Some("Mme Chourave".into()),
             remplacant_user_id: None,
             remplacant_nom: None,
+            remplacement_etat: None,
             salle: Some("B12".into()),
             heure_debut: h(debut, 0),
             heure_fin: h(debut + 1, 0),

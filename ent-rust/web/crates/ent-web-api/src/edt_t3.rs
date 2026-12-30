@@ -2,13 +2,24 @@
 
 use chrono::NaiveDate;
 use ent_types::edt_t3::{
-    AjoutSeanceBody, CandidatGreveDto, ChiffresLotDto, GreveEdtBody, LotEdtBody,
-    PlageRattrapageDto, PropositionSalleDto, ResultatLotDto, ResultatModifDto,
-    ResultatSalleFermeeDto, SalleFermeeBody, SeanceNonAssureeDto,
+    AjoutSeanceBody, CandidatGreveDto, ChiffresLotDto, CorrectionPasseBody, GreveEdtBody,
+    LotEdtBody, ModifierSeanceBody, PlageRattrapageDto, PropositionSalleDto, ResultatCorrectionDto,
+    ResultatLotDto, ResultatModifDto, ResultatSalleFermeeDto, SalleFermeeBody, SeanceDuJourDto,
+    SeanceNonAssureeDto,
 };
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
+
+/// Un conflit bloquant répond 409 **avec** le résultat : l'écran doit pouvoir dire pourquoi.
+fn sinon_refus(r: Result<ResultatModifDto, ApiError>) -> Result<ResultatModifDto, ApiError> {
+    match r {
+        Err(ApiError::Conflit(corps)) => {
+            serde_json::from_str(&corps).map_err(|_| ApiError::Conflit(corps))
+        }
+        autre => autre,
+    }
+}
 
 fn corps<T: serde::Serialize>(b: &T) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))
@@ -91,7 +102,51 @@ impl ApiClient {
         &self,
         b: &AjoutSeanceBody,
     ) -> Result<ResultatModifDto, ApiError> {
-        self.appel(Methode::Post, "/edt/modifications", Some(corps(b)?))
+        sinon_refus(
+            self.appel(Methode::Post, "/edt/modifications", Some(corps(b)?))
+                .await,
+        )
+    }
+
+    /// Séances réelles d'un jour, d'une classe ou d'un professeur.
+    pub async fn seances_du_jour(
+        &self,
+        jour: NaiveDate,
+        classe_id: Option<Uuid>,
+        prof_user_id: Option<Uuid>,
+    ) -> Result<Vec<SeanceDuJourDto>, ApiError> {
+        let mut chemin = format!("/edt/seances-du-jour?jour={jour}");
+        if let Some(c) = classe_id {
+            chemin.push_str(&format!("&classe_id={c}"));
+        }
+        if let Some(p) = prof_user_id {
+            chemin.push_str(&format!("&prof_user_id={p}"));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /edt/modifications` : un refus pour conflit revient comme une erreur 409 du serveur.
+    pub async fn modifier_seance(
+        &self,
+        b: &ModifierSeanceBody,
+    ) -> Result<ResultatModifDto, ApiError> {
+        sinon_refus(
+            self.appel(Methode::Post, "/edt/modifications", Some(corps(b)?))
+                .await,
+        )
+    }
+
+    pub async fn lever_modification(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Delete, &format!("/edt/modifications/{id}"), None)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn corriger_seance_passee(
+        &self,
+        b: &CorrectionPasseBody,
+    ) -> Result<ResultatCorrectionDto, ApiError> {
+        self.appel(Methode::Post, "/edt/corrections-passe", Some(corps(b)?))
             .await
     }
 }

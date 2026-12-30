@@ -67,6 +67,8 @@ pub fn consommateurs_standard() -> Vec<Arc<dyn Consommateur>> {
         Arc::new(crate::edt_reactions::ConsommateurNotificationsEdt),
         Arc::new(crate::edt_notifications::ConsommateurNotificationsEdtT4),
         Arc::new(crate::edt_publication_notifications::ConsommateurNotificationsEdtT5),
+        // Socle 10 T2 : les séances suivent calendrier, grilles et services.
+        Arc::new(crate::edt_regeneration::ConsommateurRegenerationEdt),
         Arc::new(ConsommateurEvaluations),
         Arc::new(crate::voyages_reactions::ConsommateurVoyages),
         Arc::new(crate::voyages_repercussions::ConsommateurRepercussions),

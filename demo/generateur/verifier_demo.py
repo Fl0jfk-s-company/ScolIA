@@ -24,6 +24,8 @@ chk(max(cp.values()) == 1, "EDT : aucun professeur en double"); chk(max(cs.value
 # élève en groupe de spé : pas de conflit avec cours de sa classe
 spe = collections.defaultdict(list)
 for s in lire("13_eleves_specialites"): spe[s["eleve_id"]].append(s["groupe_code"])
+dbl_spe = sum(1 for l in spe.values() if any(c.endswith("-S2") and c[:-1] in l for c in l))
+chk(dbl_spe == 0, "spécialités : un seul groupe par spécialité et par élève (%d élèves dans deux)" % dbl_spe)
 grp_slots = collections.defaultdict(set)
 for x in edt:
     if x["groupe"]: niv, code = x["groupe"].split("|"); grp_slots[(niv, code)].add((x["jour"], x["creneau"]))

@@ -142,6 +142,49 @@ impl ImpactSeance {
     }
 }
 
+/// Avis (cloche, puis e-mail et push selon les préférences) sur une demande de remplacement ; une fois par
+/// demande et par étape. Jamais la nature de l'absence ni le nom de l'absent (R-AP41).
+async fn prevenir(conn: &mut PgConnection, etab: Uuid, sid: Uuid, etape: &str, titre: &str, corps: &str, user: Uuid) -> Result<(), EntDbError> {
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "absence_personnel.remplacement",
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: sid,
+        cle: format!("remplacement:{sid}:{etape}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &[user]).await?;
+    Ok(())
+}
+
+async fn compte_de(conn: &mut PgConnection, etab: Uuid, agent: Uuid) -> Result<Option<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT p.user_id FROM ent_agent ag
+           JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+          WHERE ag.etablissement_id = $1 AND ag.id = $2",
+    )
+    .bind(etab)
+    .bind(agent)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)
+    .map(Option::flatten)
+}
+
+/// Le remplacement accepté ou désigné est levé (le cours est rétabli) : le remplaçant en est averti.
+pub(crate) async fn prevenir_remplacement_leve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sid: Uuid,
+    agent: Uuid,
+    jour: NaiveDate,
+) -> Result<(), EntDbError> {
+    let Some(user) = compte_de(conn, etab, agent).await? else { return Ok(()) };
+    let corps = format!("Ce remplacement du {} n'est plus demandé.", jour.format("%d/%m/%Y"));
+    prevenir(conn, etab, sid, "levee", "Remplacement annulé", &corps, user).await
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct SollicitationLigne {
     id: Uuid,
@@ -452,6 +495,9 @@ impl PgEnt {
             }
             let ligne = Self::sollicitation(&mut tx, etab, id).await?;
             if envoi_prevu.is_none() {
+                if let Some(user) = compte_de(&mut tx, etab, agent).await? {
+                    prevenir(&mut tx, etab, id, "envoyee", "Un remplacement vous est proposé", &imp.message(), user).await?;
+                }
                 evenements.push(
                     evenement(
                         &mut tx,
@@ -566,6 +612,9 @@ impl PgEnt {
         };
         self.appliquer_remplacement(etab, actor, role, &imp, remplacant_user, sollicitation_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Après l'application à l'emploi du temps : jamais un avis pour un remplacement qui a échoué.
+        prevenir(&mut tx, etab, sollicitation_id, "designee", "Vous êtes désigné pour un remplacement",
+                 &format!("{} Accusez réception dans « Mes remplacements ».", imp.message()), remplacant_user).await?;
         let ev = evenement(
             &mut tx,
             etab,
@@ -787,6 +836,7 @@ impl PgEnt {
         };
         self.appliquer_remplacement(etab, s.sollicite_par_user_id, &s.sollicite_par_role, &imp, remplacant_user, s.id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        prevenir(&mut tx, etab, s.id, "acceptee", "Remplacement accepté", &format!("Demande acceptée. {}", imp.message()), s.sollicite_par_user_id).await?;
         let agent = Self::sollicitation(&mut tx, etab, s.id).await?;
         let ev = evenement(
             &mut tx,
@@ -838,6 +888,7 @@ impl PgEnt {
         let imp = Self::impact_seance(&mut tx, etab, s.impact_id, true).await?;
         self.rouvrir_impact_sans_demande(&mut tx, etab, &imp).await?;
         journal(&mut tx, etab, imp.absence_id, "sollicitation_refusee", Some("mode"), None, Some(&s.mode), actor).await?;
+        prevenir(&mut tx, etab, s.id, "refusee", "Remplacement refusé", &format!("Une demande a été refusée. {}", imp.message()), s.sollicite_par_user_id).await?;
         let ligne = Self::sollicitation(&mut tx, etab, s.id).await?;
         let imp = Self::impact_seance(&mut tx, etab, s.impact_id, false).await?;
         tx.commit().await.map_err(db)?;
@@ -953,6 +1004,7 @@ impl PgEnt {
         let acteur = Acteur { etablissement_id: etab, user_id: actor, role };
         self.edt_lever_exception(&acteur, creneau, jour).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Cas sans exception d'emploi du temps à lever ci-dessus : les demandes encore retenues tombent ici.
         sqlx::query(
             "UPDATE ent_absp_sollicitation SET etat = 'annulee', annulee_cause = 'levee', repondue_le = now()
               WHERE etablissement_id = $1 AND impact_id = $2 AND etat IN ('acceptee', 'designee')",
@@ -1097,6 +1149,7 @@ impl PgEnt {
             for (impact_id, sid, agent, par) in &echues {
                 let imp = Self::impact_seance(&mut tx, etab, *impact_id, true).await?;
                 self.rouvrir_impact_sans_demande(&mut tx, etab, &imp).await?;
+                prevenir(&mut tx, etab, *sid, "expiree", "Demande de remplacement sans réponse", &format!("La séance reste à couvrir. {}", imp.message()), *par).await?;
                 evenements.push(
                     evenement(
                         &mut tx,
@@ -1128,6 +1181,11 @@ impl PgEnt {
             .map_err(db)?;
             for (sid, impact_id, agent, par, absence_id) in manquants {
                 journal(&mut tx, etab, absence_id, "accuse_manquant", Some("sollicitation"), None, Some(&sid.to_string()), par).await?;
+                let imp = Self::impact_seance(&mut tx, etab, impact_id, false).await?;
+                prevenir(&mut tx, etab, sid, "sans_accuse", "Remplacement sans accusé de réception", &format!("Le remplaçant n'a pas confirmé. {}", imp.message()), par).await?;
+                if let Some(user) = compte_de(&mut tx, etab, agent).await? {
+                    prevenir(&mut tx, etab, sid, "rappel_accuse", "Confirmez votre remplacement", &imp.message(), user).await?;
+                }
                 evenements.push(
                     evenement(
                         &mut tx,
@@ -1141,6 +1199,22 @@ impl PgEnt {
                     .await?,
                 );
                 bilan.accuses_manquants += 1;
+            }
+            // Demandes retenues la nuit : l'avis part à l'heure prévue (une seule fois, par la clé).
+            let differees: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+                "SELECT id, impact_id, agent_id FROM ent_absp_sollicitation
+                  WHERE etablissement_id = $1 AND etat = 'envoyee' AND envoi_prevu_le <= now()
+                    AND (expire_le IS NULL OR expire_le > now())",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for (sid, impact_id, agent) in differees {
+                if let Some(user) = compte_de(&mut tx, etab, agent).await? {
+                    let imp = Self::impact_seance(&mut tx, etab, impact_id, false).await?;
+                    prevenir(&mut tx, etab, sid, "envoyee", "Un remplacement vous est proposé", &imp.message(), user).await?;
+                }
             }
             tx.commit().await.map_err(db)?;
             self.diffuser_apres_commit(&evenements);

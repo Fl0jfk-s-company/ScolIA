@@ -48,7 +48,7 @@ val ecranDemandesEdt = EcranDeclare(DemandesEdt.MODULE) { m, c, _ -> EcranDemand
 
 // Professeur : suivre ses demandes, retirer celle qui n'est pas décidée, répondre à l'échange qu'un collègue propose. Adjoint : accepter
 // ou refuser (motif obligatoire) la file. Le serveur refait tous les contrôles à l'acceptation et dit si la modification est appliquée.
-// Le dépôt d'une demande reste sur le web. Rien en cache hors ligne.
+// Rien en cache hors ligne.
 
 private fun <T> directEdt(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -97,7 +97,9 @@ fun EcranDemandesEdt(modele: AppModele, c: EtatConnexion.Connecte) {
             Text("Mes demandes", style = MaterialTheme.typography.titleMedium)
             if (mes.isEmpty()) Text(DemandesEdt.AUCUNE, Modifier.testTag("edt-vide"))
             mes.forEach { d -> CarteMaDemandeEdt(modele, d, moi, { message = it }, recharger) }
-            Text(DemandesEdt.DEPOT_WEB, style = MaterialTheme.typography.bodySmall)
+            if (c.espace.enseigne) {
+                NouvelleDemandeEdt(modele, moi, { message = it }, recharger)
+            }
         }
     }
 }

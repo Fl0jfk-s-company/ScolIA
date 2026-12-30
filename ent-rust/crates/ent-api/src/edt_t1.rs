@@ -11,7 +11,9 @@ use axum::{Json, Router};
 use ent_db::edt_versions::{
     ConflitPlan, NouveauPlacement, PlacementEdt, PositionPlacement, RapportReprise, VersionEdt,
 };
-use ent_types::edt_t1::{NouveauPlacementBody, NouvelleVersionBody, PositionPlacementDto};
+use ent_types::edt_t1::{
+    EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody, PositionPlacementDto, VerrousBody,
+};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -29,6 +31,8 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/versions/{id}/placements", get(placements).post(placer))
         .route("/edt/versions/{id}/conflits", get(conflits))
         .route("/edt/placements/{id}", put(deplacer).delete(retirer))
+        .route("/edt/placements/{id}/echanger", post(echanger))
+        .route("/edt/versions/{id}/verrous", post(verrouiller))
 }
 
 fn position(p: PositionPlacementDto) -> PositionPlacement {
@@ -147,4 +151,30 @@ async fn conflits(
 ) -> Res<Json<Vec<ConflitPlan>>> {
     let c = s.ent.edt_version_conflits(&acteur(&session), version).await;
     Ok(Json(c.map_err(map_db)?))
+}
+
+async fn verrouiller(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(version): Path<Uuid>,
+    Json(b): Json<VerrousBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_placements_verrouiller(&acteur(&session), version, &b.placement_ids, b.verrouiller)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn echanger(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EchangePlacementBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_placements_echanger(&acteur(&session), id, b.avec)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

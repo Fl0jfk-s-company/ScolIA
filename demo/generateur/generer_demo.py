@@ -347,8 +347,11 @@ def main():
         k = 3 if niv == "1re" else 2
         for e in [x for x in eleves if x["niveau"] == niv]:
             blocs = R.sample(range(3), k)
-            for b in blocs:
-                opts = [c for c, l, bb in SPE[niv] if bb == b]; c = R.choice(opts)
+            choix = [R.choice([c for c, l, bb in SPE[niv] if bb == b]) for b in blocs]
+            # « X-S2 » est le 2e groupe de « X-S » : jamais les deux pour un même élève. Remplacement sans
+            # tirage (LLCE, même bloc) pour ne pas décaler le reste du jeu.
+            choix = ["AN-S" if c.endswith("-S2") and c[:-1] in choix else c for c in choix]
+            for c in choix:
                 spe_insc.append([uid("spe", e["id"], c), e["id"], niv, c])
     S.ecrire("13_eleves_specialites", ["id", "eleve_id", "niveau", "groupe_code"], spe_insc, "Choix de spécialités (1 par bloc ; 3 en première, 2 en terminale).")
     spe_par_eleve = {}

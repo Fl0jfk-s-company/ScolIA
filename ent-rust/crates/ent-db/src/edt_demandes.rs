@@ -94,6 +94,29 @@ pub struct Demande {
     pub precisions: Vec<String>,
 }
 
+/// Avis interne (et e-mail / push selon les préférences) sur une demande ; une fois par demande et par étape.
+async fn prevenir(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    etape: &str,
+    titre: &str,
+    corps: &str,
+    comptes: &[Uuid],
+) -> Result<(), EntDbError> {
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "edt.demande",
+        titre,
+        corps,
+        eleve_id: None,
+        objet_id: demande,
+        cle: format!("edt-demande:{demande}:{etape}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, comptes).await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CmdDemande {
     pub nature: String,
@@ -353,6 +376,14 @@ impl PgEnt {
             json!({ "demande_id": id, "nature": cmd.nature, "seance_id": cmd.seance_id, "collegue_user_id": collegue }),
         )
         .await?;
+        // Le collègue (échange) ou ceux qui décident sont prévenus, sans nom ni raison.
+        match collegue {
+            Some(c) => prevenir(&mut tx, e, id, "propose", "Un échange vous est proposé", "Un collègue vous propose d'échanger une séance. Répondez dans vos demandes d'emploi du temps.", &[c]).await?,
+            None => {
+                let adjoints = self.porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter).await?;
+                prevenir(&mut tx, e, id, "a_traiter", "Demande d'emploi du temps à traiter", "Un professeur attend votre décision.", &adjoints).await?;
+            }
+        }
         let auto: bool = sqlx::query_scalar("SELECT coalesce((SELECT salle_auto FROM ent_edt_demande_reglage WHERE etablissement_id = $1), true)")
             .bind(e)
             .fetch_one(&mut *tx)
@@ -453,6 +484,13 @@ impl PgEnt {
         }
         let d2 = q.fetch_one(&mut *tx).await.map_err(db)?;
         journal(&mut tx, e, id, if accepte { "collegue_accepte" } else { "collegue_refuse" }, a.user_id).await?;
+        if accepte {
+            prevenir(&mut tx, e, id, "collegue_accepte", "Votre échange est accepté par le collègue", "Il attend maintenant la décision de l'établissement.", &[d2.demandeur_user_id]).await?;
+            let adjoints = self.porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter).await?;
+            prevenir(&mut tx, e, id, "a_traiter", "Demande d'emploi du temps à traiter", "Un échange accepté par les deux professeurs attend votre décision.", &adjoints).await?;
+        } else {
+            prevenir(&mut tx, e, id, "collegue_refuse", "Échange refusé", "Le collègue a refusé l'échange : rien ne change.", &[d2.demandeur_user_id]).await?;
+        }
         let ev = publier_agg(
             &mut tx,
             a,
@@ -550,6 +588,14 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(conflit)?;
         journal(&mut tx, e, id, if dec.accepte { "acceptee" } else { "refusee" }, a.user_id).await?;
+        let mut concernes = vec![d2.demandeur_user_id];
+        concernes.extend(d2.collegue_user_id);
+        let (titre, corps) = if dec.accepte {
+            ("Demande d'emploi du temps acceptée", "Votre demande a été acceptée.")
+        } else {
+            ("Demande d'emploi du temps refusée", "Votre demande a été refusée : le motif est dans vos demandes.")
+        };
+        prevenir(&mut tx, e, id, "decidee", titre, corps, &concernes).await?;
         evs.push(
             publier_agg(
                 &mut tx,

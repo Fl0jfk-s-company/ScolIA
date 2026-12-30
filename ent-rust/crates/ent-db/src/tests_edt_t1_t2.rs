@@ -432,11 +432,22 @@ async fn t1_brouillon_conflits_publiee_intouchable_et_temporaire() {
         .unwrap();
     assert_eq!(p2.creneau_debut_code.as_deref(), Some("M4"));
     assert!(ent.edt_version_conflits(&a, v.id).await.unwrap().is_empty());
-    sqlx::query("UPDATE ent_edt_placement SET verrouille = true WHERE id = $1")
-        .bind(p2.id)
-        .execute(ent.pool())
-        .await
-        .unwrap();
+    // Échange (EDT-129) : chacun prend le jour et le créneau de l'autre, garde sa durée ; refait, il s'annule.
+    ent.edt_placement_deplacer(&a, p2.id, pos(3, "M1", 1, vec![d.salle])).await.unwrap();
+    for attendu in [(3, 2), (2, 3)] {
+        ent.edt_placements_echanger(&a, p1.id, p2.id).await.unwrap();
+        let l = ent.edt_placements(&a, v.id).await.unwrap();
+        let jour = |id| l.iter().find(|p| p.id == id).unwrap().jour_semaine;
+        assert_eq!((jour(p1.id), jour(p2.id)), attendu);
+    }
+    assert!(matches!(ent.edt_placements_echanger(&prof, p1.id, p2.id).await, Err(EntDbError::Forbidden)));
+    // Verrou (EDT-124) : droits, comptage, placement d'une autre version refusé, plus d'échange ensuite.
+    assert!(matches!(ent.edt_placements_verrouiller(&prof, v.id, &[p2.id], true).await, Err(EntDbError::Forbidden)));
+    assert!(ent.edt_placements_verrouiller(&a, v.id, &[Uuid::new_v4()], true).await.is_err());
+    assert!(ent.edt_placements_verrouiller(&a, reprise.version_id, &[p2.id], true).await.is_err());
+    assert_eq!(ent.edt_placements_verrouiller(&a, v.id, &[p2.id], true).await.unwrap(), 1);
+    assert_eq!(ent.edt_placements_verrouiller(&a, v.id, &[p2.id], true).await.unwrap(), 0);
+    assert!(ent.edt_placements_echanger(&a, p1.id, p2.id).await.is_err());
     assert!(ent
         .edt_placement_deplacer(&a, p2.id, pos(3, "M1", 1, vec![]))
         .await

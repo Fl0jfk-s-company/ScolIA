@@ -27,6 +27,8 @@ data class SeanceSemaine(
     val statut: String = "prevue",
     @SerialName("deplace_vers") val deplaceVers: String? = null,
     @SerialName("deplace_depuis") val deplaceDepuis: String? = null,
+    /** Absence longue du professeur : remplacement en recherche ou remplaçant, jamais le motif. */
+    @SerialName("remplacement_etat") val remplacementEtat: String? = null,
 )
 
 @Serializable
@@ -135,7 +137,7 @@ object EdtMobile {
      */
     fun changement(s: SeanceSemaine, moi: String, changements: List<ChangementEdt> = emptyList()): String? {
         val salle = changements.firstOrNull { it.nature == "changement_salle" && it.creneauId == s.creneauId && it.jour == s.jour }
-        return when (s.statut) {
+        val base = when (s.statut) {
             "annulee" -> "Annulé"
             "deplacee" -> "Déplacé" + (s.deplaceVers?.let { " au ${AgendaMobile.titreJour(it)}" } ?: "")
             "ajoutee" -> s.deplaceDepuis?.let { "Déplacé depuis le ${AgendaMobile.titreJour(it)}" } ?: "Cours ajouté"
@@ -144,6 +146,7 @@ object EdtMobile {
                 else "Remplacé" + (s.remplacantNom?.let { " par $it" } ?: "")
             else -> salle?.let { "Salle changée" + (it.nouvelleSalle?.let { n -> " : $n" } ?: "") }
         }
+        return listOfNotNull(base, s.remplacementEtat).joinToString(" · ").ifEmpty { null }
     }
 
     fun titreSeance(s: SeanceSemaine) = "${s.heureDebut.take(5)}–${s.heureFin.take(5)} · ${s.matiereLibelle}"

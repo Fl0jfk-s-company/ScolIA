@@ -1343,6 +1343,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ecole_rythme", "emploi_du_temps_structure", Portee::Etablissement),
     // Socle 10, lot T9 : abonnements iCal (empreinte du jeton seule).
     t("ent_edt_abonnement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    // Socle 10, lot T4 : accusé d'un changement, liens des écrans de hall (l'empreinte du jeton ne s'exporte pas).
+    t("ent_edt_accuse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_affichage_jeton", "emploi_du_temps_structure", Portee::Etablissement).perso().export().hors_export(&["empreinte"]),
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_calcul_reglage", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
@@ -1372,9 +1375,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 10, lot T5 : version individuelle d'un élève (l'effet est porté par `ent_cours_membre`).
     t("ent_edt_individuelle", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_individuelle_ligne", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
-    // Socle 10, lot T3 : journal du réel, lots et motifs internes (jamais exportés hors direction).
     // Socle 10, lot T4 : lectures de localisation d'un élève (qui, quand, pourquoi ; jamais le lieu).
     t("ent_edt_localisation_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    // Socle 10, lot T3 : journal du réel, lots et motifs internes (jamais exportés hors direction).
     t("ent_edt_lot", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_lot_cible", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_modification", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
@@ -1382,6 +1385,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_piece", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_placement", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_placement_lieu", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    // Socle 10, lot T4 : lectures de présence d'un personnel (qui a regardé qui, quand).
+    t("ent_edt_presence_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_regeneration", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_seance", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_seance_intervenant", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_seance_lieu", "emploi_du_temps_structure", Portee::Etablissement).export(),

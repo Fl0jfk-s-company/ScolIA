@@ -32,6 +32,7 @@ mod paie;
 mod parametrage;
 mod rattrapages;
 mod rcd;
+mod rectorat;
 mod remplacements;
 mod signaler;
 

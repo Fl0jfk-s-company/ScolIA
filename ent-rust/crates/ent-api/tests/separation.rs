@@ -1597,6 +1597,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/cahier/c3/calendrier/{jeton}"),
     // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
     ("GET", "/edt/abonnements/flux/{jeton}"),
+    // Écran du hall (EDT-217) : le jeton, révocable, est le seul secret ; ni nom, ni motif, ni élève.
+    ("GET", "/edt/hall/{jeton}"),
     // Socle 19, lot AG10 : flux iCal de l'agenda personnel, même principe.
     ("GET", "/agenda/abonnements/flux/{jeton}"),
     // Socle 19, lot AG6 : lien public d'une séance (éteint par défaut, jeton haché, révocable, expirant ; rien de
