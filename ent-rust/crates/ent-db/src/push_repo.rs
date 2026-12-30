@@ -220,7 +220,13 @@ impl PgPushRepo {
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        rows.into_iter().map(DeviceRow::into_device).collect()
+        // Un jeton illisible (déjà journalisé) n'empêche pas de prévenir les autres appareils ; aucun lisible = erreur.
+        let total = rows.len();
+        let lisibles: Vec<PushDevice> = rows.into_iter().filter_map(|r| r.into_device().ok()).collect();
+        if total > 0 && lisibles.is_empty() {
+            return Err(DomainError::Infrastructure);
+        }
+        Ok(lisibles)
     }
 
     pub async fn insert_outbox(

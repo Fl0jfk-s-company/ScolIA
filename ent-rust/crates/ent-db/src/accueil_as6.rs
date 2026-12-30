@@ -359,17 +359,6 @@ impl PgEnt {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::cle_nom;
-
-    #[test]
-    fn rapprochement_sans_accents_ni_tirets() {
-        assert_eq!(cle_nom("Lefèvre", "Jean-Marc"), cle_nom("LEFEVRE", "jean marc"));
-        assert_ne!(cle_nom("Lefevre", "Jean"), cle_nom("Lefevre", "Jeanne"));
-    }
-}
-
 impl PgEnt {
     /// Bilan d'une période (ACS-315) : des comptages, sans aucune donnée nominative. Réservé à la direction.
     pub async fn pilotage_accueil_a(
@@ -473,11 +462,38 @@ impl PgEnt {
             if let (Some(eleve), Some(lien), Some(ep), Some(en)) = (eleve, lien, e_prenom, e_nom) {
                 if !caches.contains(&eleve) {
                     if let Some((_, a)) = out.iter_mut().find(|(i, _)| *i == pid) {
-                        a.liens.push(format!("{lien} de {ep} {en}"));
+                        a.liens.push(format!("{} de {ep} {en}", libelle_lien(&lien)));
                     }
                 }
             }
         }
         Ok(out.into_iter().map(|(_, a)| a).collect())
+    }
+}
+
+/// Le lien en clair, pour la personne qui décroche.
+fn libelle_lien(code: &str) -> &'static str {
+    match code {
+        "mere" => "Mère",
+        "pere" => "Père",
+        "tuteur" => "Tuteur ou tutrice",
+        _ => "Proche",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cle_nom, libelle_lien};
+
+    #[test]
+    fn le_lien_se_lit_en_clair() {
+        assert_eq!(libelle_lien("mere"), "Mère");
+        assert_eq!(libelle_lien("autre"), "Proche");
+    }
+
+    #[test]
+    fn rapprochement_sans_accents_ni_tirets() {
+        assert_eq!(cle_nom("Lefèvre", "Jean-Marc"), cle_nom("LEFEVRE", "jean marc"));
+        assert_ne!(cle_nom("Lefevre", "Jean"), cle_nom("Lefevre", "Jeanne"));
     }
 }

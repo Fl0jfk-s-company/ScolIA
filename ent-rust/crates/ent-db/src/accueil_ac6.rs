@@ -671,6 +671,7 @@ impl PgEnt {
     }
 
     /// Export d'une période (ACS-233), pour le CA, l'assureur ou la justice ; rôles sans noms, lecture journalisée.
+    /// Point-virgule et marque d'encodage : le fichier s'ouvre directement dans un tableur français.
     pub async fn main_courante_csv_a(
         &self,
         etab: Uuid,
@@ -685,7 +686,9 @@ impl PgEnt {
         let entrees = self
             .main_courante_historique_a(etab, actor, role, du, au, maintenant)
             .await?;
-        let mut s = String::from("survenu_utc,categorie,concernes,transmis_a,texte,suites,qualification,gravite\n");
+        let mut s = String::from(
+            "\u{feff}survenu_utc;categorie;concernes;transmis_a;texte;suites;qualification;gravite\r\n",
+        );
         for e in entrees {
             let suites = e.suites.iter().filter_map(|x| x.texte.clone()).collect::<Vec<_>>().join(" ; ");
             let champs = [
@@ -698,8 +701,8 @@ impl PgEnt {
                 e.qualification.as_ref().map(|q| q.qualification.clone()).unwrap_or_default(),
                 e.qualification.as_ref().and_then(|q| q.gravite).map(|g| g.to_string()).unwrap_or_default(),
             ];
-            s.push_str(&champs.iter().map(|c| champ_csv(c)).collect::<Vec<_>>().join(","));
-            s.push('\n');
+            s.push_str(&champs.iter().map(|c| champ_csv(c)).collect::<Vec<_>>().join(";"));
+            s.push_str("\r\n");
         }
         Ok(s)
     }

@@ -343,12 +343,16 @@ async fn perdre(
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
-    sqlx::query("UPDATE ent_session SET revoked_at = $2 WHERE id = ANY($1) AND revoked_at IS NULL")
-        .bind(&sessions)
-        .bind(maintenant)
-        .execute(&mut **tx)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "UPDATE ent_session SET revoked_at = $3
+          WHERE etablissement_id = $1 AND id = ANY($2) AND revoked_at IS NULL",
+    )
+    .bind(etab)
+    .bind(&sessions)
+    .bind(maintenant)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
     Ok(inv)
 }
 
