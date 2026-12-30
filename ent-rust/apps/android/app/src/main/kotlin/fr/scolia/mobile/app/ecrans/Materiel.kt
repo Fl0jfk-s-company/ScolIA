@@ -47,6 +47,8 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.inventairesMateriel
+import fr.scolia.mobile.core.pointerMateriel
 import fr.scolia.mobile.core.traiterDemandeMateriel
 import fr.scolia.mobile.core.traitementsMateriel
 import fr.scolia.mobile.core.corps
@@ -255,6 +257,7 @@ fun EcranMateriel(modele: AppModele) {
         }
 
         ATraiter(modele)
+        InventaireEnCours(modele)
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Titre("Mes demandes")
@@ -286,6 +289,57 @@ fun EcranMateriel(modele: AppModele) {
                 }
                 HorizontalDivider()
             }
+        }
+    }
+}
+
+/** Inventaire ouvert : on pointe en scannant. Rien si aucun n'est ouvert ou si je ne gère pas le matériel. */
+@Composable
+private fun InventaireEnCours(modele: AppModele) {
+    var version by remember { mutableIntStateOf(0) }
+    var saisie by rememberSaveable { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    Chargeur("materiel-inventaire-$version", modele::sessionPerdue, {
+        val ouvert = try {
+            modele.client!!.inventairesMateriel().filter { it.statut == "ouvert" }
+        } catch (e: ErreurApi.Interdit) {
+            emptyList()
+        }
+        Lecture(ouvert, false, System.currentTimeMillis())
+    }) { ouverts, _ ->
+        val inventaire = ouverts.firstOrNull() ?: return@Chargeur
+        fun pointer(brut: String) {
+            val etiquette = Materiel.etiquetteDuCode(brut) ?: Materiel.etiquetteSaisie(brut) ?: return
+            portee.launch {
+                try {
+                    message = modele.client!!.pointerMateriel(inventaire.id, etiquette).message
+                    saisie = ""
+                    version++
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ErreurApi.Introuvable) {
+                    message = "Aucun objet n'a l'étiquette $etiquette."
+                } catch (e: Exception) {
+                    message = e.message
+                }
+            }
+        }
+        val lecteur = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { pointer(it) } }
+        Titre("Inventaire : ${inventaire.libelle}")
+        Text("${inventaire.pointes} pointés sur ${inventaire.attendus}")
+        message?.let { Text(it) }
+        Button(
+            onClick = { lecteur.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Visez l'étiquette").setBeepEnabled(false)) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("materiel-inventaire-scanner"),
+        ) { Text("Scanner et pointer") }
+        OutlinedTextField(saisie, { saisie = it.take(60) }, label = { Text("Ou saisissez l'étiquette") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (saisie.isNotBlank()) {
+            OutlinedButton(onClick = { pointer(saisie) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pointer") }
         }
     }
 }

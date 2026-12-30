@@ -88,6 +88,28 @@ suspend fun ApiClient.traiterDemandeMateriel(id: String, corps: TraitementMateri
     envoyerSansReponse("POST", "/materiel/interventions/${ApiClient.seg(id)}/traitement", json.encodeToString(TraitementMaterielBody.serializer(), corps), cle)
 }
 
+/** `GET /materiel/inventaires` (gestionnaire) : le premier peut être ouvert. */
+@Serializable
+data class InventaireMateriel(val id: String, val libelle: String, val statut: String, val attendus: Long = 0, val pointes: Long = 0)
+
+@Serializable
+data class PointageMaterielBody(val etiquette: String)
+
+@Serializable
+data class PointageMateriel(val etiquette: String, val libelle: String, val deja: Boolean = false, @SerialName("a_examiner") val aExaminer: Boolean = false) {
+    val message: String
+        get() = "$etiquette · $libelle : " + when {
+            aExaminer -> "pointé, mais noté perdu ou sorti : à examiner"
+            deja -> "déjà pointé"
+            else -> "pointé"
+        }
+}
+
+suspend fun ApiClient.inventairesMateriel(): List<InventaireMateriel> = get("/materiel/inventaires", ListSerializer(InventaireMateriel.serializer()))
+
+suspend fun ApiClient.pointerMateriel(inventaireId: String, etiquette: String, cle: String? = null): PointageMateriel =
+    post("/materiel/inventaires/${ApiClient.seg(inventaireId)}/pointer", json.encodeToString(PointageMaterielBody.serializer(), PointageMaterielBody(etiquette)), PointageMateriel.serializer(), cle = cle)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide. */
 object Materiel {
     const val DESCRIPTION_MAX = 1000

@@ -1,3 +1,6 @@
 # Matériel (socle 44, lot RM4) : la liste de qui répare. Affectation et transmission restent sur le web.
 GET /materiel/traitements
 POST /materiel/interventions/{id}/traitement
+# Inventaire ouvert : pointer avec le téléphone (gestionnaire). Ouverture, écarts et clôture sur le web.
+GET /materiel/inventaires
+POST /materiel/inventaires/{id}/pointer

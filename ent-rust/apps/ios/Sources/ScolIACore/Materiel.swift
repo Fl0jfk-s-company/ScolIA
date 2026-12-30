@@ -204,7 +204,35 @@ public struct TraitementMaterielBody: Encodable, Sendable {
     public let transmiseA: String
 }
 
+/// `GET /materiel/inventaires` (gestionnaire) : le premier peut être ouvert.
+public struct InventaireMateriel: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let statut: String
+    public let attendus: Int64
+    public let pointes: Int64
+}
+
+struct PointageMaterielBody: Encodable { let etiquette: String }
+
+public struct PointageMateriel: Decodable, Sendable {
+    public let etiquette: String
+    public let libelle: String
+    public let deja: Bool
+    public let aExaminer: Bool
+
+    public var message: String {
+        "\(etiquette) · \(libelle) : " + (aExaminer ? "pointé, mais noté perdu ou sorti : à examiner" : deja ? "déjà pointé" : "pointé")
+    }
+}
+
 public extension ApiClient {
+    func inventairesMateriel() async throws -> [InventaireMateriel] { try await get("/materiel/inventaires") }
+
+    func pointerMateriel(_ inventaireId: String, _ etiquette: String, cle: String? = nil) async throws -> PointageMateriel {
+        try decoder(try await envoyer("POST", "/materiel/inventaires/\(seg(inventaireId))/pointer", corps: try Self.encodeur.encode(PointageMaterielBody(etiquette: etiquette)), cle: cle))
+    }
+
     func traitementsMateriel() async throws -> [TraitementMateriel] { try await get("/materiel/traitements") }
 
     func traiterDemandeMateriel(_ id: String, _ corps: TraitementMaterielBody, cle: String? = nil) async throws {
