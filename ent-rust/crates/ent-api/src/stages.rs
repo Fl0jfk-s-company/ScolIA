@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/periodes/{id}", put(modifier_periode))
         .route("/stages/periodes/{id}/publier", post(publier_periode))
         .route("/stages/periodes/{id}/fermer", post(fermer_periode))
+        .route("/stages/periodes/{id}/duplication", post(dupliquer_periode))
         .route("/stages/referents", get(referents))
         .route("/stages/dossiers", get(dossiers).post(creer_dossier))
         .route("/stages/dossiers/{id}", get(dossier).put(modifier_dossier))
@@ -249,6 +250,15 @@ async fn desactiver_contact(
         )
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// STG-127 : la même période l'année suivante.
+async fn dupliquer_periode(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<PeriodeStageDto>> {
+    s.ent
+        .dupliquer_periode_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 

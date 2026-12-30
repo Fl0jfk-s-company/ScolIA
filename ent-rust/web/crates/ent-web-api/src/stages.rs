@@ -221,6 +221,11 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /stages/periodes/{id}/duplication` : la même période l'année suivante (STG-127).
+    pub async fn stages_dupliquer_periode(&self, id: Uuid) -> Result<PeriodeStageDto, ApiError> {
+        self.appel(Methode::Post, &format!("/stages/periodes/{id}/duplication"), Some(json!({}))).await
+    }
+
     /// `POST /stages/periodes/{id}/message-tuteurs` : rend (envoyés, non envoyés).
     pub async fn stages_message_tuteurs(
         &self,

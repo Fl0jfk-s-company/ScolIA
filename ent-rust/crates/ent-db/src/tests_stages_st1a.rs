@@ -466,3 +466,39 @@ async fn st12_purge_des_contacts_inactifs_et_apercu() {
     assert_eq!(lire(recent).await.unwrap().0, "Weasley");
     assert_eq!(ent.stages_purger(etab).await.unwrap().contacts, 0, "rejouable sans effet");
 }
+
+#[tokio::test]
+async fn st1a_periode_reprise_l_annee_suivante() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "observation_college", true).await.unwrap();
+    let (annee, classe) = annee_et_classe(&pool, etab).await;
+    let suivante = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante) VALUES ($1,$2,'2099-2100',DATE '2099-09-01',DATE '2100-08-31',false)")
+        .bind(suivante).bind(etab).execute(&pool).await.unwrap();
+    let libelle = format!("Observation {}", Uuid::new_v4().simple());
+    let p = ent
+        .creer_periode_stage_for_actor(etab, dir, "direction", CreerPeriodeStageBody {
+            annee_id: annee,
+            dispositif_code: "observation_college".into(),
+            libelle,
+            du: d(2098, 12, 8),
+            au: d(2098, 12, 12),
+            individuelle: false,
+            motif: None,
+            publics: vec![PublicPeriodeDto { classe_id: Some(classe), groupe_id: None, eleve_id: None }],
+        })
+        .await
+        .unwrap();
+    let refus = ent.dupliquer_periode_stage_for_actor(etab, dir, "direction", p.id).await;
+    assert!(matches!(refus, Err(EntDbError::Refus(..))), "classes absentes l'an prochain : {refus:?}");
+    sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle) VALUES ($1,$2,$3,'3A','3e A')")
+        .bind(Uuid::new_v4()).bind(etab).bind(suivante).execute(&pool).await.unwrap();
+    let copie = ent.dupliquer_periode_stage_for_actor(etab, dir, "direction", p.id).await.unwrap();
+    assert_eq!((copie.du, copie.etat.as_str()), (d(2099, 12, 7), "prevue"));
+    assert_ne!(copie.annee_id, annee);
+    assert!(ent.dupliquer_periode_stage_for_actor(etab, dir, "direction", p.id).await.is_err(), "pas deux fois");
+}

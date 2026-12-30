@@ -236,6 +236,15 @@ fn LignePeriode(
                 .map(|_| "Période fermée.".to_string())
         });
     };
+    let dupliquer = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .stages_dupliquer_periode(id)
+                .await
+                .map(|p| format!("Période reprise du {} au {}, à publier.", date_longue(p.du), date_longue(p.au)))
+        });
+    };
+    let collective = p.type_periode == "collective";
     let gerer = move || moteur.get().a("stages.periodes.gerer");
     let (peut_pub, peut_fer, peut_mod) = (
         peut_publier(&etat),
@@ -257,6 +266,9 @@ fn LignePeriode(
                 <div class="stg-actions">
                     {peut_pub.then(|| view! {
                         <Bouton variante=Variante::Primaire on_click=Callback::new(publier)>"Publier"</Bouton>
+                    })}
+                    {collective.then(|| view! {
+                        <Bouton variante=Variante::Discret on_click=Callback::new(dupliquer)>"Reprendre l'année suivante"</Bouton>
                     })}
                     {peut_mod.then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modif.set(true))>"Modifier"</Bouton>
