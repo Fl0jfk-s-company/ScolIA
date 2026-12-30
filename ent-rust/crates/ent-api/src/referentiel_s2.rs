@@ -7,7 +7,10 @@
 //! répond 404. Les réponses sont les types de `ent-db` (sérialisables) ; ils passeront en
 //! DTO partagés (`ent-types`) quand les écrans Leptos s'y brancheront.
 
-use ent_types::referentiel_admin::{ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto};
+use ent_types::referentiel_admin::{
+    AnnulationOuvertureDto, ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto, OuvertureProgrammeeDto,
+    RentreeFamilleDto, RentreeInformationDto, ReouvertureDto,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
@@ -40,6 +43,14 @@ pub fn routes() -> Router<AppState> {
         .route("/referentiel/annees/{id}/montee/eleves", post(apercu_montee))
         .route("/referentiel/annees/{id}/montee/annuler", post(annuler_montee))
         .route("/referentiel/annees/{id}/controle-ouverture", get(controle_ouverture))
+        .route("/referentiel/annees/ouvertures", get(ouvertures))
+        .route("/referentiel/annees/{id}/programmer-ouverture", post(programmer).delete(deprogrammer))
+        .route("/referentiel/annees/{id}/annuler-ouverture", get(apercu_annulation).post(annuler_ouverture))
+        .route("/referentiel/annees/{id}/rouvrir", post(rouvrir))
+        .route("/referentiel/annees/{id}/refermer", post(refermer))
+        .route("/referentiel/annees/{id}/rentree", get(rentree).post(publier_rentree))
+        .route("/referentiel/rentree/{id}", axum::routing::delete(retirer_rentree))
+        .route("/portail/rentree", get(rentree_des_miens))
         .route("/referentiel/annees/{id}/periodes", get(periodes).put(definir_periodes))
         .route("/referentiel/annees/{id}/seances", post(generer_seances))
         .route("/referentiel/groupes-admin", get(groupes_admin))
@@ -71,6 +82,107 @@ struct Id {
 }
 
 // ───── Année ─────
+
+#[derive(Debug, Deserialize)]
+struct ProgrammerBody {
+    prevue_le: chrono::DateTime<chrono::Utc>,
+}
+
+async fn ouvertures(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<OuvertureProgrammeeDto>>> {
+    Ok(Json(s.ent.ref_ouvertures_programmees(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn programmer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ProgrammerBody>,
+) -> Res<Json<OuvertureProgrammeeDto>> {
+    Ok(Json(s.ent.ref_programmer_ouverture(&acteur(&session), id, b.prevue_le).await.map_err(map_db)?))
+}
+
+async fn deprogrammer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.ref_annuler_ouverture_programmee(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn apercu_annulation(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AnnulationOuvertureDto>> {
+    Ok(Json(s.ent.ref_apercu_annulation_ouverture(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn annuler_ouverture(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AnnulationOuvertureDto>> {
+    Ok(Json(s.ent.ref_annuler_ouverture(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct RouvrirBody {
+    jours: i64,
+    motif: String,
+}
+
+async fn rouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RouvrirBody>,
+) -> Res<Json<ReouvertureDto>> {
+    Ok(Json(s.ent.ref_rouvrir_annee(&acteur(&session), id, b.jours, &b.motif).await.map_err(map_db)?))
+}
+
+async fn refermer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.ref_refermer_annee(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn rentree(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<RentreeInformationDto>>> {
+    Ok(Json(s.ent.ref_rentree_informations(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct RentreeBody {
+    niveau_id: Option<Uuid>,
+    date_rentree: NaiveDate,
+    heure: Option<chrono::NaiveTime>,
+    message: Option<String>,
+}
+
+async fn publier_rentree(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RentreeBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .ref_publier_rentree(&acteur(&session), id, b.niveau_id, b.date_rentree, b.heure, b.message.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retirer_rentree(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.ref_retirer_rentree(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Portail : parents et élèves seulement, limités à leurs propres liens par le service.
+async fn rentree_des_miens(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<RentreeFamilleDto>>> {
+    let a = acteur(&session);
+    Ok(Json(
+        s.ent.ref_rentree_des_miens(a.etablissement_id, a.user_id, a.role).await.map_err(map_db)?,
+    ))
+}
 
 async fn annees(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<AnneeDetail>>> {
     Ok(Json(s.ent.ref_annees(&acteur(&session)).await.map_err(map_db)?))

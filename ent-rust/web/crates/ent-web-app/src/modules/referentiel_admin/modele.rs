@@ -880,6 +880,7 @@ mod tests {
 
     fn annee(statut: &str, debut: &str, fin: &str) -> AnneeStatutDto {
         AnneeStatutDto {
+            reouverte_jusqu_au: None,
             id: Uuid::from_u128(debut.len() as u128 + d(debut).num_days_from_ce() as u128),
             libelle: format!("{}-{}", &debut[..4], &fin[..4]),
             date_debut: d(debut),

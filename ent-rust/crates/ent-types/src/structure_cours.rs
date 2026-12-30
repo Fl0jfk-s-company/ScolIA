@@ -101,3 +101,105 @@ pub struct PourvoirCoursDto {
 pub struct FermerCoursDto {
     pub a_la_date: NaiveDate,
 }
+
+/// STR-56 : un cours que la génération créerait (ou trouve déjà).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CoursAGenererDto {
+    pub offre_id: Uuid,
+    pub matiere_id: Option<Uuid>,
+    pub libelle: String,
+    pub classe_id: Option<Uuid>,
+    pub groupe_id: Option<Uuid>,
+    /// Code de la classe ou du groupe.
+    pub cible_code: String,
+    pub heures_hebdo: Option<f64>,
+    pub existe: bool,
+}
+
+/// STR-56 : aperçu ou résultat de la génération des cours.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RapportGenerationCoursDto {
+    pub apercu: bool,
+    pub cours: Vec<CoursAGenererDto>,
+    pub crees: i64,
+    pub deja_presents: i64,
+    /// Offres sans aucun public : cibles de niveau à renseigner ou groupes à créer.
+    pub offres_sans_public: Vec<String>,
+}
+
+/// STR-58 : une barrette à définir.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlignementSaisieDto {
+    pub annee_id: Uuid,
+    pub libelle: String,
+    pub cours: Vec<Uuid>,
+}
+
+/// STR-58 : un cours d'une barrette.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlignementMembreDto {
+    pub alignement_id: Uuid,
+    pub alignement: String,
+    pub cours_id: Uuid,
+    pub cours: String,
+    pub cible_code: String,
+}
+
+/// STR-111 / 112 : filtre d'une liste d'élèves.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ListeFiltreDto {
+    pub annee_id: Uuid,
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub groupe_id: Option<Uuid>,
+    #[serde(default)]
+    pub cours_id: Option<Uuid>,
+    #[serde(default)]
+    pub offre_id: Option<Uuid>,
+    #[serde(default)]
+    pub regime: Option<String>,
+    /// Liste d'affichage de rentrée (R-S9) : prénom et initiale seulement.
+    #[serde(default)]
+    pub affichage: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneListeDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub regime: Option<String>,
+    pub enseignements: Option<String>,
+}
+
+/// STR-113 : une ligne de reprise datée. `genre` : `classe`, `groupe` ou `enseignement`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LigneRepriseDto {
+    #[serde(default)]
+    pub ine: Option<String>,
+    #[serde(default)]
+    pub nom: String,
+    #[serde(default)]
+    pub prenom: String,
+    pub genre: String,
+    pub code: String,
+    pub debut: chrono::NaiveDate,
+    #[serde(default)]
+    pub fin: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RejetRepriseDto {
+    pub ligne: i64,
+    pub motif: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RapportRepriseDto {
+    pub apercu: bool,
+    pub a_creer: i64,
+    pub deja_presentes: i64,
+    pub rejets: Vec<RejetRepriseDto>,
+}

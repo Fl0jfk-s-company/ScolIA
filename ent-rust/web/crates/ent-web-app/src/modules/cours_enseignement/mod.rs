@@ -4,6 +4,7 @@
 //! écritures), vacance et effet d'une fermeture sont décidés par le serveur. La modification d'un cours reste à écrire.
 
 mod creation;
+mod generation;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -22,6 +23,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use creation::DialogueNouveauCours;
+use generation::{Barrettes, GenerationCours};
 use modele::{
     alertes_reprise, composer_fermeture, cours_ferme, etat_cours, filtrer_cours, libelle_heures,
     libelle_source, message_fermeture, resume_cours, ErreurChamp, Noms,
@@ -167,6 +169,16 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 }.into_any()
             }
         }}
+        {move || gerer.get().then(|| {
+            let choisie = Signal::derive(move || annee.get().parse::<Uuid>().ok());
+            view! {
+                <GenerationCours annee=choisie ecriture=ecriture/>
+                {move || ressource.get().and_then(Result::ok).map(|l| {
+                    let ouverts: Vec<_> = l.into_iter().filter(|c| !cours_ferme(c)).collect();
+                    view! { <Barrettes annee=choisie cours=ouverts ecriture=ecriture/> }
+                })}
+            }
+        })}
         {move || gerer.get().then(|| view! {
             <DialogueProfesseurs ouvert=detail_ouvert cible=cible noms=noms/>
             <DialoguePourvoir ouvert=pourvoir_ouvert cible=cible noms=noms ecriture=ecriture/>

@@ -13,6 +13,7 @@ mod montee;
 mod annees;
 mod calendrier;
 mod classes;
+mod cycle;
 mod grille;
 mod structure;
 

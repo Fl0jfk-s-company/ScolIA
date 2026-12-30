@@ -107,6 +107,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_alternance_exception", &["id"], "exception individuelle au calendrier d'alternance (socle 51, PBA6) : motivée et datée, reste sur la fiche concernée"),
     r("ent_alternance_exception_journal", &["id"], "trace en ajout seul des exceptions d'alternance (socle 51, PBA6, 3029) : reste sur la fiche concernée"),
     d("ent_amenagement", &["id"]),
+    r("ent_annee_ouverture_eleve", &["ouverture_id", "eleve_id"], "état des fiches avant une ouverture d'année : ne sert qu'à l'annuler avant la rentrée, reste sur la fiche d'origine"),
     d("ent_anniversaire_retrait", &["id"]),
     d("ent_appel_ligne", &["id"]),
     r("ent_appel_ligne_histo", &["id"], "historique des lignes d'appel en ajout seul (déclencheur) : trace du geste, reste sur la fiche où il a eu lieu"),
@@ -589,6 +590,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
     const REGLES: &[(&str, &str)] = &[
         ("ent_dossier_proposition", "Démarches à faire"),
         ("ent_plan_classe", "Scolarité"),
+        ("ent_annee_ouverture", "Scolarité"),
         ("ent_eleve_assurance", "Scolarité"),
         ("ent_repf_", "Scolarité"),
         ("ent_psy_", "Suivi et santé (protégé)"),

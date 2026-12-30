@@ -26,9 +26,10 @@ pub struct AnneeDetail {
     pub date_fin: NaiveDate,
     pub courante: bool,
     pub statut: String,
+    pub reouverte_jusqu_au: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-const COLONNES_ANNEE: &str = "id, libelle, date_debut, date_fin, courante, statut";
+const COLONNES_ANNEE: &str = "id, libelle, date_debut, date_fin, courante, statut, reouverte_jusqu_au";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RapportReconduction {
@@ -282,6 +283,17 @@ impl PgEnt {
         forcer: bool,
     ) -> Result<RapportOuverture, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+        self.ref_ouvrir_annee_sans_droit(a, annee_id, forcer).await
+    }
+
+    /// Corps de l'ouverture, partagé avec l'ouverture programmée (les droits ont été vérifiés
+    /// à la programmation).
+    pub(crate) async fn ref_ouvrir_annee_sans_droit(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+        forcer: bool,
+    ) -> Result<RapportOuverture, EntDbError> {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         crate::ref_commun::contexte_etab(&mut tx, e).await?;
@@ -350,7 +362,7 @@ impl PgEnt {
         }
         // Ancienne courante : mêmes contrôles que la clôture directe (périodes de notes).
         let ouvertes: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM ent_note_periode np
+            "SELECT count(*) FROM ent_note_periode_v np
                JOIN ent_periode p ON p.id = np.periode_id AND p.etablissement_id = np.etablissement_id
                JOIN ent_annee_scolaire y ON y.id = p.annee_id AND y.etablissement_id = p.etablissement_id
               WHERE np.etablissement_id = $1 AND y.courante AND y.id <> $2 AND np.statut <> 'fermee'",
@@ -384,6 +396,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::referentiel_annee_cycle::noter_ouverture_tx(&mut tx, a, annee_id, ancienne, debut).await?;
         let synchro = sqlx::query(
             "UPDATE ent_eleve el SET classe = c.code, classe_id = c.id
                FROM ent_affectation af
@@ -396,14 +409,6 @@ impl PgEnt {
         .bind(e)
         .bind(annee_id)
         .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let debut: NaiveDate = sqlx::query_scalar(
-            "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(e)
-        .bind(annee_id)
-        .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
         crate::bascule_regime::appliquer_a_l_ouverture_tx(&mut tx, e, debut).await?;
@@ -459,7 +464,7 @@ impl PgEnt {
             _ => {}
         }
         let ouvertes: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM ent_note_periode np
+            "SELECT count(*) FROM ent_note_periode_v np
                JOIN ent_periode p ON p.id = np.periode_id AND p.etablissement_id = np.etablissement_id
               WHERE np.etablissement_id = $1 AND p.annee_id = $2 AND np.statut <> 'fermee'",
         )

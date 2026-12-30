@@ -296,6 +296,23 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 5 (STR-16, STR-20) : ouvertures d'année programmées et fin des réouvertures temporaires.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let r = ent
+                    .tache_de_fond("structure.annees_scolaires", &instance_id(), || async {
+                        Ok(ent.ref_annees_tache().await? as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("années scolaires : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
     // Socle 12 (AS4) : arrêt du décompte du mois terminé, au jour métier de chaque établissement. Idempotent :
     // un mois déjà arrêté n'est jamais réécrit, la tâche peut tourner à chaque passage.
     {

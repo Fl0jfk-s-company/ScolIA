@@ -2,6 +2,9 @@
 //! niveau, dotation reçue, écart entre les deux, heures réellement posées, et exports CSV de la structure.
 //! Les calculs sont faits par le serveur.
 
+mod listes;
+mod reprise;
+
 use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_web_api::{MaquetteSaisie, TableauHeures};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, Variante};
@@ -118,6 +121,7 @@ fn Contenu(annees: Vec<AnneeStatutDto>) -> impl IntoView {
             Some(Ok(t)) => view! { <Tableau t=t gerer=gerer ecriture=ecriture/> }.into_any(),
         }}
         {move || gerer.get().then(|| view! { <Saisies annee=annee ecriture=ecriture/> })}
+        {move || gerer.get().then(|| view! { <listes::Listes annee=annee/> <reprise::RepriseDatee annee=annee/> })}
         <Exports annee=annee/>
     }
 }

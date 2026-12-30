@@ -7,7 +7,11 @@ use ent_types::eleve_protection::ConsultationDto;
 use ent_types::eleve_synthese::{CompteurPastilleDto, EleveFicheDto, EleveListeDto, SyntheseDto};
 use ent_types::identifiants::IdentifiantDto;
 use ent_types::identite::IdentiteVersionDto;
-use ent_types::scolarite::ChangerClasseBody;
+use ent_types::scolarite::{
+    ChangerClasseBody, ChangerOptionsBody, ChangerRegimeSiteBody, DeclarerCapaciteBody,
+    EnregistrerModaliteBody, FinPeriodeBody, LeverCapaciteBody, OuvrirMobiliteBody,
+    OuvrirScolarisationBody, ReintegrerBody, SituationsScolariteDto,
+};
 use uuid::Uuid;
 
 use crate::communication::encoder_requete;
@@ -101,6 +105,148 @@ impl ApiClient {
         self.appel::<()>(
             Methode::Post,
             &format!("/eleves/{eleve}/scolarite/classe"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /eleves/{id}/scolarite/situations` : ce qui est en cours et modifiable par le lecteur.
+    pub async fn situations_scolarite(
+        &self,
+        eleve: Uuid,
+    ) -> Result<SituationsScolariteDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/scolarite/situations"),
+            None,
+        )
+        .await
+    }
+
+    /// Envoie un geste de scolarité (POST) ; la réponse détaillée n'est pas lue, la fiche se recharge.
+    async fn geste_scolarite<T: serde::Serialize>(
+        &self,
+        eleve: Uuid,
+        suite: &str,
+        saisie: &T,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<serde::de::IgnoredAny>(
+            Methode::Post,
+            &format!("/eleves/{eleve}/{suite}"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /eleves/{id}/scolarisations`.
+    pub async fn ouvrir_scolarisation(
+        &self,
+        eleve: Uuid,
+        b: &OuvrirScolarisationBody,
+    ) -> Result<(), ApiError> {
+        self.geste_scolarite(eleve, "scolarisations", b).await
+    }
+
+    /// `POST /eleves/{id}/scolarisations/reintegrer`.
+    pub async fn reintegrer_eleve(&self, eleve: Uuid, b: &ReintegrerBody) -> Result<(), ApiError> {
+        self.geste_scolarite(eleve, "scolarisations/reintegrer", b)
+            .await
+    }
+
+    /// `POST /eleves/{id}/scolarite/site`.
+    pub async fn changer_site_eleve(
+        &self,
+        eleve: Uuid,
+        b: &ChangerRegimeSiteBody,
+    ) -> Result<(), ApiError> {
+        self.geste_sans_reponse(eleve, "scolarite/site", b).await
+    }
+
+    /// `POST /eleves/{id}/scolarite/options`.
+    pub async fn changer_options_eleve(
+        &self,
+        eleve: Uuid,
+        b: &ChangerOptionsBody,
+    ) -> Result<(), ApiError> {
+        self.geste_sans_reponse(eleve, "scolarite/options", b).await
+    }
+
+    /// `POST /eleves/{id}/capacites`.
+    pub async fn declarer_capacite(
+        &self,
+        eleve: Uuid,
+        b: &DeclarerCapaciteBody,
+    ) -> Result<(), ApiError> {
+        self.geste_scolarite(eleve, "capacites", b).await
+    }
+
+    /// `POST /eleves/{id}/capacites/{capacite_id}/lever`.
+    pub async fn lever_capacite(
+        &self,
+        eleve: Uuid,
+        capacite: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        let b = LeverCapaciteBody { au: Some(au) };
+        self.geste_scolarite(eleve, &format!("capacites/{capacite}/lever"), &b)
+            .await
+    }
+
+    /// `POST /eleves/{id}/mobilites`.
+    pub async fn ouvrir_mobilite(
+        &self,
+        eleve: Uuid,
+        b: &OuvrirMobiliteBody,
+    ) -> Result<(), ApiError> {
+        self.geste_scolarite(eleve, "mobilites", b).await
+    }
+
+    /// `POST /eleves/{id}/mobilites/{mobilite_id}/fermer`.
+    pub async fn fermer_mobilite(
+        &self,
+        eleve: Uuid,
+        mobilite: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        let b = FinPeriodeBody { au };
+        self.geste_sans_reponse(eleve, &format!("mobilites/{mobilite}/fermer"), &b)
+            .await
+    }
+
+    /// `POST /eleves/{id}/modalites`.
+    pub async fn enregistrer_modalite(
+        &self,
+        eleve: Uuid,
+        b: &EnregistrerModaliteBody,
+    ) -> Result<(), ApiError> {
+        self.geste_scolarite(eleve, "modalites", b).await
+    }
+
+    /// `POST /eleves/{id}/modalites/{modalite_id}/terminer`.
+    pub async fn terminer_modalite(
+        &self,
+        eleve: Uuid,
+        modalite: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        let b = FinPeriodeBody { au };
+        self.geste_sans_reponse(eleve, &format!("modalites/{modalite}/terminer"), &b)
+            .await
+    }
+
+    /// Variante pour les routes qui répondent 204.
+    async fn geste_sans_reponse<T: serde::Serialize>(
+        &self,
+        eleve: Uuid,
+        suite: &str,
+        saisie: &T,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eleves/{eleve}/{suite}"),
             Some(corps),
         )
         .await
