@@ -475,6 +475,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_rep_lien", &["etablissement_id", "campagne_id", "eleve_id", "autre_id", "genre", "cree_par"], "camarades à séparer ou souhaités pour une campagne de répartition : propre à la fiche, à ressaisir après une fusion"),
     d("ent_repas_badge", &["id"]),
     r("ent_repas_consigne_lecture", &["id"], "journal des lectures de consignes alimentaires en ajout seul (R-RS15) : reste sur la fiche lue"),
+    r("ent_repas_demande_jours", &["id"], "changement de jours de repas demandé par la famille : daté et décidé sur cette fiche, une nouvelle demande se fait sur la fiche gardée"),
     d("ent_repas_demande_remise", &["id"]),
     d("ent_repas_fin_inscription", &["id"]),
     d("ent_repas_mois_ligne", &["id"]),
