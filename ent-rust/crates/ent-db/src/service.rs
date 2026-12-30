@@ -6682,8 +6682,121 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if Self::role_famille_ou_eleve(role) {
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|a| publiees.contains(&a.periode_id));
+            // BD3 : avec un bulletin publié, la famille lit la version figée, jamais les tables vivantes (une
+            // période rouverte puis corrigée ne se voit qu'après la publication d'une nouvelle version).
+            self.figer_appreciations_publiees(etablissement_id, eleve_id, periode_id, &mut list).await?;
         }
         Ok(list)
+    }
+
+    /// Remplace les appréciations vivantes des périodes à bulletin publié par celles du contenu figé.
+    async fn figer_appreciations_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        periode_id: Option<Uuid>,
+        list: &mut Vec<Appreciation>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, serde_json::Value, Uuid)> = sqlx::query_as(
+            "SELECT periode_id, contenu, COALESCE(publie_par_user_id, genere_par_user_id) FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie'
+                AND ($3::uuid IS NULL OR periode_id = $3)",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(periode_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if bulletins.is_empty() {
+            return Ok(());
+        }
+        let matieres: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 ORDER BY id")
+                .bind(etablissement_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for (periode, contenu, publie_par) in bulletins {
+            let vivantes: Vec<Appreciation> = list.iter().filter(|a| a.periode_id == periode).cloned().collect();
+            list.retain(|a| a.periode_id != periode);
+            let generale = contenu["appreciation_generale"].as_str().map(|t| (None, t.to_string()));
+            let lignes = contenu["lignes"].as_array().map(|l| l.as_slice()).unwrap_or_default();
+            let par_matiere = lignes.iter().filter_map(|l| {
+                let texte = l["appreciation"].as_str()?;
+                let libelle = l["matiere"].as_str()?;
+                // Plusieurs matières de même libellé : celle qui porte déjà une appréciation de l'élève.
+                let memes: Vec<Uuid> = matieres.iter().filter(|m| m.1 == libelle).map(|m| m.0).collect();
+                let id = memes
+                    .iter()
+                    .copied()
+                    .find(|m| vivantes.iter().any(|a| a.matiere_id == Some(*m)))
+                    .or_else(|| memes.first().copied())?;
+                Some((Some(id), texte.to_string()))
+            });
+            for (matiere_id, texte) in generale.into_iter().chain(par_matiere) {
+                let vivante = vivantes.iter().find(|a| a.matiere_id == matiere_id);
+                list.push(Appreciation {
+                    id: vivante.map(|a| a.id).unwrap_or_else(Uuid::new_v4),
+                    etablissement_id,
+                    periode_id: periode,
+                    eleve_id,
+                    matiere_id,
+                    texte,
+                    auteur_user_id: vivante.map(|a| a.auteur_user_id).unwrap_or(publie_par),
+                });
+            }
+        }
+        list.sort_by_key(|a| (a.periode_id, a.matiere_id));
+        Ok(())
+    }
+
+    /// Évaluations de compétences telles qu'elles étaient à la publication du bulletin de leur période : une valeur
+    /// remplacée depuis est reprise du journal, une évaluation créée depuis est tue.
+    async fn figer_competences_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        list: &mut Vec<(Uuid, EvaluationLue)>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "SELECT periode_id, publie_le FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie' AND publie_le IS NOT NULL",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut figee = Vec::with_capacity(list.len());
+        for (periode, mut e) in std::mem::take(list) {
+            let Some((_, publie_le)) = bulletins.iter().find(|b| b.0 == periode) else {
+                figee.push((periode, e));
+                continue;
+            };
+            if e.maj_at <= *publie_le {
+                figee.push((periode, e));
+                continue;
+            }
+            let ancienne: Option<(String, Option<String>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+                "SELECT niveau, commentaire, saisi_le FROM ent_competence_evaluation_journal
+                  WHERE etablissement_id = $1 AND evaluation_id = $2 AND remplace_le > $3
+                  ORDER BY remplace_le LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(e.evaluation_id)
+            .bind(publie_le)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((niveau, commentaire, saisi_le)) = ancienne.filter(|a| a.2 <= *publie_le) {
+                let Some(niveau) = domain_eleve::NiveauMaitrise::parse(&niveau) else { continue };
+                e.niveau = niveau;
+                e.commentaire = commentaire;
+                e.maj_at = saisi_le;
+                figee.push((periode, e));
+            }
+        }
+        *list = figee;
+        Ok(())
     }
 
     /// Période fermée → PDF bulletin → dépôt document famille (un cerveau).
@@ -6975,6 +7088,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if Self::role_famille_ou_eleve(role) {
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|(p, _)| publiees.contains(p));
+            self.figer_competences_publiees(etablissement_id, eleve_id, &mut list).await?;
         }
         Ok(list.into_iter().map(|(_, e)| e).collect())
     }

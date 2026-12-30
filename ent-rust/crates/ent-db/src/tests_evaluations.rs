@@ -969,6 +969,25 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
         ent.publier_bulletins_for_actor(etab, dir, "direction", &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode }).await,
         Err(EntDbError::ConflitDossier(_))
     ));
+    // BD3 : période rouverte puis corrigée, la famille de Léa lit toujours la version publiée.
+    let lire = || ent.list_appreciations_for_actor(etab, lea, "parent", a, Some(m.periode));
+    let avant: Vec<String> = lire().await.unwrap().into_iter().map(|x| x.texte).collect();
+    sqlx::query("INSERT INTO ent_note_appreciation (id, etablissement_id, periode_id, eleve_id, matiere_id, texte, auteur_user_id)
+                 VALUES ($1,$2,$3,$4,NULL,'Saisie après publication',$5)
+                 ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4()).bind(etab).bind(m.periode).bind(a).bind(prof).execute(ent.pool_verif()).await.unwrap();
+    let apres: Vec<String> = lire().await.unwrap().into_iter().map(|x| x.texte).collect();
+    assert_eq!(apres, avant, "rien de vivant ne passe après la publication");
+    let (item, eval) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_competence_item (id, etablissement_id, code, domaine, libelle) VALUES ($1,$2,'BD3','D1','Lire')")
+        .bind(item).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_competence_evaluation (id, etablissement_id, eleve_id, item_id, periode_id, niveau, auteur_user_id, maj_at)
+                 VALUES ($1,$2,$3,$4,$5,'fragile',$6, now() - interval '30 days')")
+        .bind(eval).bind(etab).bind(a).bind(item).bind(m.periode).bind(prof).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_competence_evaluation SET niveau = 'tres_bonne', maj_at = now() WHERE id = $1")
+        .bind(eval).execute(ent.pool_verif()).await.unwrap();
+    let comp = ent.list_evaluations_eleve_for_actor(etab, lea, "parent", a, Some(m.periode)).await.unwrap();
+    assert_eq!(comp.iter().map(|e| e.niveau).collect::<Vec<_>>(), vec![domain_eleve::NiveauMaitrise::Fragile]);
     statut(&ent, &cast, &m, "fermee").await;
     assert_eq!(versions.len(), 2);
     assert!(versions.iter().any(|v| v.version == 1 && v.statut == "remplace"));
