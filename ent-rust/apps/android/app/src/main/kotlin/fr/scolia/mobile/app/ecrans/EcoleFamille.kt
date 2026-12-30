@@ -26,7 +26,7 @@ import fr.scolia.mobile.core.EcoleFamille
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.appelsFamilleEcole
-import fr.scolia.mobile.core.declarerAbsenceFamille
+import fr.scolia.mobile.core.declarerAbsenceEcole
 import fr.scolia.mobile.core.motifsAccueil
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -84,7 +84,7 @@ private fun AnnonceAbsence(modele: AppModele, eleveId: String, defaut: String) {
                 envoi = true
                 portee.launch {
                     try {
-                        modele.cles.executer(EcoleFamille.intention(c)) { k -> client.declarerAbsenceFamille(c, k) }
+                        modele.cles.executer(EcoleFamille.intention(c)) { k -> client.declarerAbsenceEcole(c, k) }
                         message = "Absence annoncée : l'école en est prévenue."
                         ouvert = false
                     } catch (e: ErreurApi.NonAuthentifie) {

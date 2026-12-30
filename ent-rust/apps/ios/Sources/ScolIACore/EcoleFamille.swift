@@ -10,7 +10,7 @@ public struct AppelEcoleMobile: Codable, Equatable, Sendable {
     public let heureArrivee: String?
 }
 
-public struct DeclarationFamilleBody: Codable, Equatable, Sendable {
+public struct DeclarationEcoleBody: Codable, Equatable, Sendable {
     public let eleveId: String
     public let debutJour: String
     public let debutHeure: String?
@@ -39,17 +39,17 @@ public enum EcoleFamille {
         }
     }
 
-    public static func corps(eleveId: String, jour: String, moment: String, motif: String) -> DeclarationFamilleBody? {
+    public static func corps(eleveId: String, jour: String, moment: String, motif: String) -> DeclarationEcoleBody? {
         let j = jour.trimmingCharacters(in: .whitespacesAndNewlines)
         guard j.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil, !motif.isEmpty else { return nil }
         var debut: String?
         var fin: String?
         if moment == "matin" { debut = "08:30:00"; fin = "12:00:00" }
         if moment == "apres_midi" { debut = "13:30:00"; fin = "17:00:00" }
-        return DeclarationFamilleBody(eleveId: eleveId, debutJour: j, debutHeure: debut, finJour: j, finHeure: fin, motif: motif)
+        return DeclarationEcoleBody(eleveId: eleveId, debutJour: j, debutHeure: debut, finJour: j, finHeure: fin, motif: motif)
     }
 
-    public static func intention(_ b: DeclarationFamilleBody) -> String {
+    public static func intention(_ b: DeclarationEcoleBody) -> String {
         "absence-famille:\(b.eleveId):\(b.debutJour):\(b.debutHeure ?? ""):\(b.motif)"
     }
 }
@@ -59,7 +59,7 @@ public extension ApiClient {
         try await get("/ecoles/famille/appels/\(seg(eleveId))?du=\(du)&au=\(au)")
     }
 
-    func declarerAbsenceFamille(_ corps: DeclarationFamilleBody, cle: String? = nil) async throws -> DeclarationEnregistree {
+    func declarerAbsenceEcole(_ corps: DeclarationEcoleBody, cle: String? = nil) async throws -> DeclarationEnregistree {
         try decoder(try await envoyer("POST", "/vs/declarations/famille", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 }
