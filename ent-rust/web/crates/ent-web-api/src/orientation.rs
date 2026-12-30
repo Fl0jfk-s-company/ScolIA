@@ -102,6 +102,21 @@ pub struct CampagneOri {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonActiviteOri {
+    pub id: Uuid,
+    pub titre: String,
+    pub description: Option<String>,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub lieu: Option<String>,
+    pub volontaires: bool,
+    pub inscription: Option<String>,
+    pub presence: Option<String>,
+    pub complet: bool,
+    pub ouverte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RencontreOri {
     pub id: Uuid,
     pub eleve_id: Uuid,
@@ -171,6 +186,8 @@ pub struct EntreeCarnetOri {
     pub contenu: Option<String>,
     pub visibilite: String,
     pub modifie_le: DateTime<Utc>,
+    #[serde(default)]
+    pub version: i32,
     #[serde(default)]
     pub commentaires: Vec<CommentaireCarnetOri>,
 }
@@ -373,6 +390,34 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /orientation/eleves/{id}/activites` : activités publiées, vues par l'élève ou sa famille.
+    pub async fn ori_activites_eleve(&self, eleve: Uuid) -> Result<Vec<MonActiviteOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/eleves/{eleve}/activites"),
+            None,
+        )
+        .await
+    }
+
+    /// Inscription (`true`) ou désinscription de l'élève par lui-même.
+    pub async fn ori_m_inscrire(
+        &self,
+        eleve: Uuid,
+        activite: Uuid,
+        inscrire: bool,
+    ) -> Result<(), ApiError> {
+        let suite = if inscrire { "inscription" } else { "retrait" };
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/orientation/eleves/{eleve}/activites/{activite}/{suite}"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// `GET /orientation/eleves/{id}/rencontres` : famille (son enfant) ou élève (les siennes).
     pub async fn ori_rencontres_eleve(&self, eleve: Uuid) -> Result<Vec<RencontreOri>, ApiError> {
         self.appel(
@@ -403,6 +448,39 @@ impl ApiClient {
         self.ori_ordre(
             &format!("/orientation/rencontres/{id}/reponse"),
             serde_json::json!({ "accepte": accepte, "motif": motif }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/carnet/{id}/modification` (élève) ; `version` lue évite d'écraser un autre onglet.
+    pub async fn ori_carnet_modifier(
+        &self,
+        id: Uuid,
+        titre: &str,
+        contenu: Option<&str>,
+        visibilite: &str,
+        version: i32,
+    ) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/modification"),
+            serde_json::json!({ "titre": titre, "contenu": contenu, "visibilite": visibilite, "version": version }),
+        )
+        .await
+    }
+
+    pub async fn ori_carnet_supprimer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/suppression"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
+    /// `POST /orientation/carnet/{id}/commentaires` (équipe).
+    pub async fn ori_carnet_commenter(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/commentaires"),
+            serde_json::json!({ "texte": texte }),
         )
         .await
     }

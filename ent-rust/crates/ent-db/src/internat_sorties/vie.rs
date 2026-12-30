@@ -1446,6 +1446,22 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // Elle arrive dans le suivi social (socle 36) : cellule protection, sans contenu ; les faits se demandent à l'auteur.
+        self.pre_signaler_dans_tx(
+            &mut tx,
+            Uuid::new_v4(),
+            etab,
+            actor,
+            role,
+            b.eleve_id,
+            "internat",
+            Some(id),
+            "protection",
+            None,
+            false,
+            "Préoccupation signalée depuis l'internat, sans contenu écrit : contacter son auteur pour les faits.",
+        )
+        .await?;
         publier(
             &mut tx,
             etab,

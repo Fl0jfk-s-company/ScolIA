@@ -86,4 +86,66 @@ async fn ex4_surveillances_indisponibilites_proposition() {
     let c = ent.examens_controle_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
     assert!(c.problemes.iter().any(|p| p.code == "salle_sans_surveillant" && p.salle_epreuve_id == Some(salles[0])));
     assert!(matches!(ent.examens_surveillance_retirer_for_actor(etab, adm, "administratif", s1).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+
+    // Reprise entre collègues (EXA-152) et bilan des heures (EXA-158).
+    sqlx::query("UPDATE ent_exa_epreuve SET debut = now() + interval '30 days' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eps[0]).execute(pool).await.unwrap();
+    sqlx::query("UPDATE ent_exa_salle SET fin_prevue = now() + interval '30 days 2 hours' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(salles[0]).execute(pool).await.unwrap();
+    let s2 = ent.examens_surveillance_ajouter_for_actor(etab, adm, "administratif", salles[0], NouvelleSurveillance { user_id: prof, role: "surveillant".into() }).await.unwrap();
+    assert!(ent.examens_echange_demander_for_actor(etab, cpe, s2, true).await.is_err(), "seule la personne affectée propose sa surveillance");
+    ent.examens_echange_demander_for_actor(etab, prof, s2, true).await.unwrap();
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, par).await.is_err(), "réservé au personnel");
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, cpe).await.unwrap().iter().any(|e| e.surveillance_id == s2));
+    ent.examens_echange_reprendre_for_actor(etab, cpe, s2).await.unwrap();
+    assert!(ent.examens_mes_surveillances_for_actor(etab, cpe).await.unwrap().iter().any(|m| m.salle_epreuve_id == salles[0] && !m.echange_demande));
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, prof).await.unwrap().is_empty());
+    // EXA-222 : rappel la veille après midi, une seule fois ; rien le matin ni plus tôt.
+    let debut: DateTime<Utc> = sqlx::query_scalar("SELECT debut FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eps[0]).fetch_one(pool).await.unwrap();
+    let veille = domain_eleve::horloge::date_paris(debut) - Duration::days(1);
+    let a = |h: u32| DateTime::<Utc>::from_naive_utc_and_offset(veille.and_hms_opt(h, 0, 0).unwrap(), Utc);
+    assert_eq!(ent.examens_rappels_veille(etab, a(8)).await.unwrap(), 0, "pas le matin");
+    assert_eq!(ent.examens_rappels_veille(etab, a(16) - Duration::days(1)).await.unwrap(), 0, "pas l'avant-veille");
+    ent.examens_rappels_veille(etab, a(16)).await.unwrap();
+    ent.examens_rappels_veille(etab, a(17)).await.unwrap();
+    let recus: i64 = sqlx::query_scalar("SELECT count(DISTINCT cle_dedup) FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND cle_dedup LIKE 'exa:rappel-surv:%'").bind(etab).bind(cpe).fetch_one(pool).await.unwrap();
+    assert_eq!(recus, 1, "le remplaçant est prévenu, une fois");
+    let bilan = ent.examens_surveillances_bilan_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
+    assert!(bilan.iter().any(|h| h.user_id == cpe && h.surveillances == 1 && h.minutes > 0));
+    assert!(interdit(ent.examens_surveillances_bilan_for_actor(etab, cpe, "cpe", eps[0]).await));
+
+    // Temps compensé après une interruption (EXA-229).
+    let fin = |s: Uuid| sqlx::query_scalar::<_, DateTime<Utc>>("SELECT fin_prevue FROM ent_exa_salle WHERE id = $1").bind(s).fetch_one(pool);
+    let avant = fin(salles[0]).await.unwrap();
+    assert!(interdit(ent.examens_temps_compenser_for_actor(etab, par, "parent", salles[0], 10, "Alarme").await));
+    assert!(refus(ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 500, "Alarme").await));
+    ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 10, "Alarme incendie").await.unwrap();
+    assert_eq!(fin(salles[0]).await.unwrap(), avant + Duration::minutes(10));
+
+    // Campagne de demandes d'aménagement (EXA-200 à 205).
+    let camp = ent.examens_campagne_ouvrir_for_actor(etab, adm, "administratif", crate::examens_ex5b::NouvelleCampagne {
+        examen_code: "dnb".into(), libelle: "DNB".into(), date_limite: jour + Duration::days(10), consignes: None }).await.unwrap();
+    assert!(refus(ent.examens_campagne_ouvrir_for_actor(etab, adm, "administratif", crate::examens_ex5b::NouvelleCampagne {
+        examen_code: "dnb".into(), libelle: "DNB".into(), date_limite: jour - Duration::days(1), consignes: None }).await));
+    assert!(interdit(ent.examens_campagnes_for_actor(etab, par, "parent").await));
+    let lea = cast.eleve_lea_id;
+    assert!(ent.examens_campagne_ajouter_for_actor(etab, adm, "administratif", Uuid::new_v4(), lea).await.is_err(), "campagne inconnue");
+    let tom = cast.eleve_tom_id;
+    ent.examens_campagne_ajouter_for_actor(etab, adm, "administratif", camp, tom).await.unwrap();
+    ent.examens_campagne_retirer_for_actor(etab, adm, "administratif", camp, tom).await.unwrap();
+    assert!(ent.examens_campagne_retirer_for_actor(etab, adm, "administratif", camp, tom).await.is_err());
+    ent.examens_campagne_ajouter_for_actor(etab, adm, "administratif", camp, lea).await.unwrap();
+    assert!(ent.examens_mes_demandes_for_actor(etab, par, "parent", lea).await.unwrap().is_empty(), "rien avant l'information");
+    assert!(ent.examens_campagne_informer_for_actor(etab, adm, "administratif", camp).await.unwrap() >= 1);
+    assert_eq!(ent.examens_campagne_informer_for_actor(etab, adm, "administratif", camp).await.unwrap(), 0);
+    assert!(ent.examens_campagne_retirer_for_actor(etab, adm, "administratif", camp, lea).await.is_err(), "déjà informé");
+    assert_eq!(ent.examens_campagnes_relancer(etab).await.unwrap(), 0, "pas de relance dans la foulée de l'information");
+    sqlx::query("UPDATE ent_exa_campagne_eleve SET informe_le = now() - interval '20 days' WHERE campagne_id = $1")
+        .bind(camp).execute(ent.pool_verif()).await.unwrap();
+    assert!(ent.examens_campagnes_relancer(etab).await.unwrap() > 0);
+    assert_eq!(ent.examens_campagnes_relancer(etab).await.unwrap(), 0, "une relance par palier");
+    ent.examens_campagne_ajouter_for_actor(etab, adm, "administratif", camp, tom).await.unwrap();
+    assert!(ent.examens_campagne_deposer_for_actor(etab, par, "parent", camp, tom).await.is_err(), "parent d'un autre élève");
+    ent.examens_campagne_deposer_for_actor(etab, par, "parent", camp, lea).await.unwrap();
+    let mes = ent.examens_mes_demandes_for_actor(etab, par, "parent", lea).await.unwrap();
+    assert!(mes.iter().any(|d| d.campagne_id == camp && d.depose_le.is_some()));
+    assert!(ent.examens_campagne_eleves_for_actor(etab, adm, "administratif", camp).await.unwrap().iter().any(|e| e.eleve_id == lea && e.depose_le.is_some()));
 }

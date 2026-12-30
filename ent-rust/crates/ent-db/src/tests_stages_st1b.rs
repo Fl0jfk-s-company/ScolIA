@@ -811,3 +811,82 @@ async fn st1b_chevauchement_cloisonnement_et_organisme_interdit() {
         .await;
     assert!(est_refus(&c, StageErreur::OrganismeInterdit), "{c:?}");
 }
+
+/// STG-133 et STG-216 : référent en lot sur une période, puis avis unique par palier pour une convention non signée.
+#[tokio::test]
+async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let adm = cast.administratif.user_id;
+    let dec = decor(&ent, &cast, &pool, false).await;
+    let s = ent
+        .creer_dossier_stage_for_actor(etab, adm, "administratif", corps_creation(&cast, &dec))
+        .await
+        .unwrap();
+    let periode = s.periode_id.expect("période");
+    let referent = ent
+        .referents_stage_for_actor(etab, adm, "administratif")
+        .await
+        .unwrap()
+        .first()
+        .expect("un personnel")
+        .id;
+    let mut autre = corps_creation(&cast, &dec);
+    autre.eleve_id = cast.eleve_tom_id;
+    ent.creer_dossier_stage_for_actor(etab, adm, "administratif", autre)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_stage_parametre (etablissement_id, max_stagiaires_referent) VALUES ($1, 1)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET max_stagiaires_referent = 1")
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let acteur = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: adm,
+        role: "administratif",
+    };
+    let r = ent
+        .stages_affecter_referent_for_actor(&acteur, periode, referent)
+        .await
+        .unwrap();
+    assert_eq!((r.affectes, r.restants), (1, 1), "maximum de stagiaires par référent");
+    let r = ent
+        .stages_affecter_referent_for_actor(&acteur, periode, referent)
+        .await
+        .unwrap();
+    assert_eq!(r.affectes, 0, "un référent déjà désigné n'est pas remplacé");
+
+    // STG-227 : annulé à tort, la direction le rétablit ; pas le secrétariat.
+    let version = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap().version;
+    let annule = ent
+        .transition_stage_for_actor(etab, adm, "administratif", s.id, ent_types::stages::TransitionStageBody {
+            vers: "annule".into(),
+            motif: Some("erreur de saisie".into()),
+            version,
+        })
+        .await
+        .unwrap();
+    let r = ent.stages_retablir_for_actor(etab, adm, "administratif", s.id, annule.version).await;
+    assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+    let repris = ent
+        .stages_retablir_for_actor(etab, cast.direction.user_id, "direction", s.id, annule.version)
+        .await
+        .unwrap();
+    assert_eq!(repris.etat, "recherche");
+
+    sqlx::query("UPDATE ent_stage SET du = ent_aujourdhui_etab(etablissement_id) + 3, au = ent_aujourdhui_etab(etablissement_id) + 10 WHERE id = $1")
+        .bind(s.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ent.stages_alerter_incompletes(etab).await.unwrap() > 0);
+    assert_eq!(
+        ent.stages_alerter_incompletes(etab).await.unwrap(),
+        0,
+        "un avis par palier"
+    );
+}

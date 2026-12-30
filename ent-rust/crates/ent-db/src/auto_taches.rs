@@ -241,6 +241,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         300,
         true,
     ),
+    t(
+        "examens.campagnes_relances",
+        38,
+        "Relances avant la date limite des demandes d'aménagement",
+        3600,
+        false,
+    ),
+    t(
+        "examens.rappel_veille",
+        38,
+        "Rappel la veille d'une épreuve aux candidats et aux surveillants",
+        3600,
+        false,
+    ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
         "inscriptions.accueil_envois",
@@ -395,6 +409,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "stages.conventions_incompletes",
+        39,
+        "Avis à J-7, J-3 et J-1 des conventions de stage non signées",
+        3600,
+        false,
+    ),
+    t(
         "stages.relances",
         39,
         "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
@@ -406,6 +427,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         5,
         "Levée des fermetures programmées",
         60,
+        false,
+    ),
+    t(
+        "suivi.alertes_dossier",
+        36,
+        "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
         false,
     ),
     t(

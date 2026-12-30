@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/candidats/{id}/sortie", post(sortie))
         .route("/examens/epreuves/{id}/incidents", get(incidents).post(signaler))
         .route("/examens/incidents/{id}/cloture", post(clore))
+        .route("/examens/salles/{id}/temps-compense", post(compenser))
         .route("/examens/mes-convocations", get(convocations))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -69,4 +70,15 @@ async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) 
 
 async fn convocations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Convocation>>> {
     json(st.ent.examens_mes_convocations_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct TempsCompense {
+    minutes: i32,
+    motif: String,
+}
+
+async fn compenser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(t): Json<TempsCompense>) -> Res<StatusCode> {
+    st.ent.examens_temps_compenser_for_actor(s.etablissement_id, s.user_id, &s.role, id, t.minutes, &t.motif).await
+        .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }

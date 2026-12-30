@@ -85,3 +85,47 @@ async fn pastille_occupation_et_statistiques_sans_contenu() {
     assert_eq!(s.entretiens, None);
     assert!(ent.so9_statistiques(etab, cpe, "cpe", 2026).await.is_err());
 }
+
+#[tokio::test]
+async fn un_nouveau_responsable_apres_un_dossier_recent_previent_la_cellule_une_seule_fois() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    crate::tests_suivi_so3::preparer(&ent, &cast).await;
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_ip_dossier (id, etablissement_id, eleve_id, nature, ouvert_le, ouvert_par_user_id)
+         VALUES ($1,$2,$3,'ip', now() - interval '1 day', $4)",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let compter = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'suivi.alerte_dossier'",
+        )
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    ent.so9_alerter_changements(etab).await.unwrap();
+    let avant = compter().await;
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, lien) VALUES (gen_random_uuid(),$1,$2,$3,'autre')")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .bind(cast.prof.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.so9_alerter_changements(etab).await.unwrap();
+    let apres = compter().await;
+    assert!(apres > avant, "la cellule est prévenue");
+    ent.so9_alerter_changements(etab).await.unwrap();
+    assert_eq!(compter().await, apres, "jamais deux fois");
+}

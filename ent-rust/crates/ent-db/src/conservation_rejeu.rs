@@ -43,11 +43,14 @@ struct Registre {
     lots: Value,
     objets: Value,
     effacements: Vec<Effacement>,
+    /// Destructions du suivi social (SOC-243) : sans contenu ni compte.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    suivi: Vec<Value>,
 }
 
 impl Registre {
     fn est_vide(&self) -> bool {
-        self.effacements.is_empty() && liste(&self.objets).is_empty()
+        self.effacements.is_empty() && liste(&self.objets).is_empty() && self.suivi.is_empty()
     }
 }
 
@@ -191,6 +194,14 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
+        let suivi: HashSet<Uuid> =
+            sqlx::query_scalar("SELECT id FROM ent_sui_destruction WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?
+                .into_iter()
+                .collect();
         tx.commit().await?;
         let objets: Vec<Value> = liste(&r.objets)
             .into_iter()
@@ -207,6 +218,12 @@ impl PgEnt {
                 .effacements
                 .iter()
                 .filter(|e| !effaces.contains(&e.id))
+                .cloned()
+                .collect(),
+            suivi: r
+                .suivi
+                .iter()
+                .filter(|d| id_de(d, "id").is_none_or(|i| !suivi.contains(&i)))
                 .cloned()
                 .collect(),
         })
@@ -288,7 +305,20 @@ impl PgEnt {
         .into_iter()
         .map(|(id, categorie, objet_type, objet_id, execute_le)| Effacement { id, categorie, objet_type, objet_id, execute_le })
         .collect();
+        let mut suivi: Vec<Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(d) - 'par_user_id' FROM ent_sui_destruction d
+              WHERE d.etablissement_id = $1 ORDER BY d.le, d.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await?;
+        for d in &derniere.suivi {
+            if !suivi.iter().any(|x| x["id"] == d["id"]) {
+                suivi.push(d.clone());
+            }
+        }
         for e in &derniere.effacements {
             if !effacements.iter().any(|x| x.id == e.id) {
                 effacements.push(e.clone());
@@ -298,6 +328,7 @@ impl PgEnt {
             lots,
             objets,
             effacements,
+            suivi,
         };
         let json = serde_json::to_vec(&nouveau).map_err(|_| REGISTRE_ILLISIBLE)?;
         if serde_json::to_vec(&derniere).map_err(|_| REGISTRE_ILLISIBLE)? == json
@@ -320,7 +351,8 @@ impl PgEnt {
             "WITH d AS (SELECT COALESCE(max(maj_le) - interval '1 hour', '-infinity'::timestamptz) AS le
                           FROM cons_rejeu_etat WHERE portee = $1 AND copie > 0)
              SELECT EXISTS (SELECT 1 FROM cons_lot_objet, d WHERE etablissement_id = $1 AND traite_le > d.le)
-                 OR EXISTS (SELECT 1 FROM cons_effacement, d WHERE etablissement_id = $1 AND execute_le > d.le)",
+                 OR EXISTS (SELECT 1 FROM cons_effacement, d WHERE etablissement_id = $1 AND execute_le > d.le)
+                 OR EXISTS (SELECT 1 FROM ent_sui_destruction, d WHERE etablissement_id = $1 AND ent_sui_destruction.le > d.le)",
         )
         .bind(etab)
         .fetch_one(&mut *tx)
@@ -344,10 +376,11 @@ impl PgEnt {
         let (_, n, registre) = self.conservation_derniere_copie(etab).await?;
         let r = self.conservation_manquants(etab, &registre).await?;
         let (lots, objets, effacements) = (liste(&r.lots), liste(&r.objets), r.effacements);
+        let suivi = r.suivi;
         let bilan = BilanRejeu {
             lots: lots.len(),
             dossiers: objets.len(),
-            effacements: effacements.len(),
+            effacements: effacements.len() + suivi.len(),
         };
         if !executer {
             return Ok(bilan);
@@ -448,6 +481,17 @@ impl PgEnt {
                 tracing::error!(erreur = %e, "gardes non rétablies : tout est annulé");
                 EntDbError::ConflitDossier("les gardes de la base n'ont pas pu être rétablies")
             })?;
+        // Le journal des destructions du suivi revient avec ; l'auteur n'est pas gardé hors de la base.
+        sqlx::query(
+            "INSERT INTO ent_sui_destruction (id, etablissement_id, categorie, objet_id, avant, echeance, par_user_id, le)
+             SELECT id, $2, categorie, objet_id, avant, echeance, '00000000-0000-0000-0000-000000000000'::uuid, le
+               FROM jsonb_populate_recordset(NULL::ent_sui_destruction, $1) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(Value::Array(suivi))
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // Les lots sont remis avant d'être refaits : si la suite échoue, la reprise repart de cet instant.
         let depuis: Option<DateTime<Utc>> = sqlx::query_scalar(
             "UPDATE cons_rejeu_etat SET rejeu_depuis = LEAST(rejeu_depuis, $2) WHERE portee = $1 RETURNING rejeu_depuis",
@@ -466,6 +510,7 @@ impl PgEnt {
             )
             .await?;
         }
+        self.conservation_rejouer(etab).await?;
         self.conservation_retirer_fichiers(etab).await?;
         self.conservation_noter_copie(etab, n).await?;
         self.rejeu_marquer(etab, false).await?;

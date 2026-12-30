@@ -5,12 +5,12 @@
 use ent_types::examens::{
     AjoutesDto, CandidatExamenDto, CertificationDto, CiblePublicDto, ControleDto, ConvocationDto,
     CreeDto, DateExamenDto, DemandePropositionDto, DeplacerPlaceDto, DuplicationSessionDto,
-    EpreuveExamenDto, ErratumExamenDto, MaSurveillanceDto, MajReglesDto, MesureRefDto,
-    ModifEpreuveDto, ModifSalleDto, MotifDto, NombreCandidatsDto, NouvelErratumDto,
-    NouvelleCertificationDto, NouvelleDateDto, NouvelleEpreuveDto, NouvelleIndisponibiliteDto,
-    NouvelleMesureRefDto, NouvelleSalleDto, NouvelleSessionDto, NouvelleSurveillanceDto,
-    PlaceExamenDto, PlanDto, PropositionDto, PublicExamenDto, RecalculDto, ReglesDto,
-    SalleEpreuveDto, SessionDetailDto, SessionExamenDto, SurveillanceDto, VersionDto,
+    EchangeOuvertDto, EpreuveExamenDto, ErratumExamenDto, HeuresSurveillantDto, MaSurveillanceDto,
+    MajReglesDto, MesureRefDto, ModifEpreuveDto, ModifSalleDto, MotifDto, NombreCandidatsDto,
+    NouvelErratumDto, NouvelleCertificationDto, NouvelleDateDto, NouvelleEpreuveDto,
+    NouvelleIndisponibiliteDto, NouvelleMesureRefDto, NouvelleSalleDto, NouvelleSessionDto,
+    NouvelleSurveillanceDto, PlaceExamenDto, PlanDto, PropositionDto, PublicExamenDto, RecalculDto,
+    ReglesDto, SalleEpreuveDto, SessionDetailDto, SessionExamenDto, SurveillanceDto, VersionDto,
 };
 use uuid::Uuid;
 
@@ -545,6 +545,59 @@ impl ApiClient {
     pub async fn examens_mes_surveillances(&self) -> Result<Vec<MaSurveillanceDto>, ApiError> {
         self.appel(Methode::Get, "/examens/mes-surveillances", None)
             .await
+    }
+
+    /// `POST /examens/surveillances/{id}/echange` : propose ou retire sa surveillance.
+    pub async fn examens_echange_demander(&self, id: Uuid, demander: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/surveillances/{id}/echange"),
+            Some(serde_json::json!({ "demander": demander })),
+        )
+        .await
+    }
+
+    /// `POST /examens/surveillances/{id}/reprise`.
+    pub async fn examens_echange_reprendre(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/surveillances/{id}/reprise"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /examens/echanges` : surveillances à reprendre.
+    pub async fn examens_echanges(&self) -> Result<Vec<EchangeOuvertDto>, ApiError> {
+        self.appel(Methode::Get, "/examens/echanges", None).await
+    }
+
+    /// `GET /examens/epreuves/{id}/surveillances/bilan` : heures par personne sur la session.
+    pub async fn examens_surveillances_bilan(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<HeuresSurveillantDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/surveillances/bilan"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/salles/{id}/temps-compense` : rend le temps perdu par une interruption.
+    pub async fn examens_temps_compenser(
+        &self,
+        salle: Uuid,
+        minutes: i32,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/salles/{salle}/temps-compense"),
+            Some(serde_json::json!({ "minutes": minutes, "motif": motif })),
+        )
+        .await
     }
 
     /// `POST /examens/indisponibilites` (201).

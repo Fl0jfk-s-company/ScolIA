@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/examens/ceremonies", get(liste).post(creer))
         .route("/examens/ceremonies/{id}/invites", post(inviter))
+        .route("/examens/ceremonies/{id}/invites/laureats", post(inviter_laureats))
         .route("/examens/ceremonies/{id}/etat", post(etat))
         .route("/examens/ceremonies/{id}/liste", get(liste_imprimable))
         .route("/examens/ceremonies/{id}/reponses", get(reponses))
@@ -118,4 +119,15 @@ async fn opposition(State(st): State<AppState>, s: EntSession, Path((id, eleve))
 
 async fn mes_invitations(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<Json<Vec<MonInvitation>>> {
     json(st.ent.examens_mes_invitations_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Laureats {
+    examen_code: String,
+    session_libelle: String,
+}
+
+async fn inviter_laureats(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(l): Json<Laureats>) -> Res<Json<Ajoutes>> {
+    st.ent.examens_ceremonie_inviter_laureats_for_actor(s.etablissement_id, s.user_id, &s.role, id, &l.examen_code, &l.session_libelle).await
+        .map(|ajoutes| Json(Ajoutes { ajoutes })).map_err(map_db)
 }

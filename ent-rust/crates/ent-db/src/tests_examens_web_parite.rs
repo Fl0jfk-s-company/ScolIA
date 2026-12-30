@@ -267,6 +267,7 @@ fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
         role: "surveillant".into(),
         debut: t,
         fin: t,
+        echange_demande: true,
     });
     let _: web::PropositionDto = parite(&s4::Proposition {
         affectations: vec![s4::Affectation { salle_epreuve_id: id, user_id: id, role: "surveillant".into() }],

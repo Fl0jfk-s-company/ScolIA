@@ -479,7 +479,15 @@ impl PgEnt {
                JOIN ent_entreprise e ON e.id = c.entreprise_id AND e.etablissement_id = c.etablissement_id
               WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($2) AND c.statut <> 'annulee'
                 AND c.debut <= $4 AND c.fin >= $3
-              ORDER BY c.eleve_id, c.debut",
+             UNION ALL
+             -- Dossiers du socle 39 ; ceux repris de l'ancienne table sont déjà comptés au-dessus.
+             SELECT s.eleve_id, s.du, s.au, e.raison_sociale
+               FROM ent_stage s
+               JOIN ent_entreprise e ON e.id = s.entreprise_id AND e.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND s.eleve_id = ANY($2) AND s.source <> 'reprise_rust_082'
+                AND s.etat IN ('signe', 'en_cours', 'interrompu', 'termine', 'evalue', 'clos')
+                AND s.du <= $4 AND s.au >= $3
+             ORDER BY 1, 2",
         )
         .bind(etab)
         .bind(eleves)

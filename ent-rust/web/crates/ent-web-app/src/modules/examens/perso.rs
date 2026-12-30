@@ -27,6 +27,8 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
             " · "
             <a href="/web/examens/mes-certifications">"Mes certifications (Pix, ASSR, PSC1…)"</a>
             " · "
+            <a href="/web/examens/mes-demandes-amenagement">"Demandes d'aménagement"</a>
+            " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
         </nav>
         <SujetsPublies/>
@@ -70,9 +72,14 @@ pub fn PageMesSurveillances() -> impl IntoView {
 
 #[component]
 fn Liste() -> impl IntoView {
-    let liste =
-        LocalResource::new(|| async { session_web::client().examens_mes_surveillances().await });
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session_web::client().examens_mes_surveillances().await }
+    });
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos surveillances…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -95,11 +102,62 @@ fn Liste() -> impl IntoView {
                                     heure_texte_utc(s.fin),
                                     s.salle
                                 )}</p>
+                                {{
+                                    let (sid, demande) = (s.id, s.echange_demande);
+                                    (s.debut > maintenant).then(|| view! {
+                                        {demande.then(|| view! { <p class="texte-attenue">"Proposée à la reprise à vos collègues."</p> })}
+                                        <Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+                                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                                session_web::client().examens_echange_demander(sid, !demande).await?;
+                                                Ok(if demande { "Proposition retirée." } else { "Vos collègues peuvent la reprendre." }.to_string())
+                                            }))>{if demande { "Retirer ma proposition" } else { "Chercher un remplaçant" }}</Bouton>
+                                    })
+                                }}
                             </li>
                         }).collect_view()}
                     </ul>
                 }.into_any()
             }
+        }}
+        <Reprises ecriture=ecriture version=version/>
+    }
+}
+
+/// Surveillances que des collègues proposent de céder (EXA-152).
+#[component]
+fn Reprises(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let ouverts = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session_web::client().examens_echanges().await }
+    });
+    view! {
+        {move || match ouverts.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-reprises">
+                    <h2 id="exa-reprises" class="vs-section-titre">"Surveillances à reprendre"</h2>
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|e| { let id = e.surveillance_id; view! {
+                            <li class="jvs-ligne exa-ligne">
+                                <h3 class="exa-ligne__titre">{e.libelle_epreuve.clone()}</h3>
+                                <p>{format!(
+                                    "{} · de {} à {} · salle {} · {} · proposée par {}",
+                                    date_courte(a_paris(e.debut).date()),
+                                    heure_texte_utc(e.debut),
+                                    heure_texte_utc(e.fin),
+                                    e.salle,
+                                    libelle_role(&e.role),
+                                    e.demandeur
+                                )}</p>
+                                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session_web::client().examens_echange_reprendre(id).await?;
+                                    Ok("La surveillance est à vous.".to_string())
+                                }))>"Je la prends"</Bouton>
+                            </li>
+                        }}).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }

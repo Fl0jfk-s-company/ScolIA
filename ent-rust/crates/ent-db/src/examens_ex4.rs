@@ -65,6 +65,8 @@ pub struct MaSurveillance {
     pub role: String,
     pub debut: DateTime<Utc>,
     pub fin: DateTime<Utc>,
+    /// Je propose cette surveillance à la reprise (EXA-152).
+    pub echange_demande: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,7 +92,7 @@ pub struct Ecarte {
     pub motif: &'static str,
 }
 
-fn erreur_garde(e: sqlx::Error) -> EntDbError {
+pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
             return refus(RefusMetier::Conflit, "Cette personne surveille déjà une autre salle sur ce créneau, ou l'épreuve n'est plus prévue.");
@@ -157,8 +159,9 @@ impl PgEnt {
     /// Les surveillances de la personne connectée, depuis la veille (EXA-155) : aucune liste de candidats.
     pub async fn examens_mes_surveillances_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<MaSurveillance>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT x.id, x.salle_epreuve_id, e.id, e.libelle, r.libelle, x.role, e.debut, s.fin_prevue
+        let l: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, DateTime<Utc>, bool)> = sqlx::query_as(
+            "SELECT x.id, x.salle_epreuve_id, e.id, e.libelle, r.libelle, x.role, e.debut, s.fin_prevue,
+                    EXISTS (SELECT 1 FROM ent_exa_echange c WHERE c.etablissement_id = x.etablissement_id AND c.surveillance_id = x.id)
                FROM ent_exa_surveillance x
                JOIN ent_exa_salle s ON s.etablissement_id = x.etablissement_id AND s.id = x.salle_epreuve_id
                JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id AND e.etat = 'prevue'
@@ -166,7 +169,7 @@ impl PgEnt {
               WHERE x.etablissement_id = $1 AND x.user_id = $2 AND s.fin_prevue >= now() - interval '1 day' ORDER BY e.debut, x.id LIMIT 200")
             .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin)| MaSurveillance { id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin }).collect())
+        Ok(l.into_iter().map(|(id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin, echange_demande)| MaSurveillance { id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin, echange_demande }).collect())
     }
 
     /// Déclare une indisponibilité (EXA-156) : soi-même, ou un gestionnaire pour une autre personne. Aucun motif.

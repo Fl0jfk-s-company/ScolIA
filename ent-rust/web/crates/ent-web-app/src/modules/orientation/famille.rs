@@ -4,8 +4,8 @@
 
 use ent_web_api::{EntretienOri, RencontreOri};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -88,6 +88,7 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
     }));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Activites eleve=eleve famille=famille/>
         <h3 class="vs-sous-titre">"Rencontre obligatoire"</h3>
         {move || match rencontres.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -116,10 +117,88 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
                     </summary>
                     {e.contenu.clone().map(|c| view! { <p>{c}</p> })}
                     {e.commentaires.iter().map(|c| view! { <p><em>{c.texte.clone()}</em></p> }).collect_view()}
+                    {(!famille).then(|| view! { <GestesEntree e=e.clone() ecriture=ecriture/> })}
                 </details>
             }).collect_view().into_any(),
         }}
         {(!famille).then(|| view! { <NouvelleEntree ecriture=ecriture/> })}
+    }
+}
+
+/// Les activités d'orientation : l'élève s'y inscrit, sa famille les consulte.
+#[component]
+fn Activites(eleve: Uuid, famille: bool) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().ori_activites_eleve(eleve).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <h3 class="vs-sous-titre">"Activités d'orientation"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune activité pour le moment."</p> }.into_any(),
+            Some(Ok(l)) => view! { <ul class="voy-liste voy-liste--simple">{l.into_iter().map(|a| {
+                let id = a.id;
+                let inscrit = a.inscription.is_some();
+                let etat = match (a.presence.as_deref(), a.inscription.as_deref()) {
+                    (Some("present"), _) => "présent",
+                    (Some("absent"), _) => "absent",
+                    (Some("excuse"), _) => "excusé",
+                    (_, Some("attente")) => "sur liste d'attente",
+                    (_, Some("imposee")) => "attendu",
+                    (_, Some(_)) => "inscrit",
+                    _ if a.complet => "complet, liste d'attente ouverte",
+                    _ => "",
+                };
+                let agir = !famille && a.volontaires && a.ouverte;
+                view! {
+                    <li>
+                        <strong>{a.titre.clone()}</strong> " " {plage_fr(a.debut, a.fin)}
+                        {a.lieu.clone().map(|l| format!(", {l}"))}
+                        {(!etat.is_empty()).then(|| format!(" ({etat})"))}
+                        {a.description.clone().map(|d| view! { <p>{d}</p> })}
+                        {agir.then(|| view! {
+                            <Bouton variante=Variante::Secondaire desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().ori_m_inscrire(eleve, id, !inscrit).await.map(|()| {
+                                    if inscrit { "Inscription annulée." } else { "Inscription enregistrée." }.to_string()
+                                })
+                            }))>{if inscrit { "Me désinscrire" } else { "M'inscrire" }}</Bouton>
+                        })}
+                    </li>
+                }
+            }).collect_view()}</ul> }.into_any(),
+        }}
+    }
+}
+
+/// Modifier ou supprimer une entrée de son carnet.
+#[component]
+fn GestesEntree(e: ent_web_api::EntreeCarnetOri, ecriture: Ecriture) -> impl IntoView {
+    let (id, titre, visibilite, version) = (e.id, e.titre.clone(), e.visibilite.clone(), e.version);
+    let contenu = RwSignal::new(e.contenu.clone().unwrap_or_default());
+    let confirmer = RwSignal::new(false);
+    let enregistrer = move |_| {
+        let (t, v, c) = (titre.clone(), visibilite.clone(), contenu.get_untracked());
+        ecriture.lancer(async move {
+            let c = c.trim().to_string();
+            session::client()
+                .ori_carnet_modifier(id, &t, (!c.is_empty()).then_some(c.as_str()), &v, version)
+                .await
+                .map(|()| "Entrée modifiée.".to_string())
+        });
+    };
+    view! {
+        <ZoneTexte id=format!("ori-carnet-{id}") libelle="Texte" valeur=contenu/>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer.set(true))>"Supprimer"</Bouton>
+        <Confirmation ouvert=confirmer id=format!("ori-suppr-{id}") titre="Supprimer l'entrée"
+            message="Elle ne sera plus visible dans votre carnet."
+            libelle_confirmer="Supprimer" on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                session::client().ori_carnet_supprimer(id).await.map(|()| "Entrée supprimée.".to_string())
+            }))/>
     }
 }
 

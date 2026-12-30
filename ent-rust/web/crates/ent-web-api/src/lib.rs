@@ -162,6 +162,7 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod evenements_invitations;
 mod examens;
+mod examens_campagnes;
 mod examens_centre;
 mod examens_certifs_ceremonie;
 mod examens_conformite;
@@ -295,12 +296,14 @@ mod structure_l4;
 mod structure_lieux;
 pub use structure_l4::*;
 mod suivi;
+mod suivi_cercles;
 pub use orientation_suite::*;
+pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
-    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
-    TypeActiviteOri,
+    LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
+    SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
     CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
@@ -549,6 +552,7 @@ pub use ent_types::sante::{
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
 pub use evaluations_v4::MatiereCatalogue;
+pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeExamenDto, MesureServieDto};
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
