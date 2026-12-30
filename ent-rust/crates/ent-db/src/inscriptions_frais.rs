@@ -155,7 +155,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier).await?;
         let eleve = d.eleve_id.ok_or_else(|| {
-            EntDbError::ConflitDossier("créez d'abord la fiche de l'élève avant de facturer".into())
+            EntDbError::ConflitDossier("créez d'abord la fiche de l'élève avant de facturer")
         })?;
         commit(tx).await?;
         self.facturer_consommation_for_actor(
