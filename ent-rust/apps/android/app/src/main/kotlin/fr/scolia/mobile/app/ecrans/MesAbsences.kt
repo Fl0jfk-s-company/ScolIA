@@ -123,6 +123,7 @@ fun EcranMesAbsences(modele: AppModele) {
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes absences")
+        SectionSollicitations(modele)
         Chargeur(version, modele::sessionPerdue, { Lecture(client.naturesAbsence(), false, System.currentTimeMillis()) }) { natures, _ ->
             val erreurSaisie = AbsencesPersonnel.erreur(AbsencesPersonnel.Saisie(debut, fin, heureDebut, heureFin, nature, texte, provisoire), natures)
             val permis = natures.firstOrNull { it.code == nature }?.texteLibrePermis == true

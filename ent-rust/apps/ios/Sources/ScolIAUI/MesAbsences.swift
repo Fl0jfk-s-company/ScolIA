@@ -82,6 +82,7 @@ struct EcranMesAbsences: View {
 
     var body: some View {
         Form {
+            SectionSollicitations(modele: modele)
             Chargeur(modele: modele, cle: "absences-natures#\(rechargement)", charger: { direct(try await modele.client!.naturesAbsence()) }) { natures, _ in
                 formulaire(natures)
             }

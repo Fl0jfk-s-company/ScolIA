@@ -519,3 +519,50 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/personnels/absences/\(seg(id))/refuser", corps: try Self.encodeur.encode(DecisionAbsenceBody(note: note)), cle: cle))
     }
 }
+
+// MARK: Remplacements qu'on me propose (socle 15, ABP-158)
+
+public struct SeanceARemplacer: Codable, Equatable, Sendable {
+    public let jour: String
+    public let heureDebut: String
+    public let heureFin: String
+    public let classe: String
+    public let matiereLibelle: String
+    public let salle: String?
+}
+
+public struct Sollicitation: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let etat: String
+    public let accuseLe: String?
+    public let seance: SeanceARemplacer?
+    public let message: String
+    public init(id: String, etat: String, accuseLe: String? = nil, seance: SeanceARemplacer? = nil, message: String) {
+        self.id = id; self.etat = etat; self.accuseLe = accuseLe; self.seance = seance; self.message = message
+    }
+}
+
+public enum Sollicitations {
+    /// Motifs légitimes codés, jamais un texte libre.
+    public static let motifs: [(code: String, libelle: String)] = [("absent", "Je serai absent(e)"), ("autre_service", "Autre service à cette heure"), ("delai", "Prévenu(e) trop tard"), ("autre", "Autre raison")]
+
+    /// Ce qui attend encore un geste : une proposition ouverte, ou une désignation pas encore accusée.
+    public static func aTraiter(_ l: [Sollicitation]) -> [Sollicitation] { l.filter { $0.etat == "envoyee" || ($0.etat == "designee" && $0.accuseLe == nil) } }
+}
+
+public extension ApiClient {
+    func mesSollicitations() async throws -> [Sollicitation] { try await get("/personnels/absences/mes-sollicitations") }
+
+    func accepterSollicitation(_ id: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/personnels/absences/sollicitations/\(seg(id))/accepter", corps: Data("{}".utf8), cle: cle)
+    }
+
+    func refuserSollicitation(_ id: String, motif: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/personnels/absences/sollicitations/\(seg(id))/refuser",
+                              corps: try Self.encodeur.encode(["refus_code": motif]), cle: cle)
+    }
+
+    func accuserSollicitation(_ id: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/personnels/absences/sollicitations/\(seg(id))/accuser", corps: Data("{}".utf8), cle: cle)
+    }
+}
