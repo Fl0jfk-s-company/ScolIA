@@ -196,7 +196,9 @@ async fn ex2_cours_touches_et_neutralisation() {
     let apres = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
     assert!(apres.iter().all(|s| s.seance_id != mien.seance_id), "plus proposé");
     // Le cours est rétabli : la neutralisation peut être refaite pour de bon.
-    sqlx::query("UPDATE ent_edt_seance SET statut = 'prevue' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(mien.seance_id).execute(pool).await.unwrap();
+    let modification: Uuid = sqlx::query_scalar("SELECT id FROM ent_edt_modification WHERE etablissement_id = $1 AND seance_id = $2 AND levee_le IS NULL").bind(etab).bind(mien.seance_id).fetch_one(pool).await.unwrap();
+    let direction = crate::ref_commun::Acteur { etablissement_id: etab, user_id: dir, role: "direction" };
+    ent.edt_lever_modification(&direction, modification).await.unwrap();
     let r = ent.examens_seances_neutraliser_for_actor(etab, dir, "direction", ep).await.unwrap();
     assert!(r.neutralisees >= 1, "{r:?}");
     let encore = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
