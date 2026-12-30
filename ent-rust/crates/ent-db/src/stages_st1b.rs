@@ -1220,6 +1220,48 @@ impl PgEnt {
 
     /// STG-163, STG-164 : `en_preparation`, `a_valider` (exigences et contrôles vérifiés par le serveur),
     /// `a_corriger` (motif obligatoire), `annule` (motif obligatoire).
+    /// STG-227 : un stage annulé par erreur se rétablit, par la direction, dans les sept jours. Il reprend son état d'avant ;
+    /// une convention annulée ne revient pas : le dossier repart alors de la préparation.
+    pub async fn stages_retablir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, version: i32) -> R<StageDto> {
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
+        if role != "direction" {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = tenant(self.pool(), etab).await?;
+        let courant = verrouiller(&mut tx, etab, id, version).await?;
+        let annulation: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT etat_avant FROM ent_stage_fait WHERE etablissement_id = $1 AND stage_id = $2 AND etat_apres = $3
+                AND a > now() - interval '7 days' ORDER BY a DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(etat::ANNULE)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        let (true, Some(avant)) = (courant == etat::ANNULE, annulation) else {
+            return Err(refus_stage(StageErreur::EtatStageInvalide));
+        };
+        let vers = match avant.as_deref() {
+            Some(a @ (etat::RECHERCHE | etat::TROUVE | etat::EN_PREPARATION | etat::A_CORRIGER)) => a.to_string(),
+            _ => etat::EN_PREPARATION.to_string(),
+        };
+        sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(&vers)
+            .execute(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+        incrementer(&mut tx, etab, id).await?;
+        let personne = personne_de(&mut tx, etab, acteur).await?;
+        journaliser(&mut tx, etab, id, "retablissement", Some(&courant), Some(&vers), None, personne).await?;
+        evenement(&mut tx, etab, EV_TRANSITION, id, acteur, json!({ "stage_id": id, "de": courant, "vers": vers })).await?;
+        let dto = charger(&mut tx, etab, id).await?;
+        fin(tx).await?;
+        Ok(dto)
+    }
+
     pub async fn transition_stage_for_actor(
         &self,
         etab: Uuid,

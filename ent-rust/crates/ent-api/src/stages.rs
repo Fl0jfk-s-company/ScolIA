@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
             "/stages/dossiers/{id}/transitions",
             post(transition_dossier),
         )
+        .route("/stages/dossiers/{id}/retablir", post(retablir_dossier))
 }
 
 async fn dispositifs(
@@ -379,6 +380,25 @@ async fn definir_activites(
 ) -> Res<Json<StageDto>> {
     s.ent
         .definir_activites_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct Retablir {
+    version: i32,
+}
+
+/// STG-227 : rétablir un stage annulé par erreur (direction).
+async fn retablir_dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Retablir>,
+) -> Res<Json<StageDto>> {
+    s.ent
+        .stages_retablir_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.version)
         .await
         .map(Json)
         .map_err(map_db)

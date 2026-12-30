@@ -54,6 +54,23 @@ impl PgEnt {
         let choisis: Vec<Uuid> = sans.iter().copied().take(place).collect();
         sqlx::query("UPDATE ent_stage SET referent_personne_id = $3, version = version + 1 WHERE etablissement_id = $1 AND id = ANY($2)")
             .bind(etab).bind(&choisis).bind(referent).execute(&mut *tx).await.map_err(ecriture)?;
+        // STG-132 : le référent apprend ses nouveaux stagiaires, sans aucun nom dans l'avis.
+        if let Some(premier) = choisis.first() {
+            let compte: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab).bind(referent).fetch_optional(&mut *tx).await.map_err(ecriture)?.flatten();
+            if let Some(compte) = compte {
+                let avis = Avis {
+                    etablissement_id: etab,
+                    kind: "stages.referent_designe",
+                    titre: "Vous êtes référent de stage",
+                    corps: "Des dossiers de stage vous sont confiés : la liste est dans ScolIA, rubrique Stages.",
+                    eleve_id: None,
+                    objet_id: periode,
+                    cle: format!("stages:referent:{referent}:{premier}"),
+                };
+                notifier_comptes(&mut tx, &avis, &[compte]).await?;
+            }
+        }
         fin(tx).await?;
         Ok(ReferentsAffectes { affectes: choisis.len(), restants: sans.len() - choisis.len() })
     }

@@ -376,6 +376,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /stages/dossiers/{id}/retablir` (direction, sept jours).
+    pub async fn stages_retablir(&self, id: Uuid, version: i32) -> Result<StageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/retablir"),
+            Some(json!({ "version": version })),
+        )
+        .await
+    }
+
     /// `GET /stages/referents` : le personnel qu'on peut désigner référent.
     pub async fn stages_referents(&self) -> Result<Vec<ReferentStageDto>, ApiError> {
         self.appel(Methode::Get, "/stages/referents", None).await

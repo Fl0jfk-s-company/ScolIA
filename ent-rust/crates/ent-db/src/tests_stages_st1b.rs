@@ -860,6 +860,24 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
         .unwrap();
     assert_eq!(r.affectes, 0, "un référent déjà désigné n'est pas remplacé");
 
+    // STG-227 : annulé à tort, la direction le rétablit ; pas le secrétariat.
+    let version = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap().version;
+    let annule = ent
+        .transition_stage_for_actor(etab, adm, "administratif", s.id, ent_types::stages::TransitionStageBody {
+            vers: "annule".into(),
+            motif: Some("erreur de saisie".into()),
+            version,
+        })
+        .await
+        .unwrap();
+    let r = ent.stages_retablir_for_actor(etab, adm, "administratif", s.id, annule.version).await;
+    assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+    let repris = ent
+        .stages_retablir_for_actor(etab, cast.direction.user_id, "direction", s.id, annule.version)
+        .await
+        .unwrap();
+    assert_eq!(repris.etat, "recherche");
+
     sqlx::query("UPDATE ent_stage SET du = ent_aujourdhui_etab(etablissement_id) + 3, au = ent_aujourdhui_etab(etablissement_id) + 10 WHERE id = $1")
         .bind(s.id)
         .execute(&pool)
