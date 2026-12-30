@@ -1870,6 +1870,23 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
         ent.bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 3, 1)).await.is_err(),
         "pas avant la fin de l'année facturée"
     );
+    // Parti en janvier : l'accord annuel n'est plus dû en entier, rien ne se crédite tout seul.
+    let sortie = |j: Option<NaiveDate>| {
+        sqlx::query("UPDATE ent_eleve SET date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(deduit)
+            .bind(j)
+            .execute(ent.pool_verif())
+    };
+    sortie(Some(d(2031, 1, 15))).await.unwrap();
+    let parti = ent.bourses_reliquats_for_actor(etab, u, r, ANNEE).await.unwrap();
+    let parti = parti.iter().find(|x| x.dossier_id == dossier).unwrap();
+    assert!(parti.foyer_id.is_none() && parti.a_la_main.is_some());
+    assert!(ent
+        .bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 7, 2))
+        .await
+        .is_err());
+    sortie(None).await.unwrap();
     let r2 = ent
         .bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 7, 2))
         .await

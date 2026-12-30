@@ -502,6 +502,9 @@ pub struct ReliquatBourse {
     pub deja_credite_centimes: i64,
     pub reliquat_centimes: i64,
     pub foyer_id: Option<Uuid>,
+    /// Raison d'une saisie à la main, dite par le serveur.
+    #[serde(default)]
+    pub a_la_main: Option<String>,
 }
 
 /// Une échéance de versement d'une bourse à la famille (lot B4) : un trimestre, un montant en centimes.

@@ -168,7 +168,7 @@ fn Reliquats() -> impl IntoView {
                             <p><strong>{r.eleve.clone()}</strong>{format!(" : bourse {}, déduite {}, déjà créditée {}, reste {}",
                                 euros(r.accorde_centimes), euros(r.deduit_centimes), euros(r.deja_credite_centimes), euros(r.reliquat_centimes))}</p>
                             {(r.reliquat_centimes > 0 && !un_foyer).then(|| view! {
-                                <p class="texte-attenue">"Plusieurs foyers ou aucune déduction : saisissez le crédit dans le recouvrement en choisissant le bénéficiaire."</p>
+                                <p class="texte-attenue">{r.a_la_main.clone()}" Saisissez le crédit dans le recouvrement, avec le montant dû et le bénéficiaire."</p>
                             })}
                             {(r.reliquat_centimes > 0 && un_foyer).then(|| view! {
                                 <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
