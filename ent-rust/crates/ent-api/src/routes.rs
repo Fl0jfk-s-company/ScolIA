@@ -1175,6 +1175,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_classe::routes());
     let r = r.merge(crate::competences_c3b::routes());
     let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());

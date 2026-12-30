@@ -96,6 +96,17 @@ data class PositionnerBody(
 @Serializable
 data class AnnulerPositionnementBody(val motif: String)
 
+/** `GET /competences/cours` : les cours sur lesquels on saisit (saisie rapide, CMP-120). */
+@Serializable
+data class CoursCompetences(
+    val id: String,
+    val libelle: String,
+    @SerialName("cible_code") val cibleCode: String = "",
+)
+
+@Serializable
+data class EleveCours(@SerialName("eleve_id") val eleveId: String, val nom: String, val prenom: String)
+
 /** Saisie contrôlée, prête à partir ; ou l'erreur par champ. */
 data class SaisiePositionnement(val corps: PositionnerBody?, val erreurs: Map<String, String>)
 
@@ -230,6 +241,12 @@ object CompetencesPersonnel {
 }
 
 // ---------- Appels ----------
+
+suspend fun ApiClient.competencesCours(): List<CoursCompetences> =
+    get("/competences/cours", ListSerializer(CoursCompetences.serializer()))
+
+suspend fun ApiClient.competencesCoursEleves(coursId: String): List<EleveCours> =
+    get("/competences/cours/${ApiClient.seg(coursId)}/eleves", ListSerializer(EleveCours.serializer()))
 
 suspend fun ApiClient.competencesNational(): ReferentielNational =
     get("/competences/national", ReferentielNational.serializer())

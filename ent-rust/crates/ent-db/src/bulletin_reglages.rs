@@ -533,6 +533,7 @@ fn contenu_fictif(
                     } else {
                         vec![]
                     },
+                    synthese: r.competences.then(|| "Maîtrise satisfaisante".to_string()),
                     evolution: (montre && r.evolution).then_some(if i % 2 == 0 {
                         0.5
                     } else {
@@ -716,6 +717,7 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
             }),
             appreciation: l.appreciation.clone(),
             elements_programme: l.elements.clone(),
+            synthese_competences: l.synthese.clone(),
             evaluations_non_rendues: None,
             professeur: l.professeur.clone(),
             regroupement: l.regroupement.clone(),

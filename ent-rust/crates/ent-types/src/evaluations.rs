@@ -545,6 +545,9 @@ pub struct BulletinLigneDto {
     /// Éléments du programme travaillés sur la période, saisis par le professeur.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<String>,
+    /// Synthèse de compétences validée par le professeur pour la période (« Maîtrise satisfaisante »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synthese: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -415,6 +415,7 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
+pub const SAISIE_COMPETENCES: &str = "/web/competences/saisie";
 pub const PROJETS_ANNEE: &str = "/web/competences/projets";
 pub const PRE_CONTROLE_LSU: &str = "/web/competences/pre-controle";
 pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
@@ -1342,6 +1343,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if droits.personnel && moteur.a("competences.evaluer") {
+        v.push(entree("Saisie des compétences", SAISIE_COMPETENCES, NomIcone::Ecole));
         v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
     }
     if droits.personnel

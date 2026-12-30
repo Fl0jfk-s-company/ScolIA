@@ -228,6 +228,8 @@ struct Complements {
 struct Rubriques {
     /// Éléments travaillés, par matière.
     elements: HashMap<Uuid, String>,
+    /// Synthèses de compétences validées, par (élève, matière).
+    syntheses: HashMap<(Uuid, Uuid), String>,
     par_eleve: HashMap<Uuid, RubriquesBulletinDto>,
 }
 
@@ -449,6 +451,20 @@ impl PgEnt {
                 (m, t.join(" ; "))
             })
             .collect();
+        // Seules les synthèses validées s'impriment : « non évalué » laisse la ligne sans mention (R-C5).
+        let syntheses: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT s.eleve_id, s.matiere_id, n.libelle
+               FROM cmp_synthese s
+               JOIN ref_cmp_echelle_niveau n ON n.id = s.niveau_id
+              WHERE s.etablissement_id = $1 AND s.periode_id = $2 AND s.eleve_id = ANY($3) AND s.statut = 'valide'",
+        )
+        .bind(etab)
+        .bind(calc.periode.id)
+        .bind(eleves)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        out.syntheses = syntheses.into_iter().map(|(e, m, l)| ((e, m), l)).collect();
         let projets: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT DISTINCT r.eleve_id, p.nature, p.intitule
                FROM cmp_projet_eleve r
@@ -714,6 +730,7 @@ impl PgEnt {
                             .cloned()
                             .into_iter()
                             .collect(),
+                        synthese: rubriques.syntheses.get(&(*id, *m)).filter(|_| r.competences).cloned(),
                         regroupement: Some(crate::bulletin_reglages::groupe_de(
                             r.regrouper_par_pole,
                             &choisi.and_then(|c| c.pole.clone()),
@@ -1957,6 +1974,7 @@ mod tests {
             lignes: (0..n)
                 .map(|i| BulletinLigneDto {
                     professeur: None,
+                    synthese: None,
                     elements: vec![],
                     regroupement: None,
                     evolution: None,

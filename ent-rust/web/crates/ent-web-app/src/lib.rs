@@ -298,6 +298,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("competences/parametres") view=modules::competences::PageParametres/>
                         // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
                         <Route path=path!("competences/attestations") view=modules::competences_attestations::PageAttestations/>
+                        <Route path=path!("competences/saisie") view=modules::competences_cours::PageSaisieCours/>
                         <Route path=path!("competences/projets") view=modules::competences_projets::PageProjets/>
                         <Route path=path!("competences/evaluations/:id") view=modules::competences_evaluation::PageEvaluation/>
                         <Route path=path!("competences/pre-controle") view=modules::competences_pre_controle::PagePreControle/>
