@@ -187,6 +187,64 @@ pub struct SaisirColonnesDto {
     pub saisies: Vec<SaisieCaseDto>,
 }
 
+// ── Saisie par cours : observation rapide (CMP-120) et synthèses en lot (CMP-141) ────────────────────────────
+
+/// Un cours sur lequel l'acteur peut saisir des compétences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoursCompetencesDto {
+    pub id: Uuid,
+    pub libelle: String,
+    /// Code de la classe ou du groupe.
+    pub cible_code: String,
+    pub matiere_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EleveCoursDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LigneSyntheseCoursDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    /// Niveau proposé par la règle déterministe ; jamais enregistré sans un geste du professeur.
+    pub propose: Option<String>,
+    pub explication: String,
+    /// `valide`, `non_evalue`, `non_evalue_prof_absent` ; vide tant que rien n'est saisi.
+    pub statut: Option<String>,
+    pub niveau_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyntheseLigneSaisieDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+    pub niveau: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SynthesesLotDto {
+    pub periode_id: Uuid,
+    pub lignes: Vec<SyntheseLigneSaisieDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RefusSyntheseDto {
+    pub eleve_id: Uuid,
+    pub motif: String,
+}
+
+/// Résultat d'un enregistrement en lot : chaque élève est traité à part, un refus n'annule pas les autres.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BilanSynthesesLotDto {
+    pub enregistrees: u32,
+    pub refus: Vec<RefusSyntheseDto>,
+}
+
 #[cfg(test)]
 mod contrat_mobile_tests {
     use super::*;
@@ -246,62 +304,4 @@ mod contrat_mobile_tests {
             corps,
         );
     }
-}
-
-// ── Saisie par cours : observation rapide (CMP-120) et synthèses en lot (CMP-141) ────────────────────────────
-
-/// Un cours sur lequel l'acteur peut saisir des compétences.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CoursCompetencesDto {
-    pub id: Uuid,
-    pub libelle: String,
-    /// Code de la classe ou du groupe.
-    pub cible_code: String,
-    pub matiere_id: Option<Uuid>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EleveCoursDto {
-    pub eleve_id: Uuid,
-    pub nom: String,
-    pub prenom: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LigneSyntheseCoursDto {
-    pub eleve_id: Uuid,
-    pub nom: String,
-    pub prenom: String,
-    /// Niveau proposé par la règle déterministe ; jamais enregistré sans un geste du professeur.
-    pub propose: Option<String>,
-    pub explication: String,
-    /// `valide`, `non_evalue`, `non_evalue_prof_absent` ; vide tant que rien n'est saisi.
-    pub statut: Option<String>,
-    pub niveau_code: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SyntheseLigneSaisieDto {
-    pub eleve_id: Uuid,
-    pub statut: String,
-    pub niveau: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SynthesesLotDto {
-    pub periode_id: Uuid,
-    pub lignes: Vec<SyntheseLigneSaisieDto>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RefusSyntheseDto {
-    pub eleve_id: Uuid,
-    pub motif: String,
-}
-
-/// Résultat d'un enregistrement en lot : chaque élève est traité à part, un refus n'annule pas les autres.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct BilanSynthesesLotDto {
-    pub enregistrees: u32,
-    pub refus: Vec<RefusSyntheseDto>,
 }
