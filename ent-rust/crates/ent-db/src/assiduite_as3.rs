@@ -2451,39 +2451,6 @@ impl PgEnt {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn libelles_famille_a_liste_fermee_et_coherents() {
-        for c in LIBELLES_FAMILLE {
-            assert!(!libelle_famille_texte(c).is_empty());
-        }
-        assert!(libelle_coherent("excuse_valable", "absence_justifiee"));
-        assert!(!libelle_coherent("non_valable", "absence_justifiee"), "pas de « justifiée » pour un motif refusé");
-        assert!(libelle_coherent("non_valable", "motif_non_retenu_delai"));
-        assert!(!libelle_coherent("sans_motif", "motif_non_retenu"));
-        assert_eq!(libelle_defaut("reputee_legitime"), "absence_justifiee");
-    }
-
-    #[test]
-    fn natures_medicales_et_conservation_d_un_an() {
-        assert!(nature_medicale(Some("maladie_enfant")));
-        assert!(nature_medicale(Some("rendez_vous_medical")));
-        assert!(!nature_medicale(Some("transport")));
-        assert!(!nature_medicale(None));
-        let d = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
-        assert_eq!(ajouter_un_an(d), NaiveDate::from_ymd_opt(2029, 2, 28).unwrap());
-    }
-
-    #[test]
-    fn textes_trop_longs_refuses() {
-        assert!(court(Some("a".repeat(501)), MAX_NOTE).is_err());
-        assert_eq!(court(Some("  ".into()), MAX_NOTE).unwrap(), None);
-    }
-}
-
 /// Classes du périmètre de la personne quand elle est CPE référent aujourd'hui (mission `cpe_referent`, portant sur
 /// des classes ou des niveaux) : (code, libellé). Vide : aucune limite d'affichage.
 pub(crate) async fn classes_cpe_referent(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Vec<(String, String)>, EntDbError> {
@@ -2517,5 +2484,38 @@ impl PgEnt {
         let classes = classes_cpe_referent(&mut tx, etab, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(classes.into_iter().map(|(_, libelle)| libelle).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn libelles_famille_a_liste_fermee_et_coherents() {
+        for c in LIBELLES_FAMILLE {
+            assert!(!libelle_famille_texte(c).is_empty());
+        }
+        assert!(libelle_coherent("excuse_valable", "absence_justifiee"));
+        assert!(!libelle_coherent("non_valable", "absence_justifiee"), "pas de « justifiée » pour un motif refusé");
+        assert!(libelle_coherent("non_valable", "motif_non_retenu_delai"));
+        assert!(!libelle_coherent("sans_motif", "motif_non_retenu"));
+        assert_eq!(libelle_defaut("reputee_legitime"), "absence_justifiee");
+    }
+
+    #[test]
+    fn natures_medicales_et_conservation_d_un_an() {
+        assert!(nature_medicale(Some("maladie_enfant")));
+        assert!(nature_medicale(Some("rendez_vous_medical")));
+        assert!(!nature_medicale(Some("transport")));
+        assert!(!nature_medicale(None));
+        let d = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
+        assert_eq!(ajouter_un_an(d), NaiveDate::from_ymd_opt(2029, 2, 28).unwrap());
+    }
+
+    #[test]
+    fn textes_trop_longs_refuses() {
+        assert!(court(Some("a".repeat(501)), MAX_NOTE).is_err());
+        assert_eq!(court(Some("  ".into()), MAX_NOTE).unwrap(), None);
     }
 }
