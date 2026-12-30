@@ -84,6 +84,20 @@ impl ApiClient {
         .await
     }
 
+    /// `PUT /competences/elements/{id}` : libellés d'un élément d'un brouillon.
+    pub async fn cmp_modifier_element(
+        &self,
+        id: Uuid,
+        corps: &ent_types::competences::ModifierElementDto,
+    ) -> Result<ElementDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/competences/elements/{id}"),
+            Some(serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?),
+        )
+        .await
+    }
+
     /// `DELETE /competences/elements/{id}` (204) : brouillon seulement.
     pub async fn cmp_supprimer_element(&self, id: Uuid) -> Result<(), ApiError> {
         let _: serde_json::Value = self
