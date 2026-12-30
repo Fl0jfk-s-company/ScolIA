@@ -58,6 +58,15 @@ BEGIN
             RETURN NEW;
         END IF;
     END IF;
+    -- La destruction à l'échéance de conservation (8611) réécrit des corps : elle n'est pas un envoi de la personne.
+    -- Tests imbriqués : la fonction n'existe qu'à partir de 8611.
+    IF TG_TABLE_NAME = 'ent_msg' AND TG_OP = 'UPDATE' THEN
+        IF pg_catalog.to_regprocedure('public.ent_msg_purge_autorisee(uuid,uuid)') IS NOT NULL THEN
+            IF public.ent_msg_purge_autorisee(NEW.etablissement_id, NEW.fil_id) THEN
+                RETURN NEW;
+            END IF;
+        END IF;
+    END IF;
     SELECT r.mode INTO v_mode FROM public.ent_msg_restriction r
      WHERE r.etablissement_id = NEW.etablissement_id AND r.user_id = NEW.auteur_user_id AND r.leve_le IS NULL;
     IF v_mode IS NULL THEN
