@@ -79,22 +79,6 @@ pub async fn version_minimale(req: Request, next: axum::middleware::Next) -> Res
     next.run(req).await
 }
 
-#[cfg(test)]
-mod tests_version_minimale {
-    use super::appli_trop_ancienne;
-
-    #[test]
-    fn seule_une_version_sous_le_minimum_de_sa_plateforme_est_refusee() {
-        let t = |h| appli_trop_ancienne(h, Some("1.4"), None);
-        assert!(t("android/1.3.9 (build 1)"));
-        assert!(!t("android/1.4.0 (build 2)"));
-        assert!(!t("android/2.0"));
-        assert!(!t("ios/0.1"));
-        assert!(!t("android/inconnue"));
-        assert!(!appli_trop_ancienne("android/0.1", None, None));
-    }
-}
-
 /// `true` si la requête déclare une appli (`X-ScolIA-Appli` non vide) : seule condition qui rend `Idempotency-Key`
 /// obligatoire sur une écriture authentifiée.
 pub fn declare_appli(en_tetes: &axum::http::HeaderMap) -> bool {
@@ -360,5 +344,21 @@ mod tests_mb2_401 {
         ] {
             assert!(!route_sans_session(c), "{c}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_version_minimale {
+    use super::appli_trop_ancienne;
+
+    #[test]
+    fn seule_une_version_sous_le_minimum_de_sa_plateforme_est_refusee() {
+        let t = |h| appli_trop_ancienne(h, Some("1.4"), None);
+        assert!(t("android/1.3.9 (build 1)"));
+        assert!(!t("android/1.4.0 (build 2)"));
+        assert!(!t("android/2.0"));
+        assert!(!t("ios/0.1"));
+        assert!(!t("android/inconnue"));
+        assert!(!appli_trop_ancienne("android/0.1", None, None));
     }
 }
