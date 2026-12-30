@@ -247,6 +247,7 @@ impl PgEnt {
             .map_err(db)?;
         }
         drop(tx);
+        let series_passees = if peut_planifier { self.cns_series_passees(etab).await? } else { Vec::new() };
         let personnel = if peut_planifier { self.cns_personnel(etab).await? } else { Vec::new() };
         let mentions = if peut_parametrer { self.cns_mentions(etab).await? } else { Vec::new() };
         Ok(AccueilConseilsDto {
@@ -258,6 +259,7 @@ impl PgEnt {
             salles: choix(salles),
             personnel,
             mentions,
+            series_passees: choix(series_passees),
         })
     }
 

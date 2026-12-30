@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils", get(accueil).post(planifier))
         .route("/conseils/series", post(serie))
         .route("/conseils/series/suite", post(serie_a_la_suite))
+        .route("/conseils/series/copie", post(copier_serie))
         .route("/conseils/{id}/convocation", post(convoquer))
         .route("/conseils/mentions", post(creer_mention))
         .route("/conseils/mentions/{id}/archiver", post(archiver_mention))
@@ -115,6 +116,21 @@ async fn serie(
         svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
     }
     Ok(Json(serie))
+}
+
+async fn copier_serie(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<CopieSerieDto>,
+) -> Res<Json<CopieSerieResultatDto>> {
+    let (serie, classes_absentes) = svc!(s, session, copier_serie_a, &b, Utc::now())?;
+    for c in &serie.conseils {
+        svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
+    }
+    Ok(Json(CopieSerieResultatDto {
+        planifies: serie.conseils.len() as u32,
+        classes_absentes,
+    }))
 }
 
 /// Une série dont les conseils se suivent : heures locales de l'établissement, professeurs convoqués d'office.

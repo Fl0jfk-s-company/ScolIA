@@ -61,6 +61,7 @@ fn Accueil(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
         view! {
             <Planification accueil=accueil.clone() ecriture=ecriture/>
             <Serie accueil=accueil.clone() ecriture=ecriture/>
+            {(!accueil.series_passees.is_empty()).then(|| view! { <CopieSerie accueil=accueil.clone() ecriture=ecriture/> })}
         }
     });
     let mentions = accueil.peut_parametrer.then(|| {
@@ -233,6 +234,64 @@ fn Serie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
                     {classes.into_iter().map(|(id, l, c)| view! { <Case id=format!("cs-c-{id}") libelle=l coche=c/> }).collect_view()}
                 </fieldset>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=envoyer>"Planifier la série"</Bouton>
+            </div>
+        </details>
+    }
+}
+
+/// BUL-114 : mêmes classes, même jour de la semaine et même heure qu'une année passée.
+#[component]
+fn CopieSerie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
+    let source = RwSignal::new(String::new());
+    let periode = RwSignal::new(String::new());
+    let president = RwSignal::new(String::new());
+    let libelle = RwSignal::new(String::new());
+    let envoyer = Callback::new(move |_| {
+        let id = |s: RwSignal<String>| Uuid::parse_str(&s.get_untracked()).ok();
+        let (Some(source_serie_id), Some(periode_id), Some(president_user_id)) =
+            (id(source), id(periode), id(president))
+        else {
+            ecriture.erreur.set(Some(
+                "Choisissez la série à reprendre, la période et le président.".into(),
+            ));
+            return;
+        };
+        let libelle = libelle.get_untracked().trim().to_string();
+        if libelle.is_empty() {
+            ecriture.erreur.set(Some("Nommez la série.".into()));
+            return;
+        }
+        let body = CopieSerieDto {
+            source_serie_id,
+            periode_id,
+            libelle,
+            president_user_id,
+        };
+        ecriture.lancer(async move {
+            let r = session::client().conseil_serie_copier(&body).await?;
+            let absentes = if r.classes_absentes.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Sans classe équivalente cette année : {}.",
+                    r.classes_absentes.join(", ")
+                )
+            };
+            Ok(format!(
+                "{} conseils planifiés. Vérifiez les dates qui tombent en vacances.{absentes}",
+                r.planifies
+            ))
+        });
+    });
+    view! {
+        <details class="eva-details">
+            <summary>"Reprendre une série d'une année passée"</summary>
+            <div class="eva-formulaire">
+                <Selection id="cc-source" libelle="Série à reprendre" valeur=source options=options(&accueil.series_passees, "Choisir…")/>
+                <Selection id="cc-periode" libelle="Période" valeur=periode options=options(&accueil.periodes, "Choisir…")/>
+                <Selection id="cc-president" libelle="Président" valeur=president options=options(&accueil.personnel, "Choisir…")/>
+                <ChampTexte id="cc-libelle" libelle="Nom de la série" valeur=libelle/>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=envoyer>"Reprendre la série"</Bouton>
             </div>
         </details>
     }

@@ -373,6 +373,25 @@ pub struct AccueilConseilsDto {
     pub salles: Vec<ChoixDto>,
     pub personnel: Vec<ChoixDto>,
     pub mentions: Vec<MentionTypeDto>,
+    /// BUL-114 : séries des années passées, à reprendre.
+    #[serde(default)]
+    pub series_passees: Vec<ChoixDto>,
+}
+
+/// BUL-114 : reprendre la série d'une année passée, 52 semaines plus tard par année d'écart.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopieSerieDto {
+    pub source_serie_id: Uuid,
+    pub periode_id: Uuid,
+    pub libelle: String,
+    pub president_user_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopieSerieResultatDto {
+    pub planifies: u32,
+    /// Classes de la série reprise sans classe de même code cette année.
+    pub classes_absentes: Vec<String>,
 }
 
 /// Planification saisie à l'heure de l'établissement.

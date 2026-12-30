@@ -26,6 +26,15 @@ impl ApiClient {
         self.appel(Methode::Post, "/conseils", corps(b)?).await
     }
 
+    /// BUL-114 : reprend la série d'une année passée.
+    pub async fn conseil_serie_copier(
+        &self,
+        b: &CopieSerieDto,
+    ) -> Result<CopieSerieResultatDto, ApiError> {
+        self.appel(Methode::Post, "/conseils/series/copie", corps(b)?)
+            .await
+    }
+
     pub async fn conseil_serie_suite(&self, b: &SerieLocaleBody) -> Result<SerieDto, ApiError> {
         self.appel(Methode::Post, "/conseils/series/suite", corps(b)?)
             .await
