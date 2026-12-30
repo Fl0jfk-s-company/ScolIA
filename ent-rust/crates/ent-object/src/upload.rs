@@ -553,6 +553,17 @@ impl Default for PolitiqueFichiers {
 }
 
 impl PolitiqueFichiers {
+    /// L'antivirus seul, pour un fichier d'échange dont le format est contrôlé par son lecteur.
+    pub fn sain(&self, nom: &str, octets: &[u8]) -> bool {
+        let ctx = ContexteAnalyse {
+            usage: UsageFichier::Document,
+            type_fichier: TypeFichier::Texte,
+            nom,
+            octets,
+        };
+        matches!(self.analyseur.analyser(&ctx), VerdictAnalyse::Sain)
+    }
+
     pub fn nouvelle(tailles: TaillesMax) -> Self {
         Self {
             tailles,

@@ -2691,6 +2691,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .unwrap_or_else(|e| e.into_inner()) = transport;
     }
 
+    /// Analyse antivirus d'un fichier d'échange avant de le lire (socle 7) : refusé s'il n'est pas déclaré sain.
+    pub fn analyser_echange(&self, nom: &str, octets: &[u8]) -> Result<(), EntDbError> {
+        if self.politique_fichiers().sain(nom, octets) {
+            Ok(())
+        } else {
+            Err(EntDbError::SaisieInvalide("fichier refusé par l'analyse antivirus, ou analyse indisponible : rien n'a été lu"))
+        }
+    }
+
     /// Déclare (ou met à jour) un fournisseur SSO pour l'établissement.
     ///
     /// La configuration est **validée par découverte réelle** de l'IdP avant

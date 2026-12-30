@@ -3,7 +3,7 @@
 use ent_types::echanges_ecrans::{
     AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
     PaquetChiffreDto, PreControleExportDto, RapportImportAgendaDto, RetourBanqueBody,
-    RetourBanqueDto, TransmissionDto,
+    RetourBanqueDto, TransmissionDto, CorrespondanceDto, DeciderEcartBody, LeverGardeFouBody, RapprochementLigneDto, RapprocherBody,
 };
 use ent_types::inscriptions::LotImportDto;
 use ent_types::sso::{SsoLienDto, SsoMotifBody, SsoRefusDto};
@@ -136,6 +136,40 @@ impl ApiClient {
 
     pub async fn import_ecarts(&self, lot: Uuid) -> Result<Vec<EcartImportDto>, ApiError> {
         self.appel(Methode::Get, &format!("/imports/{lot}/ecarts"), None)
+            .await
+    }
+
+    pub async fn decider_import_ecart(&self, lot: Uuid, b: &DeciderEcartBody) -> Result<(), ApiError> {
+        let c = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/imports/{lot}/ecarts/decider"), Some(c))
+            .await
+    }
+
+    pub async fn import_rapprochements(&self, lot: Uuid) -> Result<Vec<RapprochementLigneDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/imports/{lot}/rapprochements"), None)
+            .await
+    }
+
+    pub async fn rapprocher_ligne_import(&self, ligne: Uuid, meme: bool) -> Result<(), ApiError> {
+        let c = serde_json::to_value(RapprocherBody { meme }).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/imports/lignes/{ligne}/rapprochement"), Some(c))
+            .await
+    }
+
+    pub async fn import_correspondances(&self) -> Result<Vec<CorrespondanceDto>, ApiError> {
+        self.appel(Methode::Get, "/imports/correspondances", None).await
+    }
+
+    pub async fn oublier_correspondance(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/imports/correspondances/{id}/oublier"), None)
+            .await
+    }
+
+    /// ★ passkey récente.
+    pub async fn lever_garde_fou(&self, lot: Uuid, motif: &str) -> Result<(), ApiError> {
+        let c = serde_json::to_value(LeverGardeFouBody { motif: motif.to_string() })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/imports/{lot}/garde-fou"), Some(c))
             .await
     }
 

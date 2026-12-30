@@ -5,13 +5,14 @@
 
 use base64::Engine;
 use ent_types::echanges_ecrans::{
+    DeciderEcartBody,
     AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
     PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
 };
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 
@@ -139,6 +140,7 @@ fn ImportCsv() -> impl IntoView {
             </form>
         </section>
         {move || lot.get().map(|l| view! { <ApercuCsv l=l lot=lot ecriture=ecriture/> })}
+        <Correspondances ecriture=ecriture/>
         <section class="fgc-section" aria-labelledby="imp-histo">
             <h2 id="imp-histo" class="vs-section-titre">"Fichiers déjà déposés"</h2>
             {move || match historique.get() {
@@ -205,7 +207,9 @@ fn ApercuCsv(
                 </ul>
                 {(autres_rejets > 0).then(|| view! { <p>{format!("Et {autres_rejets} autre(s) ligne(s) rejetée(s).")}</p> })}
             })}
+            {(l.nb_existantes > 0 && ouvert).then(|| view! { <Rapprochements lot=id apercu=lot ecriture=ecriture/> })}
             {(l.nb_existantes > 0).then(|| view! { <Ecarts lot=id ecriture=ecriture/> })}
+            {ouvert.then(|| view! { <GardeFou lot=id ecriture=ecriture/> })}
             {ouvert.then(|| view! {
                 <div class="fgc-actions">
                     {a_faire.then(|| view! {
@@ -238,6 +242,84 @@ pub fn libelle_ecart(classe: &str) -> &'static str {
     }
 }
 
+/// X2a : les élèves reconnus par leur seul nom et date de naissance.
+#[component]
+fn Rapprochements(lot: uuid::Uuid, apercu: RwSignal<Option<LotImportDto>>, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || async move { session::client().import_rapprochements(lot).await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <h3>"Même élève ?"</h3>
+            <p>"Ces lignes sans INE ont été rapprochées par le nom et la date de naissance. Votre réponse est mémorisée."</p>
+            <ul>
+                {l.into_iter().map(|r| {
+                    let ligne = r.ligne_id;
+                    let repondre = move |meme: bool| Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().rapprocher_ligne_import(ligne, meme).await?;
+                        apercu.set(Some(session::client().lot_import(lot).await?));
+                        Ok("Réponse mémorisée.".to_string())
+                    }));
+                    view! {
+                        <li>
+                            {format!("Ligne {} : {} et la fiche ", r.numero, r.ligne)}
+                            <a href=format!("/web/eleves/{}", r.eleve_id)>{r.eleve.clone()}</a>" "
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=repondre(true)>"Même élève"</Bouton>
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=repondre(false)>"Autre élève : créer"</Bouton>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+        })}
+    }
+}
+
+/// X2c : la direction lève, avec un motif, le blocage d'un fichier au volume anormal.
+#[component]
+fn GardeFou(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let droits = use_droits();
+    let motif = RwSignal::new(String::new());
+    view! {
+        {move || droits.get().gerer_securite.then(|| view! {
+            <details>
+                <summary>"Le garde-fou a bloqué ce fichier ?"</summary>
+                <p>"Un fichier qui changerait ou ferait disparaître plus d'un élève sur cinq est bloqué. Levez le blocage seulement après avoir vérifié qu'il s'agit du bon fichier (passkey de moins de 15 minutes)."</p>
+                <ChampTexte id="garde-motif" libelle="Motif" valeur=motif/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().lever_garde_fou(lot, &motif.get_untracked()).await?;
+                    Ok("Blocage levé : vous pouvez valider le lot.".to_string())
+                }))>"Lever le blocage"</Bouton>
+            </details>
+        })}
+    }
+}
+
+/// X2a : les réponses mémorisées, et comment les défaire.
+#[component]
+fn Correspondances(ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().import_correspondances().await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="fgc-section" aria-labelledby="imp-corr">
+                <h2 id="imp-corr" class="vs-section-titre">"Rapprochements mémorisés"</h2>
+                <ul>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <li>
+                                {format!("{} : {} ({}) ", c.eleve, if c.meme { "même élève confirmé" } else { "à ne pas confondre" }, c.le.format("%d/%m/%Y"))}
+                                <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().oublier_correspondance(id).await?;
+                                    liste.refetch();
+                                    Ok("Oublié : la question sera reposée au prochain fichier.".to_string())
+                                }))>"Oublier"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
 /// X2b : ce qui diffère entre le fichier et les fiches des élèves déjà présents. Rien n'est modifié.
 #[component]
 fn Ecarts(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
@@ -250,13 +332,29 @@ fn Ecarts(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun écart avec les fiches existantes."</p> }.into_any(),
             Some(Ok(l)) => view! {
                 <h3>{format!("{} écart(s) avec les fiches existantes", l.len())}</h3>
-                <p>"Aucune fiche n'est modifiée par le fichier. Corrigez la fiche ou le tableur selon ce qui est juste."</p>
+                <p>"Rien ne change sans votre choix : reprenez la valeur du fichier (la correction d'identité est tracée) ou gardez ScolIA, et la même valeur ne vous sera plus proposée."</p>
                 <ul>
-                    {l.into_iter().map(|e: EcartImportDto| view! {
+                    {l.into_iter().map(|e: EcartImportDto| {
+                        let (eleve_id, champ) = (e.eleve_id, e.champ.clone());
+                        let decider = move |reprendre: bool| {
+                            let champ = champ.clone();
+                            Callback::new(move |_| {
+                                let b = DeciderEcartBody { eleve_id, champ: champ.clone(), reprendre };
+                                ecriture.lancer(async move {
+                                    session::client().decider_import_ecart(lot, &b).await?;
+                                    liste.refetch();
+                                    Ok(if b.reprendre { "Valeur du fichier reprise.".to_string() } else { "ScolIA gardé.".to_string() })
+                                })
+                            })
+                        };
+                        view! {
                         <li>
                             <a href=format!("/web/eleves/{}", e.eleve_id)>{e.eleve}</a>
                             {format!(", {} : fichier « {} », fiche « {} ». {}.", e.champ.replace('_', " "), e.valeur_fichier, e.valeur_scolia, libelle_ecart(&e.classe))}
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=decider(true)>"Reprendre le fichier"</Bouton>
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=decider(false)>"Garder ScolIA"</Bouton>
                         </li>
+                        }
                     }).collect_view()}
                 </ul>
                 <div class="fgc-actions">

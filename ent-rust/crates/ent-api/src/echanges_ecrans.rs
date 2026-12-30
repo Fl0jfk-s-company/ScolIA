@@ -9,13 +9,13 @@ use axum::{Json, Router};
 use base64::Engine;
 use ent_types::echanges_ecrans::{
     AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PaquetChiffreDto, PreControleExportDto, RapportImportAgendaDto, RetourBanqueBody,
+    PaquetChiffreDto, PreControleExportDto,
+    CorrespondanceDto, DeciderEcartBody, LeverGardeFouBody, RapprochementLigneDto, RapprocherBody, RapportImportAgendaDto, RetourBanqueBody,
     RetourBanqueDto, TransmissionDto,
 };
 use ent_types::sso::{SsoLienDto, SsoMotifBody, SsoRefusDto};
 use serde::Deserialize;
 use uuid::Uuid;
-use serde::Deserialize;
 
 use crate::auth::EntSession;
 use crate::routes::{map_db, tracer_acces};
@@ -30,6 +30,12 @@ pub fn routes() -> Router<AppState> {
         .route("/imports/agenda", post(importer_agenda))
         .route("/imports/{id}/ecarts", get(ecarts).post(noter_ecarts))
         .route("/imports/{id}/defaire", post(defaire))
+        .route("/imports/{id}/ecarts/decider", post(decider_ecart))
+        .route("/imports/{id}/rapprochements", get(rapprochements))
+        .route("/imports/{id}/garde-fou", post(lever_garde_fou))
+        .route("/imports/lignes/{id}/rapprochement", post(rapprocher))
+        .route("/imports/correspondances", get(correspondances))
+        .route("/imports/correspondances/{id}/oublier", post(oublier))
         .route("/exports/pre-controle", get(pre_controle))
         .route("/exports/registre", get(registre))
         .route("/exports/oneroster.zip", get(oneroster))
@@ -322,6 +328,56 @@ async fn sso_couper(
             id,
             &b.motif,
         )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn decider_ecart(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeciderEcartBody>) -> Res<StatusCode> {
+    s.ent
+        .imports_ecart_decider_a(session.etablissement_id, session.user_id, &session.role, id, b.eleve_id, &b.champ, b.reprendre)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn rapprochements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<RapprochementLigneDto>>> {
+    s.ent
+        .imports_rapprochements_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rapprocher(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RapprocherBody>) -> Res<StatusCode> {
+    s.ent
+        .imports_rapprocher_a(session.etablissement_id, session.user_id, &session.role, id, b.meme)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn correspondances(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CorrespondanceDto>>> {
+    s.ent
+        .imports_correspondances_a(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn oublier(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent
+        .imports_oublier_correspondance_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// ★ : passkey récente.
+async fn lever_garde_fou(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<LeverGardeFouBody>) -> Res<StatusCode> {
+    passkey(&s, &session).await?;
+    s.ent
+        .imports_lever_garde_fou_a(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
