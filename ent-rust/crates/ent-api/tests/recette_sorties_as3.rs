@@ -72,6 +72,16 @@ fn choix_suivi_restriction_et_depart() {
         assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
         let ctrl = m.appel("POST", "/vs/sorties/controle", vs, Some(&json!({"eleve_id": e, "creneau": "midi"}))).await;
         assert!(ctrl.texte.contains("refusee") && ctrl.texte.contains("restreinte"), "{}", ctrl.texte);
+        // Ni le départ d'une sortie déjà acceptée.
+        let r = m.appel("POST", "/vs/sorties/imperieuse", dir, Some(&corps)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let j = m.appel("GET", "/vs/sorties/jour", vs, None).await;
+        let bloquee = j.json.as_array().expect("sorties").iter().find(|s| s["sortie"] == false).expect("non partie")["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        let r = m.appel("POST", &format!("/vs/sorties/demandes/{bloquee}/depart"), vs, None).await;
+        assert_eq!(r.statut, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.texte);
         let liste = m.appel("GET", "/vs/sorties/restrictions", vs, None).await;
         let id = liste.json[0]["id"].as_str().expect("restriction").to_string();
         let r = m.appel("POST", &format!("/vs/sorties/restrictions/{id}/levee"), vs, None).await;

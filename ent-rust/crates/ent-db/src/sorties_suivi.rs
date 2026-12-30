@@ -245,8 +245,12 @@ impl PgEnt {
             "UPDATE ent_sortie_demande SET retour_le = $3, retour_par = $4
               WHERE etablissement_id = $1 AND id = $2 AND sortie_le IS NOT NULL AND retour_le IS NULL"
         } else {
-            "UPDATE ent_sortie_demande SET sortie_le = $3, sortie_par = $4
-              WHERE etablissement_id = $1 AND id = $2 AND statut = 'acceptee' AND annulee_le IS NULL AND sortie_le IS NULL"
+            // AS3 : une restriction posée après l'accord l'emporte aussi sur le départ au portail.
+            "UPDATE ent_sortie_demande d SET sortie_le = $3, sortie_par = $4
+              WHERE etablissement_id = $1 AND id = $2 AND statut = 'acceptee' AND annulee_le IS NULL AND sortie_le IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_sortie_restriction r
+                                 WHERE r.etablissement_id = d.etablissement_id AND r.eleve_id = d.eleve_id
+                                   AND r.levee_le IS NULL AND r.du <= d.jour AND r.au >= d.jour)"
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(sql)
@@ -262,7 +266,7 @@ impl PgEnt {
             return Err(refus(if retour {
                 "aucun départ à clôturer"
             } else {
-                "sortie non acceptée ou déjà pointée"
+                "sortie non acceptée, restreinte ou déjà pointée"
             }));
         }
         tx.commit().await.map_err(db)?;
