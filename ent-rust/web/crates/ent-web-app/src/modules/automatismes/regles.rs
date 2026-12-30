@@ -3,8 +3,8 @@
 
 use ent_types::regles::*;
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
