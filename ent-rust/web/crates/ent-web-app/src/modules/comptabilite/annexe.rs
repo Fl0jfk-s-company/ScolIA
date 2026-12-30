@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn l_affectation_se_compose_et_se_propose() {
-        assert_eq!(affectation_proposee(117_00), "110000;117,00");
+        assert_eq!(affectation_proposee(11_700), "110000;117,00");
         assert_eq!(affectation_proposee(-5), "119000;0,05");
         let b =
             composer_affectation("AG", "2027-12-15", "PV", "110000;117,00\n106800;1\n").unwrap();
