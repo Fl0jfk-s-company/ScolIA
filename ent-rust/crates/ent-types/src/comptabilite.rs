@@ -1520,3 +1520,441 @@ pub struct DecideRegimeBody {
     pub regime: String,
     pub motif: String,
 }
+
+// ───────────────────────── Inventaire et arrêté (CG13a) ─────────────────────────
+
+/// Réglages de clôture de l'entité.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglagesCloture {
+    /// Une écriture d'inventaire ne se valide pas par son auteur.
+    pub inventaire_double_validation: bool,
+    /// À la clôture, les rattachements (factures non parvenues, constatés d'avance…) sont extournés au premier jour suivant.
+    pub extourne_automatique: bool,
+    /// Clôture refusée tant que des livraisons sans facture ne sont pas rattachées.
+    pub cloture_exige_inventaire: bool,
+}
+
+/// Livraison reçue sans facture à la fin de l'exercice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionFnpDto {
+    pub commande_id: Uuid,
+    pub commande_numero: String,
+    pub fournisseur: String,
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneInventaireDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub ecriture_id: Uuid,
+    /// `brouillard` ou `validee`.
+    pub etat: String,
+    pub extournee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArreteDto {
+    pub organe: String,
+    pub date_arrete: NaiveDate,
+    /// Écritures datées dans l'exercice et créées après l'arrêté.
+    pub ecritures_apres: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InventaireDto {
+    pub exercice_id: Uuid,
+    pub propositions_fnp: Vec<PropositionFnpDto>,
+    pub lignes: Vec<LigneInventaireDto>,
+    pub arrete: Option<ArreteDto>,
+    pub reglages: ReglagesCloture,
+}
+
+/// Passe une ligne d'inventaire. `commande_id` : reprend la proposition (montant et compte calculés). Sinon `compte_numero`
+/// (compte de charge ou de produit) et `montant_centimes`, ou une période de service pour les constatés d'avance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasserInventaireBody {
+    pub nature: String,
+    #[serde(default)]
+    pub commande_id: Option<Uuid>,
+    #[serde(default)]
+    pub libelle: Option<String>,
+    #[serde(default)]
+    pub compte_numero: Option<String>,
+    /// Compte de rattachement (408100, 486000…) ; celui de la nature par défaut.
+    #[serde(default)]
+    pub contrepartie_numero: Option<String>,
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
+    #[serde(default)]
+    pub service_du: Option<NaiveDate>,
+    #[serde(default)]
+    pub service_au: Option<NaiveDate>,
+    #[serde(default)]
+    pub piece_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArreterComptesBody {
+    pub organe: String,
+    pub date_arrete: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeverArreteBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostArreteBody {
+    pub motif: String,
+    pub ecriture: SaisirOdBody,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneLivreInventaireDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub tiers_numero: Option<String>,
+    /// Débiteur positif.
+    pub solde_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivreInventaireDto {
+    pub exercice_id: Uuid,
+    pub au: NaiveDate,
+    pub soldes: Vec<LigneLivreInventaireDto>,
+    pub empreinte: String,
+    /// `Some(true)` : identique au livre scellé à la clôture ; `None` : exercice pas encore clos.
+    pub conforme_au_sceau: Option<bool>,
+}
+
+// --- CG13b : affectation du résultat, annexe et paquet de publication -----------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneAffectationBody {
+    /// Compte de fonds propres ou de report à nouveau (classes 10 et 11).
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AffecterResultatBody {
+    pub organe: String,
+    pub date_deliberation: NaiveDate,
+    /// Référence du procès-verbal de la délibération.
+    pub reference: String,
+    pub lignes: Vec<LigneAffectationBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffectationDto {
+    pub organe: String,
+    pub date_deliberation: NaiveDate,
+    pub reference: String,
+    pub ecriture_id: Uuid,
+    /// `brouillard` ou `validee`.
+    pub etat: String,
+}
+
+/// Variation d'un compte sur l'exercice, chaque montant dans le sens naturel du compte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariationCompteDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub ouverture_centimes: i64,
+    pub augmentations_centimes: i64,
+    pub diminutions_centimes: i64,
+    pub cloture_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcheanceTiersDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    /// `creance` ou `dette`.
+    pub sens: String,
+    pub a_un_an_centimes: i64,
+    pub au_dela_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TexteAnnexeDto {
+    pub rubrique: String,
+    pub texte: String,
+    /// Repris de l'exercice précédent et pas encore enregistré sur celui-ci.
+    pub repris: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnexeDto {
+    pub exercice_id: Uuid,
+    pub resultat_centimes: i64,
+    pub immobilisations: Vec<VariationCompteDto>,
+    pub amortissements: Vec<VariationCompteDto>,
+    pub fonds_propres: Vec<VariationCompteDto>,
+    pub provisions: Vec<VariationCompteDto>,
+    pub fonds_dedies: Vec<VariationCompteDto>,
+    pub echeances: Vec<EcheanceTiersDto>,
+    pub contributions_volontaires: Vec<VariationCompteDto>,
+    pub textes: Vec<TexteAnnexeDto>,
+    pub affectation: Option<AffectationDto>,
+    /// Subventions de l'exercice (comptes 74) : au-delà du seuil légal, commissaire aux comptes et publication (L612-4).
+    pub subventions_centimes: i64,
+    pub publication_obligatoire: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TexteAnnexeBody {
+    pub rubrique: String,
+    pub texte: String,
+}
+
+/// Recensement d'une contribution volontaire en nature (classe 8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionVolontaireBody {
+    /// `benevolat`, `mise_a_disposition`, `prestation` ou `don_en_nature`.
+    pub nature: String,
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub date: NaiveDate,
+    pub piece_ref: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaquetPublicationDto {
+    pub nom: String,
+    pub contenu: String,
+}
+
+// --- CG18 : reprise des immobilisations et balance N-1 ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneImmobilisationRepriseBody {
+    pub libelle: String,
+    /// `logiciel`, `construction`, `materiel`, `informatique` ou `mobilier`.
+    pub categorie: String,
+    pub mise_en_service: NaiveDate,
+    pub cout_centimes: i64,
+    /// Amortissements déjà pratiqués à l'ouverture.
+    #[serde(default)]
+    pub cumul_centimes: i64,
+    /// Durée restant à amortir à l'ouverture ; absente : bien non amorti ou totalement amorti.
+    #[serde(default)]
+    pub duree_restante_mois: Option<i32>,
+    #[serde(default)]
+    pub facture_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReprendreImmobilisationsBody {
+    /// Accepter un écart entre les biens repris et la balance d'ouverture.
+    #[serde(default)]
+    pub accepter_ecart: bool,
+    pub lignes: Vec<LigneImmobilisationRepriseBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartRepriseDto {
+    pub compte_numero: String,
+    pub biens_centimes: i64,
+    pub balance_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepriseImmobilisationsDto {
+    pub nb_biens: i64,
+    pub ecarts: Vec<EcartRepriseDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneBalanceN1Body {
+    pub compte_numero: String,
+    #[serde(default)]
+    pub debit_centimes: i64,
+    #[serde(default)]
+    pub credit_centimes: i64,
+}
+
+/// Balance de clôture de l'exercice précédent, tenu ailleurs (classes 1 à 7) : elle ne sert qu'à la colonne N-1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BalanceN1Body {
+    pub lignes: Vec<LigneBalanceN1Body>,
+}
+
+// --- CG2 : enveloppes par discipline et variation du budget ----------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PosteEnveloppeBody {
+    pub poste: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerEnveloppeBody {
+    pub exercice_id: Uuid,
+    /// `pole`, `discipline`, `sejour` ou `projet`.
+    pub nature: String,
+    pub libelle: String,
+    #[serde(default)]
+    pub responsable_user_id: Option<Uuid>,
+    #[serde(default)]
+    pub membres: Vec<Uuid>,
+    pub postes: Vec<PosteEnveloppeBody>,
+}
+
+/// Virement entre deux postes, d'une même enveloppe (responsable) ou de deux (direction).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VirementEnveloppeBody {
+    pub source_enveloppe_id: Uuid,
+    pub source_poste: String,
+    pub cible_enveloppe_id: Uuid,
+    pub cible_poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepassementEnveloppeBody {
+    pub poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PosteEnveloppeDto {
+    pub poste: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonneEnveloppeDto {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnveloppeDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub libelle: String,
+    pub responsable: Option<PersonneEnveloppeDto>,
+    pub membres: Vec<PersonneEnveloppeDto>,
+    pub postes: Vec<PosteEnveloppeDto>,
+    pub credits_centimes: i64,
+    pub engage_centimes: i64,
+    /// Négatif : dépassement.
+    pub disponible_centimes: i64,
+    /// Demandes d'achat rattachées (numéro d'objet, montant toutes taxes).
+    pub demandes: Vec<DemandeEnveloppeDto>,
+    pub est_responsable: bool,
+    /// Dépassements demandés, pas encore décidés.
+    pub depassements: Vec<DemandeDepassementDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeDepassementDto {
+    pub id: Uuid,
+    pub poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub demandeur: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeciderDepassementBody {
+    pub accorde: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeEnveloppeDto {
+    pub demande_id: Uuid,
+    pub objet: String,
+    pub etat: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnveloppesDto {
+    pub exercice_id: Option<Uuid>,
+    pub peut_creer: bool,
+    pub peut_decider: bool,
+    pub enveloppes: Vec<EnveloppeDto>,
+    /// Personnes désignables (pour qui peut créer des enveloppes).
+    pub possibles: Vec<PersonneEnveloppeDto>,
+    /// Demandes en cours de la personne, à rattacher.
+    pub mes_demandes: Vec<DemandeEnveloppeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RattacherDemandeBody {
+    pub demande_id: Uuid,
+}
+
+/// Variation appliquée à un brouillon de budget, en points de base (250 = +2,5 %).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariationBudgetBody {
+    pub charges_bp: i32,
+    pub produits_bp: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierBudgetDto {
+    pub nom: String,
+    pub contenu_base64: String,
+}
+
+// --- CG12 : commande publique et pièces d'engagement -----------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilleCommandeDto {
+    pub famille: String,
+    pub montant_ht_centimes: i64,
+    pub seuil_ht_centimes: i64,
+    /// `ok`, `alerte_80` ou `depasse`.
+    pub etat: String,
+    pub nb_fournisseurs: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteurCommandeDto {
+    pub actif: bool,
+    pub familles: Vec<FamilleCommandeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerCompteurBody {
+    pub actif: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportEngagementsDto {
+    pub nom: String,
+    pub contenu: String,
+    pub nb_lignes: i64,
+}

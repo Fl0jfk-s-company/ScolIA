@@ -5,8 +5,8 @@
 //! votée. Une seule version est en cours (brouillon ou proposée) par exercice. Une ligne budgète un compte de charge ou de produit ;
 //! le suivi compare le voté au **réalisé** des écritures validées (voté, réalisé, disponible, taux, alerte à 80 % puis 100 %).
 //!
-//! Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), engagements (CG4), pré-remplissage depuis le simulateur du
-//! 24 et la masse salariale du 49 (ports), scénarios de simulation, document de présentation au CA.
+//! Les enveloppes et crédits par discipline sont dans `comptabilite_enveloppes`. Hors de ce lot : pré-remplissage depuis le simulateur du
+//! 24 et la masse salariale du 49 (ports). Les scénarios se font par variation d'un brouillon ; le document de présentation au conseil est rendu en PDF.
 
 use crate::comptabilite::{entite_id, geste};
 use crate::internat_nuit::{conflit, db, refus};
@@ -87,6 +87,12 @@ fn conflit_unique(e: sqlx::Error) -> EntDbError {
         }
         _ => db(e),
     }
+}
+
+fn euros(c: i64) -> String {
+    let signe = if c < 0 { "-" } else { "" };
+    let c = c.unsigned_abs();
+    format!("{signe}{},{:02} EUR", c / 100, c % 100)
 }
 
 /// Niveau d'alerte d'une ligne : 80 % puis 100 % du voté ; un réalisé sans ligne votée est « hors budget ».
@@ -391,6 +397,119 @@ impl PgEnt {
         let dto = budget_dto(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
+    }
+
+    /// Scénario : applique une variation aux montants d'un brouillon (`budget.preparer`), en points de base.
+    pub async fn cg_budget_variation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        b: &VariationBudgetBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BudgetDetailDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        for bp in [b.charges_bp, b.produits_bp] {
+            if !(-5_000..=10_000).contains(&bp) {
+                return Err(refus("variation : de -50 % à +100 %"));
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if verrouiller(&mut tx, etab, budget).await? != "brouillon" {
+            return Err(conflit("seul un brouillon se modifie"));
+        }
+        // Arrondi au centime le plus proche : dans la plage permise, aucune ligne ne tombe à zéro.
+        for (classe, bp) in [(6_i16, b.charges_bp), (7_i16, b.produits_bp)] {
+            sqlx::query(
+                "UPDATE ent_cg_budget_ligne l SET montant_centimes = (l.montant_centimes * (10000 + $3) + 5000) / 10000, maj_le = $5 \
+                   FROM ent_cg_compte c WHERE l.etablissement_id = $1 AND l.budget_id = $2 AND c.etablissement_id = l.etablissement_id \
+                    AND c.id = l.compte_id AND c.classe = $4 AND (l.montant_centimes * (10000 + $3) + 5000) / 10000 > 0",
+            )
+            .bind(etab)
+            .bind(budget)
+            .bind(i64::from(bp))
+            .bind(classe)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        geste(&mut tx, etab, actor, "budget_variation", Some(budget), None, maintenant).await?;
+        let out = detail(&mut tx, etab, budget).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(out)
+    }
+
+    /// Document de présentation au conseil : la version choisie, la version votée de l'exercice précédent et son réalisé.
+    pub async fn cg_budget_presentation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        budget: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FichierBudgetDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d = detail(&mut tx, etab, budget).await?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let precedent: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT p.id, (SELECT b.id FROM ent_cg_budget b WHERE b.etablissement_id = p.etablissement_id AND b.exercice_id = p.id \
+                              AND b.etat = 'vote' ORDER BY b.version DESC LIMIT 1) \
+               FROM ent_cg_exercice x JOIN ent_cg_exercice p ON p.etablissement_id = x.etablissement_id AND p.entite_id = x.entite_id AND p.du < x.du \
+              WHERE x.etablissement_id = $1 AND x.id = $2 AND x.entite_id = $3 ORDER BY p.du DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(d.budget.exercice_id)
+        .bind(entite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut comptes: BTreeMap<String, (String, i16, i64, i64, i64)> = BTreeMap::new();
+        for l in &d.lignes {
+            comptes.insert(l.compte_numero.clone(), (l.compte_libelle.clone(), l.classe, l.montant_centimes, 0, 0));
+        }
+        if let Some((exercice, vote)) = precedent {
+            if let Some(vote) = vote {
+                for l in detail(&mut tx, etab, vote).await?.lignes {
+                    comptes.entry(l.compte_numero).or_insert((l.compte_libelle, l.classe, 0, 0, 0)).3 = l.montant_centimes;
+                }
+            }
+            for (numero, libelle, classe, realise) in realise_par_compte(&mut tx, etab, exercice).await? {
+                comptes.entry(numero).or_insert((libelle, classe, 0, 0, 0)).4 = realise;
+            }
+        }
+        let jour = crate::comptabilite_fournisseurs::jour_paris_db(&mut tx, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+
+        let mut lignes = vec![
+            format!("{} (version {}, {})", d.budget.libelle, d.budget.version, if d.budget.etat == "vote" { "votée" } else { "projet" }),
+            format!("Édité le {}", jour.format("%d/%m/%Y")),
+            "Colonnes : budget présenté / voté à l'exercice précédent / réalisé à l'exercice précédent".to_string(),
+        ];
+        for (classe, titre) in [(6_i16, "CHARGES"), (7_i16, "PRODUITS")] {
+            lignes.push(String::new());
+            lignes.push(titre.to_string());
+            let mut totaux = (0_i64, 0_i64, 0_i64);
+            for (numero, (libelle, _, a, b, c)) in comptes.iter().filter(|(_, v)| v.1 == classe) {
+                lignes.push(format!("{numero} {libelle} : {} / {} / {}", euros(*a), euros(*b), euros(*c)));
+                totaux = (totaux.0 + a, totaux.1 + b, totaux.2 + c);
+            }
+            lignes.push(format!("Total {titre} : {} / {} / {}", euros(totaux.0), euros(totaux.1), euros(totaux.2)));
+        }
+        let resultat = d.budget.total_produits_centimes - d.budget.total_charges_centimes;
+        lignes.push(String::new());
+        lignes.push(format!("Résultat prévisionnel : {}", euros(resultat)));
+        let pdf = ent_pdf::rendre_lignes(
+            ent_pdf::Meta { titre: "Budget présenté au conseil".into(), auteur: "ScolIA".into(), creation: None },
+            "Budget",
+            &lignes,
+        );
+        Ok(FichierBudgetDto {
+            nom: format!("budget-version-{}.pdf", d.budget.version),
+            contenu_base64: crate::droits_remise::base64_encoder(&pdf),
+        })
     }
 
     /// Enregistre le vote d'une version proposée (`budget.voter`) : elle est figée et devient le budget courant.

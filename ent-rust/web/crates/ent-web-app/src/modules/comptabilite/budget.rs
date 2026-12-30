@@ -4,7 +4,7 @@
 
 use ent_types::comptabilite::{
     BudgetDetailDto, BudgetDto, CreerBudgetBody, LigneBudgetBody, SuiviBudgetDto,
-    SuiviBudgetLigneDto, VoterBudgetBody,
+    SuiviBudgetLigneDto, VariationBudgetBody, VoterBudgetBody,
 };
 use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -141,6 +141,24 @@ pub fn composer_vote(
     })
 }
 
+/// « 2,5 » ou « -3 » (%) vers des points de base ; vide vaut zéro.
+pub fn composer_variation(charges: &str, produits: &str) -> Result<VariationBudgetBody, String> {
+    let bp = |t: &str| -> Result<i32, String> {
+        let t = t.trim().replace(',', ".");
+        if t.is_empty() {
+            return Ok(0);
+        }
+        match t.parse::<f64>() {
+            Ok(v) if (-50.0..=100.0).contains(&v) => Ok((v * 100.0).round() as i32),
+            _ => Err("La variation va de -50 % à +100 %.".to_string()),
+        }
+    };
+    Ok(VariationBudgetBody {
+        charges_bp: bp(charges)?,
+        produits_bp: bp(produits)?,
+    })
+}
+
 #[component]
 pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -180,6 +198,8 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
     let date_vote = RwSignal::new(String::new());
     let instance = RwSignal::new(String::new());
     let deliberation = RwSignal::new(String::new());
+    let var_charges = RwSignal::new(String::new());
+    let var_produits = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     view! {
         <section aria-labelledby="cg-budget">
@@ -220,6 +240,7 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
                         let (id, etat) = (d.budget.id, d.budget.etat.clone());
                         let brouillon = etat == "brouillon";
                         let propose = etat == "propose";
+                        let lien = RwSignal::new(None::<(String, String)>);
                         view! {
                             <h3>{format!("Lignes de la version {}", d.budget.version)}</h3>
                             <ul class="voy-liste voy-liste--simple">
@@ -227,6 +248,16 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
                                     <li class="voy-ligne">{format!("{} {} : {}{}", l.compte_numero, l.compte_libelle, euros(l.montant_centimes), l.commentaire.as_deref().map(|c| format!(" — {c}")).unwrap_or_default())}</li>
                                 }).collect_view()}
                             </ul>
+                            {moteur.get().a("budget.preparer").then(|| view! {
+                                <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        let f = session::client().cg_presentation_budget(id).await?;
+                                        lien.set(Some((format!("data:application/pdf;base64,{}", f.contenu_base64), f.nom)));
+                                        Ok("Document prêt.".to_string())
+                                    })
+                                })>"Préparer le document pour le conseil"</Bouton>
+                                {move || lien.get().map(|(href, nom)| view! { <p><a href=href download=nom.clone()>{format!("Télécharger {nom}")}</a></p> })}
+                            })}
                             {(brouillon && moteur.get().a("budget.preparer")).then(|| view! {
                                 <ChampTexte id="cg-budget-compte" libelle="Compte (6… ou 7…)" valeur=compte/>
                                 <ChampTexte id="cg-budget-montant" libelle="Montant en euros (vide ou 0 : retire la ligne)" valeur=montant/>
@@ -243,6 +274,20 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
                                         }
                                     }
                                 })>"Enregistrer la ligne"</Bouton>
+                                <ChampTexte id="cg-budget-var-charges" libelle="Scénario : variation des charges en %" valeur=var_charges/>
+                                <ChampTexte id="cg-budget-var-produits" libelle="Scénario : variation des produits en %" valeur=var_produits/>
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                    match composer_variation(&var_charges.get_untracked(), &var_produits.get_untracked()) {
+                                        Err(m) => erreur.set(Some(m)),
+                                        Ok(b) => {
+                                            erreur.set(None);
+                                            ecriture.lancer(async move {
+                                                session::client().cg_varier_budget(id, &b).await?;
+                                                Ok("Variation appliquée au brouillon.".to_string())
+                                            })
+                                        }
+                                    }
+                                })>"Appliquer la variation"</Bouton>
                                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                     ecriture.lancer(async move {
                                         session::client().cg_budget_proposer(id).await?;
