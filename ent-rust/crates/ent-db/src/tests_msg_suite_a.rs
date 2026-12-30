@@ -33,8 +33,9 @@ async fn suite_a_fil_confidentiel_reserve_aux_participants() {
     )
     .await;
     remettre(&ent, o.fil.id).await;
-    // Témoin : la direction lit avant ; un parent ne marque rien.
-    assert!(lit(&ent, etab, dir, Role::Direction, o.fil.id).await);
+    // Témoin : le secrétariat, non membre, lit avant ; un parent ne marque rien.
+    let adm = cast.administratif.user_id;
+    assert!(lit(&ent, etab, adm, Role::Administratif, o.fil.id).await);
     assert!(ent
         .marquer_fil_sensible_for_actor(etab, lily, role(Role::Parent), o.fil.id, true)
         .await
@@ -42,6 +43,7 @@ async fn suite_a_fil_confidentiel_reserve_aux_participants() {
     ent.marquer_fil_sensible_for_actor(etab, cpe, role(Role::Cpe), o.fil.id, true)
         .await
         .unwrap();
+    assert!(!lit(&ent, etab, adm, Role::Administratif, o.fil.id).await);
     assert!(!lit(&ent, etab, dir, Role::Direction, o.fil.id).await);
     assert!(lit(&ent, etab, cpe, Role::Cpe, o.fil.id).await);
     assert!(lit(&ent, etab, lily, Role::Parent, o.fil.id).await);
