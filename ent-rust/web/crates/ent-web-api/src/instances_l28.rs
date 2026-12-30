@@ -40,8 +40,11 @@ pub struct Electeur {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct CandidatListe {
+    pub personne_id: Uuid,
     pub nom: String,
     pub rang: i16,
+    #[serde(default)]
+    pub accord_le: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -102,6 +105,14 @@ pub struct ElectionDetail {
     pub reclamations: Vec<Reclamation>,
     pub recours: Vec<Recours>,
     pub a_departager: Vec<Uuid>,
+    pub journal: Vec<EvenementScrutin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EvenementScrutin {
+    pub nature: String,
+    pub texte: String,
+    pub saisi_le: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -111,6 +122,8 @@ pub struct MonElection {
     pub elus: Vec<Elu>,
     pub depouillement: Option<Depouillement>,
     pub ma_reclamation: Option<String>,
+    #[serde(default)]
+    pub accord_attendu: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -145,6 +158,7 @@ pub struct PointSeance {
     pub intitule: String,
     pub nature: String,
     pub projet_texte: Option<String>,
+    pub texte_amende: Option<String>,
     pub vote: Option<VoteSeance>,
 }
 
@@ -154,6 +168,8 @@ pub struct MembreSeance {
     pub nom: String,
     pub voix: String,
     pub statut: Option<String>,
+    pub arrive_a: Option<String>,
+    pub parti_a: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -164,6 +180,25 @@ pub struct SeanceDetail {
     pub comptes: u32,
     pub quorum_atteint: Option<bool>,
     pub pv_texte: Option<String>,
+    pub pv_diffuse: bool,
+    pub secretaire_mandat_id: Option<Uuid>,
+    pub pieces: Vec<PieceSeance>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PieceSeance {
+    pub id: Uuid,
+    pub intitule: String,
+    pub nominative: bool,
+    pub fournie: bool,
+    pub mime: Option<String>,
+}
+
+/// Lien court vers une pièce de séance.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LienSeance {
+    pub url: String,
+    pub expires_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -187,6 +222,19 @@ pub struct Deliberation {
 pub struct DelaiActe {
     pub objet_type: String,
     pub delai_jours: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Bulletin {
+    pub numero: i16,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaterielVote {
+    pub notice: String,
+    pub bulletins: Vec<Bulletin>,
+    pub declarations: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -214,6 +262,11 @@ impl ApiClient {
             .await
     }
 
+    pub async fn election_materiel(&self, id: Uuid) -> Result<MaterielVote, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/materiel"), None)
+            .await
+    }
+
     pub async fn mes_elections(&self) -> Result<Vec<MonElection>, ApiError> {
         self.appel(Methode::Get, "/mes-instances/elections", None)
             .await
@@ -231,6 +284,15 @@ impl ApiClient {
     pub async fn seance(&self, id: Uuid) -> Result<SeanceDetail, ApiError> {
         self.appel(Methode::Get, &format!("/seances/{id}"), None)
             .await
+    }
+
+    pub async fn seance_piece_lien(&self, piece: Uuid) -> Result<LienSeance, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/seances/pieces/{piece}/lien"),
+            None,
+        )
+        .await
     }
 
     pub async fn deliberations(&self) -> Result<Vec<Deliberation>, ApiError> {

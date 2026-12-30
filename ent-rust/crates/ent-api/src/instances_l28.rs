@@ -4,11 +4,13 @@
 //! L'autorité est `ent-db` (`elections_ca.rs`, `seances_instances.rs`). Aucun contrôle de rôle codé en dur ici.
 //! Aucune réponse n'est mise en cache.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use base64::Engine;
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use ent_db::elections_materiel::MaterielVote;
 use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
 use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
@@ -22,7 +24,26 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/elections-ca/{id}/incidents", post(incident))
+        .route("/elections-ca/{id}/report", post(reporter))
+        .route("/elections-ca/{id}/rappel", post(rappeler))
+        .route("/elections-ca/{id}/materiel", get(materiel).post(envoyer_materiel))
+        .route("/elections-ca/{id}/accord", post(accepter))
+        .route("/elections-ca/listes/{id}/accord", post(accord))
+        .route("/elections-ca/listes/{id}/remplacement", post(remplacer))
+        .route("/elections-ca/{id}/plis", post(plis))
+        .route("/elections-ca/{id}/depot-resultats", post(depot_resultats))
+        .route("/seances/{id}/pieces", post(ajouter_piece).layer(corps_fichier))
+        .route("/seances/pieces/{id}/depot", post(fournir_piece).layer(corps_fichier))
+        .route("/seances/pieces/{id}/retrait", post(retirer_piece))
+        .route("/seances/pieces/{id}/lien", post(lien_piece))
+        .route("/seances/{id}/secretaire", post(secretaire))
+        .route("/seances/{id}/mouvements", post(mouvement))
+        .route("/seances/points/{id}/amendement", post(amender))
+        .route("/seances/{id}/pv/diffusion", post(diffuser_pv))
         .route("/elections-ca", get(elections).post(ouvrir))
         .route("/elections-ca/{id}", get(election))
         .route("/elections-ca/{id}/corps", post(calculer_corps))
@@ -338,6 +359,176 @@ struct Pv {
 async fn pv_seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Texte>) -> Res<Json<Pv>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_pv_for_actor(e, u, r, id, c.texte).await.map(|texte| Pv { texte }))
+}
+
+fn decoder(b64: &str) -> Res<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+struct NouvellePiece {
+    intitule: String,
+    #[serde(default)]
+    nominative: bool,
+    /// Absent : la pièce est seulement annoncée et la convocation l'attendra.
+    contenu_base64: Option<String>,
+    nom_fichier: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct PieceCreee {
+    id: Uuid,
+}
+
+async fn ajouter_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<NouvellePiece>) -> Res<(StatusCode, Json<PieceCreee>)> {
+    let (e, u, r) = acteur!(s);
+    let fichier = c.contenu_base64.as_deref().map(decoder).transpose()?.map(|o| (c.nom_fichier.clone().unwrap_or_else(|| "piece".into()), o));
+    cree(st.ent.seance_piece_ajouter_for_actor(e, u, r, id, &c.intitule, c.nominative, fichier).await.map(|id| PieceCreee { id }))
+}
+
+#[derive(Debug, Deserialize)]
+struct Fichier {
+    contenu_base64: String,
+    nom_fichier: String,
+}
+
+async fn fournir_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Fichier>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    let octets = decoder(&c.contenu_base64)?;
+    fait(st.ent.seance_piece_fournir_for_actor(e, u, r, id, &c.nom_fichier, octets).await)
+}
+
+async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_piece_retirer_for_actor(e, u, r, id).await)
+}
+
+#[derive(Debug, Serialize)]
+struct Lien {
+    url: String,
+    expires_at: i64,
+}
+
+async fn lien_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.seance_piece_lien_for_actor(e, u, r, id).await.map(|l| Lien { url: l.url, expires_at: l.expires_at }))
+}
+
+#[derive(Debug, Deserialize)]
+struct Secretaire {
+    mandat_id: Option<Uuid>,
+}
+
+async fn secretaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Secretaire>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_secretaire_for_actor(e, u, r, id, c.mandat_id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Mouvement {
+    mandat_id: Uuid,
+    depart: bool,
+}
+
+async fn mouvement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Mouvement>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_mouvement_for_actor(e, u, r, id, c.mandat_id, c.depart).await)
+}
+
+async fn amender(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Texte>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_point_amender_for_actor(e, u, r, id, c.texte.as_deref().unwrap_or_default()).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Incident {
+    texte: String,
+}
+
+async fn incident(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Incident>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_incident_for_actor(e, u, r, id, &c.texte).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Report {
+    date_scrutin: NaiveDate,
+    motif: String,
+}
+
+async fn reporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Report>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_reporter_for_actor(e, u, r, id, c.date_scrutin, &c.motif).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+async fn rappeler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_rappeler_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+#[derive(Debug, Serialize)]
+struct Diffusion {
+    prevenus: u32,
+}
+
+async fn materiel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<MaterielVote>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_materiel_for_actor(e, u, r, id).await)
+}
+
+async fn envoyer_materiel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_materiel_envoyer_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+async fn accepter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    fait(st.ent.election_accepter(s.etablissement_id, s.user_id, id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Accord {
+    personne_id: Uuid,
+}
+
+async fn accord(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Accord>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_accord_for_actor(e, u, r, id, c.personne_id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Remplacement {
+    sortant: Uuid,
+    entrant: Uuid,
+}
+
+async fn remplacer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Remplacement>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_remplacer_for_actor(e, u, r, id, c.sortant, c.entrant).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Plis {
+    classe: String,
+}
+
+async fn plis(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Plis>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_plis_for_actor(e, u, r, id, &c.classe).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct DepotResultats {
+    date: NaiveDate,
+}
+
+async fn depot_resultats(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<DepotResultats>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_depot_resultats_for_actor(e, u, r, id, c.date).await)
+}
+
+async fn diffuser_pv(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.seance_pv_diffuser_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
 }
 
 async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<DeliberationVue>>> {

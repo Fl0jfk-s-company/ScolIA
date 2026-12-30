@@ -811,6 +811,7 @@ fn DetailScrutin(d: ScrutinDetailApi, ecriture: Ecriture) -> impl IntoView {
                 </table>
             })}
             {(etat == "second_tour" && s.tour == 1).then(|| view! { <SecondTour scrutin=s.clone() ecriture=ecriture/> })}
+            {(etat == "calcule" || etat == "proclame").then(|| view! { <crate::modules::instances_dossier::PvDelegues scrutin=id/> })}
             <ActionsScrutin scrutin=id etat=etat candidats=actifs ecriture=ecriture/>
         </section>
     }

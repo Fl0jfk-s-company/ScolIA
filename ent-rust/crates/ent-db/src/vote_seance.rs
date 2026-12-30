@@ -50,7 +50,7 @@ fn exiger_actif(essai: bool) -> Result<(), EntDbError> {
     }
 }
 
-/// Mandats qui votent à ce point : présents ou représentés (porteur présent), non déportés, voix délibérative ; avec
+/// Mandats qui votent à ce point : présents et pas repartis, ou représentés (porteur présent), non déportés, voix délibérative ; avec
 /// le compte qui exprime chaque voix (celui de l'élève pour un élève élu).
 async fn voix_attendues(conn: &mut PgConnection, etab: Uuid, seance: Uuid, point: Uuid) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
     sqlx::query_as(
@@ -61,8 +61,8 @@ async fn voix_attendues(conn: &mut PgConnection, etab: Uuid, seance: Uuid, point
            JOIN ent_personne porteur ON porteur.etablissement_id = mp.etablissement_id AND porteur.id = mp.personne_id
            LEFT JOIN ent_eleve_compte ec ON ec.etablissement_id = porteur.etablissement_id AND ec.eleve_id = porteur.eleve_id
           WHERE pr.etablissement_id = $1 AND pr.seance_id = $2
-            AND (pr.statut = 'present' OR (pr.statut = 'represente' AND EXISTS (SELECT 1 FROM ent_seance_presence p2
-                  WHERE p2.etablissement_id = pr.etablissement_id AND p2.seance_id = pr.seance_id AND p2.mandat_id = pr.represente_par AND p2.statut = 'present')))
+            AND ((pr.statut = 'present' AND pr.parti_a IS NULL) OR (pr.statut = 'represente' AND EXISTS (SELECT 1 FROM ent_seance_presence p2
+                  WHERE p2.etablissement_id = pr.etablissement_id AND p2.seance_id = pr.seance_id AND p2.mandat_id = pr.represente_par AND p2.statut = 'present' AND p2.parti_a IS NULL)))
             AND NOT EXISTS (SELECT 1 FROM ent_seance_deport d WHERE d.etablissement_id = pr.etablissement_id AND d.point_id = $3 AND d.mandat_id = pr.mandat_id)",
     )
     .bind(etab)

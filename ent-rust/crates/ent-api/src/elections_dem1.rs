@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/scrutins/{id}/tirage", post(tirer))
         .route("/scrutins/{id}/second-tour", post(second_tour))
         .route("/scrutins/{id}/proclamation", post(proclamer))
+        .route("/scrutins/{id}/pv", get(pv_scrutin))
         .route("/classes/{id}/delegues", get(delegues))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -116,6 +117,15 @@ async fn second_tour(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 
 async fn proclamer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ScrutinVue>> {
     json(st.ent.scrutin_proclamer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+#[derive(Debug, Serialize)]
+struct PvScrutin {
+    texte: String,
+}
+
+async fn pv_scrutin(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PvScrutin>> {
+    json(st.ent.scrutin_pv_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|texte| PvScrutin { texte }))
 }
 
 async fn delegues(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreDate>) -> Res<Json<Vec<DelegueVue>>> {

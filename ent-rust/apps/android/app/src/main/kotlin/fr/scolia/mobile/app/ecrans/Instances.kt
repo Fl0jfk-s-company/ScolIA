@@ -8,6 +8,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.heightIn
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
@@ -21,6 +23,9 @@ import fr.scolia.mobile.core.Instances
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MandatMobile
 import fr.scolia.mobile.core.mesSeances
+import fr.scolia.mobile.core.octetsPieceSeance
+import fr.scolia.mobile.core.PieceSeanceMobile
+import fr.scolia.mobile.core.accepterCandidature
 import fr.scolia.mobile.core.mesElections
 import fr.scolia.mobile.core.MonElectionMobile
 import fr.scolia.mobile.core.MaSeanceMobile
@@ -251,20 +256,46 @@ private fun ElusAccordsEtProjets(modele: AppModele) {
 private fun MesElectionsEtSeances(modele: AppModele) {
     val client = modele.client!!
     Text("Mes élections", style = MaterialTheme.typography.titleSmall)
-    Chargeur("instances-mes-elections", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    erreur?.let { Text(it) }
+    Chargeur("instances-mes-elections-$version", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
         if (liste.isEmpty()) Text("Vous n'êtes électeur d'aucune élection en cours.")
         liste.forEach { m ->
             Ligne(m.election.libelle, "Scrutin du ${dateFr(m.election.dateScrutin)}", droite = Instances.libelleEtatElection(m.election.etat))
             m.listes.forEach { l -> Text("${l.libelle} : ${l.candidats.joinToString { it.nom }}") }
             if (m.elus.isNotEmpty()) Text("Élus : ${m.elus.joinToString { it.nom }}")
+            if (m.accordAttendu) TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                portee.launch {
+                    erreur = try {
+                        client.accepterCandidature(m.election.id)
+                        version++
+                        null
+                    } catch (e: ErreurApi) {
+                        "Enregistrement impossible."
+                    }
+                }
+            }) { Text("J'accepte ma candidature") }
         }
     }
     Text("Mes séances", style = MaterialTheme.typography.titleSmall)
+    var piece by remember { mutableStateOf<PieceSeanceMobile?>(null) }
+    piece?.let { p ->
+        BackHandler { piece = null }
+        Visionneuse(modele, p.id, p.intitule, p.mime.orEmpty(), "Retour aux séances", { client.octetsPieceSeance(p.id) }) { piece = null }
+        return
+    }
     Chargeur("instances-mes-seances", modele::sessionPerdue, { directe(sansOracle<List<MaSeanceMobile>>(emptyList()) { client.mesSeances() }) }) { liste, _ ->
         if (liste.isEmpty()) Text("Aucune convocation en cours.")
         liste.forEach { d ->
             Ligne("${d.seance.instanceLibelle} n° ${d.seance.numero}", "${dateFr(d.seance.dateSeance)} à ${d.seance.heure}")
             d.points.forEach { Text(Instances.libellePoint(it)) }
+            d.pieces.forEach { p -> TextButton(onClick = { piece = p }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Lire : ${p.intitule}") } }
+            d.pvTexte?.let { texte ->
+                Text(Instances.titrePv(d.seance.pvEtat), style = MaterialTheme.typography.labelLarge)
+                Text(texte)
+            }
         }
     }
 }

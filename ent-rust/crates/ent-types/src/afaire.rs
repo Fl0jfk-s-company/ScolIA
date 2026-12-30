@@ -355,6 +355,9 @@ pub struct LigneSupervision {
     pub file: String,
     pub libelle: String,
     pub nature: String,
+    /// La nature en clair (le code reste disponible).
+    #[serde(default)]
+    pub nature_libelle: String,
     pub ouvertes: i64,
     pub en_retard: i64,
     /// Délai médian de traitement (minutes) des tâches closes depuis 7 jours ; `None` si aucune (POR-162).

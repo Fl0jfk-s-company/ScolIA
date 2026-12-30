@@ -131,11 +131,39 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("Une", &parents[..1])).await.is_err(), "au moins deux noms");
     ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("APE", &parents[..2])).await.unwrap();
     assert!(ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("Bis", &parents[1..])).await.is_err(), "candidat déjà sur une liste");
+    // Le candidat avec compte accepte lui-même ; le bureau enregistre la déclaration papier de l'autre.
+    let a_moi = ent.mes_elections_for_actor(etab, cast.parent_lea.user_id).await.unwrap();
+    assert!(a_moi.iter().any(|m| m.election.id == e.id && m.accord_attendu));
+    ent.election_accepter(etab, cast.parent_lea.user_id, e.id).await.unwrap();
+    assert!(ent.election_accepter(etab, cast.parent_lea.user_id, e.id).await.is_err(), "accord déjà donné");
+    assert!(ent.election_accepter(etab, cast.compta.user_id, e.id).await.is_err(), "pas candidat");
+    let materiel = ent.election_materiel_for_actor(etab, dir, "direction", e.id).await.unwrap();
+    assert_eq!((materiel.bulletins.len(), materiel.declarations.len()), (1, 1), "{materiel:?}");
+    let liste_id = ent.election_detail_for_actor(etab, dir, "direction", e.id).await.unwrap().listes[0].id;
+    assert!(ent.election_accord_for_actor(etab, cast.prof.user_id, "prof", liste_id, parents[1]).await.is_err());
+    ent.election_accord_for_actor(etab, dir, "direction", liste_id, parents[1]).await.unwrap();
+    assert!(ent.election_materiel_for_actor(etab, dir, "direction", e.id).await.unwrap().declarations.is_empty());
+    assert!(ent.election_remplacer_for_actor(etab, dir, "direction", liste_id, parents[1], parents[2]).await.is_err(), "moins de 8 jours francs");
+    assert!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.is_err(), "candidatures pas arrêtées");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "arreter_candidatures").await.unwrap();
+    assert_eq!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.unwrap(), 1);
+    assert!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.is_err(), "envoyé une seule fois");
+    ent.election_plis_for_actor(etab, dir, "direction", e.id, "6e A").await.unwrap();
+    assert!(ent.election_depot_resultats_for_actor(etab, dir, "direction", e.id, jour).await.is_err(), "pas proclamée");
     let electeurs = ent.election_electeurs_for_actor(etab, dir, "direction", e.id).await.unwrap();
+    // Vie du scrutin : incident consigné, rappel aux électeurs (une fois par jour), pas de report après la clôture.
+    ent.election_incident_for_actor(etab, dir, "direction", e.id, "Urne ouverte en retard").await.unwrap();
+    if jour <= e.date_scrutin {
+        ent.election_rappeler_for_actor(etab, dir, "direction", e.id).await.unwrap();
+        assert!(ent.election_rappeler_for_actor(etab, dir, "direction", e.id).await.is_err(), "un rappel par jour");
+    }
     ent.election_emarger_for_actor(etab, dir, "direction", e.id, electeurs[0].id, "urne").await.unwrap();
     assert!(ent.election_emarger_for_actor(etab, dir, "direction", e.id, electeurs[0].id, "correspondance").await.is_err(), "un seul émargement");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "clore").await.unwrap();
+    assert!(ent.election_reporter_for_actor(etab, dir, "direction", e.id, jour + Duration::days(3), "Grève").await.is_err(), "vote clos");
+    let pv = ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte;
+    assert!(pv.contains("Incident : Urne ouverte en retard"));
+    assert!(!pv.contains("Notice envoyée") && !pv.contains("Plis de vote"), "les envois restent au journal : {pv}");
 
     let detail = ent.election_detail_for_actor(etab, dir, "direction", e.id).await.unwrap();
     let l = detail.listes[0].id;
@@ -153,6 +181,7 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     let pro = ent.election_proclamer_for_actor(etab, dir, "direction", e.id).await.unwrap();
     assert_eq!(pro.election.etat, "proclamee");
     assert!(pro.election.recours_jusqu_au.is_some());
+    ent.election_depot_resultats_for_actor(etab, dir, "direction", e.id, domain_eleve::horloge::jour_paris()).await.unwrap();
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", ca, jour).await.unwrap();
     assert_eq!(compo.en_exercice_deliberatif, 2);
     let pv = ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte;
@@ -506,6 +535,60 @@ async fn suppleants_par_liste_reclamations_et_seconde_convocation() {
     assert_eq!((d.points.len(), d.quorum_atteint), (2, Some(true)));
     ent.seance_convoquer_for_actor(etab, dir, "direction", s4).await.unwrap();
     ent.seance_ouvrir_for_actor(etab, dir, "direction", s4).await.unwrap();
+
+    // Dossier de séance : une pièce annoncée sans fichier bloque la convocation.
+    // Un membre a un compte : il verra le procès-verbal quand on le diffusera.
+    sqlx::query("UPDATE ent_personne SET user_id = NULL WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(cast.prof.user_id).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_personne SET user_id = $1 WHERE id = $2").bind(cast.prof.user_id).bind(p[0]).execute(ent.pool_verif()).await.unwrap();
+    let s5 = ent.seance_creer_for_actor(etab, dir, "direction", creer(50, None)).await.unwrap().id;
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", s5, AjouterPoint { nature: "vote".into(), objet_type: Some("libre".into()), projet_texte: Some("Texte de départ".into()), ..point() }).await.unwrap();
+    assert!(ent.seance_piece_ajouter_for_actor(etab, dir, "direction", s5, "Budget", true, Some(("x.exe".into(), b"MZ\x90\0".to_vec()))).await.is_err());
+    assert!(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().pieces.is_empty(), "un fichier refusé n'annonce pas de pièce");
+    let piece = ent.seance_piece_ajouter_for_actor(etab, dir, "direction", s5, "Budget", true, None).await.unwrap();
+    assert!(ent.seance_convoquer_for_actor(etab, dir, "direction", s5).await.is_err(), "pièce annoncée manquante");
+    assert!(ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "x.exe", b"MZ\x90\0".to_vec()).await.is_err(), "type refusé");
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec();
+    ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "budget.pdf", pdf.clone()).await.unwrap();
+    assert!(ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "budget.pdf", pdf).await.is_err(), "déjà fournie");
+    ent.seance_convoquer_for_actor(etab, dir, "direction", s5).await.unwrap();
+    assert!(ent.seance_piece_lien_for_actor(etab, cast.compta.user_id, "compta", piece).await.is_err(), "ni droit ni siège");
+
+    // Secrétaire, arrivées et départs, amendement.
+    let membres = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().membres;
+    ent.seance_secretaire_for_actor(etab, dir, "direction", s5, Some(membres[0].mandat_id)).await.unwrap();
+    let presences = membres.iter().map(|m| Presence { mandat_id: m.mandat_id, statut: "present".into(), represente_par: None }).collect();
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, presences).await.unwrap();
+    assert!(ent.seance_mouvement_for_actor(etab, dir, "direction", s5, membres[0].mandat_id, true).await.is_err(), "pas encore ouverte");
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", s5).await.unwrap();
+    let avant = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().comptes;
+    let titulaire = membres.iter().find(|m| m.voix == "deliberative").unwrap().mandat_id;
+    ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.unwrap();
+    assert!(ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.is_err(), "déjà parti");
+    assert!(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().comptes <= avant);
+    // Renvoyer la feuille de présence ne fait pas revenir un membre reparti ; le noter absent efface son départ.
+    let feuille = |statut: &str| vec![Presence { mandat_id: titulaire, statut: statut.into(), represente_par: None }];
+    let parti = |d: crate::seances_instances::SeanceDetail| d.membres.into_iter().find(|m| m.mandat_id == titulaire).unwrap().parti_a.is_some();
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, feuille("present")).await.unwrap();
+    assert!(parti(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap()));
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, feuille("absent")).await.unwrap();
+    assert!(!parti(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap()));
+    ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, false).await.unwrap();
+    let pid = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().points[0].id;
+    ent.seance_point_amender_for_actor(etab, dir, "direction", pid, "Texte amendé").await.unwrap();
+    let delib = ent.seance_voter_for_actor(etab, dir, "direction", pid, Voter { secret: false, pour: 1, contre: 0, abstentions: 0, refus: 0, preponderante_pour: false, texte: None, nominative: false, portee: None }).await.unwrap().unwrap();
+    assert_eq!(delib.texte, "Texte amendé");
+    assert!(ent.seance_point_amender_for_actor(etab, dir, "direction", pid, "encore").await.is_err(), "déjà voté");
+    ent.seance_fin_for_actor(etab, dir, "direction", s5, false).await.unwrap();
+
+    // PV : les membres ne le voient qu'une fois diffusé.
+    let pv = ent.seance_pv_for_actor(etab, dir, "direction", s5, None).await.unwrap();
+    assert!(pv.contains("Secrétaire de séance") && pv.contains("arrivée à"), "{pv}");
+    let vu = |l: Vec<crate::seances_instances::SeanceDetail>| l.into_iter().find(|x| x.seance.id == s5).map(|x| x.pv_texte);
+    let avant = vu(ent.mes_seances_for_actor(etab, cast.prof.user_id).await.unwrap()).expect("membre");
+    assert!(avant.is_none());
+    assert!(ent.seance_pv_diffuser_for_actor(etab, dir, "direction", s5).await.unwrap() >= 1);
+    assert!(ent.seance_pv_diffuser_for_actor(etab, dir, "direction", s5).await.is_err(), "une seule fois");
+    assert!(vu(ent.mes_seances_for_actor(etab, cast.prof.user_id).await.unwrap()).unwrap().is_some());
 }
 
 /// 0 h 30 à Paris ce jour-là, en temps universel.
