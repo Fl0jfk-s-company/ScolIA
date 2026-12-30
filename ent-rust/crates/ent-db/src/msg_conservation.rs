@@ -297,8 +297,9 @@ impl PgEnt {
             // Conservation justifiée (preuve, mission d'intérêt public) : RGPD art. 17 §3.
             return Err(EntDbError::Forbidden);
         }
-        sqlx::query("SELECT set_config('ent.msg_purge', $1, true)")
-            .bind(msg.fil_id.to_string())
+        sqlx::query("SELECT ent_msg_purge_ouvrir($1, $2)")
+            .bind(etab)
+            .bind(msg.fil_id)
             .execute(&mut *tx)
             .await?;
         sqlx::query(
@@ -384,8 +385,9 @@ impl PgEnt {
                 continue;
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            sqlx::query("SELECT set_config('ent.msg_purge', $1, true)")
-                .bind(fil.to_string())
+            sqlx::query("SELECT ent_msg_purge_ouvrir($1, $2)")
+                .bind(etab)
+                .bind(fil)
                 .execute(&mut *tx)
                 .await?;
             for requete in [

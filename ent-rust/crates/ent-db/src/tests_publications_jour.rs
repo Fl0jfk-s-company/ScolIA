@@ -1,7 +1,6 @@
 //! Socle 17, compléments : reprise de l'ancien module (AN1c), affiche, informations du jour, droits des vues de
 //! direction (feature `labo`).
 
-use super::*;
 use crate::tests_evaluations::labo;
 use domain_eleve::CreerAnnonce;
 use ent_auth::Role;

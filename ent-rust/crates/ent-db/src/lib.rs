@@ -758,7 +758,7 @@ mod tests_msg_cartes;
 mod tests_messagerie_m10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m9;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_msg_suite_a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m11;

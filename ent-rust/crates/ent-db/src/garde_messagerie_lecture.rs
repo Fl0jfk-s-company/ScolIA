@@ -18,6 +18,14 @@ use std::path::{Path, PathBuf};
 /// ne lit que des participants, le registre, les migrations, la sauvegarde, la reprise des pièces).
 const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
     (
+        "msg_m13.rs",
+        "aide M13 : l'analyse d'un fil lit les corps après `actor_can_access_fil`, personnel seulement",
+    ),
+    (
+        "msg_conservation.rs",
+        "conservation M11 : gestes de la direction (gel, effacement, destruction d'un lot visé), sans jamais rendre un contenu",
+    ),
+    (
         "msg_repo.rs",
         "dépôt de la brique : seul chemin SQL vers les fils, messages, pièces et accusés",
     ),
@@ -139,6 +147,14 @@ const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
 /// Fonctions du service qui appellent une lecture par identifiant **sans** appeler le contrôle de
 /// lecture, avec la raison.
 const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[
+    (
+        "mentionner_rectification_for_actor",
+        "droit de rectification : réservé à la direction (`exiger_direction_msg`), ajoute une mention et ne rend que son identifiant",
+    ),
+    (
+        "effacer_message_for_actor",
+        "droit à l'effacement : réservé à la direction (`exiger_direction_msg`), refusé si gel, signalement ou signature, ne rend aucun contenu",
+    ),
     (
         "msg_courriels_secours",
         "tâche planifiée sans acteur : identifiants seulement, destinataires des avis du fil, texte neutre",

@@ -3,7 +3,6 @@
 //! Tout est jugé par le serveur ; ces composants ne font que demander.
 
 use ent_types::documents_coffre::FiltreRegistreDto;
-use ent_web_api::PREFIXE_RELAIS;
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     Variante, ZoneTexte,
@@ -200,7 +199,7 @@ pub fn DocumentsDuFil(
                 <h3>"Documents joints"</h3>
                 <ul>
                     {l.into_iter().map(|c| if c.lisible {
-                        view! { <li><a href=format!("{PREFIXE_RELAIS}/messages/cartes/{}/document", c.id) rel="external" download="">
+                        view! { <li><a href=format!("/web/api/messages/cartes/{}/document", c.id) rel="external" download="">
                             {c.titre.unwrap_or_else(|| "Document".into())}</a></li> }.into_any()
                     } else {
                         view! { <li>"Document non disponible"</li> }.into_any()

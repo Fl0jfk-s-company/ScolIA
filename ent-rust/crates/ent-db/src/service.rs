@@ -1865,7 +1865,6 @@ impl PgEnt {
     /// Enrôlement passkey (point d'entrée HTTP) : exige le mot de passe actuel,
     /// puis révoque les **autres** sessions du compte (la session courante est
     /// conservée).
-    #[allow(clippy::too_many_arguments)]
     ///
     /// Session « enrôlement » (obligation D-009) : elle vient d'être ouverte par
     /// une authentification complète (mot de passe ou SSO) et ne sert qu'à cela ;

@@ -424,21 +424,6 @@ impl PgEnt {
         Ok((compte, nom))
     }
 
-    async fn nom_court_du_compte(&self, etab: Uuid, user: Uuid) -> Result<String, EntDbError> {
-        let sql = format!(
-            "SELECT {NOM_COURT} FROM ent_personne pe
-              WHERE pe.etablissement_id = $1 AND pe.user_id = $2 AND pe.fusionnee_dans IS NULL"
-        );
-        let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Option<(String,)> = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(user)
-            .fetch_optional(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(l.map(|(n,)| n).unwrap_or_else(|| "Un collègue".to_string()))
-    }
-
     /// Ligne « système » du fil (arrivée, départ, « c'est réglé ») : elle ne vaut jamais réponse (R-M45).
     async fn message_systeme(
         &self,
