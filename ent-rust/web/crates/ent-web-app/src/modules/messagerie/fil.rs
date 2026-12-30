@@ -16,6 +16,7 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::complements::{AnalyseDuFil, DocumentsDuFil, DroitsSurMessages};
+use super::actions_protection::{BandeauRestriction, ProtectionFil};
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
 use super::gestes::{
     CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,
@@ -582,6 +583,8 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 }
             })}
             <SuiviConversation fil_id=Signal::derive(fil_id) nb_messages=Signal::derive(move || messages.with(Vec::len)) recharger=recharger/>
+            <ProtectionFil fil_id=Signal::derive(fil_id) recharger=recharger/>
+            <BandeauRestriction/>
         </section>
 
         <Show
@@ -781,7 +784,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
-                {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                {(mien && !message.corps.starts_with("Message retiré par ")).then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
                 <CartesMessage message_id=message.id mien=mien/>
                 <GestesLigne fil_id=message.fil_id message_id=message.id mien=mien premier=premier recharger=recharger/>
             </article>

@@ -585,3 +585,100 @@ async fn sso_deja_utilise_reste_ouvert_apres_la_migration() {
     sqlx::raw_sql(migration).execute(c.ent.pool()).await.unwrap();
     assert!(!c.ent.sso_reglage_a(c.etab, Role::Direction.as_str()).await.unwrap().actif);
 }
+
+/// ITP-77, ITP-81, ITP-135 : la direction suspend, réactive, révoque ; chaque refus est journalisé sans donnée du
+/// fournisseur.
+#[tokio::test]
+async fn sso_suspension_revocation_et_journal_des_refus() {
+    let Some(c) = ctx().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir) = (c.etab, Role::Direction.as_str());
+    let direction: Uuid = sqlx::query_scalar(
+        "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = $2",
+    )
+    .bind(etab)
+    .bind(dir)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    let prof = c
+        .compte_lie(&format!("prof-{}@ent.local", Uuid::new_v4()))
+        .await;
+    let (state, lien) = c.demarrer().await;
+    assert!(c.ent.oidc_complete("code", &state, &lien).await.is_ok());
+
+    let liens = c.ent.sso_liens_etablissement_a(etab, dir).await.unwrap();
+    let l = liens
+        .iter()
+        .find(|l| l.user_id == prof)
+        .expect("lien listé");
+    assert!(c.ent.sso_liens_etablissement_a(etab, "prof").await.is_err());
+    assert!(c
+        .ent
+        .sso_suspendre_a(etab, prof, "prof", l.id, "essai interdit")
+        .await
+        .is_err());
+    assert!(
+        c.ent
+            .sso_suspendre_a(etab, direction, dir, l.id, "x")
+            .await
+            .is_err(),
+        "motif trop court"
+    );
+    c.ent
+        .sso_suspendre_a(etab, direction, dir, l.id, "téléphone perdu")
+        .await
+        .unwrap();
+    let ouvertes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_session WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(prof)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(ouvertes, 0, "sessions fermées");
+    let (state, lien) = c.demarrer().await;
+    assert!(matches!(
+        c.ent.oidc_complete("code", &state, &lien).await,
+        Err(EntDbError::OidcCompteInconnu)
+    ));
+    // La personne ne peut ni délier pour relier, ni relier par-dessus.
+    assert!(!c
+        .ent
+        .sso_delier_a(etab, prof, "prof", &c.slug)
+        .await
+        .unwrap());
+    let (url, lien) = c.ent.oidc_lier_start(etab, prof, &c.slug).await.unwrap();
+    c.transport.arm_nonce(&param(&url, "nonce"));
+    c.transport
+        .arm_code_challenge(&param(&url, "code_challenge"));
+    let relie = c
+        .ent
+        .oidc_lier_terminer(etab, prof, "prof", "code", &param(&url, "state"), &lien)
+        .await;
+    assert!(matches!(relie, Err(EntDbError::Forbidden)), "{relie:?}");
+
+    c.ent
+        .sso_reactiver_a(etab, direction, dir, l.id)
+        .await
+        .unwrap();
+    let (state, lien) = c.demarrer().await;
+    assert!(c.ent.oidc_complete("code", &state, &lien).await.is_ok());
+
+    c.ent
+        .sso_revoquer_a(etab, direction, dir, l.id, "départ de l'agent")
+        .await
+        .unwrap();
+    let (state, lien) = c.demarrer().await;
+    assert!(c.ent.oidc_complete("code", &state, &lien).await.is_err());
+
+    let refus = c.ent.sso_refus_a(etab, dir).await.unwrap();
+    assert!(refus
+        .iter()
+        .any(|r| r.motif == "suspendu" && r.personne.is_some()));
+    assert!(refus
+        .iter()
+        .any(|r| r.motif == "inconnu" && r.personne.is_none()));
+    assert!(c.ent.sso_refus_a(etab, "prof").await.is_err());
+}

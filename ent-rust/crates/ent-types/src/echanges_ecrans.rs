@@ -119,3 +119,57 @@ pub const PARTIES_REVERSIBILITE: [(&str, &str); 6] = [
     ("evaluations", "Évaluations et bulletins"),
     ("finances", "Factures, règlements et comptabilité"),
 ];
+
+/// Une transmission de données (ITP-56, ITP-131) : quoi et quand, jamais de valeur.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TransmissionDto {
+    pub type_export: String,
+    pub le: chrono::DateTime<chrono::Utc>,
+    /// Absent pour les familles et les élèves.
+    pub par: Option<String>,
+    pub personne: String,
+}
+
+/// Paquet de réversibilité chiffré : l'archive (base64) et le mot de passe, montré une seule fois.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PaquetChiffreDto {
+    pub mot_de_passe: String,
+    pub contenu_base64: String,
+}
+
+/// Une ligne rapprochée d'un élève par son identité seule : « même élève ? »
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RapprochementLigneDto {
+    pub ligne_id: uuid::Uuid,
+    pub numero: i32,
+    pub ligne: String,
+    pub eleve_id: uuid::Uuid,
+    pub eleve: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CorrespondanceDto {
+    pub id: uuid::Uuid,
+    pub eleve_id: uuid::Uuid,
+    pub eleve: String,
+    pub meme: bool,
+    pub le: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct DeciderEcartBody {
+    pub eleve_id: uuid::Uuid,
+    pub champ: String,
+    /// Vrai : reprendre la valeur du fichier ; faux : garder ScolIA.
+    pub reprendre: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RapprocherBody {
+    pub meme: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct LeverGardeFouBody {
+    pub motif: String,
+}

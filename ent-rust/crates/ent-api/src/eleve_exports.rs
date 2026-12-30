@@ -73,5 +73,15 @@ async fn reversibilite(State(st): State<AppState>, s: EntSession, Path(id): Path
         .exporter_reversibilite_eleve(&s.role, s.etablissement_id, s.user_id, id)
         .await
         .map_err(map_db)?;
+    st.ent
+        .exports_tracer_a(
+            s.etablissement_id,
+            s.user_id,
+            "dossier",
+            "dossier d'un élève",
+            ent_db::echanges_securite::PersonnesExport::Liste(vec![("eleve", id)]),
+        )
+        .await
+        .map_err(map_db)?;
     attachment_response_dyn(octets, &format!("eleve-{id}.json"), "application/json")
 }

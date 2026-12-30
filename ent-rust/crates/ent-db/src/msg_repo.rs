@@ -1126,7 +1126,8 @@ impl PgMsgRepo {
         let rows = sqlx::query_as::<_, MsgRow>(
             r#"
             SELECT id, etablissement_id, fil_id, auteur_user_id,
-                   CASE WHEN retire_le IS NOT NULL THEN 'Message retiré par son auteur.' ELSE corps END AS corps,
+                   CASE WHEN retire_le IS NULL THEN corps WHEN retrait_par = 'etablissement'
+                        THEN 'Message retiré par l''établissement.' ELSE 'Message retiré par son auteur.' END AS corps,
                    created_at
             FROM ent_msg
             WHERE etablissement_id = $1 AND fil_id = $2
@@ -1807,7 +1808,8 @@ impl PgMsgRepo {
         let row = sqlx::query_as::<_, MsgRow>(
             r#"
             SELECT id, etablissement_id, fil_id, auteur_user_id,
-                   CASE WHEN retire_le IS NOT NULL THEN 'Message retiré par son auteur.' ELSE corps END AS corps,
+                   CASE WHEN retire_le IS NULL THEN corps WHEN retrait_par = 'etablissement'
+                        THEN 'Message retiré par l''établissement.' ELSE 'Message retiré par son auteur.' END AS corps,
                    created_at
             FROM ent_msg
             WHERE etablissement_id = $1 AND id = $2

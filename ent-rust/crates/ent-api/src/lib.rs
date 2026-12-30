@@ -214,6 +214,7 @@ mod messagerie_complements;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod messagerie_suite_a;
+mod messagerie_protection;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;

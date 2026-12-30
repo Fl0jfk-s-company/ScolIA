@@ -12,6 +12,7 @@ use ent_types::echanges_ecrans::*;
 use uuid::Uuid;
 
 use crate::droits_remise::csv_cellule;
+use crate::echanges_securite::PersonnesExport;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -480,33 +481,6 @@ impl PgEnt {
         Ok(r)
     }
 
-    /// Inscrit un export au registre (ajout seul). Le droit est vérifié par l'export lui-même.
-    pub async fn exports_inscrire_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        type_export: &str,
-        perimetre: &str,
-        nb_personnes: Option<i32>,
-    ) -> Result<(), EntDbError> {
-        let perimetre: String = perimetre.chars().take(200).collect();
-        let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query(
-            "INSERT INTO ent_ech_export (id, etablissement_id, type_export, perimetre, nb_personnes, cree_par) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(type_export)
-        .bind(perimetre)
-        .bind(nb_personnes)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// Les 100 derniers exports produits.
     pub async fn exports_registre_a(
         &self,
@@ -563,10 +537,23 @@ impl PgEnt {
         a: &Annuaire,
         fichiers: Vec<(String, Vec<u8>)>,
     ) -> Result<Vec<u8>, EntDbError> {
-        let nb = i32::try_from(a.eleves.len() + a.enseignants.len()).unwrap_or(i32::MAX);
-        let octets = ent_object::zip::ecrire(&fichiers)
-            .ok_or(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"))?;
-        self.exports_inscrire_a(etab, actor, type_export, "établissement, année courante", Some(nb)).await?;
+        let qui = a
+            .eleves
+            .iter()
+            .map(|e| ("eleve", e.0))
+            .chain(a.enseignants.iter().map(|e| ("compte", e.0)))
+            .collect();
+        let octets = ent_object::zip::ecrire(&fichiers).ok_or(EntDbError::SaisieInvalide(
+            "annuaire trop volumineux pour un export en un fichier",
+        ))?;
+        self.exports_tracer_a(
+            etab,
+            actor,
+            type_export,
+            "établissement, année courante",
+            PersonnesExport::Liste(qui),
+        )
+        .await?;
         Ok(octets)
     }
 

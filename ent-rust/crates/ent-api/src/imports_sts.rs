@@ -57,6 +57,7 @@ async fn traiter(
         .map_err(crate::inscriptions::map)?;
     // Décodage et analyse hors des fils du serveur : plusieurs mégaoctets de XML.
     let fichier_b64 = b.sts_xml_b64;
+    let ent = state.ent.clone();
     let lecture = tokio::task::spawn_blocking(move || {
         let octets = base64::engine::general_purpose::STANDARD
             .decode(fichier_b64.trim())
@@ -67,6 +68,7 @@ async fn traiter(
                 "fichier STS-web : fichier trop volumineux (6 Mo au plus)".to_string(),
             ));
         }
+        ent.analyser_echange("sts.xml", &octets).map_err(crate::routes::map_db)?;
         let texte = decoder_xml(&octets).map_err(|e| refus(format!("fichier STS-web : {e}")))?;
         lire(&texte).map_err(|e| refus(e.to_string()))
     })

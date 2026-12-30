@@ -2831,6 +2831,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .unwrap_or_else(|e| e.into_inner()) = transport;
     }
 
+    /// Analyse antivirus d'un fichier d'échange avant de le lire (socle 7) : refusé s'il n'est pas déclaré sain.
+    pub fn analyser_echange(&self, nom: &str, octets: &[u8]) -> Result<(), EntDbError> {
+        if self.politique_fichiers().sain(nom, octets) {
+            Ok(())
+        } else {
+            Err(EntDbError::SaisieInvalide("fichier refusé par l'analyse antivirus, ou analyse indisponible : rien n'a été lu"))
+        }
+    }
+
     /// Déclare (ou met à jour) un fournisseur SSO pour l'établissement.
     ///
     /// La configuration est **validée par découverte réelle** de l'IdP avant
@@ -3206,7 +3215,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if state.etablissement_id != etablissement_id || !self.sso_permis(etablissement_id, user_id, true).await? {
             return Err(EntDbError::Forbidden);
         }
-        if !self.oidc.link_identity(provider.id, &subject, user_id).await? {
+        // Un rattachement suspendu ne se contourne pas en liant un autre compte du même fournisseur.
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !self
+            .oidc
+            .link_identity(provider.id, &subject, user_id)
+            .await?
+        {
             return Err(EntDbError::OidcCompteInconnu);
         }
         self.audit_acces(
@@ -3276,7 +3293,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .collect(),
             redirect_uri: state.redirect_uri.clone(),
         };
-        let identity = exchange_authorization_code(
+        let echange = exchange_authorization_code(
             self.oidc_transport().as_ref(),
             &discovery,
             &config,
@@ -3285,7 +3302,20 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             &state.nonce,
             Utc::now().timestamp(),
         )
-        .await?;
+        .await;
+        let identity = match echange {
+            Ok(i) => i,
+            Err(e) => {
+                self.sso_noter_refus(
+                    state.etablissement_id,
+                    &provider.slug,
+                    "reponse_invalide",
+                    lieur,
+                )
+                .await;
+                return Err(e.into());
+            }
+        };
 
         Ok((state, provider, identity.subject))
     }
@@ -3301,15 +3331,37 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         state_token: &str,
         browser_binding: &str,
     ) -> Result<LoginOutcome, EntDbError> {
-        let (state, provider, subject) = self.oidc_verifier_retour(code, state_token, browser_binding, None).await?;
-        let user_id = self
-            .oidc
-            .find_identity(provider.id, &subject)
-            .await?
-            .ok_or(EntDbError::OidcCompteInconnu)?;
+        let (state, provider, subject) = self
+            .oidc_verifier_retour(code, state_token, browser_binding, None)
+            .await?;
+        let Some(user_id) = self.oidc.find_identity(provider.id, &subject).await? else {
+            self.sso_noter_refus(state.etablissement_id, &provider.slug, "inconnu", None)
+                .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        };
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "suspendu",
+                Some(user_id),
+            )
+            .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        }
         // Les droits ont pu changer depuis la liaison : on les relit. Même réponse que « compte inconnu » (pas
         // d'oracle d'appartenance entre établissements, C1/D-013).
-        if !self.sso_permis(state.etablissement_id, user_id, false).await? {
+        if !self
+            .sso_permis(state.etablissement_id, user_id, false)
+            .await?
+        {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "non_permis",
+                Some(user_id),
+            )
+            .await;
             return Err(EntDbError::OidcCompteInconnu);
         }
         let role = self
@@ -6768,10 +6820,146 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // V0 (D3a, R-V7/R-V8) : la famille et l'élève ne lisent une appréciation qu'avec le
         // bulletin publié de la période ; avant, seul le personnel habilité la voit.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, actor_user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|a| publiees.contains(&a.periode_id));
+            // BD3 : avec un bulletin publié, la famille lit la version figée, jamais les tables vivantes (une
+            // période rouverte puis corrigée ne se voit qu'après la publication d'une nouvelle version).
+            self.figer_appreciations_publiees(etablissement_id, eleve_id, periode_id, &mut list).await?;
         }
         Ok(list)
+    }
+
+    /// V15 : même refus que la lecture des bulletins (responsable sous interdiction ou gel, ancien élève au-delà
+    /// d'un an), pour que les anciennes routes ne rouvrent pas ce que le bulletin ferme.
+    async fn exiger_lecture_bulletins_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if let Some(r) = Role::parse(role) {
+            let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+            let permis = crate::evaluations_v15::famille_peut_lire_bulletins(
+                &mut tx, etablissement_id, actor_user_id, r, eleve_id, Utc::now(),
+            )
+            .await?;
+            if !permis {
+                return Err(EntDbError::Forbidden);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remplace les appréciations vivantes des périodes à bulletin publié par celles du contenu figé.
+    async fn figer_appreciations_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        periode_id: Option<Uuid>,
+        list: &mut Vec<Appreciation>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, serde_json::Value, Uuid)> = sqlx::query_as(
+            "SELECT periode_id, contenu, COALESCE(publie_par_user_id, genere_par_user_id) FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie'
+                AND ($3::uuid IS NULL OR periode_id = $3)",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(periode_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if bulletins.is_empty() {
+            return Ok(());
+        }
+        let matieres: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 ORDER BY id")
+                .bind(etablissement_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for (periode, contenu, publie_par) in bulletins {
+            let vivantes: Vec<Appreciation> = list.iter().filter(|a| a.periode_id == periode).cloned().collect();
+            list.retain(|a| a.periode_id != periode);
+            let generale = contenu["appreciation_generale"].as_str().map(|t| (None, t.to_string()));
+            let lignes = contenu["lignes"].as_array().map(|l| l.as_slice()).unwrap_or_default();
+            let par_matiere = lignes.iter().filter_map(|l| {
+                let texte = l["appreciation"].as_str()?;
+                let libelle = l["matiere"].as_str()?;
+                // Plusieurs matières de même libellé : celle qui porte déjà une appréciation de l'élève.
+                let memes: Vec<Uuid> = matieres.iter().filter(|m| m.1 == libelle).map(|m| m.0).collect();
+                let id = memes
+                    .iter()
+                    .copied()
+                    .find(|m| vivantes.iter().any(|a| a.matiere_id == Some(*m)))
+                    .or_else(|| memes.first().copied())?;
+                Some((Some(id), texte.to_string()))
+            });
+            for (matiere_id, texte) in generale.into_iter().chain(par_matiere) {
+                let vivante = vivantes.iter().find(|a| a.matiere_id == matiere_id);
+                list.push(Appreciation {
+                    id: vivante.map(|a| a.id).unwrap_or_else(Uuid::new_v4),
+                    etablissement_id,
+                    periode_id: periode,
+                    eleve_id,
+                    matiere_id,
+                    texte,
+                    auteur_user_id: vivante.map(|a| a.auteur_user_id).unwrap_or(publie_par),
+                });
+            }
+        }
+        list.sort_by_key(|a| (a.periode_id, a.matiere_id));
+        Ok(())
+    }
+
+    /// Évaluations de compétences telles qu'elles étaient à la publication du bulletin de leur période : une valeur
+    /// remplacée depuis est reprise du journal, une évaluation créée depuis est tue.
+    async fn figer_competences_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        list: &mut Vec<(Uuid, EvaluationLue)>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "SELECT periode_id, publie_le FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie' AND publie_le IS NOT NULL",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut figee = Vec::with_capacity(list.len());
+        for (periode, mut e) in std::mem::take(list) {
+            let Some((_, publie_le)) = bulletins.iter().find(|b| b.0 == periode) else {
+                figee.push((periode, e));
+                continue;
+            };
+            if e.maj_at <= *publie_le {
+                figee.push((periode, e));
+                continue;
+            }
+            let ancienne: Option<(String, Option<String>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+                "SELECT niveau, commentaire, saisi_le FROM ent_competence_evaluation_journal
+                  WHERE etablissement_id = $1 AND evaluation_id = $2 AND remplace_le > $3
+                  ORDER BY remplace_le LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(e.evaluation_id)
+            .bind(publie_le)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((niveau, commentaire, saisi_le)) = ancienne.filter(|a| a.2 <= *publie_le) {
+                let Some(niveau) = domain_eleve::NiveauMaitrise::parse(&niveau) else { continue };
+                e.niveau = niveau;
+                e.commentaire = commentaire;
+                e.maj_at = saisi_le;
+                figee.push((periode, e));
+            }
+        }
+        *list = figee;
+        Ok(())
     }
 
     /// Période fermée → PDF bulletin → dépôt document famille (un cerveau).
@@ -7061,8 +7249,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // V0 (D3b) : compétences visibles de la famille et de l'élève après publication seulement.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|(p, _)| publiees.contains(p));
+            self.figer_competences_publiees(etablissement_id, eleve_id, &mut list).await?;
         }
         Ok(list.into_iter().map(|(_, e)| e).collect())
     }
@@ -17229,6 +17419,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Validation (vide, longueurs) avant toute écriture.
         let (modele, _) = plan_ouvrir_fil(cmd.clone())?;
         drop(modele);
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, None, false).await?;
         let portees = self.portees_ouverture(role, &cmd).await?;
         let (remise, derogation) = self
             .remise_et_derogation(
@@ -17869,6 +18060,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, Some(fil.id), false).await?;
         let (msg, at) = plan_repondre_fil(&fil, cmd)?;
         let (remise, derogation) = self
             .remise_et_derogation(

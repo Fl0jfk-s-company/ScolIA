@@ -520,6 +520,7 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         let corps = corps_valide(corps)?;
         let id = id.unwrap_or_else(Uuid::new_v4);
+        self.refuser_si_restreint(a.etablissement_id, a.user_id, None, false).await?;
         let mut tx = self.groupe_tx(a.etablissement_id).await?;
         let d = droits(&mut tx, a, fil_id).await?;
         if let Some(r) = raison_lecture_seule(&mut tx, a.etablissement_id, &d).await? {

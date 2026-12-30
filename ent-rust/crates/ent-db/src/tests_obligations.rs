@@ -754,10 +754,23 @@ async fn paquet_de_reversibilite_reserve_et_lisible() {
         (cast.parent_lea.user_id, "parent"),
     ] {
         assert!(ent
-            .reversibilite_zip_for_actor(etab, u, role, "eleves", Utc::now())
+            .reversibilite_zip_for_actor(etab, u, role, "eleves", Uuid::new_v4(), Utc::now())
             .await
             .is_err());
     }
+    // ★ : sans session ouverte par passkey, rien ne sort.
+    let dir = cast.direction.user_id;
+    let sans = ent
+        .reversibilite_zip_for_actor(etab, dir, "direction", "eleves", Uuid::new_v4(), Utc::now())
+        .await;
+    assert!(matches!(
+        sans,
+        Err(crate::EntDbError::Refus(
+            crate::service::RefusMetier::Interdit,
+            _
+        ))
+    ));
+    let session = session_passkey(&ent, etab, dir).await;
     // Chaque partie doit sortir : une table ou une colonne renommée se voit ici.
     for (partie, _) in ent_types::echanges_ecrans::PARTIES_REVERSIBILITE {
         let zip = ent
@@ -766,15 +779,57 @@ async fn paquet_de_reversibilite_reserve_et_lisible() {
                 cast.direction.user_id,
                 "direction",
                 partie,
+                session,
                 Utc::now(),
             )
             .await
             .unwrap_or_else(|e| panic!("{partie} : {e:?}"));
-        let noms: Vec<String> = crate::documents_zip::lire_zip_stored(&zip)
-            .expect("archive valide")
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-        assert!(noms.iter().any(|n| n == "manifeste.json"), "{partie}");
+        // Chiffrée (méthode AES), jamais lisible sans le mot de passe.
+        assert_eq!(
+            u16::from_le_bytes([zip.octets[8], zip.octets[9]]),
+            99,
+            "{partie}"
+        );
+        assert!(zip.mot_de_passe.len() >= 30);
+        let texte = String::from_utf8_lossy(&zip.octets);
+        assert!(
+            texte.contains("manifeste.json") && !texte.contains("colonnes_retirees"),
+            "{partie}"
+        );
     }
+    // Trace par personne : l'élève la voit dans son dossier, sa famille aussi ; un professeur non.
+    let traces = ent
+        .exports_traces_eleve_a(etab, dir, "direction", cast.eleve_lea_id)
+        .await
+        .expect("traces");
+    assert!(traces
+        .iter()
+        .any(|t| t.type_export == "reversibilite" && t.par.is_some()));
+    let famille = ent
+        .exports_mes_transmissions_a(etab, cast.parent_lea.user_id, "parent")
+        .await
+        .expect("famille");
+    assert!(famille
+        .iter()
+        .any(|t| t.type_export == "reversibilite" && t.par.is_none()));
+    assert!(ent
+        .exports_traces_eleve_a(etab, cast.prof.user_id, "prof", cast.eleve_lea_id)
+        .await
+        .is_err());
+}
+
+async fn session_passkey(ent: &crate::PgEnt, etab: Uuid, user: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_session (id, user_id, etablissement_id, token_hash, expires_at, assurance) \
+         VALUES ($1, $2, $3, $4, now() + interval '1 hour', 'passkey')",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(etab)
+    .bind(id.to_string())
+    .execute(ent.pool())
+    .await
+    .expect("session");
+    id
 }

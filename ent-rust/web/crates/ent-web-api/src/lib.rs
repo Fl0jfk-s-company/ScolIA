@@ -242,6 +242,7 @@ mod messagerie_complements;
 mod messagerie_suite_a;
 pub use messagerie_suite_a::*;
 mod mobile_parc;
+mod messagerie_protection;
 mod reglages_domaines;
 mod support_aide;
 mod surete;
@@ -621,6 +622,11 @@ pub use messagerie_complements::{
     AnalyseFilVue, BilanDestructionVue, BoiteDiscrete, CarteDocumentVue, Charte, FilOuvertDiscret,
     ResumeBoiteVue,
 };
+pub use messagerie_protection::{
+    CharteSupervision, ComportementOuvert, DemandeReexamen, EntreeJournalSensible, FilSupervise,
+    GelActif, MaRestriction, MessageSupervise, PersonneDuFil, RestrictionActive,
+    SupervisionOuverte,
+};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;
 pub use paie_rh16::{
@@ -755,7 +761,7 @@ pub use discipline_d2::quotidien as discipline_quotidien;
 pub use discipline_d2::TypePunitionSaisie;
 pub use echanges_ecrans::{
     lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
-    lien_export_periode, lien_export_sds, lien_reversibilite,
+    lien_export_periode, lien_export_sds,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;

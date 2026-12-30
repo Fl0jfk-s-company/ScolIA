@@ -611,6 +611,15 @@ pub use msg_m9::{BilanRedistribution, FilARedistribuer};
 mod msg_m10b;
 mod msg_m10c;
 pub use msg_m10c::{SignalementOuvert, SignalementPose};
+mod msg_m10d;
+pub use msg_m10d::{
+    DemandeReexamen, MaRestriction, RestrictionActive, INFORMATION_PAR_DEFAUT, MODES_RESTRICTION,
+    MOTIFS_RESTRICTION, MOTIFS_RETRAIT_MODERATION,
+};
+mod msg_m10e;
+pub use msg_m10e::{CharteSupervision, EntreeJournalSensible, FilSupervise, MessageSupervise, SupervisionOuverte};
+mod msg_m10f;
+pub use msg_m10f::{ComportementOuvert, GelActif, PersonneDuFil};
 mod msg_m11;
 mod msg_traductions;
 pub use msg_traductions::TACHE_TRADUCTION;
@@ -785,6 +794,8 @@ mod tests_messagerie_m11;
 mod tests_messagerie_m10b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m10c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10d;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_corr;
 #[cfg(all(test, feature = "labo"))]
@@ -1104,7 +1115,9 @@ pub mod structure_groupes;
 pub mod structure_calendrier;
 pub mod calendrier_ics;
 pub mod echanges_memoire;
+pub mod echanges_moteur;
 pub mod echanges_ecrans;
+pub mod echanges_securite;
 pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;

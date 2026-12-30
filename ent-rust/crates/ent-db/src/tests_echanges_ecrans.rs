@@ -206,3 +206,74 @@ async fn les_ecarts_suivent_la_memoire_de_la_source() {
     let e = ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap();
     assert_eq!((e.len(), e[0].classe.as_str()), (1, "correction_locale"));
 }
+
+/// X1, X2a, X2b, X2c : réception tracée, rapprochement mémorisé et défait, écart repris ou refusé, garde-fou de volume.
+#[tokio::test]
+async fn le_moteur_d_echanges_branche() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.administratif.user_id, Role::Administratif.as_str());
+    let (dir, dr) = (c.direction.user_id, Role::Direction.as_str());
+    let s = Uuid::new_v4().simple().to_string()[..10].to_string();
+    let fichier = |lignes: Vec<String>| ImportBody {
+        nom_fichier: "m.csv".into(),
+        contenu: format!("nom;prenom;date_naissance;sexe\n{}\n", lignes.join("\n")),
+        tous_responsables_legaux: false,
+    };
+    let lignes = |sexe: &str| (0..30).map(|i| format!("Vol{s};Eleve{i};12/03/2015;{sexe}")).collect::<Vec<_>>();
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &fichier(lignes("F"))).await.unwrap();
+    let statut: String = sqlx::query_scalar("SELECT statut FROM ent_ech_lot WHERE id = $1")
+        .bind(lot.id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(statut, "previsualise");
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+
+    // Le même fichier est signalé ; chaque ligne est à confirmer par identité.
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &fichier(lignes("F"))).await.unwrap();
+    assert!(lot.avertissements.iter().any(|x| x.contains("déjà été déposé")));
+    let r = ent.imports_rapprochements_a(etab, a, ar, lot.id).await.unwrap();
+    assert_eq!(r.len(), 30);
+    assert!(ent.imports_rapprochements_a(etab, c.prof.user_id, "prof", lot.id).await.is_err());
+    ent.imports_rapprocher_a(etab, a, ar, r[0].ligne_id, true).await.unwrap();
+    ent.imports_rapprocher_a(etab, a, ar, r[1].ligne_id, false).await.unwrap();
+    assert_eq!(ent.imports_rapprochements_a(etab, a, ar, lot.id).await.unwrap().len(), 28);
+    assert_eq!(ent.lot_import_for_actor(etab, a, ar, lot.id).await.unwrap().nb_a_creer, 1);
+    let corr = ent.imports_correspondances_a(etab, a, ar).await.unwrap();
+    let meme = corr.iter().find(|k| k.eleve_id == r[0].eleve_id && k.meme).expect("mémorisé");
+    assert!(corr.iter().any(|k| k.eleve_id == r[1].eleve_id && !k.meme));
+    ent.imports_oublier_correspondance_a(etab, a, ar, meme.id).await.unwrap();
+    assert_eq!(ent.imports_rapprochements_a(etab, a, ar, lot.id).await.unwrap().len(), 29);
+    ent.annuler_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    for k in ent.imports_correspondances_a(etab, a, ar).await.unwrap() {
+        ent.imports_oublier_correspondance_a(etab, a, ar, k.id).await.unwrap();
+    }
+
+    // Tout le sexe change : écarts repris ou refusés un à un, et le lot est bloqué au-delà d'un sur cinq.
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &fichier(lignes("M"))).await.unwrap();
+    let ecarts = ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap();
+    assert!(ecarts.len() >= 30);
+    let bloque = ent.appliquer_import_for_actor(etab, a, ar, lot.id).await;
+    assert!(matches!(bloque, Err(EntDbError::Refus(_, m)) if m.contains("Garde-fou")), "bloqué");
+    assert!(ent.imports_lever_garde_fou_a(etab, a, ar, lot.id, "fichier vérifié").await.is_err(), "direction seule");
+    let (x, y) = (ecarts[0].eleve_id, ecarts[1].eleve_id);
+    ent.imports_ecart_decider_a(etab, dir, dr, lot.id, x, "sexe", true).await.unwrap();
+    ent.imports_ecart_decider_a(etab, dir, dr, lot.id, y, "sexe", false).await.unwrap();
+    let sexe = |id: Uuid| sqlx::query_scalar::<_, String>("SELECT sexe FROM ent_eleve WHERE id = $1").bind(id).fetch_one(ent.pool());
+    assert_eq!((sexe(x).await.unwrap().as_str(), sexe(y).await.unwrap().as_str()), ("M", "F"));
+    let apres = ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap();
+    assert!(!apres.iter().any(|e| e.eleve_id == x));
+    assert!(apres.iter().any(|e| e.eleve_id == y && e.classe == "correction_locale"), "plus reproposé comme changement");
+    ent.imports_lever_garde_fou_a(etab, dir, dr, lot.id, "fichier vérifié avec la direction").await.unwrap();
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    let statut: String = sqlx::query_scalar("SELECT statut FROM ent_ech_lot WHERE id = $1")
+        .bind(lot.id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(statut, "applique");
+}

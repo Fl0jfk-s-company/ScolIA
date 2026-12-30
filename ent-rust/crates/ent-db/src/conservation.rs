@@ -446,6 +446,8 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         "sante" if t.donnees_personnelles => "rgpd.gouvernance",
         // Factures reçues par courriel (message, pièces, expéditeurs) : elles suivent la pièce comptable.
         "comptabilite" if t.donnees_personnelles => "fin.piece",
+        // Trace de qui figure dans un export : journal, qui suit l'objet.
+        "echanges" if t.donnees_personnelles => "jrn.modification",
         _ => "tech.parametrage",
     }
 }
