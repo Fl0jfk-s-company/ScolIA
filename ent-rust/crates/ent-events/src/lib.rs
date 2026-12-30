@@ -312,6 +312,7 @@ pub mod types {
     pub const FACTURATION_REPRISE_COMPTES: &str = "facturation.reprise_comptes";
     pub const FACTURATION_EXPORT_COHABITATION: &str = "facturation.export_cohabitation";
     pub const FACTURATION_DEPOT_EXTERNE: &str = "facturation.depot_externe";
+    pub const FACTURATION_ENGAGEMENT_MODIFIE: &str = "facturation.engagement_modifie";
     pub const FACTURATION_CONSEQUENCES_PROPOSEES: &str = "facturation.consequences_proposees";
     pub const FACTURATION_CHANGEMENT_PAYEUR_APPLIQUE: &str = "facturation.changement_payeur_applique";
     pub const FACTURATION_TACHE_PAYEUR: &str = "facturation.tache_payeur";

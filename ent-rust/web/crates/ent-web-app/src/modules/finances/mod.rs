@@ -66,6 +66,10 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Pilotage des paiements"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_engagements::ADRESSE_ENGAGEMENTS variante=Variante::Secondaire>
+                    "Signataires des contrats"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::finances_cohabitation::ADRESSE_COHABITATION variante=Variante::Secondaire>
                     "Cohabitation avec la comptabilité"
                 </LienBouton>
@@ -157,6 +161,8 @@ fn OngletFactures(gestion: Signal<bool>) -> impl IntoView {
 fn Generation(recharger: Callback<()>) -> impl IntoView {
     let annee = RwSignal::new(String::new());
     let rapport = RwSignal::new(None::<String>);
+    let ventilation =
+        RwSignal::new(Vec::<ent_web_api::types_finances::VentilationGenerationDto>::new());
     let confirmer = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(recharger);
     let lancer = move |apercu: bool| {
@@ -189,6 +195,7 @@ fn Generation(recharger: Callback<()>) -> impl IntoView {
                 .iter()
                 .map(|a| format!("{} : {}", a.eleve, a.motif))
                 .collect();
+            ventilation.set(r.ventilation);
             rapport.set(Some(if detail.is_empty() {
                 texte
             } else {
@@ -217,6 +224,20 @@ fn Generation(recharger: Callback<()>) -> impl IntoView {
                 libelle_confirmer="Générer" on_confirmer=Callback::new(move |_| lancer(false))/>
             <RetourEcriture ecriture=ecriture/>
             {move || rapport.get().map(|r| view! { <Alerte niveau=Niveau::Info titre=r/> })}
+            {move || (!ventilation.with(Vec::is_empty)).then(|| view! {
+                <div class="fin-defilement"><table class="fin-tableau">
+                    <caption>"Totaux de l'année, face à l'année précédente"</caption>
+                    <thead><tr><th scope="col">"Vue"</th><th scope="col">"Valeur"</th><th scope="col">"Année"</th><th scope="col">"Année précédente"</th><th scope="col">"Écart"</th></tr></thead>
+                    <tbody>{ventilation.get().into_iter().map(|v| view! {
+                        <tr>
+                            <td>{v.axe.clone()}</td><th scope="row">{v.cle.clone()}</th>
+                            <td class="fin-nombre">{euros(v.montant_centimes)}</td>
+                            <td class="fin-nombre">{euros(v.montant_precedent_centimes)}</td>
+                            <td class="fin-nombre">{euros(v.montant_centimes - v.montant_precedent_centimes)}</td>
+                        </tr>
+                    }).collect_view()}</tbody>
+                </table></div>
+            })}
         </details>
     }
 }
@@ -236,6 +257,20 @@ fn TableFactures(
     let selection = Memo::new(move |_| liste.with_value(|l| emettables(l, &cochees.get())));
     let confirmer = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(recharger);
+    // FAC-158 : au-delà de 20 pièces, cinq tirées au hasard se relisent avant d'émettre.
+    let echantillon = RwSignal::new(None::<(Vec<Uuid>, Vec<FactureResumeDto>)>);
+    let relu = Memo::new(move |_| {
+        let ids = selection.get();
+        ids.len() <= 20 || echantillon.with(|e| e.as_ref().is_some_and(|(v, _)| *v == ids))
+    });
+    let tirer = Callback::new(move |_| {
+        let ids = selection.get_untracked();
+        ecriture.lancer(async move {
+            let r = session::client().echantillon_emission(ids.clone()).await?;
+            echantillon.try_set(Some((ids, r.pieces)));
+            Ok("Cinq pièces tirées : ouvrez-les et relisez-les avant d'émettre.".to_string())
+        });
+    });
     let emettre = Callback::new(move |_| {
         let ids = selection.get_untracked();
         ecriture.lancer(async move {
@@ -298,10 +333,28 @@ fn TableFactures(
                 }).collect_view()}
             </tbody>
         </table></div>
+        {move || (selection.get().len() > 20).then(|| view! {
+            <div class="pile">
+                <p>"Plus de 20 pièces : relisez d'abord un échantillon."</p>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=tirer>"Tirer 5 pièces à relire"</Bouton>
+                {move || echantillon.get().filter(|(v, _)| *v == selection.get()).map(|(_, pieces)| view! {
+                    <ul aria-label="Échantillon à relire">
+                        {pieces.into_iter().map(|f| {
+                            let id = f.id;
+                            view! {
+                                <li>{format!("{} · {} · {}", f.numero, f.foyer, euros(f.total_centimes))}" "
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| detail.set(Some(id)))>"Ouvrir"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
+            </div>
+        })}
         <Show when=move || gestion.get()>
             <div class="fin-rangee">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
-                    desactive=Signal::derive(move || selection.get().is_empty())
+                    desactive=Signal::derive(move || selection.get().is_empty() || !relu.get())
                     on_click=Callback::new(move |_| confirmer.set(true))>
                     {move || format!("Émettre la sélection ({}, {})", selection.get().len(), liste.with_value(|l| euros(total_selection(l, &selection.get()))))}
                 </Bouton>

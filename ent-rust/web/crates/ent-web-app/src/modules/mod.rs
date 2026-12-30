@@ -120,6 +120,7 @@ pub mod finances;
 pub mod finances_cohabitation;
 pub mod finances_comptes;
 pub mod finances_consommations;
+pub mod finances_engagements;
 pub mod finances_grilles;
 pub mod finances_sortie;
 pub mod finances_suivi;

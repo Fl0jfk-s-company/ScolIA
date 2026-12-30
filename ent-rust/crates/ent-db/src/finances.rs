@@ -4959,6 +4959,7 @@ impl PgEnt {
         rapport.lignes_deja_presentes = total.deja;
         rapport.factures_touchees = total.factures.len() as i64;
         rapport.montant_centimes = total.montant;
+        rapport.ventilation = ventilation_tx(&mut tx, etab, &annee).await?;
         if b.apercu {
             // Aperçu : tout est calculé dans la transaction, puis annulé.
             drop(tx);
@@ -5256,6 +5257,7 @@ impl PgEnt {
             return Err(invalide("entre 1 et 500 pièces à émettre"));
         }
         let mut tx = self.fin_tx(etab).await?;
+        crate::finances_engagements::exiger_echantillon(&mut tx, etab, actor, &b.factures).await?;
         let p = params_tx(&mut tx, etab).await?;
         let mut pieces = Vec::new();
         for id in &b.factures {
@@ -6802,4 +6804,51 @@ mod tests_calendrier {
         );
         assert_eq!(annee_precedente("2027-2028").as_deref(), Some("2026-2027"));
     }
+}
+
+/// Totaux de l'année par niveau, régime et nature (tout ce qui est préparé ou émis, avoirs compris), face à l'année
+/// précédente. Niveau et régime sont ceux de l'élève aujourd'hui.
+async fn ventilation_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+) -> Result<Vec<VentilationGenerationDto>, EntDbError> {
+    let precedente = annee
+        .get(..4)
+        .and_then(|a| a.parse::<i32>().ok())
+        .map(|a| format!("{}-{a}", a - 1))
+        .unwrap_or_default();
+    let lus: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "WITH l AS (
+             SELECT COALESCE(NULLIF(k.niveau, ''), 'non renseigné') AS niveau,
+                    COALESCE(NULLIF(e.regime, ''), 'non renseigné') AS regime,
+                    COALESCE(NULLIF(l.categorie, ''), 'autre') AS nature,
+                    f.annee_scolaire = $2 AS courante,
+                    l.quantite::BIGINT * l.montant_unitaire_centimes AS montant
+               FROM ent_fac_ligne l
+               JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+               LEFT JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
+               LEFT JOIN ent_classe k ON k.etablissement_id = e.etablissement_id AND k.id = e.classe_id
+              WHERE l.etablissement_id = $1 AND f.annee_scolaire IN ($2, $3))
+         SELECT axe, cle,
+                COALESCE(SUM(montant) FILTER (WHERE courante), 0)::BIGINT,
+                COALESCE(SUM(montant) FILTER (WHERE NOT courante), 0)::BIGINT
+           FROM l CROSS JOIN LATERAL (VALUES ('niveau', l.niveau), ('regime', l.regime), ('nature', l.nature)) v(axe, cle)
+          GROUP BY axe, cle ORDER BY axe, cle",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(precedente)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(lus
+        .into_iter()
+        .map(|(axe, cle, montant_centimes, montant_precedent_centimes)| VentilationGenerationDto {
+            axe,
+            cle,
+            montant_centimes,
+            montant_precedent_centimes,
+        })
+        .collect())
 }

@@ -8492,3 +8492,68 @@ async fn f14_cohabitation_seul_le_payeur_recoit() {
     let autre = ent.espace_finances_famille(etab, c.parent_tom.user_id).await.unwrap();
     assert!(autre.comptes.iter().all(|x| x.soldes_comptabilite.is_empty()));
 }
+
+/// F4 (FAC-158, FAC-215) : un lot de plus de vingt pièces ne part qu'après relecture d'un échantillon ; la solidarité du
+/// contrat exige deux signataires responsables et le contrat signé.
+#[tokio::test]
+async fn f4_echantillon_avant_grand_lot_et_contrat_signe() {
+    let Some((ent, c)) = labo().await else { return };
+    etablissement_anterieur(&ent, c.etablissement_id).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let art = ent
+        .enregistrer_article_for_actor(
+            etab,
+            u,
+            r,
+            None,
+            &ArticleBody { code: "SCOL4".into(), libelle: "Scolarité".into(), categorie: "scolarite".into(), compte_produit: None, actif: None },
+        )
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(
+        etab,
+        u,
+        r,
+        &TarifBody { annee_scolaire: ANNEE.into(), article_id: art.id, niveau: None, regime: None, qf_min_centimes: None, qf_max_centimes: None, montant_annuel_centimes: 90_000 },
+    )
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    let mut premier = None;
+    for i in 0..21 {
+        let el = eleve(&ent, etab, &format!("Lot{i}"), "externe").await;
+        let f = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, &format!("Foyer lot {i}")).await;
+        facturer(&ent, etab, el).await;
+        let (id,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+            .bind(etab).bind(f).fetch_one(ent.pool_verif()).await.unwrap();
+        ids.push(id);
+        premier.get_or_insert(el);
+    }
+    let lot = EmissionBody { factures: ids.clone() };
+    assert!(ent.emettre_for_actor(etab, u, r, &lot).await.is_err());
+    assert_eq!(ent.echantillon_emission_for_actor(etab, u, r, &ids).await.unwrap().pieces.len(), 5);
+    assert_eq!(ent.emettre_for_actor(etab, u, r, &lot).await.unwrap().emises.len(), 21);
+
+    let eleve_id = premier.unwrap();
+    let vu = ent.engagement_for_actor(etab, u, r, eleve_id, ANNEE).await.unwrap();
+    assert_eq!(vu.clause, "a_verifier");
+    let signataire = vu.candidats.first().expect("un responsable").personne_id;
+    let corps = |clause: &str, s: Vec<Uuid>| EnregistrerEngagementBody {
+        annee_scolaire: ANNEE.into(),
+        clause: clause.into(),
+        signataires: s,
+        nom_fichier: None,
+        contenu_base64: None,
+    };
+    let pdf = || Some(("contrat.pdf".to_string(), b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec()));
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("solidaire", vec![signataire]), pdf()).await.is_err());
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![signataire]), None).await.is_err());
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![Uuid::new_v4()]), pdf()).await.is_err());
+    let ok = ent
+        .enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![signataire]), pdf())
+        .await
+        .unwrap();
+    assert!(ok.a_un_document);
+    assert_eq!(ok.signataires.len(), 1);
+}

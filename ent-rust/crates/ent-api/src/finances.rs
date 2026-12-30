@@ -55,6 +55,17 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/produits-d-avance", get(produits_d_avance))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
+        .route("/finances/factures/echantillon", post(echantillon))
+        .route("/finances/engagements", get(engagements_a_verifier))
+        .route(
+            "/finances/eleves/{id}/engagement",
+            get(engagement).put(enregistrer_engagement).layer({
+                let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+                axum::extract::DefaultBodyLimit::max(
+                    up.limite_corps_base64(ent_db::upload::UsageFichier::Document),
+                )
+            }),
+        )
         .route("/finances/factures/{id}", get(facture))
         .route("/finances/factures/{id}/avoir", post(avoir))
         // SEPA (FIN-11, FIN-12).
@@ -622,6 +633,77 @@ async fn famille(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceFa
     Ok(Json(
         st.ent
             .espace_finances_famille(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Engagements et échantillon (F4) ----------------------------------------
+
+#[derive(Deserialize)]
+struct AnneeRequise {
+    annee: String,
+}
+
+async fn echantillon(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<EmissionBody>,
+) -> Res<Json<EchantillonDto>> {
+    Ok(Json(
+        st.ent
+            .echantillon_emission_for_actor(s.etablissement_id, s.user_id, &s.role, &b.factures)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn engagements_a_verifier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(a): Query<AnneeRequise>,
+) -> Res<Json<Vec<EngagementDto>>> {
+    Ok(Json(
+        st.ent
+            .engagements_a_verifier_for_actor(s.etablissement_id, s.user_id, &s.role, &a.annee)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn engagement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(a): Query<AnneeRequise>,
+) -> Res<Json<EngagementDto>> {
+    Ok(Json(
+        st.ent
+            .engagement_for_actor(s.etablissement_id, s.user_id, &s.role, id, &a.annee)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn enregistrer_engagement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EnregistrerEngagementBody>,
+) -> Res<Json<EngagementDto>> {
+    use base64::Engine;
+    let fichier = match (&b.nom_fichier, &b.contenu_base64) {
+        (Some(n), Some(c)) => Some((
+            n.clone(),
+            base64::engine::general_purpose::STANDARD
+                .decode(c.trim())
+                .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?,
+        )),
+        _ => None,
+    };
+    Ok(Json(
+        st.ent
+            .enregistrer_engagement_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b, fichier)
             .await
             .map_err(map_db)?,
     ))

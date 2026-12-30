@@ -392,6 +392,11 @@ impl DroitsMoteur {
         self.a_etablissement("facturation.reprise")
     }
 
+    /// Signataires des contrats et comptes payeurs (F4).
+    pub fn peut_gerer_engagements(&self) -> bool {
+        self.a_etablissement("facturation.engagements")
+    }
+
     pub fn peut_lire_facturation(&self) -> bool {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
     }

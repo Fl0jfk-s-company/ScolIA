@@ -209,6 +209,18 @@ pub struct RapportGenerationDto {
     pub montant_centimes: i64,
     /// Élèves non facturables (sans payeur, sans tarif…) avec le motif.
     pub anomalies: Vec<AnomalieGenerationDto>,
+    /// Totaux de l'année (tout ce qui est préparé ou émis) par niveau, régime et nature, face à l'année précédente.
+    #[serde(default)]
+    pub ventilation: Vec<VentilationGenerationDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VentilationGenerationDto {
+    /// `"niveau"`, `"regime"` ou `"nature"`.
+    pub axe: String,
+    pub cle: String,
+    pub montant_centimes: i64,
+    pub montant_precedent_centimes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -850,4 +862,46 @@ pub struct ImportSoldesDto {
     pub importes: i64,
     /// Lignes refusées, avec leur numéro dans le fichier et le motif.
     pub refus: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Engagements et échantillon avant émission (socle 24, lot F4)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+}
+
+/// Le débiteur du contrat d'un élève pour une année. `clause` : `"solidaire"`, `"non_solidaire"` ou `"a_verifier"`
+/// (contrat jamais lu : aucun recours n'est proposé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngagementDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub annee_scolaire: String,
+    pub clause: String,
+    pub signataires: Vec<SignataireDto>,
+    pub a_un_document: bool,
+    /// Personnes qui peuvent signer : les responsables de l'élève, et lui-même s'il est majeur.
+    pub candidats: Vec<SignataireDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EnregistrerEngagementBody {
+    pub annee_scolaire: String,
+    pub clause: String,
+    pub signataires: Vec<Uuid>,
+    /// Contrat signé (PDF ou image), obligatoire la première fois qu'on sort de `a_verifier`.
+    #[serde(default)]
+    pub nom_fichier: Option<String>,
+    #[serde(default)]
+    pub contenu_base64: Option<String>,
+}
+
+/// `POST /finances/factures/echantillon` : cinq pièces tirées au hasard d'un lot, à relire avant de l'émettre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchantillonDto {
+    pub pieces: Vec<FactureResumeDto>,
 }

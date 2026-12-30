@@ -502,4 +502,52 @@ impl ApiClient {
         )
         .await
     }
+
+    // -- Engagements et échantillon avant émission (F4) -----------------------
+
+    pub async fn echantillon_emission(
+        &self,
+        factures: Vec<Uuid>,
+    ) -> Result<EchantillonDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/factures/echantillon",
+            Some(corps(&EmissionBody { factures })?),
+        )
+        .await
+    }
+
+    pub async fn engagements_a_verifier(
+        &self,
+        annee: &str,
+    ) -> Result<Vec<EngagementDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/engagements?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn engagement(&self, eleve: Uuid, annee: &str) -> Result<EngagementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/engagement?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn enregistrer_engagement(
+        &self,
+        eleve: Uuid,
+        b: &EnregistrerEngagementBody,
+    ) -> Result<EngagementDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/finances/eleves/{eleve}/engagement"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }
