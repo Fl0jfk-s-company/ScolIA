@@ -483,7 +483,10 @@ impl OrdreFratrie {
     }
 
     pub fn depuis_code(code: &str) -> Self {
-        Self::TOUS.into_iter().find(|o| o.code() == code).unwrap_or_default()
+        Self::TOUS
+            .into_iter()
+            .find(|o| o.code() == code)
+            .unwrap_or_default()
     }
 
     pub fn libelle(self) -> &'static str {

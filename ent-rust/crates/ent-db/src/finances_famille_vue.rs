@@ -56,6 +56,19 @@ fn comment_payer(preleve: bool, ordre: Option<&str>, iban: Option<&str>, referen
 }
 
 /// FAC-252 : relevé simplifié des comptes payés. Une dette gelée ou passée en perte n'y est pas réclamée.
+/// Le prochain lot de prélèvements reprendra-t-il les échéances de ce foyer ?
+pub(crate) async fn sera_preleve(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<bool, EntDbError> {
+    let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+        .bind(etab)
+        .bind(foyer)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(suspendu.is_none()
+        && crate::finances::mode_paiement(conn, etab, foyer).await? != "manuel"
+        && crate::facturation_comptes_eleve::mandat_a_prelever(conn, etab, foyer).await?.is_ok())
+}
+
 pub(crate) async fn releves_simplifies(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -102,15 +115,7 @@ pub(crate) async fn releves_simplifies(
             r.prochaine_date = Some(date);
             r.prochaine_centimes = montant;
         }
-        let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
-            .bind(etab)
-            .bind(foyer)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
-        let preleve = suspendu.is_none()
-            && crate::finances::mode_paiement(conn, etab, foyer).await? != "manuel"
-            && crate::facturation_comptes_eleve::mandat_a_prelever(conn, etab, foyer).await?.is_ok();
+        let preleve = sera_preleve(conn, etab, foyer).await?;
         r.comment_payer = comment_payer(
             preleve,
             params.crediteur_nom.as_deref(),

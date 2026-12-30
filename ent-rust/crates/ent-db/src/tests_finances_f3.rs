@@ -9016,3 +9016,56 @@ async fn f5_correction_en_un_geste_et_emetteur_fige() {
     assert_eq!(avoirs, 1);
     assert!(ent.corriger_facture_for_actor(etab, u, r, facture, "Encore").await.is_err(), "déjà créditée");
 }
+
+#[tokio::test]
+async fn f7_releve_et_avis_trois_jours_avant() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Avise", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let (premiere, montant): (NaiveDate, i64) = sqlx::query_as(
+        "SELECT date_echeance, montant_centimes FROM ent_fac_echeance WHERE facture_id = $1 ORDER BY date_echeance, rang LIMIT 1",
+    )
+    .bind(facture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    let releve = crate::finances_famille_vue::releves_simplifies(&mut tx, etab, &[foyer], premiere)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!((releve.en_retard_centimes, releve.prochaine_date), (0, Some(premiere)));
+    let trop_tot = premiere - chrono::Duration::days(4);
+    assert_eq!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, trop_tot).await.unwrap(), 0);
+    let a_temps = premiere - chrono::Duration::days(3);
+    assert!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, a_temps).await.unwrap() > 0);
+    // Rejouable : le lendemain, pas de second avis pour la même échéance.
+    crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, premiere - chrono::Duration::days(2))
+        .await
+        .unwrap();
+    let avis: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT destinataire_user_id, corps FROM ent_notification WHERE kind = 'fin.echeance_proche' AND etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let personnes: std::collections::HashSet<Uuid> = avis.iter().map(|a| a.0).collect();
+    assert_eq!(avis.len(), personnes.len(), "un avis par payeur");
+    assert!(avis[0].1.contains(&crate::finances::euros(montant)));
+}
