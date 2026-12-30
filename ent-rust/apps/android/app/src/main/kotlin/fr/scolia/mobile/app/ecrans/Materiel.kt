@@ -47,6 +47,9 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.traiterDemandeMateriel
+import fr.scolia.mobile.core.traitementsMateriel
+import fr.scolia.mobile.core.corps
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.core.BienScanne
 import fr.scolia.mobile.core.DemandeMateriel
@@ -251,6 +254,8 @@ fun EcranMateriel(modele: AppModele) {
             )
         }
 
+        ATraiter(modele)
+
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Titre("Mes demandes")
         Chargeur(version, modele::sessionPerdue, { Lecture(client.mesDemandesMateriel().filter { it.mienne }, false, System.currentTimeMillis()) }) { liste, _ ->
@@ -281,6 +286,56 @@ fun EcranMateriel(modele: AppModele) {
                 }
                 HorizontalDivider()
             }
+        }
+    }
+}
+
+/** RSM-171, 172 : la liste de qui répare. Rien si aucune demande ne m'est confiée ou si je n'y ai pas accès. */
+@Composable
+private fun ATraiter(modele: AppModele) {
+    var version by remember { mutableIntStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    Chargeur("materiel-a-traiter-$version", modele::sessionPerdue, {
+        val liste = try {
+            modele.client!!.traitementsMateriel()
+        } catch (e: ErreurApi.Interdit) {
+            emptyList()
+        }
+        Lecture(liste, false, System.currentTimeMillis())
+    }) { liste, _ ->
+        if (liste.isNotEmpty()) Titre("À traiter")
+        erreur?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        liste.forEach { t ->
+            var attente by rememberSaveable(t.id) { mutableStateOf(t.attenteMotif.orEmpty()) }
+            var temps by rememberSaveable(t.id) { mutableStateOf(t.tempsMinutes?.toString().orEmpty()) }
+            Ligne(
+                "${t.ou} · ${t.description.take(80)}",
+                listOfNotNull("urgence ${t.urgence}", "en retard".takeIf { t.enRetard }, t.affecteNom?.let { "confiée à $it" }).joinToString(" · "),
+            )
+            OutlinedTextField(attente, { attente = it.take(200) }, label = { Text("En attente de (pièce, devis…)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(temps, { temps = it.filter(Char::isDigit).take(5) }, label = { Text("Temps passé en minutes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(
+                onClick = {
+                    erreur = null
+                    portee.launch {
+                        try {
+                            modele.client!!.traiterDemandeMateriel(t.id, t.corps(attente, temps.toIntOrNull()))
+                            version++
+                        } catch (e: ErreurApi.NonAuthentifie) {
+                            modele.sessionPerdue()
+                        } catch (e: ErreurApi.AppliTropAncienne) {
+                            MiseAJour.exiger(e.message)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            erreur = e.message
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("materiel-traiter-${t.id}"),
+            ) { Text("Enregistrer") }
+            HorizontalDivider()
         }
     }
 }

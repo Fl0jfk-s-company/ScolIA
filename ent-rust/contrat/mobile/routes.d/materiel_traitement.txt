@@ -1,0 +1,3 @@
+# Matériel (socle 44, lot RM4) : la liste de qui répare. Affectation et transmission restent sur le web.
+GET /materiel/traitements
+POST /materiel/interventions/{id}/traitement

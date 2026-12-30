@@ -121,6 +121,20 @@ struct EcranMateriel: View {
                     Button("Changer d'objet") { bien = nil; autreLieu = false; erreur = nil; tente = false }
                 }
             }
+            // RSM-171, 172 : la liste de qui répare ; rien si aucune demande ne m'est confiée ou sans accès.
+            Chargeur(modele: modele, cle: "materiel-a-traiter#\(rechargement)", charger: {
+                do {
+                    return direct(try await modele.client!.traitementsMateriel())
+                } catch ErreurApi.interdit {
+                    return direct([TraitementMateriel]())
+                }
+            }) { liste, _ in
+                if !liste.isEmpty {
+                    Section("À traiter") {
+                        ForEach(liste) { t in LigneTraitement(modele: modele, t: t) { rechargement += 1 } }
+                    }
+                }
+            }
             Section("Mes demandes") {
                 Chargeur(modele: modele, cle: "demandes-materiel#\(rechargement)", charger: {
                     direct(try await modele.client!.mesDemandesMateriel().filter { $0.mienne == true })
@@ -189,6 +203,50 @@ struct EcranMateriel: View {
             Text("\(Materiel.libelleNature(c.nature)) (\(Materiel.libelleUrgence(c.urgence).lowercased())) sur \(bien?.libelle ?? c.lieuLibelle ?? "") : « \(c.description) »")
         }
         .navigationTitle("Matériel")
+    }
+}
+
+private struct LigneTraitement: View {
+    let modele: AppModele
+    let t: TraitementMateriel
+    let fait: () -> Void
+    @State private var attente: String
+    @State private var temps: String
+    @State private var erreur: String?
+
+    init(modele: AppModele, t: TraitementMateriel, fait: @escaping () -> Void) {
+        self.modele = modele
+        self.t = t
+        self.fait = fait
+        _attente = State(initialValue: t.attenteMotif ?? "")
+        _temps = State(initialValue: t.tempsMinutes.map(String.init) ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Ligne(titre: "\(t.ou) · \(String(t.description.prefix(80)))",
+                  detail: ["urgence \(t.urgence)", t.enRetard ? "en retard" : nil, t.affecteNom.map { "confiée à \($0)" }].compactMap { $0 }.joined(separator: " · "))
+            TextField("En attente de (pièce, devis…)", text: $attente).frame(minHeight: 44)
+            TextField("Temps passé en minutes", text: $temps).keyboardType(.numberPad).frame(minHeight: 44)
+            if let erreur { MessageErreur(texte: erreur) }
+            Button("Enregistrer") {
+                erreur = nil
+                Task { @MainActor in
+                    do {
+                        try await modele.client!.traiterDemandeMateriel(t.id, t.corps(attente: attente, temps: Int(temps)))
+                        fait()
+                    } catch ErreurApi.nonAuthentifie {
+                        modele.sessionPerdue()
+                    } catch ErreurApi.appliTropAncienne(let m) {
+                        modele.miseAJourRequise = m
+                    } catch {
+                        erreur = error.localizedDescription
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("materiel-traiter-\(t.id)")
+        }
     }
 }
 #endif

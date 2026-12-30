@@ -176,7 +176,41 @@ public enum Materiel {
 
 // MARK: Appels
 
+/// `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie).
+public struct TraitementMateriel: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let ou: String
+    public let description: String
+    public let urgence: String
+    public let enRetard: Bool
+    public let affecteUserId: String?
+    public let affecteNom: String?
+    public let attenteMotif: String?
+    public let tempsMinutes: Int?
+    public let coutCentimes: Int64?
+    public let transmiseA: String?
+
+    /// La ligne entière est renvoyée : ce que le téléphone ne modifie pas est repris tel quel.
+    public func corps(attente: String, temps: Int?) -> TraitementMaterielBody {
+        TraitementMaterielBody(affecteUserId: affecteUserId, attenteMotif: attente.trimmingCharacters(in: .whitespacesAndNewlines), tempsMinutes: temps, coutCentimes: coutCentimes, transmiseA: transmiseA ?? "")
+    }
+}
+
+public struct TraitementMaterielBody: Encodable, Sendable {
+    public let affecteUserId: String?
+    public let attenteMotif: String
+    public let tempsMinutes: Int?
+    public let coutCentimes: Int64?
+    public let transmiseA: String
+}
+
 public extension ApiClient {
+    func traitementsMateriel() async throws -> [TraitementMateriel] { try await get("/materiel/traitements") }
+
+    func traiterDemandeMateriel(_ id: String, _ corps: TraitementMaterielBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/materiel/interventions/\(seg(id))/traitement", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+
     /// Un bien inconnu de l'établissement répond 404 (le serveur ne distingue pas un autre établissement).
     func bienParEtiquette(_ etiquette: String) async throws -> BienScanne {
         try await get("/materiel/biens/scan?etiquette=\(q(etiquette))")
