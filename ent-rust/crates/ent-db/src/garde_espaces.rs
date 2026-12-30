@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_service.rs", "espaces, membres, invitations, quota, journal"),
     ("espaces_contenu.rs", "dossiers, éléments, dépôt direct, versions, corbeille"),
+    ("espaces_notes.rs", "liens et pages (ET4)"),
     ("espaces_partages.rs", "partages nominatifs"),
     ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),

@@ -575,6 +575,18 @@ async fn et3_espaces_de_service_et_d_instance() {
     let (etab, t) = (m.etab, m.maintenant);
     let (c, cr) = (m.cpe.user_id, m.cpe.role.as_str());
     let (p, pr) = (m.prof.user_id, m.prof.role.as_str());
+    // Le CPE appartient à la vie scolaire par sa fonction : la graine la fait commencer au jour réel, on l'avance avant
+    // l'instant du test.
+    sqlx::query(
+        "UPDATE ent_agent_fonction af SET du = DATE '2020-01-01'
+           FROM ent_agent ag JOIN ent_personne pe ON pe.id = ag.personne_id
+          WHERE af.agent_id = ag.id AND ag.etablissement_id = $1 AND pe.user_id = $2",
+    )
+    .bind(etab)
+    .bind(c)
+    .execute(m.ent.pool_verif())
+    .await
+    .unwrap();
     let service = m.ent.espaces_ancre_creer(etab, c, cr, CibleAncree::Service("education"), None, t).await.unwrap();
     assert!(conflit(m.ent.espaces_ancre_creer(etab, c, cr, CibleAncree::Service("education"), None, t).await));
     assert!(introuvable(m.ent.espaces_ancre_creer(etab, p, pr, CibleAncree::Service("sante_social"), None, t).await));
