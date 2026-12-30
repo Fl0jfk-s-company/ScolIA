@@ -18,6 +18,7 @@ pub mod catalogue;
 pub mod consommateur;
 pub mod contrat;
 pub mod courriel;
+pub mod desabonnement;
 pub mod destinataires;
 pub mod diffusion;
 pub mod diffusion_db;

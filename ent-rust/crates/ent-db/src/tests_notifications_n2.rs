@@ -97,6 +97,24 @@ async fn n2_parent_sans_compte_prevenu_par_courriel() {
         .await
         .unwrap();
     assert_eq!(envoyes, 1, "un seul courriel, à l'adresse de la fiche");
+    // N6 : un avis qu'on peut refuser porte un lien de désabonnement ; le suivre coupe l'e-mail de la catégorie.
+    // Le jeton n'est pas gardé dans la boîte d'envoi : on le lit dans le message remis.
+    let texte = ent.mailer().dry_run_corps().into_iter().rev().find(|(d, _, _)| *d == adresse).expect("message").2;
+    let marque = format!("/notifications/desabonnement/{etab}/");
+    if PASSAGE_INFIRMERIE.urgence <= crate::ntf::contrat::Urgence::U1 {
+        let jeton = texte.split_once(&marque).expect("lien présent").1.split_whitespace().next().unwrap().to_string();
+        assert!(!ent.ntf_desabonner(etab, "faux").await.unwrap());
+        assert!(ent.ntf_desabonner(etab, &jeton).await.unwrap());
+        let email: bool = sqlx::query_scalar("SELECT email FROM ent_ntf_preference WHERE etablissement_id = $1 AND personne_id = $2")
+            .bind(etab)
+            .bind(pid)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+        assert!(!email);
+    } else {
+        assert!(!texte.contains(&marque), "un avis qu'on ne peut pas refuser n'a pas de lien");
+    }
     // Un second passage ne renvoie rien.
     exp.expedier(a.effet_le + Duration::minutes(5)).await.unwrap();
     let encore: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_mail_outbox WHERE etablissement_id = $1 AND to_email = $2")

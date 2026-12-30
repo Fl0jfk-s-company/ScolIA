@@ -1323,14 +1323,24 @@ impl Expediteur {
             Ok(Garde::Reporte(_)) => return IssueDirecte::Ignore("nuit"),
             Err(err) => return IssueDirecte::Echec(err.to_string()),
         }
+        let mut texte = r.corps.clone();
+        let mut entetes = Vec::new();
+        if let Some(u) = &r.desabonnement {
+            texte.push_str(&format!("\n\nNe plus recevoir ce type d'avis par e-mail : {u}\n"));
+            entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
+            entetes.push(("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()));
+        }
         let recu = self
             .mailer
-            .send(OutgoingMail {
-                to: r.destination.clone(),
-                subject: r.sujet.clone(),
-                body_text: r.corps.clone(),
-                attachments: Vec::new(),
-            })
+            .send_avec_entetes(
+                OutgoingMail {
+                    to: r.destination.clone(),
+                    subject: r.sujet.clone(),
+                    body_text: texte,
+                    attachments: Vec::new(),
+                },
+                entetes,
+            )
             .await;
         let (statut, erreur, mid) = match recu {
             Ok(x) => (x.status, x.error, x.message_id),
