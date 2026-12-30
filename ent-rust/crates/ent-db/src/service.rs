@@ -8393,6 +8393,24 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await?)
             .await?;
             effectif.retain(|e| membres.contains(&e.id));
+        } else {
+            // STG-159 : l'élève sans lieu de stage, accueilli dans cette classe, est à l'appel de ses cours.
+            let accueillis: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT a.eleve_id FROM ent_stage_accueil_interne a
+                   JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+                  WHERE a.etablissement_id = $1 AND lower(c.code) = lower($2) AND a.retire_le IS NULL
+                    AND $3 BETWEEN a.du AND a.au AND NOT ent_eleve_en_stage($1, a.eleve_id, $3)",
+            )
+            .bind(etablissement_id)
+            .bind(&creneau.classe)
+            .bind(jour)
+            .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await?)
+            .await?;
+            let nouveaux: Vec<Uuid> = accueillis.into_iter().filter(|id| !effectif.iter().any(|e| e.id == *id)).collect();
+            if !nouveaux.is_empty() {
+                effectif.extend(self.eleves.list_by_ids(etablissement_id, &nouveaux).await?);
+                effectif.sort_by(|a, b| (&a.nom, &a.prenom, a.id).cmp(&(&b.nom, &b.prenom, b.id)));
+            }
         }
         Ok(effectif)
     }
