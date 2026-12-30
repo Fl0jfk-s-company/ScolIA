@@ -497,4 +497,31 @@ async fn mon_materiel_de_l_eleve_et_de_sa_famille() {
     let mien = c.ent.materiel_mon_materiel_for_user(c.etab, eleve, "eleve").await.unwrap();
     assert_eq!(mien.len(), 1);
     assert!(mien[0].enfant.is_none());
+
+    // RSM-133 : rien tant que le retour n'est pas dépassé ; un rappel à l'élève et à sa famille le lendemain,
+    // une seule fois par palier ; aucun si l'établissement les a coupés.
+    let rappels = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = $2")
+            .bind(c.etab)
+            .bind(crate::materiel_retards::KIND_RETARD)
+            .fetch_one(c.ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    // Un mercredi lointain, hors vacances du labo.
+    let mercredi = chrono::NaiveDate::from_ymd_opt(2031, 3, 12).unwrap();
+    c.ent.materiel_rappels_retard_au(c.etab, jour).await.unwrap();
+    assert_eq!(rappels().await, 0);
+    let mut reglage = c.ent.materiel_astreinte_reglages(&dir).await.unwrap();
+    reglage.rappels_retard = false;
+    c.ent.materiel_astreinte_reglages_definir(&dir, reglage.clone()).await.unwrap();
+    c.ent.materiel_rappels_retard_au(c.etab, mercredi).await.unwrap();
+    assert_eq!(rappels().await, 0, "rappels coupés");
+    reglage.rappels_retard = true;
+    c.ent.materiel_astreinte_reglages_definir(&dir, reglage).await.unwrap();
+    c.ent.materiel_rappels_retard_au(c.etab, mercredi).await.unwrap();
+    let une_fois = rappels().await;
+    assert!(une_fois >= 2, "élève et famille : {une_fois}");
+    c.ent.materiel_rappels_retard_au(c.etab, mercredi).await.unwrap();
+    assert_eq!(rappels().await, une_fois);
 }

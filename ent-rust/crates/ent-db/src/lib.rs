@@ -257,6 +257,7 @@ mod cdi_avis_envois;
 mod cdi_calendrier;
 mod cdi_campagne;
 mod materiel_reactions;
+mod materiel_retards;
 mod cdi_manuels;
 mod cdi_manuels_suivi;
 mod cdi_periodiques;

@@ -169,6 +169,8 @@ pub struct BilanPassagesQuotidiens {
     pub pilotage_calculs: usize,
     /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
     pub cdi_relances: usize,
+    /// Socle 44 : rappels de prêts de matériel en retard.
+    pub materiel_rappels: usize,
     /// Liens nominatifs de prêts du CDI rendus, déliés après le délai réglé (R-CDI2, CDI-247).
     pub cdi_prets_delies: usize,
     /// Mises de côté du CDI non retirées, expirées (CDI-156).
@@ -204,6 +206,7 @@ impl BilanPassagesQuotidiens {
         self.pai_a_renouveler += autre.pai_a_renouveler;
         self.pilotage_calculs += autre.pilotage_calculs;
         self.cdi_relances += autre.cdi_relances;
+        self.materiel_rappels += autre.materiel_rappels;
         self.cdi_prets_delies += autre.cdi_prets_delies;
         self.cdi_reservations_expirees += autre.cdi_reservations_expirees;
         self.cdi_echeances_reportees += autre.cdi_echeances_reportees;
@@ -491,6 +494,14 @@ impl PgEnt {
                     Err(e) => {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : déliement des prêts du CDI en échec");
+                    }
+                }
+                // Socle 44 (RSM-133) : rappel des prêts de matériel en retard.
+                match self.materiel_rappels_retard_au(etab, j).await {
+                    Ok(n) => b.materiel_rappels += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels de prêts de matériel en échec");
                     }
                 }
                 // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).

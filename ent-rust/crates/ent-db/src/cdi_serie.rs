@@ -200,7 +200,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let echeance = domain_eleve::echeance_pret(aujourdhui, duree);
+        let echeance = crate::cdi_calendrier::echeance_ouverte(&mut tx, etab, domain_eleve::echeance_pret(aujourdhui, duree)).await?;
         for l in &lignes {
             let exemplaire: Uuid = l.get("id");
             let pret = Uuid::new_v4();

@@ -3,7 +3,7 @@
 //! - **Droits** (catalogue existant, pas de nouvelle action) : gérer = `agenda.lieux.gerer` (direction, administrateur,
 //!   secrétariat) ; signaler et suivre ses demandes = `agenda.lieux.lire` (tout le personnel) [H, conception §9].
 //! - R-M2 un seul prêt ouvert par bien ; R-M3 on ne prête que ce qui est en service ; R-M5 emprunteur élève OU agent ;
-//!   R-M7 les retards sont listés, jamais notifiés ; R-M8 aucune facturation ; R-M10 un bien se réforme, il ne se supprime pas.
+//!   R-M7 les retards sont listés ; ils sont rappelés au seul emprunteur (RSM-133, `materiel_retards.rs`) ; R-M8 aucune facturation ; R-M10 un bien se réforme, il ne se supprime pas.
 //! - Aucune donnée d'élève au-delà de l'identifiant de l'élève dans le prêt ; aucun motif.
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -107,7 +107,7 @@ pub struct PretVue {
     pub retour_le: Option<NaiveDate>,
     pub etat_depart: Option<String>,
     pub etat_retour: Option<String>,
-    /// Ouvert et en retard à la date du jour de l'établissement (R-M7 : listé, jamais notifié).
+    /// Ouvert et en retard à la date du jour de l'établissement (listé ; rappel à l'emprunteur par le passage quotidien).
     pub en_retard: bool,
 }
 
@@ -580,7 +580,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Prêts ouverts (ou tous), les retards en tête (gestionnaire). R-M7 : on liste, on n'envoie rien.
+    /// Prêts ouverts (ou tous), les retards en tête (gestionnaire). Les rappels partent du passage quotidien, pas d'ici.
     pub async fn materiel_prets(
         &self,
         a: &Acteur<'_>,
