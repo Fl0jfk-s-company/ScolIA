@@ -1,6 +1,6 @@
 # Compléments des fiches 27, 28, 30 et 32 (29 décembre 2026)
 
-Comblement partiel des manques relevés par `VERIFICATION_LOTS_F18-34_2026-12-29`. Migrations 8600 à 8603.
+Comblement partiel des manques relevés par `VERIFICATION_LOTS_F18-34_2026-12-29`. Migrations 8601 à 8603 et 8605 (8600 pris par 2viqxg).
 
 ## Fait
 - **27 G2 (RGP-217)** : « Vos données » est lisible par tout compte connecté, sur « Mes données » (`GET /rgpd/vos-donnees`).
