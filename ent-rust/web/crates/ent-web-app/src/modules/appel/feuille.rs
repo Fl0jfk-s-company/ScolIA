@@ -117,6 +117,29 @@ fn EcranFeuille(
         .collect();
     let lignes = StoredValue::new(lignes);
 
+    // INC-162 : les mesures en vigueur, en libellés seulement, pour les élèves de cette feuille. Sans droit : rien.
+    let ids: Vec<Uuid> = feuille.eleves.iter().map(|e| e.eleve_id).collect();
+    let amenages = LocalResource::new(move || {
+        let ids = ids.clone();
+        async move {
+            session::client()
+                .inclusion_amenages_parmi(&ids)
+                .await
+                .unwrap_or_default()
+        }
+    });
+    provide_context(Amenages(Signal::derive(move || {
+        amenages
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| {
+                let libelles: Vec<String> = e.mesures.into_iter().map(|m| m.libelle).collect();
+                (e.eleve_id, libelles.join(", "))
+            })
+            .collect()
+    })));
+
     let recherche = RwSignal::new(String::new());
     let filtre = RwSignal::new(None::<Choix>);
     let annonce = RwSignal::new(String::new());
@@ -865,6 +888,10 @@ fn message_correction(e: &ApiError) -> String {
     }
 }
 
+/// Libellés des aménagements par élève de la feuille.
+#[derive(Clone, Copy)]
+struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
+
 #[component]
 fn LigneEleve(
     index: usize,
@@ -876,6 +903,7 @@ fn LigneEleve(
     on_historique: Callback<usize>,
 ) -> impl IntoView {
     let lecture = etat != EtatAppel::EnCours;
+    let id_eleve = eleve.eleve_id;
     let serveur = eleve.etat;
     let nom = eleve.nom.clone();
     let groupe = format!("st-{}", eleve.eleve_id.simple());
@@ -992,6 +1020,14 @@ fn LigneEleve(
                     <Avatar nom=nom.clone()/>
                     <span class="appel-eleve__nom">{nom.clone()}</span>
                     {badge}
+                    {use_context::<Amenages>().map(|a| view! {
+                        {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
+                            <details class="appel-eleve__amenagements">
+                                <summary>"Aménagements"</summary>
+                                <p>{l}</p>
+                            </details>
+                        })}
+                    })}
                     <Show when=modifiee.clone()>
                         <span class="appel-eleve__modif">
                             <span aria-hidden="true">"●"</span>
