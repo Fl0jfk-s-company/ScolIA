@@ -237,6 +237,9 @@ metiers! {
     "automatisations.etat" => { socle: 31, domaine: "Automatisations", libelle: "État des automatisations",
         description: "Automatisations actives, dernier passage et échecs sur 30 jours.",
         cible: Aucune, sensibilite: C0, droits: [AutomatismesLire], saisie: None, consigne: None, filtree: false },
+    "automatisations.regles" => { socle: 31, domaine: "Automatisations", libelle: "Expliquer les règles de l'établissement",
+        description: "Chaque règle dite en français, son état, et les tâches qu'elle a créées et fait traiter sur 30 jours.",
+        cible: Aucune, sensibilite: C0, droits: [AutomatismesLire], saisie: None, consigne: None, filtree: false },
 
     // ───── Socle 37 : orientation ─────
     "orientation.a_relancer" => { socle: 37, domaine: "Orientation", libelle: "Élèves à relancer",

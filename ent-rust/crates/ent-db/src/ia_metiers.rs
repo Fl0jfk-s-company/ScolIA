@@ -679,6 +679,20 @@ impl PgEnt {
                     "Aucune automatisation active.",
                 )
             }
+            "automatisations.regles" => {
+                let p = self.regles_page(etab, acteur, role).await?;
+                let lignes = p
+                    .regles
+                    .into_iter()
+                    .map(|r| {
+                        format!(
+                            "{} ({}) : {} Sur 30 jours, {} tâche(s) créée(s), dont {} faite(s).",
+                            r.titre, r.etat, r.phrase, r.effets_30_jours, r.faites_30_jours
+                        )
+                    })
+                    .collect();
+                vue("Règles de l'établissement :".into(), lignes, "Aucune règle pour le moment.")
+            }
             "orientation.a_relancer" => {
                 let mut l = self
                     .orientation_tableau_pp_for_actor(etab, acteur, role, true)
