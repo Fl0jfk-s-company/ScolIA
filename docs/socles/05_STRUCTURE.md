@@ -1402,7 +1402,7 @@ Plage de migrations (registre `MIGRATIONS.md`) : 330 correctifs d'état et garde
 
 ## 25. Avancement du code — compléments année, cours, listes, reprise (2026-12-30, branche `claude/project-thread-h1jd1n`)
 
-**Niveau : implémenté et testé en local (PostgreSQL 16) ; non validé par la CI ni par Florian ; contre-relecture à faire.** Migrations `8100_structure_annee_cycle`, `8101_structure_alignements`.
+**Niveau : implémenté et testé en local (PostgreSQL 16) ; non validé par la CI ni par Florian ; contre-relecture à faire.** Migrations `8130_structure_annee_cycle`, `8131_structure_alignements`.
 
 **Fait** :
 - *STR-16, 17, 95* : ouverture d'année programmée (un échec est signalé et ne change rien), annulable ; annulation d'une ouverture tant que rien n'a été saisi (appel, évaluation) et avant la rentrée.

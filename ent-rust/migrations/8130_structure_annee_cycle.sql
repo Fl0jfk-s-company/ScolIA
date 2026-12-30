@@ -4,7 +4,9 @@
 -- écritures sont de nouveau admises) mais l'année reste affichée « clôturée » et ne peut pas être « ouverte ».
 ALTER TABLE ent_annee_scolaire ADD COLUMN IF NOT EXISTS reouverte_jusqu_au TIMESTAMPTZ;
 
-CREATE OR REPLACE FUNCTION ent_trg_annee_statut() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION ent_trg_annee_statut() RETURNS trigger
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 BEGIN
     IF NEW.cloturee_le IS NOT NULL THEN
         NEW.statut := 'cloturee';
@@ -22,7 +24,9 @@ $$ LANGUAGE plpgsql;
 
 -- La garde « une année clôturée ne se rouvre pas » reste entière, sauf pour les deux commandes qui posent
 -- le drapeau transactionnel `ent.reouverture` (réouverture bornée et annulation d'ouverture).
-CREATE OR REPLACE FUNCTION ent_trg_annee_garde() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION ent_trg_annee_garde() RETURNS trigger
+SET search_path = pg_catalog, public, pg_temp
+AS $$
 BEGIN
     IF OLD.cloturee_le IS NOT NULL AND NEW.cloturee_le IS NULL
        AND coalesce(current_setting('ent.reouverture', true), '') <> 'on' THEN
