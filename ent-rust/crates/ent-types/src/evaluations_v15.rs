@@ -106,6 +106,13 @@ pub struct ProduireLotBody {
     pub nature: String,
 }
 
+/// Relevés de notes d'une classe en un seul fichier (EVA-250).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProduireRelevesBody {
+    pub classe_id: Uuid,
+    pub periode_id: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnveloppeDto {
     pub rang: u32,

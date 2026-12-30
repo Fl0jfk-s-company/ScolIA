@@ -91,6 +91,8 @@
 .pile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); }
 /* Un bouton au texte long passe à la ligne au lieu d'élargir la page sur téléphone. */
 .pile > .ui-btn, .rangee > .ui-btn { white-space: normal; line-height: 1.25; padding-block: var(--esp-2); }
+/* Saisie rapide des compétences : le niveau enregistré reste marqué. */
+.ui-btn[aria-pressed="true"] { background: var(--c-ok-doux); color: var(--c-ok); box-shadow: inset 0 0 0 2px var(--c-ok); }
 .grille-demo { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 
 /* Fil d'Ariane (appel) */

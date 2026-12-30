@@ -1343,7 +1343,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if droits.personnel && moteur.a("competences.evaluer") {
-        v.push(entree("Saisie des compétences", SAISIE_COMPETENCES, NomIcone::Ecole));
+        v.push(entree(
+            "Saisie des compétences",
+            SAISIE_COMPETENCES,
+            NomIcone::Ecole,
+        ));
         v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
     }
     if droits.personnel

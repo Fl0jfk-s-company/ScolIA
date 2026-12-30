@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use ent_types::competences::EchelleDto;
 use ent_types::competences_suivi::{
-    CoursCompetencesDto, EleveCoursDto, LigneSyntheseCoursDto, PositionnerDto, SyntheseLigneSaisieDto, SynthesesLotDto,
+    CoursCompetencesDto, EleveCoursDto, LigneSyntheseCoursDto, PositionnerDto,
+    SyntheseLigneSaisieDto, SynthesesLotDto,
 };
 use ent_web_ui::{Bouton, EnTetePage, EtatVide, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -23,7 +24,12 @@ pub const ADRESSE: &str = "/web/competences/saisie";
 
 fn options_cours(c: &[CoursCompetencesDto]) -> Vec<(String, String)> {
     let mut o = vec![(String::new(), "Choisir un cours".to_string())];
-    o.extend(c.iter().map(|x| (x.id.to_string(), format!("{} — {}", x.cible_code, x.libelle))));
+    o.extend(c.iter().map(|x| {
+        (
+            x.id.to_string(),
+            format!("{} — {}", x.cible_code, x.libelle),
+        )
+    }));
     o
 }
 
@@ -52,7 +58,10 @@ pub fn PageSaisieCours() -> impl IntoView {
 }
 
 #[component]
-fn Saisie(cours: Vec<CoursCompetencesDto>, echelles: StoredValue<Vec<EchelleDto>>) -> impl IntoView {
+fn Saisie(
+    cours: Vec<CoursCompetencesDto>,
+    echelles: StoredValue<Vec<EchelleDto>>,
+) -> impl IntoView {
     let choisi = RwSignal::new(String::new());
     let mode = RwSignal::new("observation".to_string());
     let options = options_cours(&cours);
@@ -79,7 +88,8 @@ fn Observation(cours: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -> impl Into
     let referentiel = RwSignal::new(String::new());
     let element = RwSignal::new(String::new());
     let echelle = RwSignal::new("maitrise".to_string());
-    let eleves = LocalResource::new(move || async move { session::client().cmpcl_eleves(cours).await });
+    let eleves =
+        LocalResource::new(move || async move { session::client().cmpcl_eleves(cours).await });
     let referentiels = LocalResource::new(|| async { session::client().cmp_referentiels().await });
     let elements = LocalResource::new(move || {
         let version = Uuid::parse_str(&referentiel.get()).ok();
@@ -95,7 +105,11 @@ fn Observation(cours: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -> impl Into
         let id = Uuid::parse_str(&element.get()).ok();
         async move {
             match id {
-                Some(e) => session::client().cmp_element_echelle(e).await.ok().and_then(|x| x.echelle),
+                Some(e) => session::client()
+                    .cmp_element_echelle(e)
+                    .await
+                    .ok()
+                    .and_then(|x| x.echelle),
                 None => None,
             }
         }
@@ -147,7 +161,11 @@ fn Observation(cours: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -> impl Into
 }
 
 #[component]
-fn ListeObservation(eleves: Vec<EleveCoursDto>, element: Uuid, niveaux: Vec<(String, String)>) -> impl IntoView {
+fn ListeObservation(
+    eleves: Vec<EleveCoursDto>,
+    element: Uuid,
+    niveaux: Vec<(String, String)>,
+) -> impl IntoView {
     let niveaux = StoredValue::new(niveaux);
     view! {
         <p class="texte-attenue">"Un geste enregistre aussitôt ; un second le corrige."</p>
@@ -158,7 +176,11 @@ fn ListeObservation(eleves: Vec<EleveCoursDto>, element: Uuid, niveaux: Vec<(Str
 }
 
 #[component]
-fn LigneObservation(eleve: EleveCoursDto, element: Uuid, niveaux: StoredValue<Vec<(String, String)>>) -> impl IntoView {
+fn LigneObservation(
+    eleve: EleveCoursDto,
+    element: Uuid,
+    niveaux: StoredValue<Vec<(String, String)>>,
+) -> impl IntoView {
     let fait = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
     let id = eleve.eleve_id;
@@ -170,7 +192,7 @@ fn LigneObservation(eleve: EleveCoursDto, element: Uuid, niveaux: StoredValue<Ve
                 view! {
                     <button
                         type="button"
-                        class="ui-bouton ui-bouton--secondaire"
+                        class="ui-btn ui-btn--secondaire"
                         aria-pressed=move || (fait.get().as_deref() == Some(c1.as_str())).to_string()
                         disabled=move || ecriture.en_cours.get()
                         on:click=move |_| {
@@ -203,7 +225,8 @@ fn LigneObservation(eleve: EleveCoursDto, element: Uuid, niveaux: StoredValue<Ve
 fn Syntheses(cours: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -> impl IntoView {
     let periode = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
-    let periodes = LocalResource::new(move || async move { session::client().eva3_periodes(cours).await });
+    let periodes =
+        LocalResource::new(move || async move { session::client().eva3_periodes(cours).await });
     let lignes = LocalResource::new(move || {
         version.track();
         let p = Uuid::parse_str(&periode.get()).ok();
@@ -245,7 +268,8 @@ fn TableauSynthesesCours(
     echelles: StoredValue<Vec<EchelleDto>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
-    let options = echelles.with_value(|e| echelle_synthese(e).map(options_niveaux).unwrap_or_default());
+    let options =
+        echelles.with_value(|e| echelle_synthese(e).map(options_niveaux).unwrap_or_default());
     let mut choix = vec![(String::new(), "—".to_string())];
     choix.extend(options.into_iter().filter(|(c, _)| !c.is_empty()));
     choix.push(("non_evalue".to_string(), "Non évalué".to_string()));
@@ -258,13 +282,21 @@ fn TableauSynthesesCours(
                 Some(s) => s.to_string(),
                 None => String::new(),
             };
-            (l.eleve_id, depart, l.propose.clone(), RwSignal::new(String::new()))
+            (
+                l.eleve_id,
+                depart,
+                l.propose.clone(),
+                RwSignal::new(String::new()),
+            )
         })
         .collect();
     for (_, depart, _, valeur) in &saisies {
         valeur.set(depart.clone());
     }
-    let noms: HashMap<Uuid, String> = lignes.iter().map(|l| (l.eleve_id, format!("{} {}", l.nom, l.prenom))).collect();
+    let noms: HashMap<Uuid, String> = lignes
+        .iter()
+        .map(|l| (l.eleve_id, format!("{} {}", l.nom, l.prenom)))
+        .collect();
     let saisies = StoredValue::new(saisies);
     let noms = StoredValue::new(noms);
     let reprendre = move |_| {
@@ -285,20 +317,35 @@ fn TableauSynthesesCours(
                     if v.is_empty() || v == *depart {
                         return None;
                     }
-                    let (statut, niveau) = if v.starts_with("non_evalue") { (v, None) } else { ("valide".to_string(), Some(v)) };
-                    Some(SyntheseLigneSaisieDto { eleve_id: *eleve, statut, niveau })
+                    let (statut, niveau) = if v.starts_with("non_evalue") {
+                        (v, None)
+                    } else {
+                        ("valide".to_string(), Some(v))
+                    };
+                    Some(SyntheseLigneSaisieDto {
+                        eleve_id: *eleve,
+                        statut,
+                        niveau,
+                    })
                 })
                 .collect()
         });
         if envoi.is_empty() {
             return;
         }
-        let lot = SynthesesLotDto { periode_id: periode, lignes: envoi };
+        let lot = SynthesesLotDto {
+            periode_id: periode,
+            lignes: envoi,
+        };
         ecriture.lancer(async move {
-            let bilan = session::client().cmpcl_enregistrer_syntheses(cours, &lot).await?;
+            let bilan = session::client()
+                .cmpcl_enregistrer_syntheses(cours, &lot)
+                .await?;
             let mut message = format!("{} synthèse(s) enregistrée(s).", bilan.enregistrees);
             for r in bilan.refus {
-                let nom = noms.with_value(|n| n.get(&r.eleve_id).cloned()).unwrap_or_default();
+                let nom = noms
+                    .with_value(|n| n.get(&r.eleve_id).cloned())
+                    .unwrap_or_default();
                 message.push_str(&format!(" Non enregistrée pour {nom} : {}.", r.motif));
             }
             Ok(message)

@@ -279,6 +279,25 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     assert!(g.personnes.iter().find(|p| p.personne_id == fam.mere).unwrap().peut_recevoir);
     assert!(matches!(ent.eva_v15_guichet_for_actor(etab, cast.prof.user_id, "prof", michael, maintenant_t()).await, Err(EntDbError::Forbidden)));
 
+    // EVA-250 : relevés de la classe en un PDF, un élève par page ; le professeur n'y a pas accès.
+    let releves = ProduireRelevesBody {
+        classe_id: m.classe,
+        periode_id: m.periode,
+    };
+    let (_, pdf) = ent
+        .eva_v15_releves_lot_for_actor(etab, adf, ADF, &releves)
+        .await
+        .unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(
+        crate::evaluations_v15::pages_pdf(&pdf) >= 3,
+        "un élève par page au moins"
+    );
+    assert!(matches!(
+        ent.eva_v15_releves_lot_for_actor(etab, cast.prof.user_id, "prof", &releves)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
     // Duplicata (EVA-251) : la mère l'obtient ; le père (interdit) et M. Corner (sans lien avec Susan) : refus neutre.
     let (b_s, _) = bulletin_publie(&ent, etab, susan, m.periode).await;
     let dup = |p: Option<Uuid>, q: &str| DuplicataBody { bulletin_id: b_s, demandeur_qualite: q.into(), demandeur_personne_id: p };
