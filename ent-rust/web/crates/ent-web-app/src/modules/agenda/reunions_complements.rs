@@ -37,7 +37,7 @@ pub fn feuille_emargement(d: &ReunionDetail) -> String {
          <style>body{{font-family:sans-serif}}table{{width:100%;border-collapse:collapse}}\
          td,th{{border:1px solid #000;padding:10px;text-align:left}}</style>\
          <h1>{}</h1><p>{}{lieu}</p>\
-         <table><tr><th>Nom</th><th>Signature</th><th>Observation</th></tr>{lignes}</table></html>",
+         <table><caption>Émargement</caption><tr><th scope=\"col\">Nom</th><th scope=\"col\">Signature</th><th scope=\"col\">Observation</th></tr>{lignes}</table></html>",
         echapper(&d.titre),
         d.jour.format("%d/%m/%Y"),
     )
