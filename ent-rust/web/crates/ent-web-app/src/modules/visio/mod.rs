@@ -303,7 +303,7 @@ pub fn PageSalleContexte() -> impl IntoView {
     });
     let seance = Memo::new(move |_| {
         (params.get().get("contexte").as_deref() == Some("seance"))
-            .then(&id)
+            .then(id)
             .flatten()
     });
     let droits = use_droits();
