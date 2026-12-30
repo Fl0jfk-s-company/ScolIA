@@ -17,7 +17,9 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien_archive_mes_bulletins()",            // préfixe du relais
+    "lien_archive_mes_bulletins()", // préfixe du relais
+    "lien_telechargement(&r.contenu_csv, \"text/csv\")", // `data:` fabriquée par `finances_grilles/modele.rs`
+    "lien_telechargement(modele::MODELE_MANIFESTE, \"text/csv\")", // `data:` fabriquée par `finances_grilles/modele.rs`
     "adresse",                    // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
     "lien",                       // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
     "href",                       // `data:` (exports de la facturation)

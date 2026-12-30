@@ -8835,7 +8835,7 @@ async fn p6_perte_exclut_organisme_attendu_et_report() {
     sqlx::query(
         "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes,
                 mandatement_attendu_le, cree_par, facture_id)
-         VALUES ($1, $2, 1, 'Mairie', 'Prise en charge', $3, current_date, $4, $5)",
+         VALUES ($1, $2, 1, 'Mairie', 'Prise en charge', $3, ent_aujourdhui_etab($2), $4, $5)",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
@@ -8846,7 +8846,7 @@ async fn p6_perte_exclut_organisme_attendu_et_report() {
     .await
     .unwrap();
     assert!(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.is_err());
-    sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = current_date WHERE etablissement_id = $1")
+    sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = ent_aujourdhui_etab($1) WHERE etablissement_id = $1")
         .bind(etab)
         .execute(ent.pool_verif())
         .await
@@ -8854,7 +8854,7 @@ async fn p6_perte_exclut_organisme_attendu_et_report() {
     // Un report demandé suspend aussi la perte.
     sqlx::query(
         "INSERT INTO ent_pay_demande (id, etablissement_id, foyer_id, facture_id, echeance_id, nature, date_souhaitee, cree_par)
-         SELECT $1, $2, $3, facture_id, id, 'report', current_date + 30, $4 FROM ent_fac_echeance
+         SELECT $1, $2, $3, facture_id, id, 'report', ent_aujourdhui_etab($2) + 30, $4 FROM ent_fac_echeance
           WHERE facture_id = $5 ORDER BY rang LIMIT 1",
     )
     .bind(Uuid::new_v4())
