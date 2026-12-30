@@ -8874,3 +8874,35 @@ async fn p6_perte_exclut_organisme_attendu_et_report() {
     ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.unwrap();
     assert_eq!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().len(), 1);
 }
+
+/// F5 : la pièce porte le SIREN de l'émetteur, le motif d'exonération et la période des prestations.
+#[tokio::test]
+async fn f5_mentions_siren_et_tva_de_la_piece() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Mention", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fin_entite_facturation SET siren = '123456789' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let m = ent.mentions_facture(etab, facture).await.unwrap();
+    assert_eq!(m.siren.as_deref(), Some("123456789"));
+    let lignes = domain_eleve::mentions_tva(&m.tva, total);
+    assert!(lignes.iter().any(|l| l.contains("261-4-4")), "{lignes:?}");
+}

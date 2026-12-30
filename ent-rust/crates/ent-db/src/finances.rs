@@ -6584,6 +6584,45 @@ impl PgEnt {
             s if s.is_empty() => compte.unwrap_or_default(),
             s => s,
         };
+        let (siren,): (Option<String>,) = sqlx::query_as(
+            "SELECT COALESCE((SELECT siren FROM ent_fin_entite_facturation WHERE etablissement_id = $1),
+                    (SELECT siren FROM ent_cg_entite WHERE etablissement_id = $1))",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let facture_origine: Option<String> = sqlx::query_scalar(
+            "SELECT o.numero FROM ent_fac_facture f
+               JOIN ent_fac_facture o ON o.etablissement_id = f.etablissement_id AND o.id = f.facture_origine_id
+              WHERE f.etablissement_id = $1 AND f.id = $2 AND f.type_piece = 'avoir'",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (debut, fin): (Option<NaiveDate>, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT min(periode_debut), max(periode_fin) FROM ent_fac_ligne
+              WHERE etablissement_id = $1 AND facture_id = $2",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let tva: Vec<(String, Option<i32>, i64)> = sqlx::query_as(
+            "SELECT ar.regime_tva, ar.taux_tva_bps, SUM(l.montant_unitaire_centimes * l.quantite)::bigint
+               FROM ent_fac_ligne l
+               JOIN ent_fin_article ar ON ar.etablissement_id = l.etablissement_id AND ar.id = l.article_id
+              WHERE l.etablissement_id = $1 AND l.facture_id = $2 AND ar.regime_tva IS NOT NULL
+              GROUP BY 1, 2 ORDER BY 1, 2",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let params = params_tx(&mut tx, etab).await?;
         // Mêmes règles que la préparation des prélèvements : mode du compte, mandat utilisable, rien ne suspend.
         let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
@@ -6613,6 +6652,13 @@ impl PgEnt {
                     public,
                 }
             }),
+            siren,
+            facture_origine,
+            periode: debut.zip(fin),
+            tva: tva
+                .into_iter()
+                .map(|(regime, taux_bps, total_centimes)| domain_eleve::TotalTva { regime, taux_bps, total_centimes })
+                .collect(),
         })
     }
 }
