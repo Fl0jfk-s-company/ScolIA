@@ -343,6 +343,9 @@ fn Une(a: Attestation, corrige: bool, ecriture: Ecriture) -> impl IntoView {
     view! {
         <span>{ligne(&a)}</span>
         {annulee.then(|| view! { <Badge libelle="Annulée".to_string() ton=TonEtat::Mal/> })}
+        {(a.statut == "obtenue").then(|| view! {
+            <a href=format!("/web/api/competences/attestations/{id}/document") download>"Document (PDF)"</a>
+        })}
         {(corrige && !annulee).then(|| view! {
             <details>
                 <summary>"Corriger, renouveler ou annuler"</summary>

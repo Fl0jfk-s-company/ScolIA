@@ -115,7 +115,7 @@ fn MesAttestations(eleve: Uuid) -> impl IntoView {
                 <section class="ra-section" aria-labelledby="fam-attestations">
                     <h2 id="fam-attestations" class="vs-section-titre">"Attestations"</h2>
                     <ul class="eva-notes">
-                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}</li> }).collect_view()}
+                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}" "<a href=format!("/web/api/competences/attestations/{}/document", a.id) download>"Document (PDF)"</a></li> }).collect_view()}
                     </ul>
                 </section>
             }.into_any(),
