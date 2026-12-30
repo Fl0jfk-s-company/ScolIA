@@ -16,6 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.Ligne
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.mesBaux
 
