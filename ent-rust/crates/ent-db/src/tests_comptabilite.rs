@@ -35,7 +35,7 @@ async fn vider(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
-        "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
+        "ent_cg_balance_n1", "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
         "ent_cg_fonds_dedie", "ent_cg_subvention_reprise", "ent_cg_amortissement", "ent_cg_immobilisation", "ent_cg_subvention",
         "ent_cg_sceau_tete", "ent_cg_sceau", "ent_cg_etat_annuel_ligne", "ent_cg_etat_annuel", "ent_cg_fec", "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_lettrage_ligne", "ent_cg_lettrage", "ent_cg_balance_cabinet_justification", "ent_cg_balance_cabinet_ligne",
@@ -3342,3 +3342,71 @@ async fn inventaire_arrete_extourne_et_livre() {
         .unwrap();
     assert!(n1.textes.iter().any(|x| x.rubrique == "effectif" && x.repris));
 }
+
+#[tokio::test]
+async fn reprise_des_immobilisations_et_colonne_n_moins_1() {
+    use ent_types::comptabilite::*;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.valider", "immobilisations.gerer", "immobilisations.lire"]).await;
+    let ligne = |numero: &str, debit: i64, credit: i64| LigneRepriseBody {
+        compte_numero: numero.into(),
+        tiers_numero: None,
+        debit_centimes: debit,
+        credit_centimes: credit,
+    };
+    ent.cg_reprendre_balance_a(
+        c.etab,
+        c.sec,
+        SEC,
+        c.exercice,
+        &ReprendreBalanceBody {
+            reference: "Balance au 31/08/2026".into(),
+            total_debit_centimes: 1_200_000,
+            total_credit_centimes: 1_200_000,
+            lignes: vec![ligne("218300", 1_200_000, 0), ligne("281830", 0, 400_000), ligne("101000", 0, 800_000)],
+        },
+        t(9, 10),
+    )
+    .await
+    .unwrap();
+    let bien = |cout: i64| ReprendreImmobilisationsBody {
+        accepter_ecart: false,
+        lignes: vec![LigneImmobilisationRepriseBody {
+            libelle: "Parc informatique".into(),
+            categorie: "informatique".into(),
+            mise_en_service: d(2025, 9, 1),
+            cout_centimes: cout,
+            cumul_centimes: 400_000,
+            duree_restante_mois: Some(24),
+            facture_ref: None,
+        }],
+    };
+    let refuse = ent.cg_reprendre_immobilisations_a(c.etab, c.sec, SEC, c.exercice, &bien(1_300_000), t(9, 11)).await.unwrap();
+    assert_eq!((refuse.nb_biens, refuse.ecarts.len()), (0, 1), "écart avec la balance : rien n'est enregistré");
+    let r = ent.cg_reprendre_immobilisations_a(c.etab, c.sec, SEC, c.exercice, &bien(1_200_000), t(9, 11)).await.unwrap();
+    assert_eq!((r.nb_biens, r.ecarts.len()), (1, 0));
+    let biens = ent.cg_immobilisations_a(c.etab, c.sec, SEC).await.unwrap();
+    assert_eq!((biens[0].amorti_propose_centimes, biens[0].valeur_nette_centimes), (400_000, 800_000));
+    // 800 000 restants sur 24 mois : 400 000 par an.
+    let plan = ent.cg_plan_amortissement_a(c.etab, c.sec, SEC, biens[0].id).await.unwrap();
+    assert_eq!(plan.lignes[0].dotation_centimes, 400_000);
+    let rapport = ent.cg_proposer_dotations_a(c.etab, c.sec, SEC, c.exercice, t(9, 12)).await.unwrap();
+    assert_eq!(rapport.proposees[0].montant_centimes, 400_000);
+
+    let n1 = |montant: i64| BalanceN1Body {
+        lignes: vec![
+            LigneBalanceN1Body { compte_numero: "512000".into(), debit_centimes: montant, credit_centimes: 0 },
+            LigneBalanceN1Body { compte_numero: "706100".into(), debit_centimes: 0, credit_centimes: montant },
+        ],
+    };
+    let mut bancal = n1(5);
+    bancal.lignes.pop();
+    assert!(ent.cg_saisir_balance_n1_a(c.etab, c.sec, SEC, c.exercice, &bancal, t(9, 13)).await.is_err());
+    assert_eq!(ent.cg_saisir_balance_n1_a(c.etab, c.sec, SEC, c.exercice, &n1(90_000), t(9, 13)).await.unwrap(), 2);
+    let etats = ent.cg_generer_etats_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 14)).await.unwrap();
+    assert!(etats.lignes.iter().any(|l| l.montant_n1_centimes == Some(90_000)));
+}
+

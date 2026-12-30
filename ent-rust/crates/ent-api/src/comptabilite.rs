@@ -38,6 +38,8 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/exercices/{id}/affectation", post(affecter_resultat))
         .route("/comptabilite/exercices/{id}/publication", get(paquet_publication))
         .route("/comptabilite/contributions-volontaires", post(recenser_contribution))
+        .route("/comptabilite/exercices/{id}/reprise-immobilisations", post(reprendre_immobilisations))
+        .route("/comptabilite/exercices/{id}/balance-n1", post(saisir_balance_n1))
         .route("/comptabilite/ecritures/post-arrete", post(saisir_post_arrete))
         .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
         .route("/comptabilite/exercices/{id}/sceller", post(sceller))
@@ -615,6 +617,14 @@ async fn livre_inventaire(State(st): State<AppState>, s: EntSession, Path(id): P
 
 async fn regler_cloture(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglagesCloture>) -> Res<Json<ReglagesCloture>> {
     Ok(Json(st.ent.cg_regler_cloture_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn reprendre_immobilisations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ReprendreImmobilisationsBody>) -> Res<Json<RepriseImmobilisationsDto>> {
+    Ok(Json(st.ent.cg_reprendre_immobilisations_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn saisir_balance_n1(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<BalanceN1Body>) -> Res<Json<i64>> {
+    Ok(Json(st.ent.cg_saisir_balance_n1_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn annexe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<AnnexeDto>> {

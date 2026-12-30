@@ -14,6 +14,7 @@ mod inventaire;
 mod lettrage;
 mod modele;
 mod regimes;
+mod reprise;
 mod reglementation;
 mod schemas;
 mod ventilation;
@@ -48,6 +49,7 @@ use modele::{
     phrase_totaux, plus_anciens_brouillards, totaux_balance, LigneSaisie,
 };
 use regimes::Regimes;
+use reprise::RepriseComplements;
 use reglementation::Reglementation;
 use schemas::Schemas;
 use ventilation::Ventilation;
@@ -125,6 +127,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <FinExercice exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Annexe exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <RepriseComplements exercice=exercice ecriture=ecriture/>
                 <EnvoiDdfip exercice=exercice/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>

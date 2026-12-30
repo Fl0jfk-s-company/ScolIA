@@ -341,6 +341,34 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /comptabilite/exercices/{id}/reprise-immobilisations`.
+    pub async fn cg_reprendre_immobilisations(
+        &self,
+        exercice: Uuid,
+        b: &ReprendreImmobilisationsBody,
+    ) -> Result<RepriseImmobilisationsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/reprise-immobilisations"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/balance-n1` : nombre de comptes enregistrés.
+    pub async fn cg_saisir_balance_n1(
+        &self,
+        exercice: Uuid,
+        b: &BalanceN1Body,
+    ) -> Result<i64, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/balance-n1"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(

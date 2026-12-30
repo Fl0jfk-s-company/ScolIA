@@ -1739,3 +1739,62 @@ pub struct PaquetPublicationDto {
     pub nom: String,
     pub contenu: String,
 }
+
+// --- CG18 : reprise des immobilisations et balance N-1 ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneImmobilisationRepriseBody {
+    pub libelle: String,
+    /// `logiciel`, `construction`, `materiel`, `informatique` ou `mobilier`.
+    pub categorie: String,
+    pub mise_en_service: NaiveDate,
+    pub cout_centimes: i64,
+    /// Amortissements déjà pratiqués à l'ouverture.
+    #[serde(default)]
+    pub cumul_centimes: i64,
+    /// Durée restant à amortir à l'ouverture ; absente : bien non amorti ou totalement amorti.
+    #[serde(default)]
+    pub duree_restante_mois: Option<i32>,
+    #[serde(default)]
+    pub facture_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReprendreImmobilisationsBody {
+    /// Accepter un écart entre les biens repris et la balance d'ouverture.
+    #[serde(default)]
+    pub accepter_ecart: bool,
+    pub lignes: Vec<LigneImmobilisationRepriseBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartRepriseDto {
+    pub compte_numero: String,
+    pub biens_centimes: i64,
+    pub balance_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepriseImmobilisationsDto {
+    pub nb_biens: i64,
+    pub ecarts: Vec<EcartRepriseDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneBalanceN1Body {
+    pub compte_numero: String,
+    #[serde(default)]
+    pub debit_centimes: i64,
+    #[serde(default)]
+    pub credit_centimes: i64,
+}
+
+/// Balance de clôture de l'exercice précédent, tenu ailleurs (classes 1 à 7) : elle ne sert qu'à la colonne N-1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BalanceN1Body {
+    pub lignes: Vec<LigneBalanceN1Body>,
+}
