@@ -166,7 +166,10 @@ async fn motif_refus_annulation(
     .await
     .map_err(db)?;
     if reouverte {
-        return Ok((Some(o), Some("l'année précédente est rouverte : refermez-la d'abord")));
+        return Ok((
+            Some(o),
+            Some("l'année précédente est rouverte : refermez-la d'abord"),
+        ));
     }
     // Jusqu'au premier jour de cours inclus : aucun jour de cours ne doit être passé.
     let aujourd_hui = crate::structure_etab::structure::aujourdhui(tx, etab).await?;
@@ -174,13 +177,19 @@ async fn motif_refus_annulation(
     let mut examines = 0;
     while jour < aujourd_hui && examines < 120 {
         if crate::assiduite_as6::jour_de_cours(tx, etab, jour).await? {
-            return Ok((Some(o), Some("les cours ont commencé : corrigez au cas par cas")));
+            return Ok((
+                Some(o),
+                Some("les cours ont commencé : corrigez au cas par cas"),
+            ));
         }
         jour += Duration::days(1);
         examines += 1;
     }
     if jour < aujourd_hui {
-        return Ok((Some(o), Some("la rentrée est passée : corrigez au cas par cas")));
+        return Ok((
+            Some(o),
+            Some("la rentrée est passée : corrigez au cas par cas"),
+        ));
     }
     let saisies: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_appel WHERE etablissement_id = $1 AND jour >= $2)
@@ -193,7 +202,10 @@ async fn motif_refus_annulation(
     .await
     .map_err(db)?;
     if saisies {
-        return Ok((Some(o), Some("un appel ou une évaluation a déjà été saisi dans la nouvelle année")));
+        return Ok((
+            Some(o),
+            Some("un appel ou une évaluation a déjà été saisi dans la nouvelle année"),
+        ));
     }
     Ok((Some(o), None))
 }
@@ -210,12 +222,16 @@ impl PgEnt {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
         if prevue_le <= Utc::now() || prevue_le > Utc::now() + Duration::days(366) {
-            return Err(EntDbError::SaisieInvalide("la date d'ouverture doit être dans l'année à venir"));
+            return Err(EntDbError::SaisieInvalide(
+                "la date d'ouverture doit être dans l'année à venir",
+            ));
         }
         // Les contrôles bloquants doivent passer dès maintenant ; ils sont refaits à l'exécution.
         let controle = self.ref_controle_ouverture(a, annee_id).await?;
         if controle.points.iter().any(|p| p.bloquant && p.nombre > 0) {
-            return Err(refus("des contrôles bloquants empêchent l'ouverture : voir le contrôle avant ouverture"));
+            return Err(refus(
+                "des contrôles bloquants empêchent l'ouverture : voir le contrôle avant ouverture",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         verrou(&mut tx, e).await?;
@@ -246,15 +262,34 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if inseree.rows_affected() == 0 {
-            return Err(refus("une ouverture est déjà programmée : annulez-la d'abord"));
+            return Err(refus(
+                "une ouverture est déjà programmée : annulez-la d'abord",
+            ));
         }
-        let ev = publier_ref(&mut tx, a, "referentiel.ouverture_programmee", annee_id, json!({ "prevue_le": prevue_le })).await?;
+        let ev = publier_ref(
+            &mut tx,
+            a,
+            "referentiel.ouverture_programmee",
+            annee_id,
+            json!({ "prevue_le": prevue_le }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        Ok(OuvertureProgrammeeDto { id, annee_id, etat: "programmee".into(), prevue_le: Some(prevue_le), motif_echec: None })
+        Ok(OuvertureProgrammeeDto {
+            id,
+            annee_id,
+            etat: "programmee".into(),
+            prevue_le: Some(prevue_le),
+            motif_echec: None,
+        })
     }
 
-    pub async fn ref_annuler_ouverture_programmee(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn ref_annuler_ouverture_programmee(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
@@ -270,16 +305,28 @@ impl PgEnt {
         if n.rows_affected() == 0 {
             return Err(introuvable());
         }
-        let ev = publier_ref(&mut tx, a, "referentiel.ouverture_annulee", annee_id, json!({ "programmee": true })).await?;
+        let ev = publier_ref(
+            &mut tx,
+            a,
+            "referentiel.ouverture_annulee",
+            annee_id,
+            json!({ "programmee": true }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(())
     }
 
     /// Dernière programmation de chaque année qui est encore à connaître (programmée ou en échec).
-    pub async fn ref_ouvertures_programmees(&self, a: &Acteur<'_>) -> Result<Vec<OuvertureProgrammeeDto>, EntDbError> {
+    pub async fn ref_ouvertures_programmees(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<OuvertureProgrammeeDto>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielLire).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
             "SELECT DISTINCT ON (o.annee_id) o.id, o.annee_id, o.etat, o.prevue_le, o.motif_echec
                FROM ent_annee_ouverture o
@@ -292,13 +339,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, annee_id, etat, prevue_le, motif_echec)| OuvertureProgrammeeDto { id, annee_id, etat, prevue_le, motif_echec })
+            .map(
+                |(id, annee_id, etat, prevue_le, motif_echec)| OuvertureProgrammeeDto {
+                    id,
+                    annee_id,
+                    etat,
+                    prevue_le,
+                    motif_echec,
+                },
+            )
             .collect())
     }
 
     /// Exécute les ouvertures échues d'un établissement. Les contrôles sont refaits ; un refus marque la
     /// programmation « échec » (avec le motif) sans rien changer à l'année en cours.
-    pub async fn ref_ouvertures_executer(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn ref_ouvertures_executer(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut n = 0;
         loop {
             let due: Option<(Uuid, Uuid, Uuid)> = {
@@ -314,15 +373,25 @@ impl PgEnt {
                 .await
                 .map_err(db)?
             };
-            let Some((id, annee_id, par)) = due else { return Ok(n) };
-            let a = Acteur { etablissement_id: etab, user_id: par, role: "systeme" };
+            let Some((id, annee_id, par)) = due else {
+                return Ok(n);
+            };
+            let a = Acteur {
+                etablissement_id: etab,
+                user_id: par,
+                role: "systeme",
+            };
             match self.ref_ouvrir_annee_sans_droit(&a, annee_id, false).await {
                 Ok(_) => n += 1,
                 Err(err) => {
                     let motif = match &err {
-                        EntDbError::SaisieInvalide(m) | EntDbError::ConflitDossier(m) => (*m).to_string(),
+                        EntDbError::SaisieInvalide(m) | EntDbError::ConflitDossier(m) => {
+                            (*m).to_string()
+                        }
                         // Panne technique : la programmation reste et sera retentée.
-                        EntDbError::Domain(domain_eleve::DomainError::Conflit) => "l'année n'est plus en préparation".into(),
+                        EntDbError::Domain(domain_eleve::DomainError::Conflit) => {
+                            "l'année n'est plus en préparation".into()
+                        }
                         _ => return Err(err),
                     };
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -336,7 +405,14 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                    let ev = publier_ref(&mut tx, &a, "referentiel.ouverture_echouee", annee_id, json!({ "motif": motif })).await?;
+                    let ev = publier_ref(
+                        &mut tx,
+                        &a,
+                        "referentiel.ouverture_echouee",
+                        annee_id,
+                        json!({ "motif": motif }),
+                    )
+                    .await?;
                     tx.commit().await.map_err(db)?;
                     self.diffuser_apres_commit(&[ev]);
                 }
@@ -352,7 +428,9 @@ impl PgEnt {
         annee_id: Uuid,
     ) -> Result<AnnulationOuvertureDto, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let (o, motif) = motif_refus_annulation(&mut tx, a.etablissement_id, annee_id).await?;
         let eleves: i64 = match &o {
             Some(o) => sqlx::query_scalar(
@@ -374,7 +452,11 @@ impl PgEnt {
         })
     }
 
-    pub async fn ref_annuler_ouverture(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<AnnulationOuvertureDto, EntDbError> {
+    pub async fn ref_annuler_ouverture(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<AnnulationOuvertureDto, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
@@ -385,7 +467,9 @@ impl PgEnt {
             return Err(refus(m));
         }
         let Some(o) = o else { return Err(conflit()) };
-        let Some(precedente) = o.annee_precedente_id else { return Err(conflit()) };
+        let Some(precedente) = o.annee_precedente_id else {
+            return Err(conflit());
+        };
         drapeau_reouverture(&mut tx, true).await?;
         // La nouvelle année repasse en préparation d'abord (index « une seule courante »).
         sqlx::query("UPDATE ent_annee_scolaire SET courante = false WHERE etablissement_id = $1 AND id = $2")
@@ -457,8 +541,13 @@ impl PgEnt {
         self.exiger_referentiel(a, Action::AnneeRouvrir).await?;
         let e = a.etablissement_id;
         let motif = motif.trim();
-        if !(1..=REOUVERTURE_MAX_JOURS).contains(&jours) || motif.chars().count() < 3 || motif.chars().count() > 500 {
-            return Err(EntDbError::SaisieInvalide("indiquez un motif et une durée de 1 à 30 jours"));
+        if !(1..=REOUVERTURE_MAX_JOURS).contains(&jours)
+            || motif.chars().count() < 3
+            || motif.chars().count() > 500
+        {
+            return Err(EntDbError::SaisieInvalide(
+                "indiquez un motif et une durée de 1 à 30 jours",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         verrou(&mut tx, e).await?;
@@ -470,8 +559,12 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((cloturee_le,)) = annee else { return Err(introuvable()) };
-        let Some(initiale) = cloturee_le else { return Err(refus("cette année n'est pas clôturée")) };
+        let Some((cloturee_le,)) = annee else {
+            return Err(introuvable());
+        };
+        let Some(initiale) = cloturee_le else {
+            return Err(refus("cette année n'est pas clôturée"));
+        };
         let jusqu_au = Utc::now() + Duration::days(jours);
         sqlx::query(
             "INSERT INTO ent_annee_reouverture
@@ -500,24 +593,43 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drapeau_reouverture(&mut tx, false).await?;
-        let ev = publier_ref(&mut tx, a, "referentiel.annee_rouverte", annee_id, json!({ "jusqu_au": jusqu_au })).await?;
+        let ev = publier_ref(
+            &mut tx,
+            a,
+            "referentiel.annee_rouverte",
+            annee_id,
+            json!({ "jusqu_au": jusqu_au }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(ReouvertureDto { annee_id, jusqu_au })
     }
 
-    pub async fn ref_refermer_annee(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn ref_refermer_annee(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::AnneeRouvrir).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         verrou(&mut tx, a.etablissement_id).await?;
-        let ev = refermer_tx(&mut tx, a, annee_id, Some(a.user_id)).await?.ok_or_else(introuvable)?;
+        let ev = refermer_tx(&mut tx, a, annee_id, Some(a.user_id))
+            .await?
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(())
     }
 
     /// Referme les réouvertures échues d'un établissement.
-    pub async fn ref_reouvertures_refermer(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn ref_reouvertures_refermer(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrou(&mut tx, etab).await?;
         let echues: Vec<(Uuid, Uuid)> = sqlx::query_as(
@@ -531,7 +643,11 @@ impl PgEnt {
         .map_err(db)?;
         let mut events = Vec::new();
         for (annee_id, par) in echues {
-            let a = Acteur { etablissement_id: etab, user_id: par, role: "systeme" };
+            let a = Acteur {
+                etablissement_id: etab,
+                user_id: par,
+                role: "systeme",
+            };
             events.extend(refermer_tx(&mut tx, &a, annee_id, None).await?);
         }
         tx.commit().await.map_err(db)?;
@@ -565,9 +681,15 @@ impl PgEnt {
 
     // ───── STR-96 : informations de rentrée ─────
 
-    pub async fn ref_rentree_informations(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<Vec<RentreeInformationDto>, EntDbError> {
+    pub async fn ref_rentree_informations(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<Vec<RentreeInformationDto>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielLire).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let l: Vec<(Uuid, Uuid, Option<Uuid>, Option<String>, NaiveDate, Option<NaiveTime>, Option<String>, DateTime<Utc>)> =
             sqlx::query_as(
                 "SELECT r.id, r.annee_id, r.niveau_id, n.libelle, r.date_rentree, r.heure, r.message, r.publiee_le
@@ -582,9 +704,27 @@ impl PgEnt {
             .await
             .map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, annee_id, niveau_id, niveau_libelle, date_rentree, heure, message, publiee_le)| RentreeInformationDto {
-                id, annee_id, niveau_id, niveau_libelle, date_rentree, heure, message, publiee_le,
-            })
+            .map(
+                |(
+                    id,
+                    annee_id,
+                    niveau_id,
+                    niveau_libelle,
+                    date_rentree,
+                    heure,
+                    message,
+                    publiee_le,
+                )| RentreeInformationDto {
+                    id,
+                    annee_id,
+                    niveau_id,
+                    niveau_libelle,
+                    date_rentree,
+                    heure,
+                    message,
+                    publiee_le,
+                },
+            )
             .collect())
     }
 
@@ -603,7 +743,9 @@ impl PgEnt {
         let e = a.etablissement_id;
         let message = message.map(str::trim).filter(|m| !m.is_empty());
         if message.is_some_and(|m| m.chars().count() > 1000) {
-            return Err(EntDbError::SaisieInvalide("le message est trop long (1 000 caractères au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "le message est trop long (1 000 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let annee: Option<(NaiveDate, NaiveDate, String)> = sqlx::query_as(
@@ -614,21 +756,29 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((debut, fin, statut)) = annee else { return Err(introuvable()) };
+        let Some((debut, fin, statut)) = annee else {
+            return Err(introuvable());
+        };
         if statut != "preparation" {
-            return Err(refus("les informations de rentrée se publient pour une année en préparation"));
+            return Err(refus(
+                "les informations de rentrée se publient pour une année en préparation",
+            ));
         }
         // La prérentrée peut précéder de peu le début officiel.
         if date_rentree < debut - Duration::days(31) || date_rentree > fin {
-            return Err(EntDbError::SaisieInvalide("la date de rentrée est hors de l'année"));
+            return Err(EntDbError::SaisieInvalide(
+                "la date de rentrée est hors de l'année",
+            ));
         }
         if let Some(n) = niveau_id {
-            let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2)")
-                .bind(e)
-                .bind(n)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let connu: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(e)
+            .bind(n)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if !connu {
                 return Err(introuvable());
             }
@@ -656,7 +806,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let ev = publier_ref(&mut tx, a, "referentiel.rentree_publiee", annee_id, json!({ "niveau_id": niveau_id })).await?;
+        let ev = publier_ref(
+            &mut tx,
+            a,
+            "referentiel.rentree_publiee",
+            annee_id,
+            json!({ "niveau_id": niveau_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(())
@@ -664,13 +821,17 @@ impl PgEnt {
 
     pub async fn ref_retirer_rentree(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let n = sqlx::query("DELETE FROM ent_rentree_information WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(id)
-            .execute(&mut *tx)
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
             .await
             .map_err(db)?;
+        let n = sqlx::query(
+            "DELETE FROM ent_rentree_information WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         if n.rows_affected() == 0 {
             return Err(introuvable());
         }
@@ -708,14 +869,19 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            out.extend(l.into_iter().map(|(annee_libelle, date_rentree, heure, message)| RentreeFamilleDto {
-                eleve_id: enfant.eleve.id,
-                eleve_prenom: enfant.eleve.prenom.clone(),
-                annee_libelle,
-                date_rentree,
-                heure,
-                message,
-            }));
+            out.extend(
+                l.into_iter()
+                    .map(
+                        |(annee_libelle, date_rentree, heure, message)| RentreeFamilleDto {
+                            eleve_id: enfant.eleve.id,
+                            eleve_prenom: enfant.eleve.prenom.clone(),
+                            annee_libelle,
+                            date_rentree,
+                            heure,
+                            message,
+                        },
+                    ),
+            );
         }
         Ok(out)
     }
@@ -740,7 +906,9 @@ async fn refermer_tx(
     .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
-    let Some(initiale) = initiale else { return Ok(None) };
+    let Some(initiale) = initiale else {
+        return Ok(None);
+    };
     sqlx::query(
         "UPDATE ent_annee_scolaire SET cloturee_le = $3, reouverte_jusqu_au = NULL
           WHERE etablissement_id = $1 AND id = $2",
@@ -751,7 +919,13 @@ async fn refermer_tx(
     .execute(&mut *tx)
     .await
     .map_err(db)?;
-    let ev = publier_ref(tx, a, "referentiel.annee_refermee", annee_id, json!({ "automatique": par.is_none() })).await?;
+    let ev = publier_ref(
+        tx,
+        a,
+        "referentiel.annee_refermee",
+        annee_id,
+        json!({ "automatique": par.is_none() }),
+    )
+    .await?;
     Ok(Some(ev))
 }
-

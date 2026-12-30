@@ -43,7 +43,8 @@ async fn piece_du_payeur(
     foyer.ok_or_else(introuvable)
 }
 
-const SELECT: &str = "SELECT c.id, c.facture_id, COALESCE(f.numero, '') AS numero, COALESCE(y.libelle, '') AS foyer,
+const SELECT: &str =
+    "SELECT c.id, c.facture_id, COALESCE(f.numero, '') AS numero, COALESCE(y.libelle, '') AS foyer,
         c.ligne_libelle, c.message, c.statut, c.reponse, c.cree_le
    FROM ent_fin_contestation c
    LEFT JOIN ent_fac_facture f ON f.etablissement_id = c.etablissement_id AND f.id = c.facture_id

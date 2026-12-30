@@ -23,8 +23,14 @@ pub fn routes() -> Router<AppState> {
             get(demandes).post(demander),
         )
         .route("/personnels/absences/{id}/suppleant", post(nommer))
-        .route("/personnels/absences/{id}/remplacement", get(etat_remplacement))
-        .route("/personnels/absences/demandes-suppleance/{id}/reponse", post(repondre))
+        .route(
+            "/personnels/absences/{id}/remplacement",
+            get(etat_remplacement),
+        )
+        .route(
+            "/personnels/absences/demandes-suppleance/{id}/reponse",
+            post(repondre),
+        )
 }
 
 async fn demandes(
@@ -46,7 +52,13 @@ async fn demander(
     Json(b): Json<DemanderSuppleanceBody>,
 ) -> Res<(StatusCode, Json<DemandeSuppleanceDto>)> {
     s.ent
-        .demander_suppleance_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .demander_suppleance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -59,7 +71,13 @@ async fn repondre(
     Json(b): Json<ReponseSuppleanceBody>,
 ) -> Res<Json<DemandeSuppleanceDto>> {
     s.ent
-        .repondre_demande_suppleance_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .repondre_demande_suppleance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -72,7 +90,13 @@ async fn nommer(
     Json(b): Json<NommerSuppleantAbsenceBody>,
 ) -> Res<(StatusCode, Json<NominationSuppleantDto>)> {
     s.ent
-        .nommer_suppleant_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .nommer_suppleant_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)

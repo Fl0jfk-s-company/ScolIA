@@ -19,31 +19,68 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/materiel/securite/tableau", get(tableau))
         .route("/materiel/securite/reglage", post(regler))
-        .route("/materiel/securite/controles", get(controles).post(controle_creer))
+        .route(
+            "/materiel/securite/controles",
+            get(controles).post(controle_creer),
+        )
         .route("/materiel/securite/controles/{id}", post(controle_modifier))
-        .route("/materiel/securite/controles/{id}/verifications", post(verifier))
+        .route(
+            "/materiel/securite/controles/{id}/verifications",
+            post(verifier),
+        )
         .route("/materiel/securite/verifications", get(verifications))
-        .route("/materiel/securite/commissions", get(commissions).post(commission_creer))
-        .route("/materiel/securite/prescriptions", get(prescriptions).post(prescription_creer))
+        .route(
+            "/materiel/securite/commissions",
+            get(commissions).post(commission_creer),
+        )
+        .route(
+            "/materiel/securite/prescriptions",
+            get(prescriptions).post(prescription_creer),
+        )
         .route("/materiel/securite/prescriptions/{id}/levee", post(lever))
         .route("/materiel/securite/registre", get(registre))
         .route("/materiel/securite/registre/entrees", post(entree_creer))
-        .route("/materiel/securite/registre/entrees/{id}/annuler", post(entree_annuler))
+        .route(
+            "/materiel/securite/registre/entrees/{id}/annuler",
+            post(entree_annuler),
+        )
         .route("/materiel/securite/responsables", get(responsables))
         .route("/materiel/securite/dgi", get(dgi).post(dgi_signaler))
         .route("/materiel/securite/dgi/{id}/suivi", post(dgi_suivre))
 }
 
 async fn tableau(State(s): State<AppState>, session: EntSession) -> Res<Json<SecuTableauDto>> {
-    Ok(Json(s.ent.securite_tableau(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .securite_tableau(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn regler(State(s): State<AppState>, session: EntSession, Json(b): Json<SecuReglageDto>) -> Res<Json<SecuReglageDto>> {
-    Ok(Json(s.ent.securite_regler(&acteur(&session), b).await.map_err(map_db)?))
+async fn regler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<SecuReglageDto>,
+) -> Res<Json<SecuReglageDto>> {
+    Ok(Json(
+        s.ent
+            .securite_regler(&acteur(&session), b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn controles(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuControleDto>>> {
-    Ok(Json(s.ent.securite_controles(&acteur(&session)).await.map_err(map_db)?))
+async fn controles(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SecuControleDto>>> {
+    Ok(Json(
+        s.ent
+            .securite_controles(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn controle_creer(
@@ -51,7 +88,11 @@ async fn controle_creer(
     session: EntSession,
     Json(b): Json<SecuControleSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuControleDto>)> {
-    let v = s.ent.securite_controle_creer(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_controle_creer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -61,7 +102,12 @@ async fn controle_modifier(
     Path(id): Path<Uuid>,
     Json(b): Json<SecuControleModifDto>,
 ) -> Res<Json<SecuControleDto>> {
-    Ok(Json(s.ent.securite_controle_modifier(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .securite_controle_modifier(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn verifier(
@@ -70,16 +116,36 @@ async fn verifier(
     Path(id): Path<Uuid>,
     Json(b): Json<SecuVerificationSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuVerificationDto>)> {
-    let v = s.ent.securite_verifier(&acteur(&session), id, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_verifier(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
-async fn verifications(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuVerificationDto>>> {
-    Ok(Json(s.ent.securite_verifications(&acteur(&session)).await.map_err(map_db)?))
+async fn verifications(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SecuVerificationDto>>> {
+    Ok(Json(
+        s.ent
+            .securite_verifications(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn commissions(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuCommissionDto>>> {
-    Ok(Json(s.ent.securite_commissions(&acteur(&session)).await.map_err(map_db)?))
+async fn commissions(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SecuCommissionDto>>> {
+    Ok(Json(
+        s.ent
+            .securite_commissions(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn commission_creer(
@@ -87,12 +153,24 @@ async fn commission_creer(
     session: EntSession,
     Json(b): Json<SecuCommissionSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuCommissionDto>)> {
-    let v = s.ent.securite_commission_creer(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_commission_creer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
-async fn prescriptions(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuPrescriptionDto>>> {
-    Ok(Json(s.ent.securite_prescriptions(&acteur(&session)).await.map_err(map_db)?))
+async fn prescriptions(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SecuPrescriptionDto>>> {
+    Ok(Json(
+        s.ent
+            .securite_prescriptions(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn prescription_creer(
@@ -100,7 +178,11 @@ async fn prescription_creer(
     session: EntSession,
     Json(b): Json<SecuPrescriptionSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuPrescriptionDto>)> {
-    let v = s.ent.securite_prescription_creer(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_prescription_creer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -110,11 +192,21 @@ async fn lever(
     Path(id): Path<Uuid>,
     Json(b): Json<SecuLeveeDto>,
 ) -> Res<Json<SecuPrescriptionDto>> {
-    Ok(Json(s.ent.securite_prescription_lever(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .securite_prescription_lever(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn registre(State(s): State<AppState>, session: EntSession) -> Res<Json<SecuRegistreDto>> {
-    Ok(Json(s.ent.securite_registre(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .securite_registre(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn entree_creer(
@@ -122,7 +214,11 @@ async fn entree_creer(
     session: EntSession,
     Json(b): Json<SecuEntreeSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuEntreeDto>)> {
-    let v = s.ent.securite_entree_creer(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_entree_creer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -132,16 +228,32 @@ async fn entree_annuler(
     Path(id): Path<Uuid>,
     Json(b): Json<SecuAnnulationDto>,
 ) -> Res<StatusCode> {
-    s.ent.securite_entree_annuler(&acteur(&session), id, b).await.map_err(map_db)?;
+    s.ent
+        .securite_entree_annuler(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn responsables(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuPersonneDto>>> {
-    Ok(Json(s.ent.securite_responsables(&acteur(&session)).await.map_err(map_db)?))
+async fn responsables(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SecuPersonneDto>>> {
+    Ok(Json(
+        s.ent
+            .securite_responsables(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn dgi(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SecuDgiDto>>> {
-    Ok(Json(s.ent.securite_dgi(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .securite_dgi(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn dgi_signaler(
@@ -149,7 +261,11 @@ async fn dgi_signaler(
     session: EntSession,
     Json(b): Json<SecuDgiSaisieDto>,
 ) -> Res<(StatusCode, Json<SecuDgiDto>)> {
-    let v = s.ent.securite_dgi_signaler(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .securite_dgi_signaler(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -159,6 +275,9 @@ async fn dgi_suivre(
     Path(id): Path<Uuid>,
     Json(b): Json<SecuDgiSuiviDto>,
 ) -> Res<StatusCode> {
-    s.ent.securite_dgi_suivre(&acteur(&session), id, b).await.map_err(map_db)?;
+    s.ent
+        .securite_dgi_suivre(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

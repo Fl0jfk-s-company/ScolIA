@@ -6,13 +6,13 @@
 //! événement ; les journaux et événements ne portent que des identifiants, des codes et des noms
 //! de champs, **jamais une valeur** (coordonnée, nom, adresse, motif).
 
+use super::coordonnees::{
+    attribuer_tx, classer_telephone, histo_tx, masque_courriel, masque_telephone, motif_valide,
+    refus_conflit, refus_invalide, Auteur, Coordonnee,
+};
 use super::*;
 use crate::champs_chiffres::ChampsSensibles;
 use crate::tenant_tx::TenantTx;
-use super::coordonnees::{
-    attribuer_tx, classer_telephone, histo_tx, masque_courriel, masque_telephone, motif_valide, refus_conflit,
-    refus_invalide, Auteur, Coordonnee,
-};
 
 const TABLE_VERSION: &str = "ent_personne_version";
 
@@ -72,8 +72,16 @@ pub fn valider_joignable(v: &Value) -> Result<Value, EntDbError> {
             vus.push(*j);
             nouveau
         });
-        let de = p.get("de").and_then(Value::as_str).and_then(heure_valide).ok_or_else(mal)?;
-        let a = p.get("a").and_then(Value::as_str).and_then(heure_valide).ok_or_else(mal)?;
+        let de = p
+            .get("de")
+            .and_then(Value::as_str)
+            .and_then(heure_valide)
+            .ok_or_else(mal)?;
+        let a = p
+            .get("a")
+            .and_then(Value::as_str)
+            .and_then(heure_valide)
+            .ok_or_else(mal)?;
         if de >= a {
             return Err(mal());
         }
@@ -87,13 +95,22 @@ pub fn valider_joignable(v: &Value) -> Result<Value, EntDbError> {
 }
 
 fn normaliser_preferences(p: &PreferencesPersonne) -> Result<PreferencesPersonne, EntDbError> {
-    let langue = p.langue.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+    let langue = p
+        .langue
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     if let Some(l) = &langue {
         let ok = {
-            let (base, region) = l.split_once('-').map_or((l.as_str(), None), |(a, b)| (a, Some(b)));
+            let (base, region) = l
+                .split_once('-')
+                .map_or((l.as_str(), None), |(a, b)| (a, Some(b)));
             (2..=3).contains(&base.len())
                 && base.chars().all(|c| c.is_ascii_lowercase())
-                && region.is_none_or(|r| (2..=8).contains(&r.len()) && r.chars().all(|c| c.is_ascii_alphanumeric()))
+                && region.is_none_or(|r| {
+                    (2..=8).contains(&r.len()) && r.chars().all(|c| c.is_ascii_alphanumeric())
+                })
         };
         if !ok {
             return Err(invalide("code de langue invalide (ex. fr, ar, fa-AF)"));
@@ -128,7 +145,12 @@ fn normaliser_preferences(p: &PreferencesPersonne) -> Result<PreferencesPersonne
         None | Some(Value::Null) => None,
         Some(v) => Some(valider_joignable(v)?),
     };
-    let fuseau = p.fuseau.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let fuseau = p
+        .fuseau
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     if fuseau.as_ref().is_some_and(|f| f.len() > 64) {
         return Err(invalide("fuseau horaire invalide"));
     }
@@ -289,14 +311,19 @@ pub fn proposer_separation(nom_affiche: &str) -> Option<(String, String, bool)> 
         return None;
     }
     if est_tout_en_majuscules(mots[0]) && mots.iter().skip(1).any(|m| !est_tout_en_majuscules(m)) {
-        let n = mots.iter().take_while(|m| est_tout_en_majuscules(m)).count();
+        let n = mots
+            .iter()
+            .take_while(|m| est_tout_en_majuscules(m))
+            .count();
         let nom = mots[..n].join(" ");
         let prenom = mots[n..].join(" ");
         return Some((nom, prenom, mots.len() > 2));
     }
     let prenom = mots[0].to_string();
     let nom = mots[1..].join(" ");
-    let avec_particule = mots[1..].iter().any(|m| PARTICULES.contains(&m.to_lowercase().as_str()));
+    let avec_particule = mots[1..]
+        .iter()
+        .any(|m| PARTICULES.contains(&m.to_lowercase().as_str()));
     Some((nom, prenom, mots.len() > 2 && !avec_particule))
 }
 
@@ -417,7 +444,9 @@ pub(crate) async fn appliquer_identite_tx(
                 let clair = coffre()
                     .ouvrir(TABLE_VERSION, "valeurs_anterieures", p.id, s)
                     .map_err(EntDbError::Domain)?;
-                anciennes.extend(serde_json::from_str::<Vec<AncienneIdentite>>(&clair).unwrap_or_default());
+                anciennes.extend(
+                    serde_json::from_str::<Vec<AncienneIdentite>>(&clair).unwrap_or_default(),
+                );
             }
             if !p.masquee && (p.prenom.is_some() || p.civilite.is_some()) {
                 anciennes.push(AncienneIdentite {
@@ -426,7 +455,8 @@ pub(crate) async fn appliquer_identite_tx(
                 });
             }
         }
-        let clair = serde_json::to_string(&anciennes).map_err(|_| EntDbError::Domain(DomainError::Infrastructure))?;
+        let clair = serde_json::to_string(&anciennes)
+            .map_err(|_| EntDbError::Domain(DomainError::Infrastructure))?;
         scelle = Some(
             coffre()
                 .sceller(TABLE_VERSION, "valeurs_anterieures", id, &clair)
@@ -521,7 +551,11 @@ impl PgEnt {
         pid: Uuid,
     ) -> Result<(), EntDbError> {
         if let Auteur::Personnel { actor, role } = auteur {
-            if self.personnes_en_conflit(etab, *actor, role, &[pid]).await?.contains(&pid) {
+            if self
+                .personnes_en_conflit(etab, *actor, role, &[pid])
+                .await?
+                .contains(&pid)
+            {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -534,7 +568,9 @@ impl PgEnt {
         auteur: &Auteur<'_>,
         personne_id: Option<Uuid>,
     ) -> Result<PreferencesPersonne, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, false).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, false)
+            .await?;
         self.exiger_hors_conflit_lecture(etab, auteur, pid).await?;
         #[derive(sqlx::FromRow)]
         struct Row {
@@ -602,15 +638,18 @@ impl PgEnt {
         personne_id: Option<Uuid>,
         saisie: &PreferencesPersonne,
     ) -> Result<PreferencesPersonne, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let n = normaliser_preferences(saisie)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if let Some(f) = &n.fuseau {
-            let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
-                .bind(f)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let (ok,): (bool,) =
+                sqlx::query_as("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+                    .bind(f)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
             if !ok {
                 return Err(invalide("fuseau horaire inconnu"));
             }
@@ -648,7 +687,11 @@ impl PgEnt {
                 .map(|(i, p)| {
                     let jours = p["jours"]
                         .as_array()
-                        .map(|a| a.iter().filter_map(|j| j.as_i64().and_then(|j| i16::try_from(j).ok())).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|j| j.as_i64().and_then(|j| i16::try_from(j).ok()))
+                                .collect()
+                        })
                         .unwrap_or_default();
                     (
                         i16::try_from(i).unwrap_or(i16::MAX),
@@ -782,7 +825,8 @@ impl PgEnt {
         role: &str,
         personne_id: Uuid,
     ) -> Result<PreferencesPersonne, EntDbError> {
-        self.preferences_lire(etab, &Auteur::Personnel { actor, role }, Some(personne_id)).await
+        self.preferences_lire(etab, &Auteur::Personnel { actor, role }, Some(personne_id))
+            .await
     }
 
     pub async fn definir_preferences_contact_for_actor(
@@ -793,11 +837,22 @@ impl PgEnt {
         personne_id: Uuid,
         saisie: &PreferencesPersonne,
     ) -> Result<PreferencesPersonne, EntDbError> {
-        self.preferences_definir(etab, &Auteur::Personnel { actor, role }, Some(personne_id), saisie).await
+        self.preferences_definir(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            saisie,
+        )
+        .await
     }
 
-    pub async fn mes_preferences(&self, etab: Uuid, user: Uuid) -> Result<PreferencesPersonne, EntDbError> {
-        self.preferences_lire(etab, &Auteur::Personne { actor: user }, None).await
+    pub async fn mes_preferences(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<PreferencesPersonne, EntDbError> {
+        self.preferences_lire(etab, &Auteur::Personne { actor: user }, None)
+            .await
     }
 
     pub async fn definir_mes_preferences(
@@ -806,7 +861,8 @@ impl PgEnt {
         user: Uuid,
         saisie: &PreferencesPersonne,
     ) -> Result<PreferencesPersonne, EntDbError> {
-        self.preferences_definir(etab, &Auteur::Personne { actor: user }, None, saisie).await
+        self.preferences_definir(etab, &Auteur::Personne { actor: user }, None, saisie)
+            .await
     }
 
     // -- Consentements ---------------------------------------------------------
@@ -817,7 +873,9 @@ impl PgEnt {
         auteur: &Auteur<'_>,
         personne_id: Option<Uuid>,
     ) -> Result<Vec<Consentement>, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, false).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, false)
+            .await?;
         self.exiger_hors_conflit_lecture(etab, auteur, pid).await?;
         sqlx::query_as::<_, Consentement>(
             "SELECT id, objet, reponse, texte_version, canal, piece_reference, du, retire_le
@@ -844,12 +902,16 @@ impl PgEnt {
         canal: Option<&str>,
         piece_reference: Option<&str>,
     ) -> Result<Consentement, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let Some((_, courante)) = CONSENTEMENTS.iter().find(|(o, _)| *o == objet) else {
             return Err(invalide("objet de consentement inconnu"));
         };
         if texte_version != *courante {
-            return Err(refus_conflit("le texte présenté a changé : relire le texte actuel"));
+            return Err(refus_conflit(
+                "le texte présenté a changé : relire le texte actuel",
+            ));
         }
         let (canal, piece) = match auteur {
             Auteur::Personne { .. } => ("portail", None),
@@ -860,7 +922,9 @@ impl PgEnt {
                 }
                 let piece = piece_reference.map(str::trim).filter(|s| !s.is_empty());
                 if canal == "papier" && piece.is_none() {
-                    return Err(refus_invalide("un consentement papier exige la référence de la pièce"));
+                    return Err(refus_invalide(
+                        "un consentement papier exige la référence de la pièce",
+                    ));
                 }
                 if piece.is_some_and(|p| !(1..=80).contains(&p.chars().count())) {
                     return Err(invalide("référence de pièce de 80 caractères au plus"));
@@ -905,7 +969,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        self.consentement_tracer(&mut tx, etab, auteur, pid, objet, reponse).await?;
+        self.consentement_tracer(&mut tx, etab, auteur, pid, objet, reponse)
+            .await?;
         let c = sqlx::query_as::<_, Consentement>(
             "SELECT id, objet, reponse, texte_version, canal, piece_reference, du, retire_le
                FROM ent_personne_consentement WHERE id = $1",
@@ -958,7 +1023,9 @@ impl PgEnt {
         personne_id: Option<Uuid>,
         objet: &str,
     ) -> Result<(), EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         if !CONSENTEMENTS.iter().any(|(o, _)| *o == objet) {
             return Err(invalide("objet de consentement inconnu"));
         }
@@ -980,7 +1047,8 @@ impl PgEnt {
         if n == 0 {
             return Err(refus_conflit("aucun consentement en cours pour cet objet"));
         }
-        self.consentement_tracer(&mut tx, etab, auteur, pid, objet, "retire").await?;
+        self.consentement_tracer(&mut tx, etab, auteur, pid, objet, "retire")
+            .await?;
         commit(tx).await
     }
 
@@ -991,7 +1059,8 @@ impl PgEnt {
         role: &str,
         personne_id: Uuid,
     ) -> Result<Vec<Consentement>, EntDbError> {
-        self.consentements_lire(etab, &Auteur::Personnel { actor, role }, Some(personne_id)).await
+        self.consentements_lire(etab, &Auteur::Personnel { actor, role }, Some(personne_id))
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1028,11 +1097,22 @@ impl PgEnt {
         personne_id: Uuid,
         objet: &str,
     ) -> Result<(), EntDbError> {
-        self.consentement_retirer(etab, &Auteur::Personnel { actor, role }, Some(personne_id), objet).await
+        self.consentement_retirer(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            objet,
+        )
+        .await
     }
 
-    pub async fn mes_consentements(&self, etab: Uuid, user: Uuid) -> Result<Vec<Consentement>, EntDbError> {
-        self.consentements_lire(etab, &Auteur::Personne { actor: user }, None).await
+    pub async fn mes_consentements(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<Consentement>, EntDbError> {
+        self.consentements_lire(etab, &Auteur::Personne { actor: user }, None)
+            .await
     }
 
     pub async fn enregistrer_mon_consentement(
@@ -1056,8 +1136,14 @@ impl PgEnt {
         .await
     }
 
-    pub async fn retirer_mon_consentement(&self, etab: Uuid, user: Uuid, objet: &str) -> Result<(), EntDbError> {
-        self.consentement_retirer(etab, &Auteur::Personne { actor: user }, None, objet).await
+    pub async fn retirer_mon_consentement(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        objet: &str,
+    ) -> Result<(), EntDbError> {
+        self.consentement_retirer(etab, &Auteur::Personne { actor: user }, None, objet)
+            .await
     }
 
     // -- Divergences compte ↔ fiche ----------------------------------------------
@@ -1130,14 +1216,22 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<DivergenceCompte>, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
+            .await?;
         let tout = self.divergences_lire(etab, None).await?;
         let ids: Vec<Uuid> = tout.iter().map(|d| d.personne_id).collect();
         let conflits = self.personnes_en_conflit(etab, actor, role, &ids).await?;
-        Ok(tout.into_iter().filter(|d| !conflits.contains(&d.personne_id)).collect())
+        Ok(tout
+            .into_iter()
+            .filter(|d| !conflits.contains(&d.personne_id))
+            .collect())
     }
 
-    pub async fn mes_divergences_compte(&self, etab: Uuid, user: Uuid) -> Result<Vec<DivergenceCompte>, EntDbError> {
+    pub async fn mes_divergences_compte(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<DivergenceCompte>, EntDbError> {
         let pid = self
             .coord_resoudre_personne(etab, &Auteur::Personne { actor: user }, None, false)
             .await?;
@@ -1153,7 +1247,9 @@ impl PgEnt {
         choix: ChoixDivergence,
         motif: &Option<String>,
     ) -> Result<(), EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         if !["email", "telephone"].contains(&champ) {
             return Err(invalide("champ inconnu (email, telephone)"));
         }
@@ -1177,8 +1273,16 @@ impl PgEnt {
         };
         if choix == ChoixDivergence::AdopterCompte {
             attribuer_tx(&mut tx, auteur, "divergence_compte").await?;
-            let type_cible = if champ == "email" { "email".to_string() } else { classer_telephone(&valeur_compte).to_string() };
-            let groupe = if champ == "email" { "email" } else { "telephone" };
+            let type_cible = if champ == "email" {
+                "email".to_string()
+            } else {
+                classer_telephone(&valeur_compte).to_string()
+            };
+            let groupe = if champ == "email" {
+                "email"
+            } else {
+                "telephone"
+            };
             let existante: Option<(Uuid,)> = sqlx::query_as(
                 "SELECT id FROM ent_personne_coordonnee
                   WHERE personne_id = $1 AND au IS NULL AND ent_coord_groupe(type) = $2 AND valeur = $3",
@@ -1244,8 +1348,17 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            histo_tx(&mut tx, etab, pid, &c, "divergence_resolue", "divergence_compte", motif.as_deref(), auteur)
-                .await?;
+            histo_tx(
+                &mut tx,
+                etab,
+                pid,
+                &c,
+                "divergence_resolue",
+                "divergence_compte",
+                motif.as_deref(),
+                auteur,
+            )
+            .await?;
             publier_tx(
                 &mut tx,
                 etab,
@@ -1302,8 +1415,15 @@ impl PgEnt {
         choix: ChoixDivergence,
         motif: &Option<String>,
     ) -> Result<(), EntDbError> {
-        self.divergence_resoudre(etab, &Auteur::Personnel { actor, role }, Some(personne_id), champ, choix, motif)
-            .await
+        self.divergence_resoudre(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            champ,
+            choix,
+            motif,
+        )
+        .await
     }
 
     pub async fn resoudre_ma_divergence(
@@ -1314,7 +1434,15 @@ impl PgEnt {
         choix: ChoixDivergence,
         motif: &Option<String>,
     ) -> Result<(), EntDbError> {
-        self.divergence_resoudre(etab, &Auteur::Personne { actor: user }, None, champ, choix, motif).await
+        self.divergence_resoudre(
+            etab,
+            &Auteur::Personne { actor: user },
+            None,
+            champ,
+            choix,
+            motif,
+        )
+        .await
     }
 
     // -- Identité (ADM-03) ---------------------------------------------------------
@@ -1333,11 +1461,14 @@ impl PgEnt {
         effet_du: Option<NaiveDate>,
         motif: &str,
     ) -> Result<Personne, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
+            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
+            .await?;
         let n = identite_normalisee(saisie)?;
-        let motif = motif_valide(&Some(motif.to_string()))?
-            .ok_or_else(|| refus_invalide("le motif est obligatoire pour corriger ou changer une identité"))?;
+        let motif = motif_valide(&Some(motif.to_string()))?.ok_or_else(|| {
+            refus_invalide("le motif est obligatoire pour corriger ou changer une identité")
+        })?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avant = personne_tx(&mut tx, etab, personne_id, true)
             .await?
@@ -1349,8 +1480,19 @@ impl PgEnt {
             NatureIdentite::Correction => ("correction", false),
             NatureIdentite::Changement => ("changement", true),
         };
-        let champs = appliquer_identite_tx(&mut tx, etab, actor, "personnel", &avant, &n, code, sensible, effet_du, &motif)
-            .await?;
+        let champs = appliquer_identite_tx(
+            &mut tx,
+            etab,
+            actor,
+            "personnel",
+            &avant,
+            &n,
+            code,
+            sensible,
+            effet_du,
+            &motif,
+        )
+        .await?;
         if champs.is_empty() {
             return Err(invalide("aucun changement d'identité"));
         }
@@ -1370,7 +1512,8 @@ impl PgEnt {
         role: &str,
         personne_id: Uuid,
     ) -> Result<Vec<VersionIdentite>, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (existe,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2)",
@@ -1383,7 +1526,8 @@ impl PgEnt {
         if !existe {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
-        self.exiger_hors_conflit_lecture(etab, &Auteur::Personnel { actor, role }, personne_id).await?;
+        self.exiger_hors_conflit_lecture(etab, &Auteur::Personnel { actor, role }, personne_id)
+            .await?;
         let protege = self
             .a_action_etablissement(etab, actor, role, Action::ResponsablesProtegeLire)
             .await?
@@ -1469,7 +1613,8 @@ impl PgEnt {
         role: &str,
         limite: i64,
     ) -> Result<Vec<PropositionSeparation>, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
+            .await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, nom FROM ent_personne
               WHERE etablissement_id = $1 AND fusionnee_dans IS NULL AND eleve_id IS NULL
@@ -1506,7 +1651,8 @@ impl PgEnt {
         role: &str,
         items: &[SeparationNom],
     ) -> Result<usize, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
+            .await?;
         if items.is_empty() || items.len() > 200 {
             return Err(invalide("de 1 à 200 séparations par lot"));
         }
@@ -1521,7 +1667,9 @@ impl PgEnt {
         let mut vus = std::collections::HashSet::new();
         for it in items {
             if !vus.insert(it.personne_id) {
-                return Err(invalide("une personne ne peut figurer qu'une fois dans le lot"));
+                return Err(invalide(
+                    "une personne ne peut figurer qu'une fois dans le lot",
+                ));
             }
             let avant = personne_tx(&mut tx, etab, it.personne_id, true)
                 .await?
@@ -1529,7 +1677,11 @@ impl PgEnt {
             if avant.fusionnee_dans.is_some() {
                 return Err(refus_conflit("personne fusionnée dans une autre fiche"));
             }
-            if avant.prenom.as_deref().is_some_and(|p| !p.trim().is_empty()) {
+            if avant
+                .prenom
+                .as_deref()
+                .is_some_and(|p| !p.trim().is_empty())
+            {
                 return Err(refus_conflit("cette fiche a déjà un prénom"));
             }
             let nom = it.nom.trim();
@@ -1540,7 +1692,9 @@ impl PgEnt {
             let mut apres = mots_tries(&format!("{nom} {prenom}"));
             apres.sort();
             if apres != mots_tries(&avant.nom) {
-                return Err(invalide("la séparation doit reprendre exactement les mots du nom actuel"));
+                return Err(invalide(
+                    "la séparation doit reprendre exactement les mots du nom actuel",
+                ));
             }
             let nouveau = identite_normalisee(&IdentiteSaisie {
                 nom: nom.to_string(),
@@ -1608,7 +1762,11 @@ mod tests {
             json!([{"jours":[1],"de":"12:00","a":"08:00"}]),
             json!([{"jours":[1],"de":"8h","a":"12:00"}]),
             json!([{"jours":[1],"de":"25:00","a":"26:00"}]),
-            Value::Array((0..15).map(|_| json!({"jours":[1],"de":"08:00","a":"09:00"})).collect()),
+            Value::Array(
+                (0..15)
+                    .map(|_| json!({"jours":[1],"de":"08:00","a":"09:00"}))
+                    .collect(),
+            ),
         ] {
             assert!(valider_joignable(&mauvais).is_err(), "{mauvais}");
         }
@@ -1626,17 +1784,36 @@ mod tests {
         .unwrap();
         assert_eq!(n.langue.as_deref(), Some("fa-af"));
         assert_eq!(n.canaux_refuses, vec!["sms".to_string()]);
-        assert!(normaliser_preferences(&PreferencesPersonne { langue: Some("francais".into()), ..base.clone() }).is_err());
-        assert!(normaliser_preferences(&PreferencesPersonne { canaux_refuses: vec!["pigeon".into()], ..base.clone() }).is_err());
+        assert!(normaliser_preferences(&PreferencesPersonne {
+            langue: Some("francais".into()),
+            ..base.clone()
+        })
+        .is_err());
+        assert!(normaliser_preferences(&PreferencesPersonne {
+            canaux_refuses: vec!["pigeon".into()],
+            ..base.clone()
+        })
+        .is_err());
         // Jamais « oublié » : refuser e-mail et SMS exige le courrier.
-        let tout_refuse = PreferencesPersonne { canaux_refuses: vec!["email".into(), "sms".into()], ..base.clone() };
+        let tout_refuse = PreferencesPersonne {
+            canaux_refuses: vec!["email".into(), "sms".into()],
+            ..base.clone()
+        };
         assert!(normaliser_preferences(&tout_refuse).is_err());
-        assert!(normaliser_preferences(&PreferencesPersonne { courrier_papier: true, ..tout_refuse }).is_ok());
+        assert!(normaliser_preferences(&PreferencesPersonne {
+            courrier_papier: true,
+            ..tout_refuse
+        })
+        .is_ok());
     }
 
     #[test]
     fn choix_divergence_codes() {
-        for c in [ChoixDivergence::DistinctVoulu, ChoixDivergence::ConserverFiche, ChoixDivergence::AdopterCompte] {
+        for c in [
+            ChoixDivergence::DistinctVoulu,
+            ChoixDivergence::ConserverFiche,
+            ChoixDivergence::AdopterCompte,
+        ] {
             assert_eq!(ChoixDivergence::parse(c.code()), Some(c));
         }
         assert_eq!(ChoixDivergence::parse("ecraser"), None);

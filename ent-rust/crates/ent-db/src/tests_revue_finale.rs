@@ -26,7 +26,9 @@ async fn rf03_cle_de_verrou_non_empoisonnable() {
     };
     let etab = Uuid::new_v4();
     let victime = format!("rf03-{}@ent.local", Uuid::new_v4().simple());
-    ent.register_user(&victime, MDP, None, etab, "prof").await.expect("inscription");
+    ent.register_user(&victime, MDP, None, etab, "prof")
+        .await
+        .expect("inscription");
     let b = Uuid::new_v4().into_bytes();
     let ip_victime = format!("10.{}.{}.{}", b[0], b[1], b[2]);
     let ip_attaquant = format!("10.{}.{}.{}", b[3], b[4], b[5]);
@@ -35,15 +37,33 @@ async fn rf03_cle_de_verrou_non_empoisonnable() {
     // 10 échecs depuis l'IP de l'attaquant, avec la clé forgée comme « e-mail ».
     for _ in 0..10 {
         let r = ent
-            .login_start_client(&forge, "mauvais", etab, Some(&ip_attaquant), ClientSession::Web, None)
+            .login_start_client(
+                &forge,
+                "mauvais",
+                etab,
+                Some(&ip_attaquant),
+                ClientSession::Web,
+                None,
+            )
             .await;
         assert!(r.is_err());
     }
     // La victime se connecte toujours depuis son IP.
     let r = ent
-        .login_start_client(&victime, MDP, etab, Some(&ip_victime), ClientSession::Web, None)
+        .login_start_client(
+            &victime,
+            MDP,
+            etab,
+            Some(&ip_victime),
+            ClientSession::Web,
+            None,
+        )
         .await;
-    assert!(r.is_ok(), "victime verrouillée par une clé forgée : {:?}", r.err());
+    assert!(
+        r.is_ok(),
+        "victime verrouillée par une clé forgée : {:?}",
+        r.err()
+    );
 }
 
 /// RF-05 : `POST /auth/password` compte les échecs du mot de passe actuel (verrou
@@ -56,22 +76,40 @@ async fn rf05_changement_de_mot_de_passe_limite() {
     };
     let etab = Uuid::new_v4();
     let email = format!("rf05-{}@ent.local", Uuid::new_v4().simple());
-    let u = ent.register_user(&email, MDP, None, etab, "prof").await.expect("inscription");
+    let u = ent
+        .register_user(&email, MDP, None, etab, "prof")
+        .await
+        .expect("inscription");
     let nouveau = "Nouveau-Pass-Solide-2!";
     for i in 0..5 {
         let r = ent
-            .change_password(etab, u.id, Uuid::new_v4(), &format!("essai-{i}-xxxxxx"), nouveau)
+            .change_password(
+                etab,
+                u.id,
+                Uuid::new_v4(),
+                &format!("essai-{i}-xxxxxx"),
+                nouveau,
+            )
             .await;
         assert!(r.is_err(), "essai {i}");
     }
-    let r = ent.change_password(etab, u.id, Uuid::new_v4(), MDP, nouveau).await;
+    let r = ent
+        .change_password(etab, u.id, Uuid::new_v4(), MDP, nouveau)
+        .await;
     assert!(
         matches!(r, Err(EntDbError::Auth(AuthError::TooManyAttempts))),
         "6e essai (bon mot de passe) doit être verrouillé : {r:?}"
     );
     // Le compteur de connexion n'est pas touché : la connexion reste possible.
     let r = ent
-        .login_start_client(&email, MDP, etab, Some("10.9.9.9"), ClientSession::Web, None)
+        .login_start_client(
+            &email,
+            MDP,
+            etab,
+            Some("10.9.9.9"),
+            ClientSession::Web,
+            None,
+        )
         .await;
     assert!(r.is_ok(), "{:?}", r.err());
 }
@@ -148,9 +186,15 @@ async fn rf11_appreciation_bornee_aux_eleves_suivis() {
         actor_user_id: rogue,
     };
     let r = ent.saisir_appreciation_for_actor("prof", cmd(draco)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "élève non suivi : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "élève non suivi : {r:?}"
+    );
     let r = ent.saisir_appreciation_for_actor("prof", cmd(harry)).await;
-    assert!(!matches!(r, Err(EntDbError::Forbidden)), "élève suivi : {r:?}");
+    assert!(
+        !matches!(r, Err(EntDbError::Forbidden)),
+        "élève suivi : {r:?}"
+    );
 }
 
 /// RF-12 : historique des e-mails et SMS (coordonnées des familles) fermé aux
@@ -163,13 +207,30 @@ async fn rf12_boites_d_envoi_reservees() {
     };
     let etab = cast.etablissement_id;
     for role in ["prof", "compta", "infirmerie", "psy"] {
-        assert!(ent.list_mails_recents_for_actor(etab, role, 5).await.is_err(), "mails {role}");
-        assert!(ent.list_sms_recents_for_actor(etab, role, 5).await.is_err(), "sms {role}");
+        assert!(
+            ent.list_mails_recents_for_actor(etab, role, 5)
+                .await
+                .is_err(),
+            "mails {role}"
+        );
+        assert!(
+            ent.list_sms_recents_for_actor(etab, role, 5).await.is_err(),
+            "sms {role}"
+        );
     }
     // N0a (socle 8, RP1-06) : réservé à `notifications.gerer` (direction/admin).
-    assert!(ent.list_mails_recents_for_actor(etab, "administratif", 5).await.is_err());
-    assert!(ent.list_sms_recents_for_actor(etab, "cpe", 5).await.is_err());
-    assert!(ent.list_sms_recents_for_actor(etab, "direction", 5).await.is_ok());
+    assert!(ent
+        .list_mails_recents_for_actor(etab, "administratif", 5)
+        .await
+        .is_err());
+    assert!(ent
+        .list_sms_recents_for_actor(etab, "cpe", 5)
+        .await
+        .is_err());
+    assert!(ent
+        .list_sms_recents_for_actor(etab, "direction", 5)
+        .await
+        .is_ok());
 }
 
 /// RF-13 : la liste des dispenses du jour (motif médical) vue par un professeur ne
@@ -192,7 +253,10 @@ async fn rf13_dispenses_du_jour_bornees_au_professeur() {
         .await
         .expect("prof");
     for d in &vues {
-        assert!(ent.prof_suit_eleve(etab, rogue, d.eleve_id).await.unwrap(), "{d:?}");
+        assert!(
+            ent.prof_suit_eleve(etab, rogue, d.eleve_id).await.unwrap(),
+            "{d:?}"
+        );
     }
     assert!(vues.len() <= toutes.len());
 }
@@ -209,9 +273,18 @@ async fn rf15_telephone_d_un_double_membre_non_modifiable() {
     let pool = sqlx::PgPool::connect(&url).await.expect("pool");
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
     let u = |p: &str| format!("rf15-{p}-{}@ent.local", Uuid::new_v4().simple());
-    let admin = ent.register_user(&u("admin"), MDP, None, a, "admin").await.unwrap();
-    let double = ent.register_user(&u("double"), MDP, None, a, "parent").await.unwrap();
-    let simple = ent.register_user(&u("simple"), MDP, None, a, "parent").await.unwrap();
+    let admin = ent
+        .register_user(&u("admin"), MDP, None, a, "admin")
+        .await
+        .unwrap();
+    let double = ent
+        .register_user(&u("double"), MDP, None, a, "parent")
+        .await
+        .unwrap();
+    let simple = ent
+        .register_user(&u("simple"), MDP, None, a, "parent")
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'parent', now())",
     )
@@ -244,7 +317,12 @@ fn lien_envoye(ent: &PgEnt, a: &str, chemin: &str) -> Option<String> {
         .filter(|(to, _, _)| to == a)
         .find_map(|(_, _, corps)| {
             let i = corps.find(&format!("{chemin}?token="))? + chemin.len() + "?token=".len();
-            Some(corps[i..].chars().take_while(|c| c.is_ascii_hexdigit()).collect::<String>())
+            Some(
+                corps[i..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_hexdigit())
+                    .collect::<String>(),
+            )
         })
 }
 
@@ -257,11 +335,13 @@ async fn email_de(pool: &sqlx::PgPool, id: Uuid) -> String {
 }
 
 async fn gele(pool: &sqlx::PgPool, id: Uuid) -> bool {
-    sqlx::query_scalar("SELECT COALESCE(recuperation_gel_jusqu > now(), false) FROM ent_user WHERE id = $1")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT COALESCE(recuperation_gel_jusqu > now(), false) FROM ent_user WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 const BASE: &str = "http://localhost:8088";
@@ -287,23 +367,60 @@ async fn rf01_prise_de_compte_par_changement_d_email_echoue() {
     let etab = Uuid::new_v4();
     let sfx = Uuid::new_v4().simple().to_string();
     let mk = |r: &str| format!("rf01-{r}-{sfx}@ent.local");
-    let dir = ent.register_user(&mk("dir"), MDP, None, etab, "direction").await.unwrap();
-    let dir2 = ent.register_user(&mk("dir2"), MDP, None, etab, "direction").await.unwrap();
-    let adm = ent.register_user(&mk("adm"), MDP, None, etab, "administratif").await.unwrap();
-    let admin = ent.register_user(&mk("admin"), MDP, None, etab, "admin").await.unwrap();
-    let admin2 = ent.register_user(&mk("admin2"), MDP, None, etab, "admin").await.unwrap();
-    let victime = ent.register_user(&mk("psy"), MDP, None, etab, "psy").await.unwrap();
+    let dir = ent
+        .register_user(&mk("dir"), MDP, None, etab, "direction")
+        .await
+        .unwrap();
+    let dir2 = ent
+        .register_user(&mk("dir2"), MDP, None, etab, "direction")
+        .await
+        .unwrap();
+    let adm = ent
+        .register_user(&mk("adm"), MDP, None, etab, "administratif")
+        .await
+        .unwrap();
+    let admin = ent
+        .register_user(&mk("admin"), MDP, None, etab, "admin")
+        .await
+        .unwrap();
+    let admin2 = ent
+        .register_user(&mk("admin2"), MDP, None, etab, "admin")
+        .await
+        .unwrap();
+    let victime = ent
+        .register_user(&mk("psy"), MDP, None, etab, "psy")
+        .await
+        .unwrap();
     let pirate = format!("rf01-pirate-{sfx}@ent.local");
 
     // 1. L'Administratif (voie historique de l'attaque) est refusé sur le personnel.
     let r = ent
-        .set_user_email_for_actor("administratif", etab, adm.id, victime.id, &pirate, None, BASE)
+        .set_user_email_for_actor(
+            "administratif",
+            etab,
+            adm.id,
+            victime.id,
+            &pirate,
+            None,
+            BASE,
+        )
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "administratif → psy : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "administratif → psy : {r:?}"
+    );
     // 5. Pairs refusés.
-    for (role, acteur, cible) in [("direction", dir.id, dir2.id), ("admin", admin.id, admin2.id)] {
-        let r = ent.set_user_email_for_actor(role, etab, acteur, cible, &pirate, None, BASE).await;
-        assert!(matches!(r, Err(EntDbError::Forbidden)), "pair {role} : {r:?}");
+    for (role, acteur, cible) in [
+        ("direction", dir.id, dir2.id),
+        ("admin", admin.id, admin2.id),
+    ] {
+        let r = ent
+            .set_user_email_for_actor(role, etab, acteur, cible, &pirate, None, BASE)
+            .await;
+        assert!(
+            matches!(r, Err(EntDbError::Forbidden)),
+            "pair {role} : {r:?}"
+        );
     }
 
     // La victime a une récupération de passkey en attente (cas d'un compte à passkey).
@@ -348,7 +465,9 @@ async fn rf01_prise_de_compte_par_changement_d_email_echoue() {
     assert_eq!(statut, "annulee", "récupération en cours annulée");
 
     // 3. L'attaquant confirme (il contrôle la nouvelle boîte) : l'adresse change…
-    ent.confirmer_changement_email(&confirm).await.expect("confirmation");
+    ent.confirmer_changement_email(&confirm)
+        .await
+        .expect("confirmation");
     assert_eq!(email_de(&pool, victime.id).await, pirate);
     // … le lien est à usage unique …
     assert!(matches!(
@@ -362,14 +481,30 @@ async fn rf01_prise_de_compte_par_changement_d_email_echoue() {
         .await
         .expect("réponse neutre");
     assert!(!envoye, "gel : pas de lien de réinitialisation");
-    assert_eq!(ent.mailer().dry_run_corps().len(), avant, "aucun e-mail parti");
+    assert_eq!(
+        ent.mailer().dry_run_corps().len(),
+        avant,
+        "aucun e-mail parti"
+    );
     // Un jeton de réinitialisation obtenu autrement est refusé pendant le gel.
     let jeton = ent.reset_token_for_test(&pirate).await.unwrap().unwrap();
-    let r = ent.reinitialiser_mot_de_passe_par_token(&jeton, "Pirate-Pass-9876!").await;
-    assert!(r.is_err(), "réinitialisation refusée pendant le gel : {r:?}");
+    let r = ent
+        .reinitialiser_mot_de_passe_par_token(&jeton, "Pirate-Pass-9876!")
+        .await;
+    assert!(
+        r.is_err(),
+        "réinitialisation refusée pendant le gel : {r:?}"
+    );
     // Le mot de passe de la victime n'a pas changé.
     assert!(ent
-        .login_start_client(&pirate, MDP, etab, Some("10.1.1.1"), ClientSession::Web, None)
+        .login_start_client(
+            &pirate,
+            MDP,
+            etab,
+            Some("10.1.1.1"),
+            ClientSession::Web,
+            None
+        )
         .await
         .is_ok());
     // La récupération de passkey est gelée (même avec une passkey).
@@ -385,12 +520,16 @@ async fn rf01_prise_de_compte_par_changement_d_email_echoue() {
     .await
     .expect("passkey factice");
     assert!(
-        !ent.demander_recuperation_passkey(&pirate, etab, BASE).await.unwrap(),
+        !ent.demander_recuperation_passkey(&pirate, etab, BASE)
+            .await
+            .unwrap(),
         "récupération de passkey gelée"
     );
 
     // 4. La victime annule via l'ancienne adresse : son adresse est rétablie, gel maintenu.
-    ent.annuler_changement_email(&annul).await.expect("rétablissement");
+    ent.annuler_changement_email(&annul)
+        .await
+        .expect("rétablissement");
     assert_eq!(email_de(&pool, victime.id).await, mk("psy"));
     assert!(gele(&pool, victime.id).await, "gel maintenu");
     assert!(matches!(
@@ -414,7 +553,10 @@ async fn rf01_changement_personnel_confirme_sans_gel() {
     let sfx = Uuid::new_v4().simple().to_string();
     let ancien = format!("rf01s-{sfx}@ent.local");
     let nouveau = format!("rf01s-nouveau-{sfx}@ent.local");
-    let u = ent.register_user(&ancien, MDP, None, etab, "prof").await.unwrap();
+    let u = ent
+        .register_user(&ancien, MDP, None, etab, "prof")
+        .await
+        .unwrap();
     ent.set_user_email_for_actor("prof", etab, u.id, u.id, &nouveau, Some(MDP), BASE)
         .await
         .expect("demande");
@@ -472,8 +614,14 @@ async fn rf04() -> Option<Rf04> {
     let suivie = classe(eleve_suivi).await;
     let non_suivie = classe(eleve_non_suivi).await;
     assert!(ent.prof_suit_eleve(etab, prof, eleve_suivi).await.unwrap());
-    assert!(!ent.prof_suit_eleve(etab, prof, eleve_non_suivi).await.unwrap());
-    assert_ne!(suivie, non_suivie, "le cast doit avoir deux classes distinctes");
+    assert!(!ent
+        .prof_suit_eleve(etab, prof, eleve_non_suivi)
+        .await
+        .unwrap());
+    assert_ne!(
+        suivie, non_suivie,
+        "le cast doit avoir deux classes distinctes"
+    );
     let periode = ent.list_note_periodes(etab).await.unwrap()[0].id;
     Some(Rf04 {
         ent,
@@ -510,15 +658,39 @@ async fn rf04d_exports_lsl_lsun_bornes_aux_classes_enseignees() {
         classe: Some(classe.to_string()),
         jour_reference: jour,
     };
-    let r = c.ent.exporter_lsl_csv_for_actor("prof", c.prof, lsl(&c.non_suivie)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "LSL classe non enseignée : {r:?}");
-    let r = c.ent.exporter_lsun_csv_for_actor("prof", c.prof, lsun(&c.non_suivie)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "LSUN classe non enseignée : {r:?}");
+    let r = c
+        .ent
+        .exporter_lsl_csv_for_actor("prof", c.prof, lsl(&c.non_suivie))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "LSL classe non enseignée : {r:?}"
+    );
+    let r = c
+        .ent
+        .exporter_lsun_csv_for_actor("prof", c.prof, lsun(&c.non_suivie))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "LSUN classe non enseignée : {r:?}"
+    );
     // D-022 : refus aussi pour la classe qu'il enseigne.
-    let r = c.ent.exporter_lsl_csv_for_actor("prof", c.prof, lsl(&c.suivie)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "LSL classe enseignée (D-022) : {r:?}");
-    let r = c.ent.exporter_lsun_csv_for_actor("prof", c.prof, lsun(&c.suivie)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "LSUN classe enseignée (D-022) : {r:?}");
+    let r = c
+        .ent
+        .exporter_lsl_csv_for_actor("prof", c.prof, lsl(&c.suivie))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "LSL classe enseignée (D-022) : {r:?}"
+    );
+    let r = c
+        .ent
+        .exporter_lsun_csv_for_actor("prof", c.prof, lsun(&c.suivie))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "LSUN classe enseignée (D-022) : {r:?}"
+    );
     // Notanet et Parcoursup : même borne (revue indépendante).
     let r = c
         .ent
@@ -533,7 +705,10 @@ async fn rf04d_exports_lsl_lsun_bornes_aux_classes_enseignees() {
             jour,
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "Notanet classe non enseignée : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "Notanet classe non enseignée : {r:?}"
+    );
     let r = c
         .ent
         .exporter_parcoursup_csv_for_actor(
@@ -547,10 +722,19 @@ async fn rf04d_exports_lsl_lsun_bornes_aux_classes_enseignees() {
             jour,
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "Parcoursup classe non enseignée : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "Parcoursup classe non enseignée : {r:?}"
+    );
     // La direction garde sa portée.
-    let r = c.ent.exporter_lsl_csv_for_actor("direction", c.direction, lsl(&c.non_suivie)).await;
-    assert!(!matches!(r, Err(EntDbError::Forbidden)), "direction : {r:?}");
+    let r = c
+        .ent
+        .exporter_lsl_csv_for_actor("direction", c.direction, lsl(&c.non_suivie))
+        .await;
+    assert!(
+        !matches!(r, Err(EntDbError::Forbidden)),
+        "direction : {r:?}"
+    );
 }
 
 /// RF-04 (e) : publication d'un bulletin refusée pour un élève non suivi.
@@ -564,12 +748,18 @@ async fn rf04e_publication_bulletin_bornee_aux_eleves_suivis() {
         .ent
         .publier_bulletin_for_actor("prof", c.etab, c.eleve_non_suivi, c.periode, c.prof)
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "élève non suivi : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "élève non suivi : {r:?}"
+    );
     let r = c
         .ent
         .publier_bulletin_for_actor("prof", c.etab, c.eleve_suivi, c.periode, c.prof)
         .await;
-    assert!(!matches!(r, Err(EntDbError::Forbidden)), "élève suivi : {r:?}");
+    assert!(
+        !matches!(r, Err(EntDbError::Forbidden)),
+        "élève suivi : {r:?}"
+    );
 }
 
 /// RF-04 (f) : conseils de classe — un professeur n'agit que sur ses classes ; la
@@ -589,8 +779,14 @@ async fn rf04f_conseils_de_classe_bornes_aux_classes_enseignees() {
         lieu: "Salle".into(),
         actor_user_id: actor,
     };
-    let r = c.ent.creer_conseil_classe_for_actor("prof", creer(&c.non_suivie, c.prof)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "création hors classe : {r:?}");
+    let r = c
+        .ent
+        .creer_conseil_classe_for_actor("prof", creer(&c.non_suivie, c.prof))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "création hors classe : {r:?}"
+    );
     // Conseil d'une classe non enseignée créé par la direction : le prof n'y touche pas.
     let conseil = c
         .ent
@@ -601,7 +797,10 @@ async fn rf04f_conseils_de_classe_bornes_aux_classes_enseignees() {
         .ent
         .tenir_conseil_classe_for_actor(c.etab, "prof", conseil.id, c.prof)
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "tenir hors classe : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "tenir hors classe : {r:?}"
+    );
     let r = c
         .ent
         .ajouter_dossier_conseil_for_actor(
@@ -614,15 +813,27 @@ async fn rf04f_conseils_de_classe_bornes_aux_classes_enseignees() {
             },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "dossier hors classe : {r:?}");
-    let r = c.ent.list_dossiers_conseil_for_actor(c.etab, c.prof, "prof", conseil.id).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "liste des dossiers hors classe : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "dossier hors classe : {r:?}"
+    );
+    let r = c
+        .ent
+        .list_dossiers_conseil_for_actor(c.etab, c.prof, "prof", conseil.id)
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "liste des dossiers hors classe : {r:?}"
+    );
     let liste = c
         .ent
         .list_conseils_classe_for_actor(c.etab, c.prof, "prof", None)
         .await
         .expect("liste");
-    assert!(liste.iter().all(|x| x.classe != c.non_suivie), "liste bornée aux classes du prof");
+    assert!(
+        liste.iter().all(|x| x.classe != c.non_suivie),
+        "liste bornée aux classes du prof"
+    );
     // Décision sur le dossier d'un élève non suivi (créé par la direction) : refusée.
     let dossier = c
         .ent
@@ -652,9 +863,15 @@ async fn rf04f_conseils_de_classe_bornes_aux_classes_enseignees() {
             },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "décision hors périmètre : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "décision hors périmètre : {r:?}"
+    );
     // Sa propre classe reste possible.
-    let r = c.ent.creer_conseil_classe_for_actor("prof", creer(&c.suivie, c.prof)).await;
+    let r = c
+        .ent
+        .creer_conseil_classe_for_actor("prof", creer(&c.suivie, c.prof))
+        .await;
     assert!(r.is_ok(), "classe enseignée : {r:?}");
 }
 
@@ -686,8 +903,14 @@ async fn rf04g_devoirs_et_cahier_de_textes_bornes_aux_classes_enseignees() {
         sur: 20.0,
         actor_user_id: actor,
     };
-    let r = c.ent.creer_devoir_for_actor("prof", devoir(&c.non_suivie, c.prof)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "devoir hors classe : {r:?}");
+    let r = c
+        .ent
+        .creer_devoir_for_actor("prof", devoir(&c.non_suivie, c.prof))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "devoir hors classe : {r:?}"
+    );
     // Un devoir d'une classe non enseignée (créé par la direction) ne se liste pas pour un professeur. (La suppression
     // d'un devoir n'existe plus : route fermée en V3b, une évaluation s'annule.)
     let _autre = c
@@ -700,9 +923,18 @@ async fn rf04g_devoirs_et_cahier_de_textes_bornes_aux_classes_enseignees() {
         .list_devoirs_pour_acteur(c.etab, c.prof, "prof", periode_ouverte, None)
         .await
         .expect("liste");
-    assert!(liste.iter().all(|d| d.classe != c.non_suivie), "liste bornée");
-    let r = c.ent.creer_devoir_for_actor("prof", devoir(&c.suivie, c.prof)).await;
-    assert!(!matches!(r, Err(EntDbError::Forbidden)), "classe enseignée : {r:?}");
+    assert!(
+        liste.iter().all(|d| d.classe != c.non_suivie),
+        "liste bornée"
+    );
+    let r = c
+        .ent
+        .creer_devoir_for_actor("prof", devoir(&c.suivie, c.prof))
+        .await;
+    assert!(
+        !matches!(r, Err(EntDbError::Forbidden)),
+        "classe enseignée : {r:?}"
+    );
 
     let cahier = |classe: &str| domain_eleve::CreerCahierTexte {
         etablissement_id: c.etab,
@@ -714,9 +946,18 @@ async fn rf04g_devoirs_et_cahier_de_textes_bornes_aux_classes_enseignees() {
         cree_le: domain_eleve::today_utc(),
         actor_user_id: c.prof,
     };
-    let r = c.ent.creer_cahier_texte_for_actor("prof", cahier(&c.non_suivie)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "cahier hors classe : {r:?}");
-    let r = c.ent.creer_cahier_texte_for_actor("prof", cahier(&c.suivie)).await;
+    let r = c
+        .ent
+        .creer_cahier_texte_for_actor("prof", cahier(&c.non_suivie))
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "cahier hors classe : {r:?}"
+    );
+    let r = c
+        .ent
+        .creer_cahier_texte_for_actor("prof", cahier(&c.suivie))
+        .await;
     assert!(r.is_ok(), "cahier classe enseignée : {r:?}");
 }
 
@@ -735,21 +976,39 @@ async fn rf01_chaine_de_changements_retablie_et_plafonnee() {
     let etab = Uuid::new_v4();
     let sfx = Uuid::new_v4().simple().to_string();
     let mk = |r: &str| format!("rf01c-{r}-{sfx}@ent.local");
-    let dir = ent.register_user(&mk("dir"), MDP, None, etab, "direction").await.unwrap();
-    let cible = ent.register_user(&mk("prof"), MDP, None, etab, "prof").await.unwrap();
+    let dir = ent
+        .register_user(&mk("dir"), MDP, None, etab, "direction")
+        .await
+        .unwrap();
+    let cible = ent
+        .register_user(&mk("prof"), MDP, None, etab, "prof")
+        .await
+        .unwrap();
     let (a1, a2) = (mk("a1"), mk("a2"));
-    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &a1, None, BASE).await.unwrap();
+    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &a1, None, BASE)
+        .await
+        .unwrap();
     let annul1 = lien_envoye(&ent, &mk("prof"), "/email/annuler").unwrap();
     let c1 = lien_envoye(&ent, &a1, "/email/confirmer").unwrap();
     ent.confirmer_changement_email(&c1).await.unwrap();
-    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &a2, None, BASE).await.unwrap();
+    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &a2, None, BASE)
+        .await
+        .unwrap();
     let c2 = lien_envoye(&ent, &a2, "/email/confirmer").unwrap();
     ent.confirmer_changement_email(&c2).await.unwrap();
     assert_eq!(email_de(&pool, cible.id).await, a2);
-    ent.annuler_changement_email(&annul1).await.expect("annulation du premier lien");
-    assert_eq!(email_de(&pool, cible.id).await, mk("prof"), "adresse d'origine rétablie");
+    ent.annuler_changement_email(&annul1)
+        .await
+        .expect("annulation du premier lien");
+    assert_eq!(
+        email_de(&pool, cible.id).await,
+        mk("prof"),
+        "adresse d'origine rétablie"
+    );
     // Plafond : 2 demandes déjà faites, une 3ᵉ passe, la 4ᵉ est refusée.
-    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &mk("a3"), None, BASE).await.unwrap();
+    ent.set_user_email_for_actor("direction", etab, dir.id, cible.id, &mk("a3"), None, BASE)
+        .await
+        .unwrap();
     let r = ent
         .set_user_email_for_actor("direction", etab, dir.id, cible.id, &mk("a4"), None, BASE)
         .await;
@@ -772,18 +1031,37 @@ async fn accord_perime_le_recap_dit_comme_le_portail() {
         ecart_motif: None,
         ecart_jusqu_au: None,
     };
-    ent.enregistrer_autorisation_for_actor(etab, cpe, "cpe", lea, corps).await.unwrap();
-    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    ent.enregistrer_autorisation_for_actor(etab, cpe, "cpe", lea, corps)
+        .await
+        .unwrap();
+    let recap = ent
+        .get_recap_sortie_for_actor(etab, cpe, "cpe", lea)
+        .await
+        .unwrap();
     assert!(recap.autorisation.unwrap().soir);
-    assert_eq!(ent.precisions_accord(etab, lea).await.unwrap(), (false, 127));
+    assert_eq!(
+        ent.precisions_accord(etab, lea).await.unwrap(),
+        (false, 127)
+    );
     // Saisi il y a deux ans : à reconfirmer, plus rien d'ouvert.
     sqlx::query("UPDATE ent_sortie_autorisation SET updated_at = now() - interval '800 days' WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(lea).execute(&pool).await.unwrap();
-    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    let recap = ent
+        .get_recap_sortie_for_actor(etab, cpe, "cpe", lea)
+        .await
+        .unwrap();
     assert!(!recap.autorisation.unwrap().soir);
     assert!(ent.precisions_accord(etab, lea).await.unwrap().0);
-    let revue = ent.autorisations_a_revoir_for_actor(etab, cpe, "cpe").await.unwrap();
-    assert!(revue.iter().any(|a| a.eleve_id == lea && a.raison == "annee"), "{revue:?}");
+    let revue = ent
+        .autorisations_a_revoir_for_actor(etab, cpe, "cpe")
+        .await
+        .unwrap();
+    assert!(
+        revue
+            .iter()
+            .any(|a| a.eleve_id == lea && a.raison == "annee"),
+        "{revue:?}"
+    );
 }
 
 /// Permanence (EQ084) : un élève sans cours est attendu, un absent connu est retiré, un élève protégé est
@@ -811,7 +1089,17 @@ async fn permanence_se_calcule() {
     for classe in &classes {
         for jour in 1..=5i16 {
             for (d, f) in [(8, 9), (14, 15)] {
-                crate::tests_edt_t3::creneau_autre(&ent, &cast, classe, cast.prof.user_id, jour, h(d), h(f), None).await;
+                crate::tests_edt_t3::creneau_autre(
+                    &ent,
+                    &cast,
+                    classe,
+                    cast.prof.user_id,
+                    jour,
+                    h(d),
+                    h(f),
+                    None,
+                )
+                .await;
             }
         }
     }
@@ -819,10 +1107,18 @@ async fn permanence_se_calcule() {
     for ecart in -31..=31i64 {
         let jour = aujourd_hui + chrono::Duration::days(ecart);
         let l = ent
-            .permanence_attendus_for_actor(etab, cast.direction.user_id, "direction", jour, h(10), h(11))
+            .permanence_attendus_for_actor(
+                etab,
+                cast.direction.user_id,
+                "direction",
+                jour,
+                h(10),
+                h(11),
+            )
             .await
             .unwrap();
-        if l.eleves.iter().any(|e| e.eleve_id == lea) && l.eleves.iter().any(|e| e.eleve_id == tom) {
+        if l.eleves.iter().any(|e| e.eleve_id == lea) && l.eleves.iter().any(|e| e.eleve_id == tom)
+        {
             trouve = Some(jour);
             break;
         }
@@ -840,11 +1136,21 @@ async fn permanence_se_calcule() {
     .await
     .unwrap();
     let l = ent
-        .permanence_attendus_for_actor(etab, cast.direction.user_id, "direction", jour, h(10), h(11))
+        .permanence_attendus_for_actor(
+            etab,
+            cast.direction.user_id,
+            "direction",
+            jour,
+            h(10),
+            h(11),
+        )
         .await
         .unwrap();
     assert!(l.eleves.iter().any(|e| e.eleve_id == lea));
-    assert!(!l.eleves.iter().any(|e| e.eleve_id == tom), "absent connu retiré");
+    assert!(
+        !l.eleves.iter().any(|e| e.eleve_id == tom),
+        "absent connu retiré"
+    );
     ent.poser_confidentialite_a(
         "direction",
         crate::eleve_confidentialite::PoserConfidentialite {
@@ -860,11 +1166,22 @@ async fn permanence_se_calcule() {
     )
     .await
     .unwrap();
-    for (user, role) in [(cast.direction.user_id, "direction"), (cast.cpe.user_id, "cpe"), (cast.administratif.user_id, "administratif")] {
-        match ent.permanence_attendus_for_actor(etab, user, role, jour, h(10), h(11)).await {
+    for (user, role) in [
+        (cast.direction.user_id, "direction"),
+        (cast.cpe.user_id, "cpe"),
+        (cast.administratif.user_id, "administratif"),
+    ] {
+        match ent
+            .permanence_attendus_for_actor(etab, user, role, jour, h(10), h(11))
+            .await
+        {
             Ok(l) => {
                 let nomme = l.eleves.iter().any(|e| e.eleve_id == lea);
-                assert_eq!(nomme, l.non_affiches == 0, "{role} : nommé ou compté, jamais ni l'un ni l'autre");
+                assert_eq!(
+                    nomme,
+                    l.non_affiches == 0,
+                    "{role} : nommé ou compté, jamais ni l'un ni l'autre"
+                );
             }
             Err(e) => panic!("{role} : {e}"),
         }
@@ -874,7 +1191,14 @@ async fn permanence_se_calcule() {
         .await;
     assert!(prof.is_err());
     assert!(ent
-        .permanence_attendus_for_actor(etab, cast.cpe.user_id, "cpe", jour - chrono::Duration::days(90), h(10), h(11))
+        .permanence_attendus_for_actor(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            jour - chrono::Duration::days(90),
+            h(10),
+            h(11)
+        )
         .await
         .is_err());
 }
@@ -886,8 +1210,16 @@ async fn dispense_habitude_par_defaut() {
         return;
     };
     let etab = cast.etablissement_id;
-    assert_eq!(ent.dispense_habitude_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap(), 0);
-    assert!(ent.dispense_habitude_for_actor(etab, cast.prof.user_id, "prof").await.is_err());
+    assert_eq!(
+        ent.dispense_habitude_for_actor(etab, cast.cpe.user_id, "cpe")
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(ent
+        .dispense_habitude_for_actor(etab, cast.prof.user_id, "prof")
+        .await
+        .is_err());
 }
 
 /// Mot de classe (EQ097) : un mot par élève, un refus n'arrête pas les autres, une famille n'en écrit pas.
@@ -910,7 +1242,11 @@ async fn mot_de_classe_un_par_eleve() {
     };
     let inconnu = Uuid::new_v4();
     let bilan = ent
-        .ecrire_mot_classe_for_actor("cpe", modele.clone(), &[cast.eleve_lea_id, cast.eleve_lea_id, inconnu])
+        .ecrire_mot_classe_for_actor(
+            "cpe",
+            modele.clone(),
+            &[cast.eleve_lea_id, cast.eleve_lea_id, inconnu],
+        )
         .await
         .unwrap();
     assert_eq!(bilan.ecrits, vec![cast.eleve_lea_id]);
@@ -947,12 +1283,22 @@ async fn longue_absence_propose_un_suivi() {
     .execute(ent.pool())
     .await
     .unwrap();
-    let cpe = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.cpe.user_id, role: "cpe" };
+    let cpe = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: cast.cpe.user_id,
+        role: "cpe",
+    };
     let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
     assert!(l.iter().any(|p| p.eleve_id == lea && p.du == du));
-    let famille = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: "parent" };
+    let famille = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: cast.parent_lea.user_id,
+        role: "parent",
+    };
     assert!(ent.cdt_continuite_propositions(&famille).await.is_err());
-    ent.cdt_continuite_proposition_decider(&cpe, lea, du, false).await.unwrap();
+    ent.cdt_continuite_proposition_decider(&cpe, lea, du, false)
+        .await
+        .unwrap();
     let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
     assert!(!l.iter().any(|p| p.eleve_id == lea));
 }

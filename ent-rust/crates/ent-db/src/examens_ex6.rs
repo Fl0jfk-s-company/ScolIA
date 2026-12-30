@@ -32,7 +32,14 @@ pub mod types {
 }
 
 const STATUTS: [&str; 3] = ["present", "retard", "absent"];
-const NATURES: [&str; 6] = ["malaise", "sortie", "materiel", "sujet_errone", "alerte", "autre"];
+const NATURES: [&str; 6] = [
+    "malaise",
+    "sortie",
+    "materiel",
+    "sujet_errone",
+    "alerte",
+    "autre",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Emargement {
@@ -118,7 +125,14 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 
 impl PgEnt {
     /// La gestion, ou une personne affectée à la salle (surveillance ou responsable) : sinon `Forbidden`.
-    pub(crate) async fn exa_salle_ou_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn exa_salle_ou_gestion(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        salle: Uuid,
+    ) -> Result<(), EntDbError> {
         match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => return Ok(()),
             Err(EntDbError::Forbidden) => {}
@@ -128,13 +142,24 @@ impl PgEnt {
             "SELECT EXISTS (SELECT 1 FROM ent_exa_salle s WHERE s.etablissement_id = $1 AND s.id = $3 AND (s.responsable_user_id = $2
                  OR EXISTS (SELECT 1 FROM ent_exa_surveillance x WHERE x.etablissement_id = s.etablissement_id AND x.salle_epreuve_id = s.id AND x.user_id = $2)))")
             .bind(etab).bind(acteur).bind(salle).fetch_one(conn).await.map_err(db)?;
-        if ok { Ok(()) } else { Err(EntDbError::Forbidden) }
+        if ok {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
     }
 
     /// Appel de la salle : candidats placés, pointage, mesures par code.
-    pub async fn examens_appel_salle_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid) -> Result<Vec<LigneAppel>, EntDbError> {
+    pub async fn examens_appel_salle_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        salle: Uuid,
+    ) -> Result<Vec<LigneAppel>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle)
+            .await?;
         let l: Vec<(Uuid, Uuid, String, String, i16, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<bool>)> = sqlx::query_as(
             "SELECT c.id, c.eleve_id, e.nom, e.prenom, p.numero_table, g.statut, g.arrive_le, g.sortie_le, g.copie_rendue
                FROM ent_exa_place p
@@ -151,29 +176,76 @@ impl PgEnt {
               WHERE s.etablissement_id = $1 AND s.id = $2")
             .bind(etab).bind(salle).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie)| LigneAppel {
-            mesures: mesures.iter().filter(|m| m.0 == candidat_id).map(|m| m.1.clone()).collect(),
-            retard_hors_delai: arrive_le.zip(limite).is_some_and(|(a, l)| a > l),
-            candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie_rendue: copie.unwrap_or(false),
-        }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    candidat_id,
+                    eleve_id,
+                    nom,
+                    prenom,
+                    numero_table,
+                    statut,
+                    arrive_le,
+                    sortie_le,
+                    copie,
+                )| LigneAppel {
+                    mesures: mesures
+                        .iter()
+                        .filter(|m| m.0 == candidat_id)
+                        .map(|m| m.1.clone())
+                        .collect(),
+                    retard_hors_delai: arrive_le.zip(limite).is_some_and(|(a, l)| a > l),
+                    candidat_id,
+                    eleve_id,
+                    nom,
+                    prenom,
+                    numero_table,
+                    statut,
+                    arrive_le,
+                    sortie_le,
+                    copie_rendue: copie.unwrap_or(false),
+                },
+            )
+            .collect())
     }
 
     /// Pointe un candidat (EXA-223). Rejouable ; un absent devient présent par correction. Un absent est signalé à la vie scolaire.
-    pub async fn examens_emarger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid, e: Emargement) -> Result<(), EntDbError> {
+    pub async fn examens_emarger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        candidat: Uuid,
+        e: Emargement,
+    ) -> Result<(), EntDbError> {
         if !STATUTS.contains(&e.statut.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Pointage inconnu : présent, retard ou absent."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Pointage inconnu : présent, retard ou absent.",
+            ));
         }
         if e.statut == "retard" && e.heure.is_none() {
-            return Err(refus(RefusMetier::Invalide, "Indiquez l'heure d'arrivée du retardataire."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Indiquez l'heure d'arrivée du retardataire.",
+            ));
         }
         let now = Utc::now();
         if e.heure.is_some_and(|h| h > now + Duration::minutes(5)) {
-            return Err(refus(RefusMetier::Invalide, "L'heure ne peut pas être dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'heure ne peut pas être dans le futur.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (epreuve, eleve, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
-        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
-        let arrive = if e.statut == "absent" { None } else { Some(e.heure.unwrap_or(now)) };
+        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle)
+            .await?;
+        let arrive = if e.statut == "absent" {
+            None
+        } else {
+            Some(e.heure.unwrap_or(now))
+        };
         let deja_absent: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')")
             .bind(etab).bind(candidat).fetch_one(&mut *tx).await.map_err(db)?;
@@ -187,36 +259,52 @@ impl PgEnt {
         exa_evenement(&mut tx, etab, types::EMARGEMENT, epreuve, acteur).await?;
         // Repointer « absent » un candidat déjà absent ne prévient pas la vie scolaire une seconde fois.
         if e.statut == "absent" && !deja_absent {
-            (*tx).publier(MetierEventDraft {
-                etablissement_id: etab,
-                type_name: types::ABSENT_EPREUVE.to_string(),
-                aggregate: AggregateKind::Examen,
-                aggregate_id: epreuve,
-                eleve_id: Some(eleve),
-                payload: serde_json::json!({ "id": epreuve, "candidat_id": candidat }),
-                actor_user_id: Some(acteur.to_string()),
-            }).await?;
+            (*tx)
+                .publier(MetierEventDraft {
+                    etablissement_id: etab,
+                    type_name: types::ABSENT_EPREUVE.to_string(),
+                    aggregate: AggregateKind::Examen,
+                    aggregate_id: epreuve,
+                    eleve_id: Some(eleve),
+                    payload: serde_json::json!({ "id": epreuve, "candidat_id": candidat }),
+                    actor_user_id: Some(acteur.to_string()),
+                })
+                .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Sortie définitive d'un candidat présent ou en retard : heure, copie rendue, abandon éventuel (EXA-224).
-    pub async fn examens_sortie_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid, s: Sortie) -> Result<(), EntDbError> {
+    pub async fn examens_sortie_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        candidat: Uuid,
+        s: Sortie,
+    ) -> Result<(), EntDbError> {
         let now = Utc::now();
         if s.heure.is_some_and(|h| h > now + Duration::minutes(5)) {
-            return Err(refus(RefusMetier::Invalide, "L'heure ne peut pas être dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'heure ne peut pas être dans le futur.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (epreuve, _, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
-        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle)
+            .await?;
         let n = sqlx::query(
             "UPDATE ent_exa_emargement SET sortie_le = $3, copie_rendue = $4, statut = CASE WHEN $5 THEN 'abandon' ELSE statut END, saisi_par = $6, saisi_le = now()
               WHERE etablissement_id = $1 AND candidat_id = $2 AND statut <> 'absent'")
             .bind(etab).bind(candidat).bind(s.heure.unwrap_or(now)).bind(s.copie_rendue).bind(s.abandon).bind(acteur)
             .execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected();
         if n == 0 {
-            return Err(refus(RefusMetier::Conflit, "Ce candidat n'est pas pointé présent."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce candidat n'est pas pointé présent.",
+            ));
         }
         exa_evenement(&mut tx, etab, types::EMARGEMENT, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
@@ -224,16 +312,33 @@ impl PgEnt {
     }
 
     /// Signale un incident (EXA-226) : la gestion, ou une personne affectée à la salle visée.
-    pub async fn examens_incident_signaler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, n: NouvelIncident) -> Result<Uuid, EntDbError> {
+    pub async fn examens_incident_signaler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+        n: NouvelIncident,
+    ) -> Result<Uuid, EntDbError> {
         if !NATURES.contains(&n.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Nature d'incident inconnue."));
         }
         let desc = n.description.trim();
         if desc.is_empty() || desc.chars().count() > 600 {
-            return Err(refus(RefusMetier::Invalide, "Décrivez les faits en 600 caractères au plus."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Décrivez les faits en 600 caractères au plus.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(epreuve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !ok {
             return Err(introuvable());
         }
@@ -244,7 +349,8 @@ impl PgEnt {
                 if !de_l_epreuve {
                     return Err(introuvable());
                 }
-                self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, s).await?;
+                self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, s)
+                    .await?;
             }
             None => self.exa_gestion(etab, acteur, role).await?,
         }
@@ -258,17 +364,29 @@ impl PgEnt {
 
     /// EXA-229 : épreuve interrompue dans une salle, le temps perdu est rendu : la fin prévue de la salle recule et l'incident
     /// en garde la trace. La gestion ou une personne affectée à la salle, de 1 à 120 minutes à la fois.
-    pub async fn examens_temps_compenser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid, minutes: i32, motif: &str) -> Result<(), EntDbError> {
+    pub async fn examens_temps_compenser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        salle: Uuid,
+        minutes: i32,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         let motif = motif.trim();
         if !(1..=120).contains(&minutes) || motif.is_empty() || motif.chars().count() > 400 {
-            return Err(refus(RefusMetier::Invalide, "Indiquez de 1 à 120 minutes et le motif de l'interruption."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Indiquez de 1 à 120 minutes et le motif de l'interruption.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let epreuve: Uuid = sqlx::query_scalar(
             "SELECT s.epreuve_id FROM ent_exa_salle s JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id AND e.etat = 'prevue'
               WHERE s.etablissement_id = $1 AND s.id = $2 FOR NO KEY UPDATE OF s")
             .bind(etab).bind(salle).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle)
+            .await?;
         sqlx::query("UPDATE ent_exa_salle SET fin_prevue = fin_prevue + make_interval(mins => $3) WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(salle).bind(minutes).execute(&mut *tx).await.map_err(erreur_garde)?;
         sqlx::query("INSERT INTO ent_exa_incident (id, etablissement_id, epreuve_id, salle_epreuve_id, nature, description, signale_par) VALUES ($1, $2, $3, $4, 'alerte', $5, $6)")
@@ -280,7 +398,13 @@ impl PgEnt {
     }
 
     /// Clôt un incident (gestion) ; une seule fois.
-    pub async fn examens_incident_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_incident_clore_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let epreuve: Option<Uuid> = sqlx::query_scalar("SELECT epreuve_id FROM ent_exa_incident WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
@@ -296,7 +420,13 @@ impl PgEnt {
     }
 
     /// Incidents d'une épreuve (gestion), les plus récents d'abord.
-    pub async fn examens_incidents_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<IncidentVue>, EntDbError> {
+    pub async fn examens_incidents_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+    ) -> Result<Vec<IncidentVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, Option<Uuid>, String, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -304,13 +434,39 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY signale_le DESC, id LIMIT 500")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, epreuve_id, salle_epreuve_id, nature, description, signale_par, signale_le, clos_le)|
-            IncidentVue { id, epreuve_id, salle_epreuve_id, nature, description, signale_par, signale_le, clos_le }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    id,
+                    epreuve_id,
+                    salle_epreuve_id,
+                    nature,
+                    description,
+                    signale_par,
+                    signale_le,
+                    clos_le,
+                )| IncidentVue {
+                    id,
+                    epreuve_id,
+                    salle_epreuve_id,
+                    nature,
+                    description,
+                    signale_par,
+                    signale_le,
+                    clos_le,
+                },
+            )
+            .collect())
     }
 
     /// Convocations de l'élève connecté ou des enfants du titulaire connecté (EXA-220) : épreuves prévues à venir (depuis la veille),
     /// avec place. Les mesures sont celles du candidat lui-même (R-EX12) ; aucun motif, aucune autre personne.
-    pub async fn examens_mes_convocations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Convocation>, EntDbError> {
+    pub async fn examens_mes_convocations_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Convocation>, EntDbError> {
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
             Some(ent_auth::Role::Parent) => {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -343,16 +499,48 @@ impl PgEnt {
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let mesures = mesures_par_candidat(&mut tx, etab, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(candidat_id, eleve_id, epreuve_id, libelle, debut, duree_minutes, salle, numero_table, materiel, version)| Convocation {
-            mesures: mesures.iter().filter(|m| m.0 == candidat_id).map(|m| m.1.clone()).collect(),
-            candidat_id, eleve_id, epreuve_id, libelle, debut, duree_minutes, salle, numero_table, materiel, modifiee: version > 1,
-        }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    candidat_id,
+                    eleve_id,
+                    epreuve_id,
+                    libelle,
+                    debut,
+                    duree_minutes,
+                    salle,
+                    numero_table,
+                    materiel,
+                    version,
+                )| Convocation {
+                    mesures: mesures
+                        .iter()
+                        .filter(|m| m.0 == candidat_id)
+                        .map(|m| m.1.clone())
+                        .collect(),
+                    candidat_id,
+                    eleve_id,
+                    epreuve_id,
+                    libelle,
+                    debut,
+                    duree_minutes,
+                    salle,
+                    numero_table,
+                    materiel,
+                    modifiee: version > 1,
+                },
+            )
+            .collect())
     }
 }
 
 /// Enfants dont le titulaire lit convocations et passages : mêmes critères que l'envoi (`notif_modules::comptes_convoques`),
 /// sauf « sollicitable », car un parent « ne pas solliciter » garde le droit de lire.
-pub(crate) async fn eleves_convoques_du_titulaire(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn eleves_convoques_du_titulaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_famille l
            JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
@@ -364,19 +552,28 @@ pub(crate) async fn eleves_convoques_du_titulaire(conn: &mut PgConnection, etab:
 }
 
 /// (épreuve, élève, salle d'épreuve) d'un candidat inscrit **placé** ; sinon introuvable ou refus.
-async fn place_du_candidat(conn: &mut PgConnection, etab: Uuid, candidat: Uuid) -> Result<(Uuid, Uuid, Uuid), EntDbError> {
+async fn place_du_candidat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    candidat: Uuid,
+) -> Result<(Uuid, Uuid, Uuid), EntDbError> {
     let r: Option<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT c.epreuve_id, c.eleve_id, p.salle_epreuve_id FROM ent_exa_candidat c
            LEFT JOIN ent_exa_place p ON p.etablissement_id = c.etablissement_id AND p.candidat_id = c.id
           WHERE c.etablissement_id = $1 AND c.id = $2")
         .bind(etab).bind(candidat).fetch_optional(conn).await.map_err(db)?;
     let (epreuve, eleve, salle) = r.ok_or_else(introuvable)?;
-    let salle = salle.ok_or_else(|| refus(RefusMetier::Conflit, "Ce candidat n'a pas encore de place."))?;
+    let salle =
+        salle.ok_or_else(|| refus(RefusMetier::Conflit, "Ce candidat n'a pas encore de place."))?;
     Ok((epreuve, eleve, salle))
 }
 
 /// (candidat, code de mesure) pour une liste de candidats.
-async fn mesures_par_candidat(conn: &mut PgConnection, etab: Uuid, candidats: &[Uuid]) -> Result<Vec<(Uuid, String)>, EntDbError> {
+async fn mesures_par_candidat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    candidats: &[Uuid],
+) -> Result<Vec<(Uuid, String)>, EntDbError> {
     if candidats.is_empty() {
         return Ok(vec![]);
     }

@@ -23,7 +23,10 @@ pub(crate) fn roles_passkey_defaut(env_non_prod: bool, moteur_configure: bool) -
     if env_non_prod || !moteur_configure {
         return Vec::new();
     }
-    vec![Role::Admin.as_str().to_string(), Role::Direction.as_str().to_string()]
+    vec![
+        Role::Admin.as_str().to_string(),
+        Role::Direction.as_str().to_string(),
+    ]
 }
 
 /// Politique lisible par la direction.
@@ -50,7 +53,10 @@ impl PgEnt {
         .map_err(db)?;
         let (passkey_obligatoire_roles, passkey_reset_delai_heures) =
             row.unwrap_or_else(|| (self.roles_passkey_par_defaut(), 0));
-        Ok(PolitiqueSecurite { passkey_obligatoire_roles, passkey_reset_delai_heures })
+        Ok(PolitiqueSecurite {
+            passkey_obligatoire_roles,
+            passkey_reset_delai_heures,
+        })
     }
 
     /// Rôles soumis à la passkey tant que la politique n'a jamais été fixée (audit S3).
@@ -119,7 +125,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if reset_delai_heures.is_some_and(|h| ![0, 4, 24].contains(&h)) {
-            return Err(EntDbError::SaisieInvalide("Délai : immédiat, 4 heures ou 24 heures."));
+            return Err(EntDbError::SaisieInvalide(
+                "Délai : immédiat, 4 heures ou 24 heures.",
+            ));
         }
         let mut canon: Vec<String> = Vec::new();
         for r in roles {
@@ -137,7 +145,9 @@ impl PgEnt {
         if !canon.is_empty() {
             self.passkey_engine()?;
         }
-        let mut txw = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut txw = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let (delai,): (i32,) = sqlx::query_as(
             "INSERT INTO ent_politique_securite
                  (etablissement_id, passkey_obligatoire_roles, modifie_par_user_id, modifie_at, passkey_reset_delai_heures)

@@ -150,14 +150,16 @@ impl PgEnt {
         .iter()
         .map(|r| VolumeType { type_espace: r.get(0), espaces: r.get(1), octets: r.get(2) })
         .collect();
-        let gros = sqlx::query(&format!("{SELECT_ADMINISTRE} ORDER BY COALESCE(o.octets_confirmes, 0) DESC, e.id LIMIT 50"))
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?
-            .iter()
-            .map(administre)
-            .collect();
+        let gros = sqlx::query(&format!(
+            "{SELECT_ADMINISTRE} ORDER BY COALESCE(o.octets_confirmes, 0) DESC, e.id LIMIT 50"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(administre)
+        .collect();
         let dormants = sqlx::query(&format!(
             "{SELECT_ADMINISTRE} AND e.type <> 'personnel' AND e.etat <> 'archive' AND e.derniere_activite_le < $2
              ORDER BY e.derniere_activite_le LIMIT 100"
@@ -178,20 +180,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mois = mois.unwrap_or(CONSERVATION_DEFAUT_MOIS);
-        let a_effacer = sqlx::query(&format!("{SELECT_ADMINISTRE}{} ORDER BY e.derniere_activite_le LIMIT 200", condition_a_effacer()))
-            .bind(etab)
-            .bind(maintenant - Duration::days(i64::from(mois) * 30))
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?
-            .iter()
-            .map(administre)
-            .collect();
-        let regles = sqlx::query("SELECT profil, octets FROM ent_espace_quota_profil WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let a_effacer = sqlx::query(&format!(
+            "{SELECT_ADMINISTRE}{} ORDER BY e.derniere_activite_le LIMIT 200",
+            condition_a_effacer()
+        ))
+        .bind(etab)
+        .bind(maintenant - Duration::days(i64::from(mois) * 30))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(administre)
+        .collect();
+        let regles = sqlx::query(
+            "SELECT profil, octets FROM ent_espace_quota_profil WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let quotas = PROFILS
             .iter()
             .map(|(profil, type_espace)| {
@@ -200,7 +207,10 @@ impl PgEnt {
                     .find(|r| r.get::<String, _>(0) == *profil)
                     .map(|r| r.get::<i64, _>(1))
                     .unwrap_or_else(|| quota_defaut(type_espace));
-                QuotaProfil { profil: (*profil).to_string(), gio: octets / GIO }
+                QuotaProfil {
+                    profil: (*profil).to_string(),
+                    gio: octets / GIO,
+                }
             })
             .collect();
         let lots = sqlx::query(
@@ -227,7 +237,15 @@ impl PgEnt {
             espaces: r.get::<String, _>(4).lines().map(str::to_string).collect(),
         })
         .collect();
-        Ok(TableauEspaces { volumes, gros, dormants, a_effacer, quotas, mois_conservation: mois, lots })
+        Ok(TableauEspaces {
+            volumes,
+            gros,
+            dormants,
+            a_effacer,
+            quotas,
+            mois_conservation: mois,
+            lots,
+        })
     }
 
     /// ETR-262 : quota d'un profil. S'applique aussi aux espaces existants qui n'ont pas été ajustés à la main.
@@ -259,25 +277,47 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let espaces = sqlx::query("SELECT id, type FROM ent_espace WHERE etablissement_id = $1 AND NOT quota_manuel")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let espaces = sqlx::query(
+            "SELECT id, type FROM ent_espace WHERE etablissement_id = $1 AND NOT quota_manuel",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let vises: Vec<Uuid> = espaces
             .iter()
             .filter(|r| profil_quota(&r.get::<String, _>(1)) == profil)
             .map(|r| r.get(0))
             .collect();
-        sqlx::query("UPDATE ent_espace SET quota_octets = $3 WHERE etablissement_id = $1 AND id = ANY($2)")
-            .bind(etab)
-            .bind(&vises)
-            .bind(gio * GIO)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        journaliser(&mut tx, etab, None, None, Some(moi.personne), "quota.profil", Some(profil), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.quota_regle", etab, Some(user), json!({ "profil": profil })).await?;
+        sqlx::query(
+            "UPDATE ent_espace SET quota_octets = $3 WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&vises)
+        .bind(gio * GIO)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(moi.personne),
+            "quota.profil",
+            Some(profil),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.quota_regle",
+            etab,
+            Some(user),
+            json!({ "profil": profil }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -308,8 +348,26 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "quota.ajuste", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.quota_regle", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "quota.ajuste",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.quota_regle",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -340,7 +398,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, None, None, Some(moi.personne), "conservation.reglee", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(moi.personne),
+            "conservation.reglee",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -358,15 +426,19 @@ impl PgEnt {
         exiger_direction(role)?;
         let motif = motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
-            return Err(invalide("Indiquez le motif du gel (300 caractères au plus)."));
+            return Err(invalide(
+                "Indiquez le motif du gel (300 caractères au plus).",
+            ));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
-        let existe: Option<i32> = sqlx::query_scalar("SELECT 1 FROM ent_espace WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(espace_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM ent_espace WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(espace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         existe.ok_or_else(introuvable)?;
         sqlx::query(
             "INSERT INTO ent_espace_contentieux (id, etablissement_id, espace_id, motif, pose_par, pose_le)
@@ -382,7 +454,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "contentieux.pose", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "contentieux.pose",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -409,7 +491,17 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        journaliser(&mut tx, etab, Some(espace), None, Some(moi.personne), "contentieux.leve", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace),
+            None,
+            Some(moi.personne),
+            "contentieux.leve",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -428,8 +520,13 @@ impl PgEnt {
             return Err(invalide("Choisissez entre 1 et 200 espaces."));
         }
         let tableau = self.espaces_tableau(etab, user, role, maintenant).await?;
-        if espaces.iter().any(|e| !tableau.a_effacer.iter().any(|a| a.id == *e)) {
-            return Err(invalide("Un des espaces choisis n'est pas (ou plus) proposable à l'effacement."));
+        if espaces
+            .iter()
+            .any(|e| !tableau.a_effacer.iter().any(|a| a.id == *e))
+        {
+            return Err(invalide(
+                "Un des espaces choisis n'est pas (ou plus) proposable à l'effacement.",
+            ));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let id = Uuid::new_v4();
@@ -452,7 +549,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journaliser(&mut tx, etab, None, None, Some(moi.personne), "lot.propose", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(moi.personne),
+            "lot.propose",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -481,7 +588,9 @@ impl PgEnt {
             return Err(conflit("Ce lot est déjà traité."));
         }
         if valider && lot.get::<Uuid, _>(0) == moi.personne {
-            return Err(interdit("Une autre personne que celle qui a proposé le lot doit le valider."));
+            return Err(interdit(
+                "Une autre personne que celle qui a proposé le lot doit le valider.",
+            ));
         }
         let mut documents = 0u64;
         if valider {
@@ -492,7 +601,8 @@ impl PgEnt {
                     .fetch_optional(&mut *tx)
                     .await
                     .map_err(db)?;
-            let limite = maintenant - Duration::days(i64::from(mois.unwrap_or(CONSERVATION_DEFAUT_MOIS)) * 30);
+            let limite = maintenant
+                - Duration::days(i64::from(mois.unwrap_or(CONSERVATION_DEFAUT_MOIS)) * 30);
             let encore: Vec<Uuid> = sqlx::query(&format!(
                 "{SELECT_ADMINISTRE}{} AND e.id IN (SELECT c.espace_id FROM ent_espace_lot_cible c WHERE c.etablissement_id = $1 AND c.lot_id = $3)
                  FOR UPDATE OF e",
@@ -534,9 +644,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, None, None, Some(moi.personne), "lot.traite", Some(etat), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(moi.personne),
+            "lot.traite",
+            Some(etat),
+            maintenant,
+        )
+        .await?;
         if valider {
-            publier_evenement(&mut tx, etab, "espaces.lot_efface", lot_id, Some(user), json!({ "lot_id": lot_id, "nb_elements": documents })).await?;
+            publier_evenement(
+                &mut tx,
+                etab,
+                "espaces.lot_efface",
+                lot_id,
+                Some(user),
+                json!({ "lot_id": lot_id, "nb_elements": documents }),
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(documents)

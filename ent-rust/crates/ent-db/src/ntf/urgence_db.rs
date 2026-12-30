@@ -179,7 +179,10 @@ fn audience_de(cibles: &[CiblePrete]) -> AudienceVue {
 
 /// Personnels de l'établissement (tout profil sauf parent et élève) dont l'accès est ouvert aujourd'hui : un agent parti,
 /// suspendu ou en fin de contrat ne reçoit pas l'alerte.
-pub(super) async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<CiblePrete>, EntDbError> {
+pub(super) async fn personnels(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<CiblePrete>, EntDbError> {
     let lignes: Vec<(Uuid, Option<String>, Option<String>, bool)> = sqlx::query_as(
         "SELECT m.user_id, u.email, u.telephone,
                 EXISTS (SELECT 1 FROM ent_push_device d
@@ -203,7 +206,10 @@ pub(super) async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Ve
             if push {
                 canaux.push("push");
             }
-            if tel.as_deref().is_some_and(|t| !ent_sms::normalize_phone(t).is_empty()) {
+            if tel
+                .as_deref()
+                .is_some_and(|t| !ent_sms::normalize_phone(t).is_empty())
+            {
                 canaux.push("sms");
             }
             if email.as_deref().is_some_and(|e| e.contains('@')) {
@@ -316,7 +322,9 @@ async fn audience_de_l_origine(
             .await?
             .into_iter()
             .filter_map(|c| {
-                let code = c.exclusion.filter(|e| exclusion::SENSIBLES.contains(&e.as_str()))?;
+                let code = c
+                    .exclusion
+                    .filter(|e| exclusion::SENSIBLES.contains(&e.as_str()))?;
                 Some((c.personne_id?, code))
             })
             .collect()
@@ -327,7 +335,9 @@ async fn audience_de_l_origine(
         .into_iter()
         .map(|(vague, role, compte_id, personne_id, eleve_id, canaux)| {
             let famille = role != "personnel";
-            let exclusion = personne_id.filter(|_| famille).and_then(|p| proteges.get(&p).cloned());
+            let exclusion = personne_id
+                .filter(|_| famille)
+                .and_then(|p| proteges.get(&p).cloned());
             CiblePrete {
                 vague,
                 role: if famille { "famille" } else { "personnel" },
@@ -425,7 +435,9 @@ impl PgEnt {
         };
         let texte = texte.trim();
         if !(10..=600).contains(&texte.chars().count()) {
-            return Err(invalide("le texte d'un modèle compte de 10 à 600 caractères"));
+            return Err(invalide(
+                "le texte d'un modèle compte de 10 à 600 caractères",
+            ));
         }
         if texte.chars().any(|c| c.is_control() && c != '\n') {
             return Err(invalide("le texte contient un caractère interdit"));
@@ -491,12 +503,18 @@ impl PgEnt {
         );
         perimetre_valide(ptype, pref).map_err(invalide)?;
         match (m.genre, d.suite_de) {
-            (Genre::Alerte, Some(_)) => return Err(invalide("ce modèle ne se rattache à aucune alerte")),
-            (Genre::Suite, None) => return Err(invalide("ce message se rattache à une alerte en cours")),
+            (Genre::Alerte, Some(_)) => {
+                return Err(invalide("ce modèle ne se rattache à aucune alerte"))
+            }
+            (Genre::Suite, None) => {
+                return Err(invalide("ce message se rattache à une alerte en cours"))
+            }
             _ => {}
         }
         if m.code == POINT_DE_SITUATION && phrase.is_none() {
-            return Err(invalide("un point de situation dit ce qui a changé : ajoutez une phrase"));
+            return Err(invalide(
+                "un point de situation dit ce qui a changé : ajoutez une phrase",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let maintenant = Utc::now();
@@ -516,12 +534,26 @@ impl PgEnt {
             if statut != "en_cours" {
                 return Err(conflit("cette alerte est déjà close"));
             }
-            (audience_de_l_origine(&mut tx, etab, origine, maintenant).await?, exercice)
+            (
+                audience_de_l_origine(&mut tx, etab, origine, maintenant).await?,
+                exercice,
+            )
         } else {
-            let familles = if d.exercice { d.avec_familles } else { m.familles };
-            (audience_neuve(&mut tx, etab, familles, maintenant).await?, d.exercice)
+            let familles = if d.exercice {
+                d.avec_familles
+            } else {
+                m.familles
+            };
+            (
+                audience_neuve(&mut tx, etab, familles, maintenant).await?,
+                d.exercice,
+            )
         };
-        let texte = texte_final(&texte_du_modele(&mut tx, etab, m).await?, phrase.as_deref(), exercice);
+        let texte = texte_final(
+            &texte_du_modele(&mut tx, etab, m).await?,
+            phrase.as_deref(),
+            exercice,
+        );
         if texte.chars().count() > TEXTE_MAX {
             return Err(invalide("le message est trop long"));
         }
@@ -586,8 +618,11 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let Some((code, exercice, avec_familles, phrase, ptype, pref, suite_de, texte)) = prep else {
-            return Err(conflit("confirmation expirée, déjà utilisée ou introuvable : préparez à nouveau"));
+        let Some((code, exercice, avec_familles, phrase, ptype, pref, suite_de, texte)) = prep
+        else {
+            return Err(conflit(
+                "confirmation expirée, déjà utilisée ou introuvable : préparez à nouveau",
+            ));
         };
         let Some(m) = modele(&code) else {
             return Err(invalide("modèle d'urgence inconnu"));
@@ -635,7 +670,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for c in &cibles {
-            let ecart = if c.vague == 2 { Duration::seconds(ECART_FAMILLES_SECONDES) } else { Duration::zero() };
+            let ecart = if c.vague == 2 {
+                Duration::seconds(ECART_FAMILLES_SECONDES)
+            } else {
+                Duration::zero()
+            };
             let statut = c.statut();
             let envoye = (statut == "simule").then_some(maintenant + ecart);
             sqlx::query(
@@ -689,7 +728,14 @@ impl PgEnt {
     }
 
     /// Inscrit au journal comment l'auteur d'une alerte **déjà envoyée** s'est confirmé (`forte` ou `repli`).
-    pub async fn ntf_urgence_journaliser(&self, etab: Uuid, acteur: Uuid, role: &str, u: &UrgenceVue, saisie: Option<&str>) {
+    pub async fn ntf_urgence_journaliser(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        u: &UrgenceVue,
+        saisie: Option<&str>,
+    ) {
         let confirmation = self.confirmation_ou_repli(etab, acteur, saisie).await;
         let charge = serde_json::json!({
             "alerte_id": u.id,
@@ -697,7 +743,15 @@ impl PgEnt {
             "exercice": u.exercice,
             "confirmation": confirmation.as_str(),
         });
-        self.audit_compte(etab, acteur, role, "urgence_declenchee", "Alerte d'urgence envoyée", charge).await;
+        self.audit_compte(
+            etab,
+            acteur,
+            role,
+            "urgence_declenchee",
+            "Alerte d'urgence envoyée",
+            charge,
+        )
+        .await;
     }
 
     /// Après l'envoi : l'auteur confirme que c'est bien lui (voir `confirmer_alerte_partie`). Une alerte inconnue ou
@@ -723,10 +777,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let Some(le) = le else { return Err(domain_eleve::DomainError::NotFound.into()) };
+        let Some(le) = le else {
+            return Err(domain_eleve::DomainError::NotFound.into());
+        };
         self.confirmer_alerte_partie(
-            etab, acteur, role, urgence_id, le, saisie, maintenant,
-            "urgence_confirmee", "Alerte d'urgence confirmée par son auteur",
+            etab,
+            acteur,
+            role,
+            urgence_id,
+            le,
+            saisie,
+            maintenant,
+            "urgence_confirmee",
+            "Alerte d'urgence confirmée par son auteur",
         )
         .await
     }
@@ -820,8 +883,14 @@ impl PgEnt {
             non_joignables: urgence.audience.non_joignables,
             exclus: urgence.audience.exclus,
             urgence,
-            personnels: Taux { total: pt, accuses: pa },
-            familles: Taux { total: ft, accuses: fa },
+            personnels: Taux {
+                total: pt,
+                accuses: pa,
+            },
+            familles: Taux {
+                total: ft,
+                accuses: fa,
+            },
             sans_accuse: sans
                 .into_iter()
                 .map(|(compte_id, nom)| SansAccuse { compte_id, nom })
@@ -833,7 +902,11 @@ impl PgEnt {
     // ───────────────────── Côté destinataire ─────────────────────
 
     /// Alertes que la personne connectée a reçues (en cours, ou des dernières 24 heures).
-    pub async fn ntf_urgence_mes_alertes(&self, etab: Uuid, compte: Uuid) -> Result<Vec<MonAlerte>, EntDbError> {
+    pub async fn ntf_urgence_mes_alertes(
+        &self,
+        etab: Uuid,
+        compte: Uuid,
+    ) -> Result<Vec<MonAlerte>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let lignes: Vec<(Uuid, String, bool, String, String, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT u.id, u.modele, u.exercice, u.texte, COALESCE(o.statut, u.statut), u.declenche_le, c.accuse_le
@@ -853,15 +926,19 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(urgence_id, modele, exercice, texte, statut, declenche_le, accuse_le)| MonAlerte {
-                urgence_id,
-                modele,
-                exercice,
-                texte,
-                statut,
-                declenche_le,
-                accuse_le,
-            })
+            .map(
+                |(urgence_id, modele, exercice, texte, statut, declenche_le, accuse_le)| {
+                    MonAlerte {
+                        urgence_id,
+                        modele,
+                        exercice,
+                        texte,
+                        statut,
+                        declenche_le,
+                        accuse_le,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -873,7 +950,11 @@ impl PgEnt {
         urgence_id: Uuid,
         canal: &str,
     ) -> Result<Option<bool>, EntDbError> {
-        let canal = if ["inapp", "push", "sms", "email"].contains(&canal) { canal } else { "inapp" };
+        let canal = if ["inapp", "push", "sms", "email"].contains(&canal) {
+            canal
+        } else {
+            "inapp"
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let fait = sqlx::query(
             "UPDATE ent_ntf_urgence_cible SET accuse_le = now(), accuse_canal = $4
@@ -914,7 +995,11 @@ impl PgEnt {
 }
 
 /// Une suite n'a pas d'état propre : elle suit l'alerte d'origine (en cours, levée, annulée).
-async fn vue_urgence(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<UrgenceVue>, EntDbError> {
+async fn vue_urgence(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Option<UrgenceVue>, EntDbError> {
     let u: Option<(String, bool, String, String, Option<Uuid>, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT u.modele, u.exercice, u.texte, COALESCE(o.statut, u.statut), u.suite_de, u.declenche_le,
                 COALESCE(o.clos_le, u.clos_le)

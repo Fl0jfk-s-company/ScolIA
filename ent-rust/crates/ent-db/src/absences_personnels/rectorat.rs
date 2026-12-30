@@ -9,7 +9,9 @@
 
 use std::fmt::Write as _;
 
-use ent_types::absences_personnels::{DecisionBody, TransmissionRectoratDto, TransmissionsBilanDto};
+use ent_types::absences_personnels::{
+    DecisionBody, TransmissionRectoratDto, TransmissionsBilanDto,
+};
 
 use super::rcd::cellule_csv;
 use super::*;
@@ -57,7 +59,9 @@ fn dto(l: Ligne) -> TransmissionRectoratDto {
 }
 
 fn csv(lignes: &[TransmissionRectoratDto]) -> String {
-    let mut s = String::from("nom;prenom;nature;categorie_nationale;du;au;jours_calendaires;arret_recu_le\n");
+    let mut s = String::from(
+        "nom;prenom;nature;categorie_nationale;du;au;jours_calendaires;arret_recu_le\n",
+    );
     for l in lignes {
         let _ = writeln!(
             s,
@@ -76,10 +80,19 @@ fn csv(lignes: &[TransmissionRectoratDto]) -> String {
 }
 
 impl PgEnt {
-    async fn exiger_transmission(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_transmission(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireNature).await?
-            && self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire).await?)
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireNature)
+            .await?
+            && self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire)
+                .await?)
         {
             return Err(EntDbError::Forbidden);
         }
@@ -113,10 +126,23 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let lignes: Vec<Ligne> = lignes.into_iter().filter(|l| renforcees || !l.renforcee).collect();
+        let lignes: Vec<Ligne> = lignes
+            .into_iter()
+            .filter(|l| renforcees || !l.renforcee)
+            .collect();
         if tracer {
             for l in &lignes {
-                journal(&mut tx, etab, l.id, "export_rectorat", None, None, None, actor).await?;
+                journal(
+                    &mut tx,
+                    etab,
+                    l.id,
+                    "export_rectorat",
+                    None,
+                    None,
+                    None,
+                    actor,
+                )
+                .await?;
             }
         }
         tx.commit().await.map_err(db)?;
@@ -141,7 +167,9 @@ impl PgEnt {
         role: &str,
         bordereau_du: Option<NaiveDate>,
     ) -> Result<String, EntDbError> {
-        Ok(csv(&self.lignes_rectorat(etab, actor, role, bordereau_du, true).await?))
+        Ok(csv(&self
+            .lignes_rectorat(etab, actor, role, bordereau_du, true)
+            .await?))
     }
 
     /// ABP-217 : marquer des absences transmises au rectorat. Chacune suit la commande `traiter` (ses droits, ses
@@ -164,13 +192,19 @@ impl PgEnt {
             note: None,
             voie_transmission: Some("rectorat".into()),
         };
-        let mut bilan = TransmissionsBilanDto { transmises: 0, ecartees: 0 };
+        let mut bilan = TransmissionsBilanDto {
+            transmises: 0,
+            ecartees: 0,
+        };
         for id in absences {
             if !a_transmettre.iter().any(|l| l.absence_id == *id) {
                 bilan.ecartees += 1;
                 continue;
             }
-            match self.traiter_absence_for_actor(etab, actor, role, *id, &body).await {
+            match self
+                .traiter_absence_for_actor(etab, actor, role, *id, &body)
+                .await
+            {
                 Ok(_) => bilan.transmises += 1,
                 // Sa propre absence, ou un état changé entre-temps : écartée, le reste passe.
                 Err(EntDbError::Forbidden | EntDbError::Refus(..)) => bilan.ecartees += 1,
@@ -203,6 +237,9 @@ mod tests_purs {
         });
         assert_eq!(l.jours_calendaires, 4, "le week-end compte");
         let s = csv(&[l]);
-        assert!(s.contains("'=Martin;;maladie;raison_sante;2027-03-05;2027-03-08;4;2027-03-06"), "{s}");
+        assert!(
+            s.contains("'=Martin;;maladie;raison_sante;2027-03-05;2027-03-08;4;2027-03-06"),
+            "{s}"
+        );
     }
 }

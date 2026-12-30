@@ -50,15 +50,24 @@ pub fn lire_lignes(texte: &str) -> Result<Vec<(String, String, f64)>, &'static s
         if ligne.is_empty() || (n == 0 && ligne.to_lowercase().starts_with("indicateur")) {
             continue;
         }
-        let champs: Vec<&str> = ligne.split(';').map(|c| c.trim().trim_matches('"')).collect();
+        let champs: Vec<&str> = ligne
+            .split(';')
+            .map(|c| c.trim().trim_matches('"'))
+            .collect();
         let [code, cellule, valeur] = champs[..] else {
             return Err("une ligne n'a pas ses trois colonnes : indicateur ; cellule ; valeur");
         };
-        let nombre = valeur.replace([' ', '\u{a0}', '%'], "").replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite());
+        let nombre = valeur
+            .replace([' ', '\u{a0}', '%'], "")
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite());
         let Some(v) = nombre else {
             return Err("une valeur n'est pas un nombre");
         };
-        if code.is_empty() || code.len() > 80 || cellule.is_empty() || cellule.chars().count() > 120 {
+        if code.is_empty() || code.len() > 80 || cellule.is_empty() || cellule.chars().count() > 120
+        {
             return Err("un indicateur ou une cellule est vide ou trop long");
         }
         sortie.push((code.to_string(), cellule.to_string(), v));
@@ -74,7 +83,10 @@ pub fn lire_lignes(texte: &str) -> Result<Vec<(String, String, f64)>, &'static s
 
 impl PgEnt {
     async fn pi10_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::PilotageConcordance).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::PilotageConcordance)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -101,14 +113,23 @@ impl PgEnt {
             if scolia.contains_key(code) {
                 continue;
             }
-            let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
+            let valeurs = self
+                .pilotage_valeur(etab, acteur, role, code, periode)
+                .await?;
             let ids: Vec<Uuid> = valeurs.iter().filter_map(|v| v.modalite_1).collect();
-            let noms: HashMap<Uuid, String> = self.pilotage_modalites_libelles(etab, acteur, role, &ids).await?.into_iter().collect();
+            let noms: HashMap<Uuid, String> = self
+                .pilotage_modalites_libelles(etab, acteur, role, &ids)
+                .await?
+                .into_iter()
+                .collect();
             let cellules = valeurs
                 .iter()
                 .filter(|v| v.modalite_2.is_none())
                 .map(|v| {
-                    let nom = v.modalite_1.and_then(|m| noms.get(&m).cloned()).unwrap_or_else(|| "Établissement".into());
+                    let nom = v
+                        .modalite_1
+                        .and_then(|m| noms.get(&m).cloned())
+                        .unwrap_or_else(|| "Établissement".into());
                     let n = v
                         .taux
                         .as_ref()
@@ -139,7 +160,10 @@ impl PgEnt {
             return Err(introuvable());
         }
         for (ordre, (code, cellule, valeur)) in lignes.iter().enumerate() {
-            let notre = scolia.get(code).and_then(|c| c.get(&cellule.to_lowercase()).copied()).flatten();
+            let notre = scolia
+                .get(code)
+                .and_then(|c| c.get(&cellule.to_lowercase()).copied())
+                .flatten();
             sqlx::query(
                 "INSERT INTO pil_concordance_ecart (id, etablissement_id, lot_id, ordre, indicateur_code, cellule, valeur_source, valeur_scolia) \
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -160,7 +184,12 @@ impl PgEnt {
         Ok(lot)
     }
 
-    pub async fn pilotage_concordance_lots(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LotConcordance>, EntDbError> {
+    pub async fn pilotage_concordance_lots(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LotConcordance>, EntDbError> {
         self.pi10_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
@@ -178,7 +207,13 @@ impl PgEnt {
         .map_err(db)
     }
 
-    pub async fn pilotage_concordance_ecarts(&self, etab: Uuid, acteur: Uuid, role: &str, lot: Uuid) -> Result<Vec<EcartConcordance>, EntDbError> {
+    pub async fn pilotage_concordance_ecarts(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        lot: Uuid,
+    ) -> Result<Vec<EcartConcordance>, EntDbError> {
         self.pi10_exiger(etab, acteur, role).await?;
         let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -191,7 +226,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().filter(|e| visibles.iter().any(|i| i.code == e.indicateur_code)).collect())
+        Ok(l.into_iter()
+            .filter(|e| visibles.iter().any(|i| i.code == e.indicateur_code))
+            .collect())
     }
 
     pub async fn pilotage_concordance_expliquer(
@@ -204,7 +241,10 @@ impl PgEnt {
         commentaire: Option<&str>,
     ) -> Result<(), EntDbError> {
         self.pi10_exiger(etab, acteur, role).await?;
-        if !matches!(cause, "definition" | "saisie_manquante" | "erreur_scolia" | "erreur_source" | "autre") {
+        if !matches!(
+            cause,
+            "definition" | "saisie_manquante" | "erreur_scolia" | "erreur_source" | "autre"
+        ) {
             return Err(refus("cause inconnue"));
         }
         let commentaire = commentaire.map(str::trim).filter(|c| !c.is_empty());

@@ -65,9 +65,13 @@ pub struct SanctionEnregistree {
 }
 
 /// Insère la procédure `hors_scolia` et sa sanction ; aucune pièce, aucun destinataire, aucun courrier.
-async fn inserer_sanction(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, s: &EnregistrerSanction,
-                          efface_prevu_le: Option<NaiveDate>)
-    -> Result<SanctionEnregistree, EntDbError> {
+async fn inserer_sanction(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    acteur: Uuid,
+    s: &EnregistrerSanction,
+    efface_prevu_le: Option<NaiveDate>,
+) -> Result<SanctionEnregistree, EntDbError> {
     let (cadre, delai, jours_mode) = profil(tx, etab).await?;
     let annee = annee_scolaire(s.decision_le);
     let num_proc = prochain_numero(tx, etab, annee, "PROC").await?;
@@ -132,8 +136,17 @@ async fn inserer_sanction(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, s: &E
     .execute(&mut **tx)
     .await
     .map_err(db)?;
-    journaliser(&mut *tx, etab, "sanction", id, "sanction_enregistree", Some(acteur), Origine::Ecran,
-                Some(s.autorite.code())).await?;
+    journaliser(
+        &mut *tx,
+        etab,
+        "sanction",
+        id,
+        "sanction_enregistree",
+        Some(acteur),
+        Origine::Ecran,
+        Some(s.autorite.code()),
+    )
+    .await?;
     // Aucun courrier : l'événement ne part pas aux familles (la décision a été notifiée hors ScolIA).
     publier(tx, etab, ev::SANCTION_ENREGISTREE, id, Some(s.eleve_id),
             json!({ "sanction_id": id, "procedure_id": procedure_id, "categorie": s.categorie.code(),
@@ -141,12 +154,27 @@ async fn inserer_sanction(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, s: &E
             acteur).await?;
     // Une exclusion enregistrée publie ses états attendus (lot D4) comme une exclusion décidée dans ScolIA.
     crate::discipline_d4::reconcilier_tx(tx, etab, s.eleve_id, acteur).await?;
-    Ok(SanctionEnregistree { sanction_id: id, numero, procedure_id, efface_prevu_le })
+    Ok(SanctionEnregistree {
+        sanction_id: id,
+        numero,
+        procedure_id,
+        efface_prevu_le,
+    })
 }
 
 impl PgEnt {
-    async fn d13_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if staff(role) && self.a_action_etablissement(etab, acteur, role, action).await? {
+    async fn d13_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if staff(role)
+            && self
+                .a_action_etablissement(etab, acteur, role, action)
+                .await?
+        {
             Ok(())
         } else {
             Err(interdit())
@@ -158,10 +186,15 @@ impl PgEnt {
     /// Enregistre une sanction prononcée hors ScolIA : la direction seule (`sanctions.prononcer` et profil
     /// direction) ; contrôles de l'échelle, de la durée, du sursis et de la compétence ; une sanction déjà effaçable
     /// n'est pas enregistrée ; aucun courrier.
-    pub async fn discipline_enregistrer_sanction_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                           cmd: EnregistrerSanction)
-        -> Result<SanctionEnregistree, EntDbError> {
-        self.d13_exiger(etab, acteur, role, Action::SanctionsPrononcer).await?;
+    pub async fn discipline_enregistrer_sanction_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: EnregistrerSanction,
+    ) -> Result<SanctionEnregistree, EntDbError> {
+        self.d13_exiger(etab, acteur, role, Action::SanctionsPrononcer)
+            .await?;
         exiger_profil_direction(role)?;
         self.exiger_eleve_existe(etab, cmd.eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -171,19 +204,28 @@ impl PgEnt {
         Ok(r)
     }
 
-    async fn enregistrer_tx(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, cmd: &EnregistrerSanction,
-                            jour: NaiveDate) -> Result<SanctionEnregistree, EntDbError> {
-        let efface = rr::controler_externe(&SanctionExterne {
-            categorie: cmd.categorie,
-            autorite: cmd.autorite,
-            decision_le: cmd.decision_le,
-            service: cmd.service.is_some(),
-            duree_jours: cmd.duree_jours,
-            debut: cmd.debut,
-            heures: cmd.heures,
-            sursis: cmd.sursis,
-            sursis_jours: cmd.sursis_jours,
-        }, jour).map_err(refus13)?;
+    async fn enregistrer_tx(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        cmd: &EnregistrerSanction,
+        jour: NaiveDate,
+    ) -> Result<SanctionEnregistree, EntDbError> {
+        let efface = rr::controler_externe(
+            &SanctionExterne {
+                categorie: cmd.categorie,
+                autorite: cmd.autorite,
+                decision_le: cmd.decision_le,
+                service: cmd.service.is_some(),
+                duree_jours: cmd.duree_jours,
+                debut: cmd.debut,
+                heures: cmd.heures,
+                sursis: cmd.sursis,
+                sursis_jours: cmd.sursis_jours,
+            },
+            jour,
+        )
+        .map_err(refus13)?;
         inserer_sanction(tx, etab, acteur, cmd, efface).await
     }
 }

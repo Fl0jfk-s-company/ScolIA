@@ -124,7 +124,9 @@ async fn agents(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<AgentProposab
           WHERE g.etablissement_id = $1 AND g.fusionne_dans_agent_id IS NULL AND p.user_id IS NOT NULL
           ORDER BY p.nom, p.prenom LIMIT 1000")
         .bind(etab).fetch_all(conn).await.map_err(db)?;
-    Ok(l.into_iter().map(|(id, nom)| AgentProposable { id, nom }).collect())
+    Ok(l.into_iter()
+        .map(|(id, nom)| AgentProposable { id, nom })
+        .collect())
 }
 
 fn piste(kind: &str) -> &'static str {
@@ -136,7 +138,13 @@ fn piste(kind: &str) -> &'static str {
 }
 
 /// Lit ce qui reste à reprendre : élèves actifs, sauf un élève protégé dont l'acteur ne voit pas la fiche.
-async fn lire(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<ApercuReprise, EntDbError> {
+async fn lire(
+    ent: &PgEnt,
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    role: &str,
+) -> Result<ApercuReprise, EntDbError> {
     let jour = jour_etab(&mut *conn, etab).await?;
     let mut dispositifs: Vec<DispositifAReprendre> = sqlx::query_as(
         "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.kind, d.date_revision,
@@ -168,11 +176,15 @@ async fn lire(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, ro
     let non_couverts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_eleve_dispositif WHERE etablissement_id = $1 AND statut = 'actif' AND kind NOT IN ('ppre', 'pap', 'pps')")
         .bind(etab).fetch_one(&mut *conn).await.map_err(db)?;
-    let ids: Vec<Uuid> = dispositifs.iter().map(|x| x.eleve_id)
+    let ids: Vec<Uuid> = dispositifs
+        .iter()
+        .map(|x| x.eleve_id)
         .chain(aesh.iter().map(|x| x.eleve_id))
         .chain(reunions.iter().map(|x| x.eleve_id))
         .collect();
-    let caches = ent.eleves_caches_au_tiers_conn(&mut *conn, etab, acteur, role, &ids).await?;
+    let caches = ent
+        .eleves_caches_au_tiers_conn(&mut *conn, etab, acteur, role, &ids)
+        .await?;
     dispositifs.retain(|x| !caches.contains(&x.eleve_id));
     aesh.retain(|x| !caches.contains(&x.eleve_id));
     reunions.retain(|x| !caches.contains(&x.eleve_id));
@@ -188,11 +200,25 @@ async fn lire(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, ro
     }
     let empreinte = h.finalize().iter().map(|o| format!("{o:02x}")).collect();
     let agents = agents(conn, etab).await?;
-    Ok(ApercuReprise { dispositifs, aesh, reunions, non_couverts, agents, empreinte })
+    Ok(ApercuReprise {
+        dispositifs,
+        aesh,
+        reunions,
+        non_couverts,
+        agents,
+        empreinte,
+    })
 }
 
-async fn marquer(conn: &mut PgConnection, etab: Uuid, source: &str, source_id: Uuid, cible: Uuid, eleve: Uuid, par: Uuid)
-    -> Result<(), EntDbError> {
+async fn marquer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    source: &str,
+    source_id: Uuid,
+    cible: Uuid,
+    eleve: Uuid,
+    par: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO ent_inc_reprise (id, etablissement_id, source, source_id, cible_id, eleve_id, par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
         .bind(Uuid::new_v4()).bind(etab).bind(source).bind(source_id).bind(cible).bind(eleve).bind(par)
         .execute(conn).await.map_err(db)?;
@@ -201,11 +227,19 @@ async fn marquer(conn: &mut PgConnection, etab: Uuid, source: &str, source_id: U
 
 impl PgEnt {
     /// Ce qui reste à reprendre : gestionnaires de l'inclusion, lecture tracée élève par élève.
-    pub async fn inclusion_reprise_apercu_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ApercuReprise, EntDbError> {
+    pub async fn inclusion_reprise_apercu_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ApercuReprise, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let a = lire(self, &mut tx, etab, acteur, role).await?;
-        let vus: Vec<Uuid> = a.dispositifs.iter().map(|x| x.eleve_id)
+        let vus: Vec<Uuid> = a
+            .dispositifs
+            .iter()
+            .map(|x| x.eleve_id)
             .chain(a.aesh.iter().map(|x| x.eleve_id))
             .chain(a.reunions.iter().map(|x| x.eleve_id))
             .collect();
@@ -215,28 +249,47 @@ impl PgEnt {
     }
 
     /// Applique la reprise prévisualisée, en une seule transaction. Rien n'est écrit si la liste a changé.
-    pub async fn inclusion_reprise_appliquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a: AppliquerReprise)
-        -> Result<RepriseFaite, EntDbError> {
+    pub async fn inclusion_reprise_appliquer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        a: AppliquerReprise,
+    ) -> Result<RepriseFaite, EntDbError> {
         for c in &a.aesh {
-            if !TYPES.contains(&c.type_accompagnement.as_str()) || !(0..=3600).contains(&c.minutes_notifiees) {
-                return Err(refus(RefusMetier::Invalide, "Accompagnant : type et minutes par semaine (0 à 3600) à préciser."));
+            if !TYPES.contains(&c.type_accompagnement.as_str())
+                || !(0..=3600).contains(&c.minutes_notifiees)
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Accompagnant : type et minutes par semaine (0 à 3600) à préciser.",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         // Deux reprises simultanées ne se croisent pas.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3512))").bind(etab.to_string())
-            .execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3512))")
+            .bind(etab.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let apercu = lire(self, &mut tx, etab, acteur, role).await?;
         if apercu.empreinte != a.empreinte {
-            return Err(refus(RefusMetier::Conflit, "La liste a changé depuis l'aperçu : relisez-la avant de confirmer."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La liste a changé depuis l'aperçu : relisez-la avant de confirmer.",
+            ));
         }
         let mut fait = RepriseFaite::default();
         if a.dossiers {
             for d in &apercu.dispositifs {
                 // Même verrou que l'ouverture d'un dossier.
-                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3502))").bind(format!("{etab}:{}", d.eleve_id))
-                    .execute(&mut *tx).await.map_err(db)?;
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3502))")
+                    .bind(format!("{etab}:{}", d.eleve_id))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
                 let p = piste(&d.kind);
                 let existant: Option<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_inc_dossier WHERE etablissement_id = $1 AND eleve_id = $2 AND piste = $3 AND etape <> 'clos' FOR UPDATE")
@@ -259,15 +312,40 @@ impl PgEnt {
                         id
                     }
                 };
-                marquer(&mut tx, etab, "dispositif", d.id, dossier, d.eleve_id, acteur).await?;
-                inc_tracer(&mut tx, etab, acteur, role, Some(d.eleve_id), "dossier", "creer").await?;
+                marquer(
+                    &mut tx,
+                    etab,
+                    "dispositif",
+                    d.id,
+                    dossier,
+                    d.eleve_id,
+                    acteur,
+                )
+                .await?;
+                inc_tracer(
+                    &mut tx,
+                    etab,
+                    acteur,
+                    role,
+                    Some(d.eleve_id),
+                    "dossier",
+                    "creer",
+                )
+                .await?;
                 fait.dossiers += 1;
             }
         }
         for c in &a.aesh {
-            let source = apercu.aesh.iter().find(|x| x.id == c.affectation_id).ok_or_else(introuvable)?;
+            let source = apercu
+                .aesh
+                .iter()
+                .find(|x| x.id == c.affectation_id)
+                .ok_or_else(introuvable)?;
             if !apercu.agents.iter().any(|g| g.id == c.agent_id) {
-                return Err(refus(RefusMetier::Invalide, "Choisissez un agent disposant d'un compte."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Choisissez un agent disposant d'un compte.",
+                ));
             }
             let id = Uuid::new_v4();
             let jour = crate::sante_s2c::jour_etab(&mut tx, etab).await?;
@@ -283,17 +361,54 @@ impl PgEnt {
                                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
                         .bind(id).bind(etab).bind(source.eleve_id).bind(c.agent_id).bind(&c.type_accompagnement)
                         .bind(c.minutes_notifiees).bind(source.date_debut).bind(acteur).execute(&mut *tx).await.map_err(db)?;
-                    evenement(&mut tx, etab, crate::inclusion_in4a::types::AFFECTE, id, Some(source.eleve_id), acteur).await?;
+                    evenement(
+                        &mut tx,
+                        etab,
+                        crate::inclusion_in4a::types::AFFECTE,
+                        id,
+                        Some(source.eleve_id),
+                        acteur,
+                    )
+                    .await?;
                     id
                 }
             };
-            marquer(&mut tx, etab, "aesh", source.id, cible, source.eleve_id, acteur).await?;
+            marquer(
+                &mut tx,
+                etab,
+                "aesh",
+                source.id,
+                cible,
+                source.eleve_id,
+                acteur,
+            )
+            .await?;
             // L'ancien écran ne renseignait pas le compte : sans ligne en regard, l'AESH désigné ne verrait rien ailleurs.
-            crate::inclusion_in4a::tenir_en_regard(&mut tx, etab, &crate::inclusion_in4a::EnRegard {
-                eleve: source.eleve_id, agent: c.agent_id, heures: source.heures_hebdo, du: source.date_debut, au: source.date_fin,
-                acteur, accompagnement: cible, ancien: Some(source.id),
-            }).await?;
-            inc_tracer(&mut tx, etab, acteur, role, Some(source.eleve_id), "accompagnement", "creer").await?;
+            crate::inclusion_in4a::tenir_en_regard(
+                &mut tx,
+                etab,
+                &crate::inclusion_in4a::EnRegard {
+                    eleve: source.eleve_id,
+                    agent: c.agent_id,
+                    heures: source.heures_hebdo,
+                    du: source.date_debut,
+                    au: source.date_fin,
+                    acteur,
+                    accompagnement: cible,
+                    ancien: Some(source.id),
+                },
+            )
+            .await?;
+            inc_tracer(
+                &mut tx,
+                etab,
+                acteur,
+                role,
+                Some(source.eleve_id),
+                "accompagnement",
+                "creer",
+            )
+            .await?;
             fait.aesh += 1;
         }
         if a.reunions {
@@ -307,7 +422,11 @@ impl PgEnt {
                     "SELECT cible_id FROM ent_inc_reprise WHERE etablissement_id = $1 AND source = 'dispositif' AND source_id = $2 AND eleve_id = $3")
                     .bind(etab).bind(dispositif).bind(m.eleve_id).fetch_optional(&mut *tx).await.map_err(db)?;
                 let id = Uuid::new_v4();
-                let nature = if m.kind == "equipe_suivi" { "ess" } else { "equipe_educative" };
+                let nature = if m.kind == "equipe_suivi" {
+                    "ess"
+                } else {
+                    "equipe_educative"
+                };
                 sqlx::query("INSERT INTO ent_inc_reunion (id, etablissement_id, eleve_id, dossier_id, nature, jour, cree_par)
                              VALUES ($1, $2, $3, $4, $5, $6, $7)")
                     .bind(id).bind(etab).bind(m.eleve_id).bind(dossier).bind(nature).bind(m.date_reunion).bind(acteur)
@@ -316,13 +435,19 @@ impl PgEnt {
                     "tenue" => {
                         sqlx::query("UPDATE ent_inc_reunion SET statut = 'tenue', tenue_le = now() WHERE etablissement_id = $1 AND id = $2")
                             .bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
-                        let texte = champs.ouvrir("ent_equipe_reunion", "compte_rendu", m.id, &stocke)?;
+                        let texte =
+                            champs.ouvrir("ent_equipe_reunion", "compte_rendu", m.id, &stocke)?;
                         if !texte.trim().is_empty() {
                             // La base borne à 24 000 caractères scellés : un long texte part en plusieurs compléments.
                             let lettres: Vec<char> = texte.chars().collect();
                             for morceau in lettres.chunks(4000) {
                                 let cid = Uuid::new_v4();
-                                let scelle = champs.sceller("ent_inc_reunion_compte_rendu", "texte", cid, &morceau.iter().collect::<String>())?;
+                                let scelle = champs.sceller(
+                                    "ent_inc_reunion_compte_rendu",
+                                    "texte",
+                                    cid,
+                                    &morceau.iter().collect::<String>(),
+                                )?;
                                 sqlx::query("INSERT INTO ent_inc_reunion_compte_rendu (id, etablissement_id, reunion_id, par, texte, le)
                                              VALUES ($1, $2, $3, $4, $5, clock_timestamp())")
                                     .bind(cid).bind(etab).bind(id).bind(acteur).bind(scelle).execute(&mut *tx).await.map_err(db)?;
@@ -336,7 +461,16 @@ impl PgEnt {
                     _ => {}
                 }
                 marquer(&mut tx, etab, "reunion", m.id, id, m.eleve_id, acteur).await?;
-                inc_tracer(&mut tx, etab, acteur, role, Some(m.eleve_id), "reunion", "creer").await?;
+                inc_tracer(
+                    &mut tx,
+                    etab,
+                    acteur,
+                    role,
+                    Some(m.eleve_id),
+                    "reunion",
+                    "creer",
+                )
+                .await?;
                 fait.reunions += 1;
             }
         }
@@ -345,15 +479,21 @@ impl PgEnt {
     }
 
     /// Personnes proposables aux écrans des réunions et des accompagnants (gestionnaires seulement).
-    pub async fn inclusion_candidats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>)
-        -> Result<Candidats, EntDbError> {
+    pub async fn inclusion_candidats_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Option<Uuid>,
+    ) -> Result<Candidats, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let agents = agents(&mut tx, etab).await?;
         let mut famille = Vec::new();
         let mut eleve_user_id = None;
         if let Some(e) = eleve {
-            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, e).await?;
+            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, e)
+                .await?;
             let comptes: Vec<FamilleConvocable> = sqlx::query_as(
                 "SELECT DISTINCT l.user_id, coalesce(u.display_name, u.email) AS nom
                    FROM ent_eleve_lien_famille l JOIN ent_user u ON u.id = l.user_id
@@ -361,7 +501,10 @@ impl PgEnt {
                 .bind(etab).bind(e).fetch_all(&mut *tx).await.map_err(db)?;
             inc_tracer(&mut tx, etab, acteur, role, Some(e), "reunion", "lister").await?;
             for c in comptes {
-                if self.parent_titulaire_eleve_mineur(etab, c.user_id, e).await? {
+                if self
+                    .parent_titulaire_eleve_mineur(etab, c.user_id, e)
+                    .await?
+                {
                     famille.push(c);
                 }
             }
@@ -369,6 +512,10 @@ impl PgEnt {
                 .bind(etab).bind(e).fetch_optional(&mut *tx).await.map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(Candidats { agents, famille, eleve_user_id })
+        Ok(Candidats {
+            agents,
+            famille,
+            eleve_user_id,
+        })
     }
 }

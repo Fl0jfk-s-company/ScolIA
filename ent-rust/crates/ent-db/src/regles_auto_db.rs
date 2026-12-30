@@ -14,9 +14,12 @@ use ent_auth::Action;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-
 /// Charge la définition d'une version (conditions et effets dans l'ordre de rédaction).
-pub(crate) async fn charger_regle(conn: &mut PgConnection, etab: Uuid, version: Uuid) -> Result<(Regle, String, Uuid), EntDbError> {
+pub(crate) async fn charger_regle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version: Uuid,
+) -> Result<(Regle, String, Uuid), EntDbError> {
     let v = sqlx::query(
         "SELECT regle_id, etat, declencheur_code, population_type, population_valeur, au_moins, jours_ouvres_seulement, une_fois_par, plafond_jour
            FROM ent_auto_regle_version WHERE etablissement_id = $1 AND id = $2",
@@ -27,8 +30,11 @@ pub(crate) async fn charger_regle(conn: &mut PgConnection, etab: Uuid, version: 
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    let population = Population::depuis(&v.get::<String, _>("population_type"), v.get::<Option<String>, _>("population_valeur").as_deref())
-        .ok_or_else(|| invalide("Population invalide."))?;
+    let population = Population::depuis(
+        &v.get::<String, _>("population_type"),
+        v.get::<Option<String>, _>("population_valeur").as_deref(),
+    )
+    .ok_or_else(|| invalide("Population invalide."))?;
     let rows = sqlx::query(
         "SELECT fait_code, operateur, type_valeur, valeur_entier, valeur_booleen, valeur_code, fenetre_jours
            FROM ent_auto_regle_condition WHERE etablissement_id = $1 AND version_id = $2 ORDER BY rang",
@@ -42,12 +48,18 @@ pub(crate) async fn charger_regle(conn: &mut PgConnection, etab: Uuid, version: 
     for r in rows {
         let valeur = match r.get::<String, _>("type_valeur").as_str() {
             "entier" => Valeur::Entier(r.get::<Option<i64>, _>("valeur_entier").unwrap_or(0)),
-            "booleen" => Valeur::Booleen(r.get::<Option<bool>, _>("valeur_booleen").unwrap_or(false)),
-            _ => Valeur::Code(r.get::<Option<String>, _>("valeur_code").unwrap_or_default()),
+            "booleen" => {
+                Valeur::Booleen(r.get::<Option<bool>, _>("valeur_booleen").unwrap_or(false))
+            }
+            _ => Valeur::Code(
+                r.get::<Option<String>, _>("valeur_code")
+                    .unwrap_or_default(),
+            ),
         };
         conditions.push(Condition {
             fait: r.get("fait_code"),
-            operateur: Operateur::depuis_code(&r.get::<String, _>("operateur")).ok_or_else(|| invalide("Opérateur invalide."))?,
+            operateur: Operateur::depuis_code(&r.get::<String, _>("operateur"))
+                .ok_or_else(|| invalide("Opérateur invalide."))?,
             valeur,
             fenetre_jours: r.get::<Option<i16>, _>("fenetre_jours").map(|n| n as u16),
         });
@@ -64,9 +76,13 @@ pub(crate) async fn charger_regle(conn: &mut PgConnection, etab: Uuid, version: 
     let mut effets = Vec::new();
     for r in rows {
         effets.push(Effet {
-            code: CodeEffet::depuis_code(&r.get::<String, _>("effet_code")).ok_or_else(|| invalide("Effet invalide."))?,
-            destinataire: DestinataireRegle::depuis(&r.get::<String, _>("destinataire_type"), r.get("destinataire_compte_id"))
-                .ok_or_else(|| invalide("Destinataire invalide."))?,
+            code: CodeEffet::depuis_code(&r.get::<String, _>("effet_code"))
+                .ok_or_else(|| invalide("Effet invalide."))?,
+            destinataire: DestinataireRegle::depuis(
+                &r.get::<String, _>("destinataire_type"),
+                r.get("destinataire_compte_id"),
+            )
+            .ok_or_else(|| invalide("Destinataire invalide."))?,
             titre: r.get("titre"),
             echeance_jours: r.get::<Option<i16>, _>("echeance_jours").map(|n| n as u16),
         });
@@ -78,7 +94,8 @@ pub(crate) async fn charger_regle(conn: &mut PgConnection, etab: Uuid, version: 
         au_moins: v.get::<Option<i16>, _>("au_moins").map(|n| n as u8),
         jours_ouvres_seulement: v.get("jours_ouvres_seulement"),
         effets,
-        une_fois_par: PeriodeLimite::depuis_code(&v.get::<String, _>("une_fois_par")).ok_or_else(|| invalide("Période invalide."))?,
+        une_fois_par: PeriodeLimite::depuis_code(&v.get::<String, _>("une_fois_par"))
+            .ok_or_else(|| invalide("Période invalide."))?,
         plafond_jour: v.get::<i32, _>("plafond_jour") as u32,
     };
     Ok((regle, v.get("etat"), v.get("regle_id")))
@@ -112,13 +129,16 @@ impl PgEnt {
         titre: &str,
         regle: &Regle,
     ) -> Result<(Uuid, Uuid), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer).await?;
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer)
+            .await?;
         let titre = titre.trim();
         if titre.is_empty() || titre.chars().count() > 120 {
             return Err(invalide("Titre de la règle : de 1 à 120 caractères."));
         }
         if valider(regle).is_err() {
-            return Err(invalide("La règle n'est pas valide : voir la liste des fautes."));
+            return Err(invalide(
+                "La règle n'est pas valide : voir la liste des fautes.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (regle_id, version_id) = (Uuid::new_v4(), Uuid::new_v4());
@@ -132,17 +152,32 @@ impl PgEnt {
 
     /// Valide (active) une version en brouillon. Le valideur n'est pas le rédacteur ; la version active précédente est
     /// archivée. Les effets nominatifs doivent viser un compte du personnel de l'établissement.
-    pub async fn valider_version_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, version: Uuid) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
+    pub async fn valider_version_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        version: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (regle, etat, regle_id) = charger_regle(&mut tx, etab, version).await?;
-        let redige_par: Uuid = sqlx::query_scalar("SELECT redige_par FROM ent_auto_regle_version WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(version).fetch_one(&mut *tx).await.map_err(db)?;
+        let redige_par: Uuid = sqlx::query_scalar(
+            "SELECT redige_par FROM ent_auto_regle_version WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(version)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if etat != "brouillon" {
             return Err(conflit("Seule une version en brouillon se valide."));
         }
         if crate::individu::meme_individu(&mut tx, etab, redige_par, actor).await? {
-            return Err(conflit("La règle doit être validée par une autre personne que son rédacteur."));
+            return Err(conflit(
+                "La règle doit être validée par une autre personne que son rédacteur.",
+            ));
         }
         if valider(&regle).is_err() {
             return Err(invalide("La règle n'est plus valide."));
@@ -191,10 +226,20 @@ impl PgEnt {
             "SELECT count(*) FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND version_id = $2 AND resultat = 'effets_produits' AND cree_le >= now() - interval '1 day'",
         )
         .bind(etab).bind(version).fetch_one(&mut *tx).await.map_err(db)?;
-        let effets_du_jour = u32::try_from(du_jour).unwrap_or(u32::MAX).saturating_mul(regle.effets.len().max(1) as u32);
+        let effets_du_jour = u32::try_from(du_jour)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(regle.effets.len().max(1) as u32);
         let decision = evaluer(
             &regle,
-            &Contexte { declencheur, jour, jour_ouvre, gel, deja_fait_periode: deja, effets_du_jour, faits },
+            &Contexte {
+                declencheur,
+                jour,
+                jour_ouvre,
+                gel,
+                deja_fait_periode: deja,
+                effets_du_jour,
+                faits,
+            },
         );
 
         let exec = Uuid::new_v4();
@@ -243,7 +288,9 @@ impl PgEnt {
                         eleve_id: Some(cible),
                         valeurs: vec![(Var::Libelle, e.titre.clone())],
                         destinataires,
-                        echeance_le: e.echeance_jours.map(|j| maintenant + Duration::days(i64::from(j))),
+                        echeance_le: e
+                            .echeance_jours
+                            .map(|j| maintenant + Duration::days(i64::from(j))),
                         version_source: crate::afaire::version_de(maintenant),
                         par_compte_id: None,
                         maintenant,
@@ -257,7 +304,12 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(Execution { id: exec, decision, effets_sautes: sautes, taches_creees: creees })
+        Ok(Execution {
+            id: exec,
+            decision,
+            effets_sautes: sautes,
+            taches_creees: creees,
+        })
     }
 }
 
@@ -307,7 +359,11 @@ async fn informer(
     Ok(())
 }
 
-async fn compte_du_personnel(conn: &mut PgConnection, etab: Uuid, compte: Uuid) -> Result<bool, EntDbError> {
+async fn compte_du_personnel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    compte: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))",
     )

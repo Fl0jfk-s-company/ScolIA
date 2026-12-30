@@ -23,7 +23,9 @@ async fn secteur(c: &Cadre, valeur: &str) {
 async fn garde(c: &Cadre, sortie: Uuid) -> bool {
     let dir = c.a(c.dir, Role::Direction);
     let mut t = tx(&c.ent, &dir).await.unwrap();
-    let (s, _) = charger_avec_acces(&c.ent, &mut t, &dir, sortie, false).await.unwrap();
+    let (s, _) = charger_avec_acces(&c.ent, &mut t, &dir, sortie, false)
+        .await
+        .unwrap();
     exiger_executoire(&mut t, &dir, &s).await.is_ok()
 }
 
@@ -40,7 +42,9 @@ fn saisie(decision: &str, delib_jours: i64, transmise_jours: Option<i64>) -> Del
 /// Public + voyage : la garde exige une délibération favorable, transmise depuis 15 jours ; la plus récente fait foi.
 #[tokio::test]
 async fn garde_publique_exige_une_deliberation_favorable_et_executoire() {
-    let Some(c) = Cadre::nouveau().await else { return };
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
     let voyage = c.creer("Rome", "voyage").await;
     let dir = c.a(c.dir, Role::Direction);
     // Sans profil (ou privé) : aucune garde.
@@ -50,21 +54,46 @@ async fn garde_publique_exige_une_deliberation_favorable_et_executoire() {
     secteur(&c, "public").await;
     assert!(!garde(&c, voyage.id).await, "public sans délibération");
     // Défavorable, puis favorable non transmise, puis transmise depuis 10 jours : toujours refusé.
-    c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("defavorable", 20, Some(18))).await.unwrap();
+    c.ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("defavorable", 20, Some(18)))
+        .await
+        .unwrap();
     assert!(!garde(&c, voyage.id).await);
-    c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, None)).await.unwrap();
+    c.ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, None))
+        .await
+        .unwrap();
     assert!(!garde(&c, voyage.id).await);
-    let e = c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, Some(10))).await.unwrap();
+    let e = c
+        .ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, Some(10)))
+        .await
+        .unwrap();
     assert!(!e.executoire && e.circuit_public);
     assert!(!garde(&c, voyage.id).await);
     // Transmise depuis 15 jours : exécutoire.
-    let e = c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, Some(15))).await.unwrap();
+    let e = c
+        .ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 20, Some(15)))
+        .await
+        .unwrap();
     assert!(e.executoire);
     assert!(garde(&c, voyage.id).await);
     // Une délibération plus récente et défavorable reprend la main.
-    c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("defavorable", 1, Some(0))).await.unwrap();
+    c.ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("defavorable", 1, Some(0)))
+        .await
+        .unwrap();
     assert!(!garde(&c, voyage.id).await);
-    assert_eq!(c.ent.voyage_deliberation(&dir, voyage.id).await.unwrap().historique.len(), 5);
+    assert_eq!(
+        c.ent
+            .voyage_deliberation(&dir, voyage.id)
+            .await
+            .unwrap()
+            .historique
+            .len(),
+        5
+    );
     // Une sortie sans nuitée n'est pas concernée.
     let sortie = c.creer("Musée", "sans_nuitee").await;
     assert!(garde(&c, sortie.id).await);
@@ -74,16 +103,40 @@ async fn garde_publique_exige_une_deliberation_favorable_et_executoire() {
 /// l'historique est en ajout seul.
 #[tokio::test]
 async fn deliberation_droits_dates_et_ajout_seul() {
-    let Some(c) = Cadre::nouveau().await else { return };
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
     let voyage = c.creer("Berlin", "voyage").await;
     let prof = c.a(c.prof, Role::Prof);
     let dir = c.a(c.dir, Role::Direction);
-    assert!(c.ent.voyage_deliberation_enregistrer(&prof, voyage.id, saisie("favorable", 5, Some(3))).await.is_err());
-    assert!(c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", -2, None)).await.is_err());
-    assert!(c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 5, Some(8))).await.is_err());
-    assert!(c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("peut-etre", 5, None)).await.is_err());
-    c.ent.voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 5, Some(3))).await.unwrap();
-    let r = sqlx::query("DELETE FROM ent_sortie_deliberation WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await;
+    assert!(c
+        .ent
+        .voyage_deliberation_enregistrer(&prof, voyage.id, saisie("favorable", 5, Some(3)))
+        .await
+        .is_err());
+    assert!(c
+        .ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", -2, None))
+        .await
+        .is_err());
+    assert!(c
+        .ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 5, Some(8)))
+        .await
+        .is_err());
+    assert!(c
+        .ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("peut-etre", 5, None))
+        .await
+        .is_err());
+    c.ent
+        .voyage_deliberation_enregistrer(&dir, voyage.id, saisie("favorable", 5, Some(3)))
+        .await
+        .unwrap();
+    let r = sqlx::query("DELETE FROM ent_sortie_deliberation WHERE etablissement_id = $1")
+        .bind(c.etab)
+        .execute(c.ent.pool_verif())
+        .await;
     assert!(r.is_err(), "ajout seul");
     let parent = c.a(c.parent, Role::Parent);
     assert!(c.ent.voyage_deliberation(&parent, voyage.id).await.is_err());

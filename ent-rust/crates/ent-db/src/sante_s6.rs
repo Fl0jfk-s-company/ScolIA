@@ -37,7 +37,11 @@ pub mod regles_vaccin {
     }
 
     /// Niveau d'alerte d'un statut courant : `echue`, `proche`, `non_conforme` ou rien.
-    pub fn alerte(statut: &str, echeance: Option<NaiveDate>, jour: NaiveDate) -> Option<&'static str> {
+    pub fn alerte(
+        statut: &str,
+        echeance: Option<NaiveDate>,
+        jour: NaiveDate,
+    ) -> Option<&'static str> {
         match (statut, echeance) {
             ("non_conforme", _) => Some("non_conforme"),
             ("provisoire", Some(e)) if e < jour => Some("echue"),
@@ -87,49 +91,82 @@ enum Qui {
 
 impl PgEnt {
     /// Secrétariat ou infirmerie du cercle : écrit et lit. Direction (module santé) : lit seulement.
-    async fn s6_acces(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Qui, EntDbError> {
+    async fn s6_acces(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Qui, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(conn, etab).await?;
-        if self.a_action_etablissement_conn(conn, etab, acteur, role, Action::InscriptionsGerer).await?
+        if self
+            .a_action_etablissement_conn(conn, etab, acteur, role, Action::InscriptionsGerer)
+            .await?
             || s2c::soignant_du_cercle(conn, etab, acteur, &INFIRMERIE).await?
         {
             return Ok(Qui::Ecrit);
         }
-        if self.a_action_etablissement_conn(conn, etab, acteur, role, Action::SanteModuleLire).await? {
+        if self
+            .a_action_etablissement_conn(conn, etab, acteur, role, Action::SanteModuleLire)
+            .await?
+        {
             return Ok(Qui::Lit);
         }
         Err(EntDbError::Forbidden)
     }
 
-    async fn s6_historique(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<AdmissionVue>, EntDbError> {
+    async fn s6_historique(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<Vec<AdmissionVue>, EntDbError> {
         sqlx::query_as(
             "SELECT id, eleve_id, statut, echeance, saisi_le FROM ent_san_vaccination_admission
-              WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY saisi_le DESC, id")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(conn)
-            .await
-            .map_err(db)
+              WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY saisi_le DESC, id",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(conn)
+        .await
+        .map_err(db)
     }
 
     /// Enregistrer le statut d'admission (SAN-250) : remplace le précédent sans l'effacer.
-    pub async fn sante_vaccination_admission_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                                   e: EnregistrerAdmission) -> Result<AdmissionEleve, EntDbError> {
+    pub async fn sante_vaccination_admission_enregistrer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        e: EnregistrerAdmission,
+    ) -> Result<AdmissionEleve, EntDbError> {
         if !STATUTS.contains(&e.statut.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Statut : conforme, provisoire ou non conforme."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Statut : conforme, provisoire ou non conforme.",
+            ));
         }
         if (e.statut == "provisoire") != e.echeance.is_some() {
-            return Err(refus(RefusMetier::Invalide, "Une admission provisoire a une échéance ; les autres statuts n'en ont pas."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une admission provisoire a une échéance ; les autres statuts n'en ont pas.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if self.s6_acces(&mut tx, etab, acteur, role).await? != Qui::Ecrit {
             return Err(EntDbError::Forbidden);
         }
         let jour = s2c::jour_etab(&mut tx, etab).await?;
-        if e.echeance.is_some_and(|d| !regles_vaccin::echeance_valide(d, jour)) {
-            return Err(refus(RefusMetier::Invalide, "L'échéance est comprise entre aujourd'hui et 3 mois (R3111-8)."));
+        if e.echeance
+            .is_some_and(|d| !regles_vaccin::echeance_valide(d, jour))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'échéance est comprise entre aujourd'hui et 3 mois (R3111-8).",
+            ));
         }
         // Verrou de l'élève : deux saisies ne se croisent pas.
         let ok: Option<Uuid> = sqlx::query_scalar(
@@ -141,8 +178,14 @@ impl PgEnt {
             .map_err(db)?;
         ok.ok_or_else(introuvable)?;
         let actuel = Self::s6_historique(&mut tx, etab, eleve_id).await?;
-        if actuel.first().is_some_and(|c| c.statut == e.statut && c.echeance == e.echeance) {
-            return Err(refus(RefusMetier::Conflit, "Ce statut est déjà enregistré."));
+        if actuel
+            .first()
+            .is_some_and(|c| c.statut == e.statut && c.echeance == e.echeance)
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce statut est déjà enregistré.",
+            ));
         }
         sqlx::query("INSERT INTO ent_san_vaccination_admission (id, etablissement_id, eleve_id, statut, echeance, saisi_par)
                      VALUES ($1, $2, $3, $4, $5, $6)")
@@ -155,35 +198,61 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::VACCINATION_ADMISSION, eleve_id, Some(eleve_id), Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::VACCINATION_ADMISSION,
+            eleve_id,
+            Some(eleve_id),
+            Some(acteur),
+        )
+        .await?;
         let historique = Self::s6_historique(&mut tx, etab, eleve_id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(AdmissionEleve { courant: historique.first().cloned(), historique })
+        Ok(AdmissionEleve {
+            courant: historique.first().cloned(),
+            historique,
+        })
     }
 
     /// Statut courant et historique d'un élève (secrétariat, infirmerie, direction) ; tracé.
-    pub async fn sante_vaccination_admission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<AdmissionEleve, EntDbError> {
+    pub async fn sante_vaccination_admission_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<AdmissionEleve, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s6_acces(&mut tx, etab, acteur, role).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(EntDbError::Forbidden);
         }
         let historique = Self::s6_historique(&mut tx, etab, eleve_id).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "vaccination").await?;
-        Ok(AdmissionEleve { courant: historique.first().cloned(), historique })
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "vaccination")
+            .await?;
+        Ok(AdmissionEleve {
+            courant: historique.first().cloned(),
+            historique,
+        })
     }
 
     /// Alertes (SAN-251) : provisoires échues ou proches, non conformes ; statut courant de chaque élève.
-    pub async fn sante_vaccination_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<EcheanceVue>, EntDbError> {
+    pub async fn sante_vaccination_echeances_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EcheanceVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s6_acces(&mut tx, etab, acteur, role).await?;
         let jour = s2c::jour_etab(&mut tx, etab).await?;
@@ -205,7 +274,8 @@ impl PgEnt {
         for x in &mut v {
             x.alerte = regles_vaccin::alerte(&x.statut, x.echeance, jour).unwrap_or("");
         }
-        self.tracer_acces_sante(etab, acteur, role, None, "vaccination").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "vaccination")
+            .await?;
         Ok(v)
     }
 }
@@ -226,7 +296,10 @@ mod tests {
         assert!(!echeance_valide(d(2027, 3, 6), j), "3 mois au plus");
         assert!(!echeance_valide(d(2026, 12, 4), j), "pas dans le passé");
         assert_eq!(alerte("provisoire", Some(d(2026, 12, 4)), j), Some("echue"));
-        assert_eq!(alerte("provisoire", Some(d(2026, 12, 19)), j), Some("proche"));
+        assert_eq!(
+            alerte("provisoire", Some(d(2026, 12, 19)), j),
+            Some("proche")
+        );
         assert_eq!(alerte("provisoire", Some(d(2026, 12, 20)), j), None);
         assert_eq!(alerte("non_conforme", None, j), Some("non_conforme"));
         assert_eq!(alerte("conforme", None, j), None);

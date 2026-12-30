@@ -72,7 +72,10 @@ pub struct FluxEdt {
 }
 
 pub(crate) fn empreinte(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes()).iter().map(|o| format!("{o:02x}")).collect()
+    Sha256::digest(secret.as_bytes())
+        .iter()
+        .map(|o| format!("{o:02x}"))
+        .collect()
 }
 
 /// `{établissement en 32 hexadécimaux}-{secret en 64 hexadécimaux}[.ics]`.
@@ -101,11 +104,18 @@ impl PgEnt {
     }
 
     /// Le compte et l'emploi du temps visé : `(cible, élève)`. Contrôle les droits de lecture comme l'écran.
-    async fn cible_abonnement(&self, a: &Acteur<'_>, eleve_id: Option<Uuid>) -> Result<(CibleEdt, Option<Uuid>), EntDbError> {
+    async fn cible_abonnement(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Option<Uuid>,
+    ) -> Result<(CibleEdt, Option<Uuid>), EntDbError> {
         let role = Role::parse(a.role).ok_or(EntDbError::Forbidden)?;
         let eleve = match (eleve_id, role) {
             (Some(e), _) => Some(e),
-            (None, Role::Eleve) => self.eleve_id_for_compte(a.etablissement_id, a.user_id).await?,
+            (None, Role::Eleve) => {
+                self.eleve_id_for_compte(a.etablissement_id, a.user_id)
+                    .await?
+            }
             (None, r) if r.is_staff() => None,
             (None, _) => return Err(invalide()),
         };
@@ -119,7 +129,11 @@ impl PgEnt {
     }
 
     /// EDT-116 : crée un abonnement. L'adresse n'est donnée qu'une fois.
-    pub async fn edt_abonnement_creer(&self, a: &Acteur<'_>, eleve_id: Option<Uuid>) -> Result<AbonnementCree, EntDbError> {
+    pub async fn edt_abonnement_creer(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Option<Uuid>,
+    ) -> Result<AbonnementCree, EntDbError> {
         self.exiger_abonner(a).await?;
         let (_, eleve) = self.cible_abonnement(a, eleve_id).await?;
         let etab = a.etablissement_id;
@@ -154,7 +168,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(AbonnementCree { abonnement: ab, chemin: format!("/edt/abonnements/flux/{}-{}.ics", etab.simple(), secret) })
+        Ok(AbonnementCree {
+            abonnement: ab,
+            chemin: format!("/edt/abonnements/flux/{}-{}.ics", etab.simple(), secret),
+        })
     }
 
     /// Abonnements actifs de l'acteur (jamais le jeton).
@@ -176,7 +193,11 @@ impl PgEnt {
     }
 
     /// Révoque un abonnement de l'acteur (celui d'un autre compte est introuvable). Le flux cesse aussitôt.
-    pub async fn edt_abonnement_revoquer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn edt_abonnement_revoquer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exiger_abonner(a).await?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
         let n = sqlx::query(
@@ -244,13 +265,34 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let acteur = Acteur { etablissement_id: etab, user_id: user, role: role.as_str() };
-        self.exiger_abonner(&acteur).await.map_err(|_| introuvable())?;
-        let (cible, _) = self.cible_abonnement(&acteur, eleve).await.map_err(|_| introuvable())?;
-        let mut bruts: Vec<(String, NaiveDate, NaiveTime, NaiveTime, String, Option<String>, bool, u32)> = Vec::new();
+        let acteur = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role: role.as_str(),
+        };
+        self.exiger_abonner(&acteur)
+            .await
+            .map_err(|_| introuvable())?;
+        let (cible, _) = self
+            .cible_abonnement(&acteur, eleve)
+            .await
+            .map_err(|_| introuvable())?;
+        let mut bruts: Vec<(
+            String,
+            NaiveDate,
+            NaiveTime,
+            NaiveTime,
+            String,
+            Option<String>,
+            bool,
+            u32,
+        )> = Vec::new();
         let debut = lundi_de(aujourdhui) - Duration::weeks(SEMAINES_AVANT);
         for k in 0..(SEMAINES_AVANT + SEMAINES_APRES + 1) {
-            let sem = self.edt_semaine(&acteur, cible.clone(), debut + Duration::weeks(k)).await.map_err(|_| introuvable())?;
+            let sem = self
+                .edt_semaine(&acteur, cible.clone(), debut + Duration::weeks(k))
+                .await
+                .map_err(|_| introuvable())?;
             for s in sem.seances {
                 let (jour, uid_jour, annule, sequence) = match s.statut.as_str() {
                     // Le cours d'origine d'un déplacement n'est pas un événement : la séance déplacée garde son UID.
@@ -260,7 +302,11 @@ impl PgEnt {
                     "remplacee" => (s.jour, s.jour, false, 1),
                     _ => (s.jour, s.jour, false, 0),
                 };
-                let mut resume = if s.classe.is_empty() { s.matiere_libelle.clone() } else { format!("{} ({})", s.matiere_libelle, s.classe) };
+                let mut resume = if s.classe.is_empty() {
+                    s.matiere_libelle.clone()
+                } else {
+                    format!("{} ({})", s.matiere_libelle, s.classe)
+                };
                 match s.statut.as_str() {
                     "annulee" => resume = format!("Annulé : {resume}"),
                     "remplacee" => resume = format!("Remplacement : {resume}"),
@@ -299,10 +345,26 @@ impl PgEnt {
         let evenements = bruts
             .into_iter()
             .zip(instants)
-            .map(|(b, (d, f))| EvenementEdt { uid: b.0, debut_utc: d, fin_utc: f, resume: b.4, lieu: b.5, annule: b.6, sequence: b.7 })
+            .map(|(b, (d, f))| EvenementEdt {
+                uid: b.0,
+                debut_utc: d,
+                fin_utc: f,
+                resume: b.4,
+                lieu: b.5,
+                annule: b.6,
+                sequence: b.7,
+            })
             .collect();
-        let nom = if eleve.is_some() { "ScolIA — emploi du temps de l'élève" } else { "ScolIA — mon emploi du temps" };
-        Ok(FluxEdt { nom: nom.to_string(), fuseau, evenements })
+        let nom = if eleve.is_some() {
+            "ScolIA — emploi du temps de l'élève"
+        } else {
+            "ScolIA — mon emploi du temps"
+        };
+        Ok(FluxEdt {
+            nom: nom.to_string(),
+            fuseau,
+            evenements,
+        })
     }
 }
 
@@ -314,8 +376,14 @@ mod tests {
     fn jeton_bien_forme_seulement() {
         let etab = Uuid::new_v4();
         let secret = "a".repeat(64);
-        assert_eq!(decouper_jeton(&format!("{}-{}.ics", etab.simple(), secret)), Some((etab, secret.as_str())));
-        assert_eq!(decouper_jeton(&format!("{}-{}", etab.simple(), secret)), Some((etab, secret.as_str())));
+        assert_eq!(
+            decouper_jeton(&format!("{}-{}.ics", etab.simple(), secret)),
+            Some((etab, secret.as_str()))
+        );
+        assert_eq!(
+            decouper_jeton(&format!("{}-{}", etab.simple(), secret)),
+            Some((etab, secret.as_str()))
+        );
         assert!(decouper_jeton("court").is_none());
         assert!(decouper_jeton(&format!("{}-{}", etab.simple(), "g".repeat(64))).is_none());
     }

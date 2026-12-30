@@ -3,8 +3,8 @@
 //! déclenchement révélerait ce que le seuil protège). Une vigie ne vise jamais une personne.
 
 use crate::acces_controle::comptes_avec_action;
-use crate::notif_modules::{notifier_comptes, Avis};
 use crate::internat_nuit::{db, refus};
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -69,16 +69,36 @@ pub struct NouvelObjectif {
 }
 
 impl PgEnt {
-    async fn pi8_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    async fn pi8_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    async fn pi8_indicateur_visible(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<(), EntDbError> {
-        if self.pilotage_catalogue(etab, acteur, role).await?.iter().any(|i| i.code == code) {
+    async fn pi8_indicateur_visible(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .pilotage_catalogue(etab, acteur, role)
+            .await?
+            .iter()
+            .any(|i| i.code == code)
+        {
             Ok(())
         } else {
             Err(introuvable())
@@ -87,18 +107,38 @@ impl PgEnt {
 
     /// Valeur de l'établissement pour un indicateur et une période : le taux en pourcentage quand il y en a un, sinon le nombre.
     /// `None` si rien n'est calculé ou si la cellule n'est pas diffusable.
-    pub async fn pilotage_mesure(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<Option<f64>, EntDbError> {
-        let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
+    pub async fn pilotage_mesure(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+        periode: Uuid,
+    ) -> Result<Option<f64>, EntDbError> {
+        let valeurs = self
+            .pilotage_valeur(etab, acteur, role, code, periode)
+            .await?;
         Ok(valeurs
             .iter()
             .find(|v| v.modalite_1.is_none() && v.diffusion == Diffusion::Publiable)
-            .and_then(|v| v.taux.as_ref().map(|t| t.dixiemes as f64 / 10.0).or(v.numerateur)))
+            .and_then(|v| {
+                v.taux
+                    .as_ref()
+                    .map(|t| t.dixiemes as f64 / 10.0)
+                    .or(v.numerateur)
+            }))
     }
 
     // ── Vigies ──
 
-    pub async fn pilotage_vigies(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Vigie>, EntDbError> {
-        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire).await?;
+    pub async fn pilotage_vigies(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Vigie>, EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire)
+            .await?;
         let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Vigie> = sqlx::query_as(
@@ -108,7 +148,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().filter(|v| visibles.iter().any(|i| i.code == v.indicateur_code)).collect())
+        Ok(l.into_iter()
+            .filter(|v| visibles.iter().any(|i| i.code == v.indicateur_code))
+            .collect())
     }
 
     /// Active ou règle une vigie (une par indicateur et par sens).
@@ -123,11 +165,13 @@ impl PgEnt {
         seuil: f64,
         active: bool,
     ) -> Result<(), EntDbError> {
-        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesGerer).await?;
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesGerer)
+            .await?;
         if !matches!(sens, "au_dessus" | "en_dessous") || !seuil.is_finite() || seuil < 0.0 {
             return Err(refus("seuil ou sens invalide"));
         }
-        self.pi8_indicateur_visible(etab, acteur, role, code).await?;
+        self.pi8_indicateur_visible(etab, acteur, role, code)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO pil_vigie (id, etablissement_id, indicateur_code, sens, seuil, active) VALUES ($1,$2,$3,$4,$5,$6) \
@@ -147,13 +191,26 @@ impl PgEnt {
 
     /// Confronte les vigies actives à la période (idempotent : une alerte par vigie et par période), puis rend les alertes non closes
     /// et les closes de cette période, pour les seuls indicateurs que le lecteur voit.
-    pub async fn pilotage_vigies_alertes(&self, etab: Uuid, acteur: Uuid, role: &str, periode: Uuid) -> Result<Vec<Declenchement>, EntDbError> {
+    pub async fn pilotage_vigies_alertes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        periode: Uuid,
+    ) -> Result<Vec<Declenchement>, EntDbError> {
         let vigies = self.pilotage_vigies(etab, acteur, role).await?;
         for v in vigies.iter().filter(|v| v.active) {
-            let Some(valeur) = self.pilotage_mesure(etab, acteur, role, &v.indicateur_code, periode).await? else {
+            let Some(valeur) = self
+                .pilotage_mesure(etab, acteur, role, &v.indicateur_code, periode)
+                .await?
+            else {
                 continue;
             };
-            let franchi = if v.sens == "au_dessus" { valeur > v.seuil } else { valeur < v.seuil };
+            let franchi = if v.sens == "au_dessus" {
+                valeur > v.seuil
+            } else {
+                valeur < v.seuil
+            };
             if !franchi {
                 continue;
             }
@@ -188,17 +245,24 @@ impl PgEnt {
         .map_err(db)?;
         drop(tx);
         // La valeur d'une alerte est une copie : elle n'est rendue que si la cellule est encore diffusable (seuil relevé depuis).
-        let mut diffusables: std::collections::HashMap<(String, Uuid), bool> = std::collections::HashMap::new();
+        let mut diffusables: std::collections::HashMap<(String, Uuid), bool> =
+            std::collections::HashMap::new();
         let mut sortie = Vec::with_capacity(l.len());
         for d in l {
-            if !vigies.iter().any(|v| v.indicateur_code == d.indicateur_code) {
+            if !vigies
+                .iter()
+                .any(|v| v.indicateur_code == d.indicateur_code)
+            {
                 continue;
             }
             let cle = (d.indicateur_code.clone(), d.periode_id);
             let visible = match diffusables.get(&cle) {
                 Some(v) => *v,
                 None => {
-                    let v = self.pilotage_mesure(etab, acteur, role, &cle.0, cle.1).await?.is_some();
+                    let v = self
+                        .pilotage_mesure(etab, acteur, role, &cle.0, cle.1)
+                        .await?
+                        .is_some();
                     diffusables.insert(cle, v);
                     v
                 }
@@ -213,14 +277,20 @@ impl PgEnt {
     /// **Passage quotidien** : confronte les vigies actives au mois en cours sans attendre qu'on ouvre l'écran, et prévient
     /// ceux qui lisent les vigies quand un seuil vient d'être franchi (le message ne porte aucune valeur). Les droits sont
     /// ceux d'un compte qui règle les vigies. Rend le nombre d'alertes nouvelles.
-    pub async fn pilotage_vigies_passage_systeme(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+    pub async fn pilotage_vigies_passage_systeme(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
         let (periode, acteur, role) = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let (actives,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM pil_vigie WHERE etablissement_id = $1 AND active)")
-                .bind(etab)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let (actives,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM pil_vigie WHERE etablissement_id = $1 AND active)",
+            )
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if !actives {
                 return Ok(0);
             }
@@ -230,8 +300,11 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-            let Some((periode,)) = periode else { return Ok(0) };
-            let comptes = comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesGerer).await?;
+            let Some((periode,)) = periode else {
+                return Ok(0);
+            };
+            let comptes =
+                comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesGerer).await?;
             let choisi: Option<(Uuid, String)> = sqlx::query_as(
                 "SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 AND user_id = ANY($2) ORDER BY (role = 'direction') DESC, user_id LIMIT 1",
             )
@@ -240,16 +313,20 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let Some((acteur, role)) = choisi else { return Ok(0) };
+            let Some((acteur, role)) = choisi else {
+                return Ok(0);
+            };
             (periode, acteur, role)
         };
         let avant = self.pilotage_alertes_de_periode(etab, periode).await?;
-        self.pilotage_vigies_alertes(etab, acteur, &role, periode).await?;
+        self.pilotage_vigies_alertes(etab, acteur, &role, periode)
+            .await?;
         let apres = self.pilotage_alertes_de_periode(etab, periode).await?;
         let nouvelles = usize::try_from(apres - avant).unwrap_or(0);
         if nouvelles > 0 {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let lecteurs = comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesLire).await?;
+            let lecteurs =
+                comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesLire).await?;
             notifier_comptes(
                 &mut tx,
                 &Avis {
@@ -269,7 +346,11 @@ impl PgEnt {
         Ok(nouvelles)
     }
 
-    async fn pilotage_alertes_de_periode(&self, etab: Uuid, periode: Uuid) -> Result<i64, EntDbError> {
+    async fn pilotage_alertes_de_periode(
+        &self,
+        etab: Uuid,
+        periode: Uuid,
+    ) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM pil_vigie_declenchement WHERE etablissement_id = $1 AND periode_id = $2")
             .bind(etab)
@@ -290,7 +371,8 @@ impl PgEnt {
         etat: &str,
         commentaire: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire).await?;
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire)
+            .await?;
         if !matches!(etat, "ouverte" | "accusee" | "close") {
             return Err(refus("état inconnu"));
         }
@@ -312,7 +394,8 @@ impl PgEnt {
         .map_err(db)?;
         drop(lecture);
         let (code,) = code.ok_or_else(introuvable)?;
-        self.pi8_indicateur_visible(etab, acteur, role, &code).await?;
+        self.pi8_indicateur_visible(etab, acteur, role, &code)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE pil_vigie_declenchement SET etat = $3, commentaire = COALESCE($4, commentaire), modifie_le = now(), modifie_par_user_id = $5 \
@@ -328,7 +411,11 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(if etat == "close" { refus("dites ce qui a été fait avant de clore") } else { introuvable() });
+            return Err(if etat == "close" {
+                refus("dites ce qui a été fait avant de clore")
+            } else {
+                introuvable()
+            });
         }
         tx.commit().await.map_err(db)
     }
@@ -336,7 +423,12 @@ impl PgEnt {
     // ── Objectifs ──
 
     /// Objectifs en vigueur et passés (les versions remplacées ne sont pas listées).
-    pub async fn pilotage_objectifs(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Objectif>, EntDbError> {
+    pub async fn pilotage_objectifs(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Objectif>, EntDbError> {
         let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Objectif> = sqlx::query_as(
@@ -347,7 +439,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().filter(|o| visibles.iter().any(|i| i.code == o.indicateur_code)).collect())
+        Ok(l.into_iter()
+            .filter(|o| visibles.iter().any(|i| i.code == o.indicateur_code))
+            .collect())
     }
 
     /// Crée un objectif, ou révise `precedent` : l'ancienne version reste en base, marquée révisée.
@@ -359,15 +453,22 @@ impl PgEnt {
         o: NouvelObjectif,
         precedent: Option<Uuid>,
     ) -> Result<Uuid, EntDbError> {
-        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer).await?;
+        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer)
+            .await?;
         let intitule = o.intitule.trim();
-        if intitule.is_empty() || intitule.chars().count() > 200 || o.axe.chars().count() > 200 || o.responsable.chars().count() > 120 {
+        if intitule.is_empty()
+            || intitule.chars().count() > 200
+            || o.axe.chars().count() > 200
+            || o.responsable.chars().count() > 120
+        {
             return Err(refus("intitulé requis ; textes trop longs refusés"));
         }
-        if !o.cible.is_finite() || o.cible < 0.0 || o.valeur_depart.is_some_and(|v| !v.is_finite()) {
+        if !o.cible.is_finite() || o.cible < 0.0 || o.valeur_depart.is_some_and(|v| !v.is_finite())
+        {
             return Err(refus("cible invalide"));
         }
-        self.pi8_indicateur_visible(etab, acteur, role, &o.indicateur_code).await?;
+        self.pi8_indicateur_visible(etab, acteur, role, &o.indicateur_code)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let version = match precedent {
             Some(p) => {
@@ -418,7 +519,8 @@ impl PgEnt {
         adopte_le: Option<NaiveDate>,
         texte: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer).await?;
+        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer)
+            .await?;
         let texte = texte.map(str::trim).filter(|c| !c.is_empty());
         match statut {
             "adopte" if adopte_le.is_none() => return Err(refus("la date d'adoption est requise")),

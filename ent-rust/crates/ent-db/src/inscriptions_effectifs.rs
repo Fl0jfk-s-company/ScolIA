@@ -54,7 +54,18 @@ SELECT n.code, n.libelle,
        (SELECT p.capacite FROM places p WHERE p.niveau = n.code)
   FROM niveaux n ORDER BY n.ordre, n.code";
 
-type Brute = (String, String, i64, i64, i64, i64, i64, i64, i64, Option<i64>);
+type Brute = (
+    String,
+    String,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<i64>,
+);
 
 /// Confirmés comptés entiers ; les autres pondérés par les hypothèses, arrondi au plus proche.
 fn prevision(l: &LigneEffectifs, reinsc: i16, desist: i16) -> i64 {
@@ -171,8 +182,8 @@ impl PgEnt {
         let dto = self
             .effectifs_previsionnels_for_actor(etab, actor, role, demande)
             .await?;
-        let lignes = serde_json::to_value(&dto.lignes)
-            .map_err(|_| invalide("instantané illisible"))?;
+        let lignes =
+            serde_json::to_value(&dto.lignes).map_err(|_| invalide("instantané illisible"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "DELETE FROM ent_inscription_prevision_instantane

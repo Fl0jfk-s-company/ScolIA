@@ -71,7 +71,11 @@ pub(crate) async fn diffusion_coupee(
         .await
 }
 
-async fn couper_diffusions_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+async fn couper_diffusions_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO eleve_diffusion_coupee (etablissement_id, eleve_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(eleve)
@@ -160,7 +164,11 @@ async fn fermer_compte_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resu
     Ok(())
 }
 
-pub(crate) async fn rouvrir_compte_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn rouvrir_compte_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     let suspendu: Option<(Uuid, bool)> = sqlx::query_as(
         "DELETE FROM eleve_compte_suspendu WHERE etablissement_id = $1 AND eleve_id = $2 RETURNING user_id, adhesion_fermee",
     )
@@ -169,7 +177,9 @@ pub(crate) async fn rouvrir_compte_tx(c: &mut PgConnection, etab: Uuid, eleve: U
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((user, adhesion_fermee)) = suspendu else { return Ok(()) };
+    let Some((user, adhesion_fermee)) = suspendu else {
+        return Ok(());
+    };
     // Un compte créé entre-temps pour cet élève l'emporte.
     let relie = sqlx::query(
         "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
@@ -196,7 +206,11 @@ pub(crate) async fn rouvrir_compte_tx(c: &mut PgConnection, etab: Uuid, eleve: U
     Ok(())
 }
 
-pub(crate) async fn fermer_famille_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn fermer_famille_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO eleve_acces_famille_ferme (etablissement_id, eleve_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(eleve)
@@ -206,13 +220,19 @@ pub(crate) async fn fermer_famille_tx(c: &mut PgConnection, etab: Uuid, eleve: U
     Ok(())
 }
 
-pub(crate) async fn rouvrir_famille_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-    sqlx::query("DELETE FROM eleve_acces_famille_ferme WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab)
-        .bind(eleve)
-        .execute(&mut *c)
-        .await
-        .map_err(db)?;
+pub(crate) async fn rouvrir_famille_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "DELETE FROM eleve_acces_famille_ferme WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(&mut *c)
+    .await
+    .map_err(db)?;
     Ok(())
 }
 
@@ -226,12 +246,13 @@ async fn aviser_tx(
     cle: &str,
     texte: impl Fn(bool, &str) -> Option<(String, String)>,
 ) -> Result<(), EntDbError> {
-    let prenom: Option<String> = sqlx::query_scalar("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(eleve)
-        .fetch_optional(&mut *c)
-        .await
-        .map_err(db)?;
+    let prenom: Option<String> =
+        sqlx::query_scalar("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *c)
+            .await
+            .map_err(db)?;
     let Some(prenom) = prenom else { return Ok(()) };
     let comptes: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT user_id, true FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2
@@ -255,7 +276,9 @@ async fn aviser_tx(
         .map_err(db)?;
     let maintenant = Utc::now();
     for (user_id, est_eleve) in comptes {
-        let Some((titre, corps)) = texte(est_eleve, &prenom) else { continue };
+        let Some((titre, corps)) = texte(est_eleve, &prenom) else {
+            continue;
+        };
         notifier_personne(
             c,
             EnvoiAPlanifier {
@@ -285,7 +308,11 @@ fn fr(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
-fn texte_fermeture(dates: DatesFermeture, est_eleve: bool, prenom: &str) -> Option<(String, String)> {
+fn texte_fermeture(
+    dates: DatesFermeture,
+    est_eleve: bool,
+    prenom: &str,
+) -> Option<(String, String)> {
     if est_eleve {
         return Some((
             "Ton accès après ton départ".into(),
@@ -308,7 +335,12 @@ fn texte_fermeture(dates: DatesFermeture, est_eleve: bool, prenom: &str) -> Opti
 }
 
 /// Le départ annoncé est annulé, ou l'élève revient : les accès sont rétablis.
-pub(crate) async fn aviser_maintien(c: &mut PgConnection, etab: Uuid, eleve: Uuid, sortie: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn aviser_maintien(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    sortie: Uuid,
+) -> Result<(), EntDbError> {
     aviser_tx(c, etab, eleve, sortie, "maintien", |est_eleve, prenom| {
         Some(if est_eleve {
             ("Ton accès est maintenu".into(), "Ton compte reste ouvert : la date de fermeture annoncée ne s'applique plus.".into())
@@ -352,33 +384,62 @@ impl PortsSortie for PortsSortieEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let cle = format!("{}:{}", dates.eleve, dates.famille.map_or_else(String::new, |f| f.to_string()));
-            aviser_tx(&mut tx, etab, eleve, sortie.unwrap_or(eleve), &cle, |e, p| texte_fermeture(dates, e, p)).await?
+            let cle = format!(
+                "{}:{}",
+                dates.eleve,
+                dates.famille.map_or_else(String::new, |f| f.to_string())
+            );
+            aviser_tx(
+                &mut tx,
+                etab,
+                eleve,
+                sortie.unwrap_or(eleve),
+                &cle,
+                |e, p| texte_fermeture(dates, e, p),
+            )
+            .await?
         })
     }
 
     fn couper_diffusions(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
-        etape!(self, etab, tx, couper_diffusions_tx(&mut tx, etab, eleve).await?)
+        etape!(
+            self,
+            etab,
+            tx,
+            couper_diffusions_tx(&mut tx, etab, eleve).await?
+        )
     }
 
     fn desactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
-        etape!(self, etab, tx, fermer_compte_tx(&mut tx, etab, eleve).await?)
+        etape!(
+            self,
+            etab,
+            tx,
+            fermer_compte_tx(&mut tx, etab, eleve).await?
+        )
     }
 
     fn fermer_famille(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
-        etape!(self, etab, tx, fermer_famille_tx(&mut tx, etab, eleve).await?)
+        etape!(
+            self,
+            etab,
+            tx,
+            fermer_famille_tx(&mut tx, etab, eleve).await?
+        )
     }
 
     fn reactiver_compte(&self, etab: Uuid, eleve: Uuid) -> PortFuture<'_> {
         etape!(self, etab, tx, {
             rouvrir_compte_tx(&mut tx, etab, eleve).await?;
             rouvrir_famille_tx(&mut tx, etab, eleve).await?;
-            sqlx::query("DELETE FROM eleve_diffusion_coupee WHERE etablissement_id = $1 AND eleve_id = $2")
-                .bind(etab)
-                .bind(eleve)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "DELETE FROM eleve_diffusion_coupee WHERE etablissement_id = $1 AND eleve_id = $2",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         })
     }
 }

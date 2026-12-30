@@ -15,12 +15,13 @@ use uuid::Uuid;
 const ADRESSE: &str = "12 rue Secrète du Refuge, 75011 Paris";
 
 async fn jour(ent: &PgEnt, etab: Uuid, instant: &str) -> String {
-    let (j,): (chrono::NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, $2::timestamptz)")
-        .bind(etab)
-        .bind(instant)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let (j,): (chrono::NaiveDate,) =
+        sqlx::query_as("SELECT ent_aujourdhui_etab($1, $2::timestamptz)")
+            .bind(etab)
+            .bind(instant)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
     j.to_string()
 }
 
@@ -53,10 +54,19 @@ async fn fuseau_etablissement_bord_de_journee_deux_fuseaux() {
     let (d, r) = dir(&cast);
     reinitialiser_fuseau(&ent, etab).await;
     // Établissement sans paramètre = Europe/Paris (comportement du lot A0 inchangé).
-    assert_eq!(ent.fuseau_etablissement(etab).await.unwrap(), "Europe/Paris");
+    assert_eq!(
+        ent.fuseau_etablissement(etab).await.unwrap(),
+        "Europe/Paris"
+    );
     let inconnu = Uuid::new_v4();
-    assert_eq!(jour(&ent, inconnu, "2026-08-31 21:59:59+00").await, "2026-08-31");
-    assert_eq!(jour(&ent, inconnu, "2026-08-31 22:00:00+00").await, "2026-09-01");
+    assert_eq!(
+        jour(&ent, inconnu, "2026-08-31 21:59:59+00").await,
+        "2026-08-31"
+    );
+    assert_eq!(
+        jour(&ent, inconnu, "2026-08-31 22:00:00+00").await,
+        "2026-09-01"
+    );
 
     // Fuseau invalide ou droit insuffisant : refusé, rien n'est écrit.
     assert!(ent
@@ -73,17 +83,32 @@ async fn fuseau_etablissement_bord_de_journee_deux_fuseaux() {
         .await,
         Err(EntDbError::Forbidden)
     ));
-    assert_eq!(ent.fuseau_etablissement(etab).await.unwrap(), "Europe/Paris");
+    assert_eq!(
+        ent.fuseau_etablissement(etab).await.unwrap(),
+        "Europe/Paris"
+    );
 
     // La Réunion (UTC+4) : 31 août 20:00 UTC = 1er septembre 00:00 local.
     ent.definir_fuseau_etablissement_for_actor(etab, d, r, "Indian/Reunion")
         .await
         .unwrap();
-    assert_eq!(ent.fuseau_etablissement(etab).await.unwrap(), "Indian/Reunion");
-    assert_eq!(jour(&ent, etab, "2026-08-31 19:59:59+00").await, "2026-08-31");
-    assert_eq!(jour(&ent, etab, "2026-08-31 20:00:00+00").await, "2026-09-01");
+    assert_eq!(
+        ent.fuseau_etablissement(etab).await.unwrap(),
+        "Indian/Reunion"
+    );
+    assert_eq!(
+        jour(&ent, etab, "2026-08-31 19:59:59+00").await,
+        "2026-08-31"
+    );
+    assert_eq!(
+        jour(&ent, etab, "2026-08-31 20:00:00+00").await,
+        "2026-09-01"
+    );
     // Le même instant à Paris reste le 31 août : deux fuseaux, deux jours.
-    assert_eq!(jour(&ent, inconnu, "2026-08-31 20:00:00+00").await, "2026-08-31");
+    assert_eq!(
+        jour(&ent, inconnu, "2026-08-31 20:00:00+00").await,
+        "2026-08-31"
+    );
 
     // La vue suit le fuseau : Kiritimati (UTC+14) et Pago Pago (UTC-11) diffèrent d'au moins
     // un jour civil. Un lien qui finit « aujourd'hui à Pago Pago » est déjà fini à Kiritimati.
@@ -113,11 +138,17 @@ async fn fuseau_etablissement_bord_de_journee_deux_fuseaux() {
     ent.definir_fuseau_etablissement_for_actor(etab, d, r, "Pacific/Kiritimati")
         .await
         .unwrap();
-    assert!(!lien_actif(&ent, l.lien_id).await, "fini à Kiritimati (UTC+14)");
+    assert!(
+        !lien_actif(&ent, l.lien_id).await,
+        "fini à Kiritimati (UTC+14)"
+    );
     ent.definir_fuseau_etablissement_for_actor(etab, d, r, "Pacific/Pago_Pago")
         .await
         .unwrap();
-    assert!(lien_actif(&ent, l.lien_id).await, "encore actif à Pago Pago (UTC-11)");
+    assert!(
+        lien_actif(&ent, l.lien_id).await,
+        "encore actif à Pago Pago (UTC-11)"
+    );
     reinitialiser_fuseau(&ent, etab).await;
 }
 
@@ -231,7 +262,8 @@ async fn declaration_adresse_a_proteger_jamais_en_clair() {
             Err(EntDbError::Forbidden)
         ));
         assert!(matches!(
-            ent.ouvrir_adresse_protegee_for_actor(etab, u, role, alerte.id).await,
+            ent.ouvrir_adresse_protegee_for_actor(etab, u, role, alerte.id)
+                .await,
             Err(EntDbError::Forbidden)
         ));
     }
@@ -246,14 +278,13 @@ async fn declaration_adresse_a_proteger_jamais_en_clair() {
         .await
         .unwrap();
     assert_eq!(claire, ADRESSE);
-    assert!(
-        ent.alertes_protection_for_actor(etab, d, r)
-            .await
-            .unwrap()
-            .adresses_a_traiter
-            .iter()
-            .all(|a| a.id != alerte.id)
-    );
+    assert!(ent
+        .alertes_protection_for_actor(etab, d, r)
+        .await
+        .unwrap()
+        .adresses_a_traiter
+        .iter()
+        .all(|a| a.id != alerte.id));
     assert_eq!(
         compter(
             &ent,
@@ -310,13 +341,25 @@ async fn adresse_protegee_d_une_personne_existante_et_reserve_fusionnee() {
     let (d, r) = dir(&cast);
     let u = Uuid::new_v4().simple().to_string();
     let existante = ent
-        .creer_personne_for_actor(etab, d, r, &saisie("Existante", Some(&format!("ex-{u}@exemple.fr")), None))
+        .creer_personne_for_actor(
+            etab,
+            d,
+            r,
+            &saisie("Existante", Some(&format!("ex-{u}@exemple.fr")), None),
+        )
         .await
         .unwrap()
         .id;
-    ent.definir_ne_pas_solliciter_for_actor(etab, d, r, existante, true, Some("JAF-2026-0042".into()))
-        .await
-        .unwrap();
+    ent.definir_ne_pas_solliciter_for_actor(
+        etab,
+        d,
+        r,
+        existante,
+        true,
+        Some("JAF-2026-0042".into()),
+    )
+    .await
+    .unwrap();
     let eleve = eleve_neuf(&ent, etab, "Existante").await;
     let mut decl = declaration("Existante", "Ada", Some(&format!("ex-{u}@exemple.fr")), 1);
     decl.adresse = Some(ADRESSE.into());
@@ -329,7 +372,9 @@ async fn adresse_protegee_d_une_personne_existante_et_reserve_fusionnee() {
         &[decl.clone()],
         &[crate::dossier_personnes::Resolution {
             cle: decl.cle,
-            personne: Some(crate::dossier_personnes::ResolutionPersonne::MemePersonne(existante)),
+            personne: Some(crate::dossier_personnes::ResolutionPersonne::MemePersonne(
+                existante,
+            )),
             foyer: None,
         }],
         SourceLien::Saisie,
@@ -339,7 +384,10 @@ async fn adresse_protegee_d_une_personne_existante_et_reserve_fusionnee() {
     .unwrap();
     tx.commit().await.unwrap();
     assert!(res.responsables[0].adresse_parquee.is_some());
-    assert!(res.responsables[0].ne_pas_solliciter, "protection conservée");
+    assert!(
+        res.responsables[0].ne_pas_solliciter,
+        "protection conservée"
+    );
     let (adresse,): (Option<String>,) =
         sqlx::query_as("SELECT adresse FROM ent_personne WHERE id = $1")
             .bind(existante)
@@ -399,7 +447,10 @@ async fn ne_pas_solliciter_aucune_sollicitation_ni_envoi() {
         .await
         .unwrap()
         .actif();
-    assert_eq!(foyers.emails_parents_eleve(etab, eleve).await.unwrap(), vec![email_s.clone()]);
+    assert_eq!(
+        foyers.emails_parents_eleve(etab, eleve).await.unwrap(),
+        vec![email_s.clone()]
+    );
 
     // Parent avec compte : invitation (lien en attente), visible de lui.
     let LienResultat::EnAttente { attente_id, .. } = ent
@@ -430,15 +481,28 @@ async fn ne_pas_solliciter_aucune_sollicitation_ni_envoi() {
             .unwrap();
     }
     // Plus aucun envoi automatique vers la personne protégée.
-    assert!(foyers.emails_parents_eleve(etab, eleve).await.unwrap().is_empty());
+    assert!(foyers
+        .emails_parents_eleve(etab, eleve)
+        .await
+        .unwrap()
+        .is_empty());
     // La personne avec compte ne voit plus la demande et ne peut plus y répondre en ligne.
-    assert!(ent.mes_liens_en_attente(etab, user).await.unwrap().is_empty());
+    assert!(ent
+        .mes_liens_en_attente(etab, user)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(ent
         .repondre_lien_en_attente(etab, user, attente_id, true)
         .await
         .is_err());
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_eleve_lien WHERE eleve_id = $1 AND personne_id IS NOT NULL", eleve).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_eleve_lien WHERE eleve_id = $1 AND personne_id IS NOT NULL",
+            eleve
+        )
+        .await,
         1,
         "le lien du parent protégé n'a pas été ouvert en ligne"
     );
@@ -449,7 +513,10 @@ async fn ne_pas_solliciter_aucune_sollicitation_ni_envoi() {
             .await
             .unwrap();
     }
-    assert_eq!(foyers.emails_parents_eleve(etab, eleve).await.unwrap(), vec![email_s]);
+    assert_eq!(
+        foyers.emails_parents_eleve(etab, eleve).await.unwrap(),
+        vec![email_s]
+    );
     assert_eq!(ent.mes_liens_en_attente(etab, user).await.unwrap().len(), 1);
     // Une référence sans protection est refusée.
     assert!(ent
@@ -469,7 +536,8 @@ async fn professeur_parent_confirme_son_lien_en_un_geste() {
     let etab = cast.etablissement_id;
     let (d, r) = dir(&cast);
     let u = Uuid::new_v4().simple().to_string();
-    let (pers, user) = personne_avec_compte(&ent, etab, "ProfParent", &format!("pp-{u}@exemple.fr")).await;
+    let (pers, user) =
+        personne_avec_compte(&ent, etab, "ProfParent", &format!("pp-{u}@exemple.fr")).await;
     sqlx::query("UPDATE ent_membership SET role = 'prof' WHERE user_id = $1")
         .bind(user)
         .execute(ent.pool())
@@ -495,7 +563,11 @@ async fn professeur_parent_confirme_son_lien_en_un_geste() {
     ent.repondre_lien_en_attente(etab, user, attente_id, true)
         .await
         .unwrap();
-    assert!(ent.lien_parent_eleve(etab, user, eleve).await.unwrap().is_some());
+    assert!(ent
+        .lien_parent_eleve(etab, user, eleve)
+        .await
+        .unwrap()
+        .is_some());
     let (voie, piece): (String, Option<String>) = sqlx::query_as(
         "SELECT confirmation_voie, piece_identite_type FROM ent_lien_attente WHERE id = $1",
     )
@@ -528,7 +600,8 @@ async fn confirmation_au_guichet_piece_et_auteur_traces() {
     let (d, r) = dir(&cast);
     let (adm, adm_role) = (cast.administratif.user_id, Role::Administratif.as_str());
     let u = Uuid::new_v4().simple().to_string();
-    let (pers, user) = personne_avec_compte(&ent, etab, "Guichet", &format!("gu-{u}@exemple.fr")).await;
+    let (pers, user) =
+        personne_avec_compte(&ent, etab, "Guichet", &format!("gu-{u}@exemple.fr")).await;
     let eleve = eleve_neuf(&ent, etab, "Guichet").await;
     let LienResultat::EnAttente { attente_id, .. } = ent
         .lier_personne_for_actor(etab, d, r, eleve, &lien_saisie(Some(pers), None))
@@ -546,8 +619,13 @@ async fn confirmation_au_guichet_piece_et_auteur_traces() {
     assert_eq!(en_attente[0].attente_id, attente_id);
     assert!(en_attente[0].a_un_compte && en_attente[0].source == "saisie");
     assert!(matches!(
-        ent.liens_en_attente_eleve_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), eleve)
-            .await,
+        ent.liens_en_attente_eleve_for_actor(
+            etab,
+            cast.parent_lea.user_id,
+            Role::Parent.as_str(),
+            eleve
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     // Droit insuffisant ou autre établissement : rien ne se passe.
@@ -556,32 +634,59 @@ async fn confirmation_au_guichet_piece_et_auteur_traces() {
         (cast.parent_lea.user_id, Role::Parent.as_str()),
     ] {
         assert!(matches!(
-            ent.confirmer_lien_guichet_for_actor(etab, acteur, role, attente_id, PieceIdentite::Passeport)
-                .await,
+            ent.confirmer_lien_guichet_for_actor(
+                etab,
+                acteur,
+                role,
+                attente_id,
+                PieceIdentite::Passeport
+            )
+            .await,
             Err(EntDbError::Forbidden)
         ));
     }
     assert!(ent
-        .confirmer_lien_guichet_for_actor(Uuid::new_v4(), adm, adm_role, attente_id, PieceIdentite::Passeport)
+        .confirmer_lien_guichet_for_actor(
+            Uuid::new_v4(),
+            adm,
+            adm_role,
+            attente_id,
+            PieceIdentite::Passeport
+        )
         .await
         .is_err());
-    assert!(ent.lien_parent_eleve(etab, user, eleve).await.unwrap().is_none());
+    assert!(ent
+        .lien_parent_eleve(etab, user, eleve)
+        .await
+        .unwrap()
+        .is_none());
 
     // Le secrétariat confirme après avoir vu une carte d'identité.
     let lien = ent
-        .confirmer_lien_guichet_for_actor(etab, adm, adm_role, attente_id, PieceIdentite::CarteIdentite)
+        .confirmer_lien_guichet_for_actor(
+            etab,
+            adm,
+            adm_role,
+            attente_id,
+            PieceIdentite::CarteIdentite,
+        )
         .await
         .unwrap();
     assert!(lien.is_some());
-    assert!(ent.lien_parent_eleve(etab, user, eleve).await.unwrap().is_some());
-    let (statut, voie, piece, par): (String, String, Option<String>, Option<Uuid>) = sqlx::query_as(
-        "SELECT statut, confirmation_voie, piece_identite_type, decide_par
+    assert!(ent
+        .lien_parent_eleve(etab, user, eleve)
+        .await
+        .unwrap()
+        .is_some());
+    let (statut, voie, piece, par): (String, String, Option<String>, Option<Uuid>) =
+        sqlx::query_as(
+            "SELECT statut, confirmation_voie, piece_identite_type, decide_par
            FROM ent_lien_attente WHERE id = $1",
-    )
-    .bind(attente_id)
-    .fetch_one(ent.pool())
-    .await
-    .unwrap();
+        )
+        .bind(attente_id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
     assert_eq!(statut, "confirme");
     assert_eq!(voie, "guichet");
     assert_eq!(piece.as_deref(), Some("carte_identite"));
@@ -598,7 +703,11 @@ async fn confirmation_au_guichet_piece_et_auteur_traces() {
     assert_eq!(auteur, adm);
     assert_eq!(payload["piece_identite_type"], "carte_identite");
     let cles: Vec<&String> = payload.as_object().unwrap().keys().collect();
-    assert_eq!(cles.len(), 3, "attente_id, personne_id, piece_identite_type : {cles:?}");
+    assert_eq!(
+        cles.len(),
+        3,
+        "attente_id, personne_id, piece_identite_type : {cles:?}"
+    );
     // Une demande déjà décidée ne se rejoue pas.
     assert!(ent
         .confirmer_lien_guichet_for_actor(etab, adm, adm_role, attente_id, PieceIdentite::Passeport)

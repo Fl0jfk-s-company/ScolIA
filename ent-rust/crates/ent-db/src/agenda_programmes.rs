@@ -40,7 +40,11 @@ fn est_famille(role: &str) -> bool {
     matches!(role, "parent" | "eleve")
 }
 
-fn texte_libre(t: Option<&str>, max: usize, msg: &'static str) -> Result<Option<String>, EntDbError> {
+fn texte_libre(
+    t: Option<&str>,
+    max: usize,
+    msg: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match t.map(str::trim) {
         None | Some("") => Ok(None),
         Some(t) if t.chars().count() <= max => Ok(Some(t.to_string())),
@@ -63,7 +67,9 @@ fn creneau_valide(s: &SaisiePositionnement) -> Result<(), EntDbError> {
     match (s.heure_debut, s.heure_fin) {
         (None, None) => Ok(()),
         (Some(d), Some(f)) if f > d && s.jour.is_some() => Ok(()),
-        _ => Err(invalide("créneau : un jour, une heure de début et une heure de fin qui la suit")),
+        _ => Err(invalide(
+            "créneau : un jour, une heure de début et une heure de fin qui la suit",
+        )),
     }
 }
 
@@ -86,7 +92,11 @@ async fn est_responsable(
     Ok(r)
 }
 
-async fn role_personnel(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<String, EntDbError> {
+async fn role_personnel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<String, EntDbError> {
     let role: Option<(String,)> = sqlx::query_as(
         "SELECT role FROM ent_membership
           WHERE etablissement_id = $1 AND user_id = $2 AND etat = 'ouvert' AND role NOT IN ('parent', 'eleve')
@@ -229,7 +239,12 @@ async fn charger_positionnement(
 }
 
 impl PgEnt {
-    async fn exiger_programmes_lire(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_programmes_lire(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if est_famille(role) {
             return Err(EntDbError::Forbidden);
         }
@@ -237,7 +252,12 @@ impl PgEnt {
             .await
     }
 
-    async fn parametre_programmes(&self, etab: Uuid, user: Uuid, role: &str) -> Result<bool, EntDbError> {
+    async fn parametre_programmes(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
         self.a_action_etablissement(etab, user, role, Action::AgendaProgrammesParametrer)
             .await
     }
@@ -395,12 +415,18 @@ impl PgEnt {
         let couverture = classes
             .iter()
             .map(|(classe_id, libelle, niveau)| {
-                let attendues: Vec<Uuid> = seances.iter().filter(|s| s.1 == *niveau).map(|s| s.0).collect();
+                let attendues: Vec<Uuid> = seances
+                    .iter()
+                    .filter(|s| s.1 == *niveau)
+                    .map(|s| s.0)
+                    .collect();
                 let compte = |statuts: &[&str]| {
                     positionnements
                         .iter()
                         .filter(|p| {
-                            p.2 == *classe_id && attendues.contains(&p.1) && statuts.contains(&p.11.as_str())
+                            p.2 == *classe_id
+                                && attendues.contains(&p.1)
+                                && statuts.contains(&p.11.as_str())
                         })
                         .count()
                 };
@@ -442,7 +468,11 @@ impl PgEnt {
                 .collect(),
             classes: classes
                 .into_iter()
-                .map(|(id, libelle, niveau_id)| ClasseProgramme { id, libelle, niveau_id })
+                .map(|(id, libelle, niveau_id)| ClasseProgramme {
+                    id,
+                    libelle,
+                    niveau_id,
+                })
                 .collect(),
             positionnements: positionnements
                 .into_iter()
@@ -483,13 +513,15 @@ impl PgEnt {
         let intitule = nettoyer(&n.intitule, 160, "intitulé : 1 à 160 caractères")?;
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("INSERT INTO ent_agenda_programme (id, etablissement_id, intitule) VALUES ($1,$2,$3)")
-            .bind(id)
-            .bind(etab)
-            .bind(intitule)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_agenda_programme (id, etablissement_id, intitule) VALUES ($1,$2,$3)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(intitule)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.programme_lire(etab, user, role, id).await
     }
@@ -630,7 +662,9 @@ impl PgEnt {
         .map_err(db)?;
         if n.niveau_id != niveau {
             if !positionnes.is_empty() {
-                return Err(conflit("des interventions existent : le niveau ne change plus"));
+                return Err(conflit(
+                    "des interventions existent : le niveau ne change plus",
+                ));
             }
             let (connu,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2)",
@@ -653,7 +687,9 @@ impl PgEnt {
                 None => None,
             };
             if !contrainte_respectee(&n.contrainte, role_intervenant.as_deref()) {
-                return Err(conflit("un intervenant déjà positionné ne respecte pas cette contrainte"));
+                return Err(conflit(
+                    "un intervenant déjà positionné ne respecte pas cette contrainte",
+                ));
             }
         }
         let (pris,): (bool,) = sqlx::query_as(
@@ -723,7 +759,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if actifs > 0 {
-            return Err(conflit("retirez d'abord les interventions prévues sur cette séance"));
+            return Err(conflit(
+                "retirez d'abord les interventions prévues sur cette séance",
+            ));
         }
         let sql = if historique > 0 {
             "UPDATE ent_agenda_seance_type SET actif = false WHERE etablissement_id = $1 AND id = $2"
@@ -751,10 +789,20 @@ impl PgEnt {
     ) -> Result<ProgrammeDetail, EntDbError> {
         self.exiger_programmes_lire(etab, user, role).await?;
         creneau_valide(&n)?;
-        let idee = texte_libre(n.idee.as_deref(), 2000, "idée de séance : 2000 caractères au plus")?;
+        let idee = texte_libre(
+            n.idee.as_deref(),
+            2000,
+            "idée de séance : 2000 caractères au plus",
+        )?;
         let lieu = texte_libre(n.lieu.as_deref(), 160, "lieu : 160 caractères au plus")?;
-        let externe = texte_libre(n.intervenant_externe.as_deref(), 160, "intervenant : 160 caractères au plus")?;
-        let classe = n.classe_id.ok_or_else(|| invalide("choisissez la classe"))?;
+        let externe = texte_libre(
+            n.intervenant_externe.as_deref(),
+            160,
+            "intervenant : 160 caractères au plus",
+        )?;
+        let classe = n
+            .classe_id
+            .ok_or_else(|| invalide("choisissez la classe"))?;
         let parametre = self.parametre_programmes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (programme, niveau, contrainte, theme): (Uuid, Uuid, String, String) = sqlx::query_as(
@@ -796,7 +844,9 @@ impl PgEnt {
             None => None,
         };
         if !contrainte_respectee(&contrainte, role_intervenant.as_deref()) {
-            return Err(invalide("cet intervenant ne respecte pas la contrainte de la séance"));
+            return Err(invalide(
+                "cet intervenant ne respecte pas la contrainte de la séance",
+            ));
         }
         let statut = if gere { "valide" } else { "propose" };
         let id = Uuid::new_v4();
@@ -824,7 +874,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(conflit("cette classe a déjà un intervenant pour cette séance"));
+            return Err(conflit(
+                "cette classe a déjà un intervenant pour cette séance",
+            ));
         }
         fait(&mut tx, etab, id, "propose", user, None).await?;
         if gere {
@@ -852,7 +904,11 @@ impl PgEnt {
     ) -> Result<ProgrammeDetail, EntDbError> {
         self.exiger_programmes_lire(etab, user, role).await?;
         creneau_valide(&n)?;
-        let idee = texte_libre(n.idee.as_deref(), 2000, "idée de séance : 2000 caractères au plus")?;
+        let idee = texte_libre(
+            n.idee.as_deref(),
+            2000,
+            "idée de séance : 2000 caractères au plus",
+        )?;
         let lieu = texte_libre(n.lieu.as_deref(), 160, "lieu : 160 caractères au plus")?;
         let parametre = self.parametre_programmes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -865,7 +921,11 @@ impl PgEnt {
             return Err(conflit("ce positionnement n'est plus actif"));
         }
         // Après validation, seuls la date et le lieu bougent (idée figée).
-        let statut = if p.statut == "modifications_demandees" { "propose" } else { p.statut.as_str() };
+        let statut = if p.statut == "modifications_demandees" {
+            "propose"
+        } else {
+            p.statut.as_str()
+        };
         sqlx::query(
             "UPDATE ent_agenda_positionnement
                 SET idee = CASE WHEN statut = 'valide' THEN idee ELSE $3 END,
@@ -886,11 +946,18 @@ impl PgEnt {
         fait(&mut tx, etab, id, "revise", user, None).await?;
         // Geste de l'intervenant (ou du proposant) : les responsables le savent.
         if !gere || p.intervenant_user_id == Some(user) {
-            let date_changee = (p.jour, p.heure_debut, p.heure_fin) != (n.jour, n.heure_debut, n.heure_fin);
+            let date_changee =
+                (p.jour, p.heure_debut, p.heure_fin) != (n.jour, n.heure_debut, n.heure_fin);
             let corps = if p.statut == "modifications_demandees" {
-                Some(format!("Une proposition modifiée attend votre décision : « {} ».", p.theme))
+                Some(format!(
+                    "Une proposition modifiée attend votre décision : « {} ».",
+                    p.theme
+                ))
             } else if p.statut == "valide" && date_changee {
-                Some(format!("La date d'une séance validée a été modifiée : « {} ».", p.theme))
+                Some(format!(
+                    "La date d'une séance validée a été modifiée : « {} ».",
+                    p.theme
+                ))
             } else {
                 None
             };
@@ -911,10 +978,17 @@ impl PgEnt {
         d: DecisionPositionnement,
     ) -> Result<ProgrammeDetail, EntDbError> {
         self.exiger_programmes_lire(etab, user, role).await?;
-        if !matches!(d.decision.as_str(), "valide" | "modifications_demandees" | "refuse") {
+        if !matches!(
+            d.decision.as_str(),
+            "valide" | "modifications_demandees" | "refuse"
+        ) {
             return Err(invalide("décision inconnue"));
         }
-        let commentaire = texte_libre(d.commentaire.as_deref(), 500, "commentaire : 500 caractères au plus")?;
+        let commentaire = texte_libre(
+            d.commentaire.as_deref(),
+            500,
+            "commentaire : 500 caractères au plus",
+        )?;
         if d.decision != "valide" && commentaire.is_none() {
             return Err(invalide("un commentaire est obligatoire"));
         }
@@ -983,11 +1057,17 @@ impl PgEnt {
         .map_err(db)?;
         fait(&mut tx, etab, id, "retire", user, Some(&motif)).await?;
         if let Some(u) = p.intervenant_user_id {
-            let corps = format!("Le positionnement sur « {} » est retiré : {motif}.", p.theme);
+            let corps = format!(
+                "Le positionnement sur « {} » est retiré : {motif}.",
+                p.theme
+            );
             prevenir(&mut tx, etab, user, id, u, &corps).await?;
         }
         if p.statut == "valide" && (!gere || p.intervenant_user_id == Some(user)) {
-            let corps = format!("Une séance validée est retirée : « {} ». Motif : {motif}.", p.theme);
+            let corps = format!(
+                "Une séance validée est retirée : « {} ». Motif : {motif}.",
+                p.theme
+            );
             prevenir_responsables(&mut tx, etab, user, id, p.programme_id, &corps).await?;
         }
         tx.commit().await.map_err(db)?;

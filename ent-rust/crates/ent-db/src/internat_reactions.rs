@@ -130,7 +130,9 @@ fn avis_pour(type_name: &str) -> Option<(&'static str, &'static str, &'static st
 fn action_destinataire(type_name: &str, niveau: Option<&str>) -> Action {
     if type_name == types::INTERNAT_APPEL_EN_RETARD && niveau != Some("cpe") {
         Action::InternatAppel
-    } else if type_name == types::INTERNAT_APPEL_EN_RETARD || type_name == types::INTERNAT_APPEL_CORRIGE {
+    } else if type_name == types::INTERNAT_APPEL_EN_RETARD
+        || type_name == types::INTERNAT_APPEL_CORRIGE
+    {
         Action::InternatAppelValider
     } else {
         Action::InternatGerer
@@ -155,7 +157,10 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
         .execute(&mut *tx)
         .await
         .map_err(|x| x.to_string())?;
-    let action = action_destinataire(&e.type_name, e.payload.get("niveau").and_then(|v| v.as_str()));
+    let action = action_destinataire(
+        &e.type_name,
+        e.payload.get("niveau").and_then(|v| v.as_str()),
+    );
     let roles: Vec<String> = crate::voyages_reactions::roles_avec_action(action)
         .into_iter()
         .map(String::from)
@@ -179,7 +184,12 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
     .map_err(|x| x.to_string())?;
     // CIT-41 : l'astreinte de la nuit est prévenue en plus des responsables.
     if e.type_name == types::INTERNAT_SANS_SURVEILLANT {
-        if let Some(nuit) = e.payload.get("nuit").and_then(|v| v.as_str()).and_then(|v| v.parse::<chrono::NaiveDate>().ok()) {
+        if let Some(nuit) = e
+            .payload
+            .get("nuit")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<chrono::NaiveDate>().ok())
+        {
             let astreinte: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT a.user_id FROM ent_internat_astreinte a
                    JOIN ent_membership m ON m.etablissement_id = a.etablissement_id AND m.user_id = a.user_id
@@ -442,10 +452,22 @@ mod tests_unitaires {
     #[test]
     fn rappel_et_correction_visent_ceux_qui_peuvent_agir() {
         let retard = types::INTERNAT_APPEL_EN_RETARD;
-        assert_eq!(action_destinataire(retard, Some("surveillant")), Action::InternatAppel);
-        assert_eq!(action_destinataire(retard, Some("cpe")), Action::InternatAppelValider);
-        assert_eq!(action_destinataire(types::INTERNAT_APPEL_CORRIGE, None), Action::InternatAppelValider);
-        assert_eq!(action_destinataire(types::INTERNAT_ALERTE, None), Action::InternatGerer);
+        assert_eq!(
+            action_destinataire(retard, Some("surveillant")),
+            Action::InternatAppel
+        );
+        assert_eq!(
+            action_destinataire(retard, Some("cpe")),
+            Action::InternatAppelValider
+        );
+        assert_eq!(
+            action_destinataire(types::INTERNAT_APPEL_CORRIGE, None),
+            Action::InternatAppelValider
+        );
+        assert_eq!(
+            action_destinataire(types::INTERNAT_ALERTE, None),
+            Action::InternatGerer
+        );
         assert!(avis_pour(retard).is_some() && avis_pour(types::INTERNAT_APPEL_CORRIGE).is_some());
     }
 }

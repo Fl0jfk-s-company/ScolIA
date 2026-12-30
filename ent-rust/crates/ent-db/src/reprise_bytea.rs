@@ -204,8 +204,14 @@ impl RapportReprise {
 enum Issue {
     /// Plus d'octets en base au moment du passage (reprise concurrente) : rien à faire.
     DejaRepris,
-    Copiee { octets: u64, videe: bool },
-    Reverifiee { octets: u64, videe: bool },
+    Copiee {
+        octets: u64,
+        videe: bool,
+    },
+    Reverifiee {
+        octets: u64,
+        videe: bool,
+    },
 }
 
 impl PgEnt {
@@ -273,7 +279,10 @@ impl PgEnt {
                 }
                 curseur = id;
                 rapport.examinees += 1;
-                match self.reprendre_une_piece(table, etablissement_id, id, options).await {
+                match self
+                    .reprendre_une_piece(table, etablissement_id, id, options)
+                    .await
+                {
                     Ok(Issue::DejaRepris) => rapport.examinees -= 1,
                     Ok(Issue::Copiee { octets, videe }) => {
                         rapport.copiees += 1;

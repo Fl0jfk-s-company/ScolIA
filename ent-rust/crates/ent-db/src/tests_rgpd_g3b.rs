@@ -16,9 +16,7 @@ const ADF: &str = "administratif";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-    })
-    .await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -51,9 +49,18 @@ async fn demande_prete(ent: &PgEnt, cast: &LaboCast) -> Uuid {
         )
         .await
         .expect("saisie au guichet");
-    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
-        .await
-        .expect("identité établie");
+    ent.droits_verifier_identite(
+        etab,
+        cast.administratif.user_id,
+        "administratif",
+        v.id,
+        "code_courriel",
+        true,
+        None,
+        None,
+    )
+    .await
+    .expect("identité établie");
     v.id
 }
 
@@ -95,16 +102,31 @@ async fn g3b_la_meme_personne_ne_verifie_pas_l_identite_puis_assemble() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
+    let (etab, dir, adm) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+    );
     let demande = demande_prete(&ent, &cast).await;
     // Vérifiée par le secrétariat : le secrétariat n'assemble pas, la direction oui.
-    let r = ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await;
+    let r = ent
+        .droits_extrait_assembler(etab, adm, "administratif", demande, None)
+        .await;
     assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
-    ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.expect("une autre personne");
+    ent.droits_extrait_assembler(etab, dir, DIR, demande, None)
+        .await
+        .expect("une autre personne");
     // Réglage décoché : la même personne suffit. Une valeur autre que 0 ou 1 est refusée.
-    assert!(ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 2).await.is_err());
-    ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 0).await.unwrap();
-    ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await.expect("réglage décoché");
+    assert!(ent
+        .acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 2)
+        .await
+        .is_err());
+    ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 0)
+        .await
+        .unwrap();
+    ent.droits_extrait_assembler(etab, adm, "administratif", demande, None)
+        .await
+        .expect("réglage décoché");
 }
 
 /// L'extrait d'un élève a des sections, des lignes, une empreinte ; il n'est **jamais stocké** : la fiche ne
@@ -189,17 +211,33 @@ async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
         .await
         .unwrap();
     let demande = demande_prete(&ent, &cast).await;
-    let v = ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.unwrap();
+    let v = ent
+        .droits_extrait_assembler(etab, dir, DIR, demande, None)
+        .await
+        .unwrap();
     assert!(!v[0].complet);
     // Une fois les marquages décidés, ce qui manque étant dit, la remise reste possible.
-    for m in ent.droits_masquages(etab, dir, DIR, demande, v[0].id).await.unwrap() {
+    for m in ent
+        .droits_masquages(etab, dir, DIR, demande, v[0].id)
+        .await
+        .unwrap()
+    {
         if m.decision == "a_decider" {
-            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None).await.unwrap();
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None)
+                .await
+                .unwrap();
         }
     }
-    let e = ent.droits_extraits(etab, dir, DIR, demande).await.unwrap().remove(0);
+    let e = ent
+        .droits_extraits(etab, dir, DIR, demande)
+        .await
+        .unwrap()
+        .remove(0);
     assert!(!e.complet && e.remissible_en_l_etat);
-    let c = ent.droits_extrait_lire(etab, dir, DIR, demande, v[0].id).await.unwrap();
+    let c = ent
+        .droits_extrait_lire(etab, dir, DIR, demande, v[0].id)
+        .await
+        .unwrap();
     assert!(!c.complet);
     let dit = |section: &str, mot: &str| {
         c.sections
@@ -211,13 +249,30 @@ async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
             .any(|x| x.motif.contains(mot))
     };
     assert!(dit("vie_scolaire", "sanctions"), "la discipline est nommée");
-    assert!(dit("vie_pratique", "matériel prêté"), "les prêts sont nommés");
-    assert!(dit("finances", "porte-monnaie"), "le porte-monnaie est nommé");
-    assert!(dit("administratif", "ent_foyer"), "une table sans rattachement est nommée");
+    assert!(
+        dit("vie_pratique", "matériel prêté"),
+        "les prêts sont nommés"
+    );
+    assert!(
+        dit("finances", "porte-monnaie"),
+        "le porte-monnaie est nommé"
+    );
+    assert!(
+        dit("administratif", "ent_foyer"),
+        "une table sans rattachement est nommée"
+    );
     let pdf = crate::droits_remise::lignes_pdf(&c, "RGPD-1", 1).join("\n");
-    assert!(pdf.contains("n'est pas complet") && pdf.contains("Non remis — autres données du domaine : discipline"));
+    assert!(
+        pdf.contains("n'est pas complet")
+            && pdf.contains("Non remis — autres données du domaine : discipline")
+    );
     // Aucune protection n'est nommée (R-RG46).
-    for interdit in ["ent_adresse_protegee", "ent_personne_reserve", "ent_eleve_interdiction", "ent_eleve_confidentialite"] {
+    for interdit in [
+        "ent_adresse_protegee",
+        "ent_personne_reserve",
+        "ent_eleve_interdiction",
+        "ent_eleve_confidentialite",
+    ] {
         assert!(!pdf.contains(interdit), "{interdit}");
     }
 }
@@ -269,7 +324,15 @@ async fn g3b_echec_fournisseur_rend_incomplet_et_demande_arbitrage() {
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let demande = demande_prete(&ent, &cast).await;
     let v = ent
-        .droits_extrait_assembler_interne(etab, dir, DIR, demande, None, &["administratif"], chrono::Utc::now())
+        .droits_extrait_assembler_interne(
+            etab,
+            dir,
+            DIR,
+            demande,
+            None,
+            &["administratif"],
+            chrono::Utc::now(),
+        )
         .await
         .unwrap();
     let e = &v[0];
@@ -864,19 +927,23 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
     let p = ent.pool_verif();
     let (payeur, autre) = (Uuid::new_v4(), Uuid::new_v4());
     let foyer = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer payeur')")
-        .bind(foyer)
+    sqlx::query(
+        "INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer payeur')",
+    )
+    .bind(foyer)
+    .bind(etab)
+    .execute(p)
+    .await
+    .expect("foyer");
+    for (personne, est_payeur) in [(payeur, true), (autre, false)] {
+        sqlx::query(
+            "INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1, $2, 'Parent')",
+        )
+        .bind(personne)
         .bind(etab)
         .execute(p)
         .await
-        .expect("foyer");
-    for (personne, est_payeur) in [(payeur, true), (autre, false)] {
-        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1, $2, 'Parent')")
-            .bind(personne)
-            .bind(etab)
-            .execute(p)
-            .await
-            .expect("personne");
+        .expect("personne");
         sqlx::query(
             "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id, autorite_parentale,
                     foyer_id, est_payeur, part_paiement)
@@ -958,14 +1025,36 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             )
             .await
             .expect("saisie");
-        ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", d.id, "code_courriel", true, None, None)
+        ent.droits_verifier_identite(
+            etab,
+            cast.administratif.user_id,
+            "administratif",
+            d.id,
+            "code_courriel",
+            true,
+            None,
+            None,
+        )
+        .await
+        .expect("identité");
+        ent.droits_arbitrer_identite(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            true,
+            "livret de famille vu au guichet",
+        )
+        .await
+        .expect("arbitrage");
+        let e = ent
+            .droits_extrait_assembler(etab, dir, DIR, d.id, None)
             .await
-            .expect("identité");
-        ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
+            .expect("assemblage");
+        let contenu = ent
+            .droits_extrait_lire(etab, dir, DIR, d.id, e[0].id)
             .await
-            .expect("arbitrage");
-        let e = ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.expect("assemblage");
-        let contenu = ent.droits_extrait_lire(etab, dir, DIR, d.id, e[0].id).await.expect("lecture");
+            .expect("lecture");
         for table in ["ent_fac_ligne", "ent_fin_tache", "ent_fin_controle_normal"] {
             let recu = contenu
                 .sections
@@ -993,9 +1082,14 @@ async fn g3b_finances_par_eleve_toutes_classees() {
     .unwrap();
     let oublis: Vec<&str> = crate::registre_donnees::REGISTRE
         .iter()
-        .filter(|t| t.domaine == "finances" && t.export_portabilite && avec_eleve.iter().any(|n| n == t.nom))
+        .filter(|t| {
+            t.domaine == "finances" && t.export_portabilite && avec_eleve.iter().any(|n| n == t.nom)
+        })
         .map(|t| t.nom)
         .filter(|n| !crate::droits_extrait::reservee_au_payeur(n))
         .collect();
-    assert!(oublis.is_empty(), "à réserver au payeur (droits_extrait.rs) : {oublis:?}");
+    assert!(
+        oublis.is_empty(),
+        "à réserver au payeur (droits_extrait.rs) : {oublis:?}"
+    );
 }

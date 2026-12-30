@@ -21,11 +21,13 @@ use crate::ref_commun::{db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_pdf::{rendre, Bloc};
 use crate::voyages_premier_degre::{
-    delai_directeur, est_pays_frontalier, evaluer_encadrement, evaluer_ien, exception_proximite, DelaiDirecteur, Encadrement,
-    EvaluationIen, SuiviIen,
+    delai_directeur, est_pays_frontalier, evaluer_encadrement, evaluer_ien, exception_proximite,
+    DelaiDirecteur, Encadrement, EvaluationIen, SuiviIen,
 };
 use crate::voyages_prestataires_repo::nom_etablissement;
-use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, refus, texte_opt, tx, Fait, SortieLigne};
+use crate::voyages_repo::{
+    charger_avec_acces, interdit, journaliser, refus, texte_opt, tx, Fait, SortieLigne,
+};
 
 const ETATS_NOTE: [&str; 4] = ["a_autoriser", "ouverte", "prete", "en_cours"];
 const ETATS_FIGES: [&str; 5] = ["rentree", "close", "refusee", "annulee", "en_cours"];
@@ -45,7 +47,12 @@ pub struct Reglage {
 
 impl Default for Reglage {
     fn default() -> Self {
-        Self { application: "auto".into(), taux_bloquant: true, delai_bloquant: true, ien_reponse_bloquante: true }
+        Self {
+            application: "auto".into(),
+            taux_bloquant: true,
+            delai_bloquant: true,
+            ien_reponse_bloquante: true,
+        }
     }
 }
 
@@ -101,7 +108,10 @@ pub struct PremierDegreEtat {
 
 // ───────────────────────── Lectures ─────────────────────────
 
-pub(crate) async fn lire_reglage(conn: &mut PgConnection, etab: Uuid) -> Result<Reglage, EntDbError> {
+pub(crate) async fn lire_reglage(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Reglage, EntDbError> {
     let r: Option<Reglage> = sqlx::query_as(
         "SELECT application, taux_bloquant, delai_bloquant, ien_reponse_bloquante
            FROM ent_sortie_premier_degre_reglage WHERE etablissement_id = $1",
@@ -130,7 +140,11 @@ fn jour_depart(s: &SortieLigne) -> NaiveDate {
 }
 
 /// Rang (PS 0 … CM2 7) des niveaux des classes des participants, à la date de la sortie.
-async fn rangs_participants(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<Vec<u8>, EntDbError> {
+async fn rangs_participants(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+) -> Result<Vec<u8>, EntDbError> {
     let codes: Vec<Option<String>> = sqlx::query_scalar(
         "SELECT DISTINCT COALESCE(n.code, c.niveau)
            FROM ent_sortie_participant p
@@ -147,7 +161,11 @@ async fn rangs_participants(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    let mut rangs: Vec<u8> = codes.into_iter().flatten().filter_map(|c| domain_eleve::rang_niveau(&c)).collect();
+    let mut rangs: Vec<u8> = codes
+        .into_iter()
+        .flatten()
+        .filter_map(|c| domain_eleve::rang_niveau(&c))
+        .collect();
     rangs.sort_unstable();
     rangs.dedup();
     Ok(rangs)
@@ -155,7 +173,11 @@ async fn rangs_participants(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne
 
 /// (élèves, adultes comptés, dont enseignants). Sont comptés le responsable et les encadrants ; un enseignant est le
 /// responsable ou un agent dont la fonction est de la famille « enseignement » à la date de la sortie.
-async fn effectifs(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<(u32, u32, u32), EntDbError> {
+async fn effectifs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+) -> Result<(u32, u32, u32), EntDbError> {
     let eleves: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_sortie_participant
           WHERE etablissement_id = $1 AND sortie_id = $2 AND etat IN ('inscrit', 'pret', 'bloque')",
@@ -183,10 +205,18 @@ async fn effectifs(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Resu
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok((eleves.max(0) as u32, adultes.max(0) as u32, enseignants.max(0) as u32))
+    Ok((
+        eleves.max(0) as u32,
+        adultes.max(0) as u32,
+        enseignants.max(0) as u32,
+    ))
 }
 
-async fn historique_ien(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<IenLigne>, EntDbError> {
+async fn historique_ien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<IenLigne>, EntDbError> {
     sqlx::query_as::<_, IenLigne>(
         "SELECT id, evenement, le, reference, cree_le FROM ent_sortie_ien_suivi
           WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY cree_le DESC, id LIMIT 100",
@@ -202,11 +232,18 @@ async fn historique_ien(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Re
 fn suivi_de(h: &[IenLigne]) -> SuiviIen {
     SuiviIen {
         depose_le: h.iter().find(|l| l.evenement == "depose").map(|l| l.le),
-        reponse: h.iter().find(|l| l.evenement != "depose").map(|l| (l.evenement == "reponse_favorable", l.le)),
+        reponse: h
+            .iter()
+            .find(|l| l.evenement != "depose")
+            .map(|l| (l.evenement == "reponse_favorable", l.le)),
     }
 }
 
-async fn historique_dsden(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<TransmissionDsdenLigne>, EntDbError> {
+async fn historique_dsden(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<TransmissionDsdenLigne>, EntDbError> {
     sqlx::query_as::<_, TransmissionDsdenLigne>(
         "SELECT id, transmise_le, reference, cree_le FROM ent_sortie_dsden_transmission
           WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY cree_le DESC, id LIMIT 100",
@@ -220,19 +257,27 @@ async fn historique_dsden(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> 
 
 /// Le premier degré s'applique-t-il ? Réglage forcé, sinon profil d'établissement : degré « premier » seul ; si l'établissement
 /// accueille aussi le second degré, seulement quand les élèves de la sortie sont dans des classes d'école (niveau PS à CM2).
-async fn applicable(conn: &mut PgConnection, etab: Uuid, reglage: &Reglage, rangs: &[u8]) -> Result<bool, EntDbError> {
+async fn applicable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    reglage: &Reglage,
+    rangs: &[u8],
+) -> Result<bool, EntDbError> {
     match reglage.application.as_str() {
         "oui" => return Ok(true),
         "non" => return Ok(false),
         _ => {}
     }
-    let degres: Option<Vec<String>> =
-        sqlx::query_scalar("SELECT degres FROM ent_etablissement_profil WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?;
-    let Some(degres) = degres else { return Ok(false) };
+    let degres: Option<Vec<String>> = sqlx::query_scalar(
+        "SELECT degres FROM ent_etablissement_profil WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let Some(degres) = degres else {
+        return Ok(false);
+    };
     let premier = degres.iter().any(|d| d == "premier");
     let second = degres.iter().any(|d| d == "second" || d == "post_bac");
     Ok(premier && (!second || !rangs.is_empty()))
@@ -248,24 +293,45 @@ async fn evaluer_encadrement_sortie(
     let (eleves, adultes, enseignants) = effectifs(conn, etab, s).await?;
     let nuitee = s.forme == "voyage";
     let exception = exception_proximite(&s.destination, nuitee, s.debut, s.fin);
-    Ok(evaluer_encadrement(rangs, c3, nuitee, eleves, adultes, enseignants, exception))
+    Ok(evaluer_encadrement(
+        rangs,
+        c3,
+        nuitee,
+        eleves,
+        adultes,
+        enseignants,
+        exception,
+    ))
 }
 
 // ───────────────────────── Gardes ─────────────────────────
 
-async fn avertir(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, message: &str) -> Result<(), EntDbError> {
+async fn avertir(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    message: &str,
+) -> Result<(), EntDbError> {
     journaliser(
         conn,
         a,
         s.id,
-        Fait { champ: Some("premier_degre"), apres: Some(message.to_string()), ..Fait::simple("premier_degre_avertissement") },
+        Fait {
+            champ: Some("premier_degre"),
+            apres: Some(message.to_string()),
+            ..Fait::simple("premier_degre_avertissement")
+        },
     )
     .await
 }
 
 /// Taux d'encadrement du premier degré : appelée à la confirmation de la liste (et à l'autorisation d'une sortie dont la liste est
 /// déjà confirmée), donc avant `prete`. Bloquant, sauf réglage « avertissement » ou exception de proximité.
-pub(crate) async fn exiger_encadrement(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_encadrement(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<(), EntDbError> {
     let reglage = lire_reglage(conn, a.etablissement_id).await?;
     let rangs = rangs_participants(conn, a.etablissement_id, s).await?;
     if !applicable(conn, a.etablissement_id, &reglage, &rangs).await? {
@@ -282,7 +348,11 @@ pub(crate) async fn exiger_encadrement(conn: &mut PgConnection, a: &Acteur<'_>, 
 }
 
 /// Délai du directeur (sortie sans nuitée) et réponse de l'IEN (voyage) : appelée à l'autorisation.
-pub(crate) async fn exiger_a_l_autorisation(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_a_l_autorisation(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<(), EntDbError> {
     let reglage = lire_reglage(conn, a.etablissement_id).await?;
     let rangs = rangs_participants(conn, a.etablissement_id, s).await?;
     if !applicable(conn, a.etablissement_id, &reglage, &rangs).await? {
@@ -340,16 +410,23 @@ fn libelle_etape(t: &str) -> &'static str {
 }
 
 fn paris(t: DateTime<Utc>) -> String {
-    (t + Duration::hours(domain_eleve::horloge::decalage_paris_heures(t))).format("%d/%m/%Y %H:%M").to_string()
+    (t + Duration::hours(domain_eleve::horloge::decalage_paris_heures(t)))
+        .format("%d/%m/%Y %H:%M")
+        .to_string()
 }
 
 fn identite(nom: &str, prenom: Option<&str>) -> String {
-    format!("{} {}", nom.trim(), prenom.unwrap_or("").trim()).trim().to_string()
+    format!("{} {}", nom.trim(), prenom.unwrap_or("").trim())
+        .trim()
+        .to_string()
 }
 
 impl PgEnt {
     /// Réglage d'établissement du premier degré (direction).
-    pub async fn voyage_premier_degre_reglage_lire(&self, a: &Acteur<'_>) -> Result<Reglage, EntDbError> {
+    pub async fn voyage_premier_degre_reglage_lire(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Reglage, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesValider).await?;
         let mut t = tx(self, a).await?;
         let r = lire_reglage(&mut t, a.etablissement_id).await?;
@@ -357,7 +434,11 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn voyage_premier_degre_reglage_ecrire(&self, a: &Acteur<'_>, saisie: Reglage) -> Result<Reglage, EntDbError> {
+    pub async fn voyage_premier_degre_reglage_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        saisie: Reglage,
+    ) -> Result<Reglage, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesValider).await?;
         if !matches!(saisie.application.as_str(), "auto" | "oui" | "non") {
             return Err(invalide());
@@ -388,10 +469,15 @@ impl PgEnt {
     }
 
     /// Calcul complet pour une sortie : taux, délais, suivi de l'IEN, transmissions (porteur, direction).
-    pub async fn voyage_premier_degre_etat(&self, a: &Acteur<'_>, id: Uuid) -> Result<PremierDegreEtat, EntDbError> {
+    pub async fn voyage_premier_degre_etat(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<PremierDegreEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser)) {
+        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser))
+        {
             return Err(interdit());
         }
         let etab = a.etablissement_id;
@@ -405,15 +491,26 @@ impl PgEnt {
             let enc = evaluer_encadrement_sortie(&mut t, etab, &s, &rangs).await?;
             let aujourdhui = domain_eleve::horloge::jour_paris();
             if s.forme == "voyage" {
-                let ev = evaluer_ien(aujourdhui, jour_depart(&s), &s.destination, suivi_de(&ien_historique));
+                let ev = evaluer_ien(
+                    aujourdhui,
+                    jour_depart(&s),
+                    &s.destination,
+                    suivi_de(&ien_historique),
+                );
                 (Some(enc), None, Some(ev))
             } else {
-                (Some(enc), Some(delai_directeur(aujourdhui, jour_depart(&s), &s.destination)), None)
+                (
+                    Some(enc),
+                    Some(delai_directeur(aujourdhui, jour_depart(&s), &s.destination)),
+                    None,
+                )
             }
         } else {
             (None, None, None)
         };
-        let destination_a_corriger = (s.destination == "etranger" && s.pays.as_deref().is_some_and(est_pays_frontalier)).then_some("frontalier");
+        let destination_a_corriger = (s.destination == "etranger"
+            && s.pays.as_deref().is_some_and(est_pays_frontalier))
+        .then_some("frontalier");
         t.commit().await.map_err(db)?;
         Ok(PremierDegreEtat {
             applicable,
@@ -429,7 +526,12 @@ impl PgEnt {
     }
 
     /// Déclare (ou retire) « sortie école-collège du cycle 3 » : taux de l'élémentaire. Porteur ou direction.
-    pub async fn voyage_premier_degre_cycle3(&self, a: &Acteur<'_>, id: Uuid, oui: bool) -> Result<(), EntDbError> {
+    pub async fn voyage_premier_degre_cycle3(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        oui: bool,
+    ) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !(acces.gere(Action::VoyagesModifier) || acces.a(Action::VoyagesValider)) {
@@ -456,7 +558,11 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { champ: Some("ecole_college_cycle3"), apres: Some((if oui { "oui" } else { "non" }).to_string()), ..Fait::simple("premier_degre_cycle3") },
+            Fait {
+                champ: Some("ecole_college_cycle3"),
+                apres: Some((if oui { "oui" } else { "non" }).to_string()),
+                ..Fait::simple("premier_degre_cycle3")
+            },
         )
         .await?;
         t.commit().await.map_err(db)?;
@@ -464,13 +570,24 @@ impl PgEnt {
     }
 
     /// Suivi de l'IEN : dépôt du dossier ou réponse, saisi par la direction (ajout seul ; une correction est une nouvelle ligne).
-    pub async fn voyage_ien_suivi_ajouter(&self, a: &Acteur<'_>, id: Uuid, saisie: IenSaisie) -> Result<Vec<IenLigne>, EntDbError> {
-        if !matches!(saisie.evenement.as_str(), "depose" | "reponse_favorable" | "reponse_defavorable") {
+    pub async fn voyage_ien_suivi_ajouter(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        saisie: IenSaisie,
+    ) -> Result<Vec<IenLigne>, EntDbError> {
+        if !matches!(
+            saisie.evenement.as_str(),
+            "depose" | "reponse_favorable" | "reponse_defavorable"
+        ) {
             return Err(invalide());
         }
         let reference = texte_opt(saisie.reference.as_deref(), 60)?;
         if saisie.le > domain_eleve::horloge::jour_paris() {
-            return Err(refus(RefusMetier::Invalide, "Le fait saisi n'est pas daté dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Le fait saisi n'est pas daté dans le futur.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -478,7 +595,10 @@ impl PgEnt {
             return Err(interdit());
         }
         if s.forme != "voyage" {
-            return Err(refus(RefusMetier::Conflit, "Le suivi de l'IEN concerne les voyages avec nuitées."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le suivi de l'IEN concerne les voyages avec nuitées.",
+            ));
         }
         if matches!(s.etat.as_str(), "rentree" | "close" | "refusee" | "annulee") {
             return Err(refus(RefusMetier::Conflit, "La sortie ne se modifie plus."));
@@ -501,7 +621,11 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { champ: Some("ien"), apres: Some(format!("{} le {}", saisie.evenement, saisie.le)), ..Fait::simple("ien_suivi_ajoute") },
+            Fait {
+                champ: Some("ien"),
+                apres: Some(format!("{} le {}", saisie.evenement, saisie.le)),
+                ..Fait::simple("ien_suivi_ajoute")
+            },
         )
         .await?;
         let h = historique_ien(&mut t, a.etablissement_id, id).await?;
@@ -511,14 +635,21 @@ impl PgEnt {
 
     /// Note d'organisation pour la DSDEN (PDF) : faits de la sortie lus en base, **rien n'est conservé** (régénérable).
     /// Direction seule (`voyages.valider`). Chaque génération est journalisée (nombre d'élèves, aucun nom).
-    pub async fn voyage_note_organisation(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_note_organisation(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.a(Action::VoyagesValider) {
             return Err(interdit());
         }
         if !ETATS_NOTE.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "La note d'organisation se produit une fois le dossier prêt à autoriser."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La note d'organisation se produit une fois le dossier prêt à autoriser.",
+            ));
         }
         let etab = a.etablissement_id;
         let jour = jour_depart(&s);
@@ -544,15 +675,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
 
-        let etapes: Vec<(String, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
-            "SELECT type, debut, fin, lieu FROM ent_sortie_etape
+        let etapes: Vec<(String, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT type, debut, fin, lieu FROM ent_sortie_etape
               WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY ordre LIMIT 200",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_all(&mut *t)
-        .await
-        .map_err(db)?;
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *t)
+            .await
+            .map_err(db)?;
 
         let eleves: Vec<(String, Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
             "SELECT e.nom, e.prenom, e.date_naissance,
@@ -573,8 +705,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
 
-        let a_completer = |v: &Option<String>| v.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
-        let dest = s.destination_libelle.clone().unwrap_or_else(|| "destination à préciser".into());
+        let a_completer = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+        };
+        let dest = s
+            .destination_libelle
+            .clone()
+            .unwrap_or_else(|| "destination à préciser".into());
         let mut blocs = vec![
             Bloc::Titre("Note d'organisation".into()),
             Bloc::Paragraphe(format!("{nom_etab} — {} ({})", s.titre, s.reference)),
@@ -584,13 +724,23 @@ impl PgEnt {
                 droite: format!("du {} au {}", paris(s.debut), paris(s.fin)),
                 gras: false,
             },
-            Bloc::Ligne { gauche: "Destination".into(), droite: dest, gras: false },
-            Bloc::Ligne { gauche: "Élèves".into(), droite: eleves.len().to_string(), gras: false },
+            Bloc::Ligne {
+                gauche: "Destination".into(),
+                droite: dest,
+                gras: false,
+            },
+            Bloc::Ligne {
+                gauche: "Élèves".into(),
+                droite: eleves.len().to_string(),
+                gras: false,
+            },
             Bloc::Espace,
             Bloc::SousTitre("Accompagnateurs et téléphone d'urgence".into()),
         ];
         for (nom, prenom, tel, role, fonction) in &adultes {
-            let fonction = fonction.clone().unwrap_or_else(|| libelle_role(role).to_string());
+            let fonction = fonction
+                .clone()
+                .unwrap_or_else(|| libelle_role(role).to_string());
             blocs.push(Bloc::Ligne {
                 gauche: format!("{} — {}", identite(nom, prenom.as_deref()), fonction),
                 droite: a_completer(tel).unwrap_or_else(|| "téléphone à renseigner".into()),
@@ -598,7 +748,9 @@ impl PgEnt {
             });
         }
         if adultes.is_empty() {
-            blocs.push(Bloc::Paragraphe("Aucun accompagnateur n'est encore désigné.".into()));
+            blocs.push(Bloc::Paragraphe(
+                "Aucun accompagnateur n'est encore désigné.".into(),
+            ));
         }
         blocs.push(Bloc::Espace);
         blocs.push(Bloc::SousTitre("Déplacements prévus".into()));
@@ -614,15 +766,22 @@ impl PgEnt {
             });
         }
         if etapes.is_empty() {
-            blocs.push(Bloc::Paragraphe("Aucun déplacement n'est encore programmé.".into()));
+            blocs.push(Bloc::Paragraphe(
+                "Aucun déplacement n'est encore programmé.".into(),
+            ));
         }
         blocs.push(Bloc::Espace);
-        blocs.push(Bloc::SousTitre("Élèves (date de naissance et téléphone d'un responsable)".into()));
+        blocs.push(Bloc::SousTitre(
+            "Élèves (date de naissance et téléphone d'un responsable)".into(),
+        ));
         for (nom, prenom, naissance, tel) in &eleves {
             blocs.push(Bloc::Paragraphe(format!(
                 "{} — né(e) le {} — responsable : {}",
                 identite(nom, prenom.as_deref()),
-                naissance.map_or_else(|| "date à renseigner".to_string(), |d| d.format("%d/%m/%Y").to_string()),
+                naissance.map_or_else(
+                    || "date à renseigner".to_string(),
+                    |d| d.format("%d/%m/%Y").to_string()
+                ),
                 a_completer(tel).unwrap_or_else(|| "téléphone à renseigner".into())
             )));
         }
@@ -630,8 +789,13 @@ impl PgEnt {
             blocs.push(Bloc::Paragraphe("Aucun élève n'est encore inscrit.".into()));
         }
         blocs.push(Bloc::Espace);
-        blocs.push(Bloc::Paragraphe("Le directeur ou le chef d'établissement".into()));
-        let pdf = rendre(&format!("ScolIA — note d'organisation — {}", s.reference), &blocs);
+        blocs.push(Bloc::Paragraphe(
+            "Le directeur ou le chef d'établissement".into(),
+        ));
+        let pdf = rendre(
+            &format!("ScolIA — note d'organisation — {}", s.reference),
+            &blocs,
+        );
 
         // Journal sans nom : seulement les effectifs. Le document n'est pas conservé.
         journaliser(
@@ -640,7 +804,11 @@ impl PgEnt {
             id,
             Fait {
                 champ: Some("note_organisation"),
-                apres: Some(format!("{} élève(s), {} adulte(s)", eleves.len(), adultes.len())),
+                apres: Some(format!(
+                    "{} élève(s), {} adulte(s)",
+                    eleves.len(),
+                    adultes.len()
+                )),
                 ..Fait::simple("note_organisation_generee")
             },
         )
@@ -659,7 +827,10 @@ impl PgEnt {
     ) -> Result<Vec<TransmissionDsdenLigne>, EntDbError> {
         let reference = texte_opt(saisie.reference.as_deref(), 60)?;
         if saisie.transmise_le > domain_eleve::horloge::jour_paris() {
-            return Err(refus(RefusMetier::Invalide, "La transmission n'est pas datée dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La transmission n'est pas datée dans le futur.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -667,7 +838,10 @@ impl PgEnt {
             return Err(interdit());
         }
         if !ETATS_NOTE.contains(&s.etat.as_str()) && s.etat != "rentree" {
-            return Err(refus(RefusMetier::Conflit, "La transmission se note une fois le dossier prêt à autoriser."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La transmission se note une fois le dossier prêt à autoriser.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_dsden_transmission (id, etablissement_id, sortie_id, transmise_le, reference, cree_par_user_id)
@@ -688,7 +862,10 @@ impl PgEnt {
             id,
             Fait {
                 champ: Some("dsden"),
-                apres: Some(format!("note d'organisation transmise le {}", saisie.transmise_le)),
+                apres: Some(format!(
+                    "note d'organisation transmise le {}",
+                    saisie.transmise_le
+                )),
                 ..Fait::simple("note_organisation_transmise")
             },
         )

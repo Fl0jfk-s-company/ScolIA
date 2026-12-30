@@ -37,7 +37,10 @@ pub fn routes() -> Router<AppState> {
         .route("/mise-en-service/guichet", get(guichet))
         .route("/mise-en-service/guichet/{compte}", post(guichet_activer))
         .route("/mise-en-service/contrat", get(contrat))
-        .route("/mise-en-service/contrat/factures/{id}/pdf", get(facture_pdf))
+        .route(
+            "/mise-en-service/contrat/factures/{id}/pdf",
+            get(facture_pdf),
+        )
 }
 
 async fn vue(State(s): State<AppState>, se: EntSession) -> Res<Json<MiseEnServiceVue>> {
@@ -48,7 +51,11 @@ async fn vue(State(s): State<AppState>, se: EntSession) -> Res<Json<MiseEnServic
         .map_err(map_db)
 }
 
-async fn regler(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglageMiseEnService>) -> Res<StatusCode> {
+async fn regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglageMiseEnService>,
+) -> Res<StatusCode> {
     s.ent
         .mise_en_service_regler(se.etablissement_id, se.user_id, &se.role, &b)
         .await
@@ -76,7 +83,13 @@ async fn porte_date(
     Json(b): Json<PlanifierPorte>,
 ) -> Res<StatusCode> {
     s.ent
-        .porte_planifier(se.etablissement_id, se.user_id, &se.role, &code, b.prevue_le)
+        .porte_planifier(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &code,
+            b.prevue_le,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -207,11 +220,22 @@ async fn guichet_activer(
 ) -> Res<Response> {
     let lien = s
         .ent
-        .guichet_activer(se.etablissement_id, se.user_id, &se.role, compte, &b, &base_url_publique())
+        .guichet_activer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            compte,
+            &b,
+            &base_url_publique(),
+        )
         .await
         .map_err(map_db)?;
-    let corps = serde_json::to_vec(&lien)
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Erreur interne.".to_string()))?;
+    let corps = serde_json::to_vec(&lien).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Erreur interne.".to_string(),
+        )
+    })?;
     Ok(secret(corps, "application/json"))
 }
 
@@ -223,7 +247,11 @@ async fn contrat(State(s): State<AppState>, se: EntSession) -> Res<Json<ContratV
         .map_err(map_db)
 }
 
-async fn facture_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+async fn facture_pdf(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
     let (nom, octets) = s
         .ent
         .facture_abonnement_pdf(se.etablissement_id, se.user_id, &se.role, id)
@@ -243,6 +271,9 @@ pub(crate) fn secret(octets: Vec<u8>, type_contenu: &'static str) -> Response {
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(type_contenu));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     r
 }

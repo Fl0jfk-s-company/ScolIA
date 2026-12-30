@@ -1890,7 +1890,10 @@ impl PgEnt {
         if parsed.is_staff() {
             for (source, raison) in [
                 ("echeances", "à consulter dans le cahier de textes"),
-                ("partages", "les agendas partagés entre personnes ne sont pas repris ici"),
+                (
+                    "partages",
+                    "les agendas partagés entre personnes ne sont pas repris ici",
+                ),
                 // Port du socle 42 : l'adaptateur n'existe pas encore.
                 ("sorties", "à consulter dans Sorties et voyages"),
             ] {
@@ -1937,10 +1940,14 @@ impl PgEnt {
             return Err(invalide("recherche : 2 à 100 caractères"));
         }
         let an = chrono::Duration::days(365);
-        let mut l = self.source_evenements(etab, user, jour - an, jour + an, None).await?;
+        let mut l = self
+            .source_evenements(etab, user, jour - an, jour + an, None)
+            .await?;
         l.retain(|e| {
             e.titre.to_lowercase().contains(&cherche)
-                || e.lieu.as_deref().is_some_and(|x| x.to_lowercase().contains(&cherche))
+                || e.lieu
+                    .as_deref()
+                    .is_some_and(|x| x.to_lowercase().contains(&cherche))
         });
         l.sort_by_key(|e| e.debut);
         l.truncate(100);

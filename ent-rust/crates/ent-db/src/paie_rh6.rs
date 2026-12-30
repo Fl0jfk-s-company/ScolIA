@@ -12,10 +12,10 @@
 //! Hors de ce lot : tâches et notifications aux responsables (socle 8), titres de séjour (RH2c), signalements DSN (RH17c),
 //! entretiens réalisés (RH8). [NV] Les durées sont celles de `ent-rh-echeances`, à faire valider par le juriste (Q-RH5).
 
-use crate::tenant_tx::{etablissements_systeme, ContexteSysteme};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
@@ -137,7 +137,9 @@ fn echeances_du_contrat(c: &LigneContrat) -> Vec<Calculee> {
 
 /// Signalement DSN de fin de contrat : dans les 5 jours ouvrés qui suivent la fin (service-public F23892).
 fn signalement_fin_contrat(contrat: Uuid, salarie: Uuid, fin: NaiveDate) -> Option<Calculee> {
-    let date = vers_date(fin).map(ech::signalement_dsn).and_then(vers_chrono)?;
+    let date = vers_date(fin)
+        .map(ech::signalement_dsn)
+        .and_then(vers_chrono)?;
     Some(Calculee {
         nature: ech::Nature::SignalementDsn,
         cle: contrat.to_string(),
@@ -182,7 +184,8 @@ impl PgEnt {
     ) -> Result<RecalculEcheancesDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
-        self.rh_recalculer_echeances_interne(etab, salarie, jour, maintenant).await
+        self.rh_recalculer_echeances_interne(etab, salarie, jour, maintenant)
+            .await
     }
 
     /// Le calcul lui-même, sans contrôle de droit : appelé par la commande ci-dessus et par le passage de nuit.
@@ -352,9 +355,12 @@ impl PgEnt {
     /// échéance marquée « faite » ne revient pas ; rien n'est décidé ni envoyé.
     pub async fn rh_passage_nocturne(&self, maintenant: DateTime<Utc>) -> Result<u32, EntDbError> {
         let mut traites = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("paie_rh_echeances"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("paie_rh_echeances"),
+        )
+        .await
+        .map_err(db)?
         {
             let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
                 .bind(etab)
@@ -363,8 +369,10 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             let r: Result<(), EntDbError> = async {
-                self.rh_actualiser_contrats_interne(etab, Uuid::nil(), jour, maintenant).await?;
-                self.rh_recalculer_echeances_interne(etab, None, jour, maintenant).await?;
+                self.rh_actualiser_contrats_interne(etab, Uuid::nil(), jour, maintenant)
+                    .await?;
+                self.rh_recalculer_echeances_interne(etab, None, jour, maintenant)
+                    .await?;
                 Ok(())
             }
             .await;

@@ -956,7 +956,6 @@ pub(crate) fn preparer_depot(fichiers: &[Vec<u8>]) -> Result<(Vec<u8>, &'static 
     Ok((original, mime))
 }
 
-
 /// Une pièce à créer en quarantaine : sujet (élève, personne, agent, dossier d'inscription), original scellé.
 pub(crate) struct DepotInsere<'a> {
     pub id: Uuid,
@@ -1431,7 +1430,17 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(db)?;
-        decision(tx, etab, d.id, d.demande_id, "deposee", None, None, d.deposant.0).await?;
+        decision(
+            tx,
+            etab,
+            d.id,
+            d.demande_id,
+            "deposee",
+            None,
+            None,
+            d.deposant.0,
+        )
+        .await?;
         Ok(())
     }
 
@@ -2587,8 +2596,15 @@ mod tests {
             );
         }
         // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
-        let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
-        assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
+        let non_gardees: HashSet<_> = CATALOGUE
+            .iter()
+            .filter(|t| !t.copie_gardee)
+            .map(|t| t.code)
+            .collect();
+        assert_eq!(
+            non_gardees,
+            HashSet::from(["piece_identite", "agent_identite"])
+        );
         assert_eq!(
             CATALOGUE
                 .iter()
@@ -2695,7 +2711,8 @@ mod tests {
             Some(d(2028, 8, 31))
         );
         assert_eq!(
-            fin_de_validite_pour_annee(ass, d(2027, 6, 10), Some(d(2027, 12, 31)), "2027-2028").unwrap(),
+            fin_de_validite_pour_annee(ass, d(2027, 6, 10), Some(d(2027, 12, 31)), "2027-2028")
+                .unwrap(),
             Some(d(2027, 12, 31))
         );
         assert_eq!(

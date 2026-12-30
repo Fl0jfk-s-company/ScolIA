@@ -25,11 +25,19 @@ const PLANCHE_MAX: usize = 2000;
 const LIGNES_PRETS_MAX: usize = 2000;
 
 fn planche(nom: String, pdf: Vec<u8>, nombre: usize) -> PlancheCdiDto {
-    PlancheCdiDto { nom, pdf_base64: base64::engine::general_purpose::STANDARD.encode(pdf), nombre: nombre as i64 }
+    PlancheCdiDto {
+        nom,
+        pdf_base64: base64::engine::general_purpose::STANDARD.encode(pdf),
+        nombre: nombre as i64,
+    }
 }
 
 fn meta(titre: &str) -> Meta {
-    Meta { titre: titre.into(), auteur: "CDI".into(), creation: None }
+    Meta {
+        titre: titre.into(),
+        auteur: "CDI".into(),
+        creation: None,
+    }
 }
 
 /// La fiche « personne » d'un élève, créée à la première carte ou au premier prêt repris.
@@ -56,23 +64,35 @@ async fn fiche_eleve(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Uu
 }
 
 async fn categorie_id(c: &mut PgConnection, etab: Uuid, code: &str) -> Result<Uuid, EntDbError> {
-    let cat = CategorieEmprunteur::parse(code).ok_or_else(|| invalide("catégorie d'emprunteur inconnue"))?;
-    sqlx::query_scalar("SELECT id FROM ent_pret_categorie WHERE etablissement_id = $1 AND code = $2")
-        .bind(etab)
-        .bind(cat.code())
-        .fetch_optional(&mut *c)
-        .await
-        .map_err(db)?
-        .ok_or_else(|| conflit("catégories non initialisées : les amorcer d'abord"))
+    let cat = CategorieEmprunteur::parse(code)
+        .ok_or_else(|| invalide("catégorie d'emprunteur inconnue"))?;
+    sqlx::query_scalar(
+        "SELECT id FROM ent_pret_categorie WHERE etablissement_id = $1 AND code = $2",
+    )
+    .bind(etab)
+    .bind(cat.code())
+    .fetch_optional(&mut *c)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| conflit("catégories non initialisées : les amorcer d'abord"))
 }
 
 fn date_fr(s: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(s, "%d/%m/%Y").or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d")).ok()
+    NaiveDate::parse_from_str(s, "%d/%m/%Y")
+        .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
+        .ok()
 }
 
 impl PgEnt {
-    pub async fn cdi_etiquettes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, f: EtiquettesCdiDto) -> Result<PlancheCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+    pub async fn cdi_etiquettes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        f: EtiquettesCdiDto,
+    ) -> Result<PlancheCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
+            .await?;
         if f.notice_id.is_none() == f.depuis.is_none() {
             return Err(invalide("choisissez un document ou une date d'entrée"));
         }
@@ -98,28 +118,46 @@ impl PgEnt {
             return Err(conflit("aucun exemplaire à étiqueter"));
         }
         if l.len() > PLANCHE_MAX {
-            return Err(conflit("plus de 2000 étiquettes : choisissez une date plus récente"));
+            return Err(conflit(
+                "plus de 2000 étiquettes : choisissez une date plus récente",
+            ));
         }
         let e: Vec<EtiquetteCode> = l
             .iter()
-            .map(|r| EtiquetteCode { lignes: vec![r.get("cote"), r.get("titre")], code: r.get("code_barres") })
+            .map(|r| EtiquetteCode {
+                lignes: vec![r.get("cote"), r.get("titre")],
+                code: r.get("code_barres"),
+            })
             .collect();
-        Ok(planche("etiquettes-cdi.pdf".into(), ent_pdf::planche_codes_barres(meta("Étiquettes du CDI"), &e), e.len()))
+        Ok(planche(
+            "etiquettes-cdi.pdf".into(),
+            ent_pdf::planche_codes_barres(meta("Étiquettes du CDI"), &e),
+            e.len(),
+        ))
     }
 
     /// Émet les cartes d'une classe et rend la planche à imprimer : le jeton n'existe que dans ce PDF (R-CDI9).
-    pub async fn cdi_cartes_classe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: CartesClasseDto) -> Result<PlancheCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+    pub async fn cdi_cartes_classe_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: CartesClasseDto,
+    ) -> Result<PlancheCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cat = categorie_id(&mut tx, etab, &d.categorie).await?;
-        let classe: String = sqlx::query_scalar("SELECT code FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(d.classe_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let classe: String = sqlx::query_scalar(
+            "SELECT code FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(d.classe_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let eleves = sqlx::query(
             "SELECT DISTINCT e.id, e.nom, e.prenom FROM ent_affectation a
                JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
@@ -166,19 +204,34 @@ impl PgEnt {
                 .map_err(db)?;
             let nom: String = r.get("nom");
             let prenom: String = r.get("prenom");
-            cartes.push(CarteQr { lignes: vec![nom, prenom, format!("{classe} - CDI")], contenu: jeton });
+            cartes.push(CarteQr {
+                lignes: vec![nom, prenom, format!("{classe} - CDI")],
+                contenu: jeton,
+            });
         }
         if cartes.is_empty() {
             return Err(conflit("tous les élèves de la classe ont déjà une carte"));
         }
-        let pdf = ent_pdf::planche_cartes_qr(meta("Cartes du CDI"), &cartes).map_err(|_| conflit("impression des cartes impossible"))?;
+        let pdf = ent_pdf::planche_cartes_qr(meta("Cartes du CDI"), &cartes)
+            .map_err(|_| conflit("impression des cartes impossible"))?;
         tx.commit().await.map_err(db)?;
-        Ok(planche(format!("cartes-cdi-{classe}.pdf"), pdf, cartes.len()))
+        Ok(planche(
+            format!("cartes-cdi-{classe}.pdf"),
+            pdf,
+            cartes.len(),
+        ))
     }
 
     /// Un rappel à chaque emprunteur d'un document non rendu, avec la date butoir ; le bilan par classe en nombres.
-    pub async fn cdi_campagne_retour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: CampagneRetourDto) -> Result<BilanCampagneDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+    pub async fn cdi_campagne_retour_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: CampagneRetourDto,
+    ) -> Result<BilanCampagneDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
         let jour = domain_eleve::horloge::jour_paris();
         if d.date_butoir < jour {
             return Err(invalide("la date butoir est passée"));
@@ -207,7 +260,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut bilan = BilanCampagneDto { emprunteurs: 0, documents: 0, envoyes: 0, sans_compte: 0, classes: Vec::new() };
+        let mut bilan = BilanCampagneDto {
+            emprunteurs: 0,
+            documents: 0,
+            envoyes: 0,
+            sans_compte: 0,
+            classes: Vec::new(),
+        };
         let mut classes: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         let corps = format!(
             "Merci de rapporter au CDI les documents empruntés avant le {:02}/{:02}/{}.",
@@ -244,7 +303,11 @@ impl PgEnt {
         }
         bilan.classes = classes
             .into_iter()
-            .map(|(classe, (emprunteurs, documents))| ClasseRetourDto { classe, emprunteurs, documents })
+            .map(|(classe, (emprunteurs, documents))| ClasseRetourDto {
+                classe,
+                emprunteurs,
+                documents,
+            })
             .collect();
         tx.commit().await.map_err(db)?;
         Ok(bilan)
@@ -253,17 +316,41 @@ impl PgEnt {
     /// Reprise des prêts en cours d'un autre logiciel. En-tête :
     /// `code_barres;nom;prenom;date_naissance;ine;date_pret;date_retour` ; l'INE d'abord, sinon nom, prénom et naissance.
     /// Un emprunteur introuvable ou ambigu est écarté et dit, jamais deviné.
-    pub async fn cdi_prets_importer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: ImportPretsDto) -> Result<ResultatImportPretsDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+    pub async fn cdi_prets_importer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: ImportPretsDto,
+    ) -> Result<ResultatImportPretsDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
+            .await?;
         let mut lignes = d.csv.lines();
-        let entete = lignes.next().unwrap_or_default().trim_start_matches('\u{feff}').to_ascii_lowercase();
-        if entete.split(';').map(str::trim).collect::<Vec<_>>() != ["code_barres", "nom", "prenom", "date_naissance", "ine", "date_pret", "date_retour"] {
+        let entete = lignes
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches('\u{feff}')
+            .to_ascii_lowercase();
+        if entete.split(';').map(str::trim).collect::<Vec<_>>()
+            != [
+                "code_barres",
+                "nom",
+                "prenom",
+                "date_naissance",
+                "ine",
+                "date_pret",
+                "date_retour",
+            ]
+        {
             return Err(conflit("la première ligne doit être : code_barres;nom;prenom;date_naissance;ine;date_pret;date_retour"));
         }
         let lignes: Vec<&str> = lignes.filter(|l| !l.trim().is_empty()).collect();
         if lignes.is_empty() {
-            return Err(conflit("le fichier ne contient aucune ligne après l'en-tête"));
+            return Err(conflit(
+                "le fichier ne contient aucune ligne après l'en-tête",
+            ));
         }
         if lignes.len() > LIGNES_PRETS_MAX {
             return Err(conflit("plus de 2000 lignes : découpez le fichier"));
@@ -281,16 +368,23 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let aujourdhui = domain_eleve::horloge::jour_paris();
-        let mut r = ResultatImportPretsDto { prets: 0, erreurs: Vec::new() };
+        let mut r = ResultatImportPretsDto {
+            prets: 0,
+            erreurs: Vec::new(),
+        };
         for (n, brute) in lignes.iter().enumerate() {
             let ou = format!("ligne {}", n + 2);
-            let champs: Vec<&str> = brute.split(';').map(|c| c.trim().trim_matches('"')).collect();
+            let champs: Vec<&str> = brute
+                .split(';')
+                .map(|c| c.trim().trim_matches('"'))
+                .collect();
             let [code, nom, prenom, naissance, ine, date_pret, date_retour] = champs[..] else {
                 r.erreurs.push(format!("{ou} : 7 colonnes attendues"));
                 continue;
             };
             let (Some(du), Some(au)) = (date_fr(date_pret), date_fr(date_retour)) else {
-                r.erreurs.push(format!("{ou} : dates illisibles (jj/mm/aaaa)"));
+                r.erreurs
+                    .push(format!("{ou} : dates illisibles (jj/mm/aaaa)"));
                 continue;
             };
             if du > aujourdhui || au < du {
@@ -298,9 +392,17 @@ impl PgEnt {
                 continue;
             }
             let trouves: Vec<Uuid> = if !ine.is_empty() {
-                eleves.iter().filter(|e| e.get::<String, _>("ine").eq_ignore_ascii_case(ine)).map(|e| e.get("id")).collect()
+                eleves
+                    .iter()
+                    .filter(|e| e.get::<String, _>("ine").eq_ignore_ascii_case(ine))
+                    .map(|e| e.get("id"))
+                    .collect()
             } else {
-                let (nom, prenom, ne) = (normaliser_texte(nom), normaliser_texte(prenom), date_fr(naissance));
+                let (nom, prenom, ne) = (
+                    normaliser_texte(nom),
+                    normaliser_texte(prenom),
+                    date_fr(naissance),
+                );
                 eleves
                     .iter()
                     .filter(|e| {
@@ -313,7 +415,9 @@ impl PgEnt {
                     .collect()
             };
             let [eleve] = trouves[..] else {
-                r.erreurs.push(format!("{ou} : élève {nom} {prenom} introuvable ou ambigu, à saisir au comptoir"));
+                r.erreurs.push(format!(
+                    "{ou} : élève {nom} {prenom} introuvable ou ambigu, à saisir au comptoir"
+                ));
                 continue;
             };
             let Some(ex) = sqlx::query("SELECT id, statut FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2 AND retire_le IS NULL FOR UPDATE")
@@ -327,7 +431,9 @@ impl PgEnt {
                 continue;
             };
             if ex.get::<String, _>("statut") != "disponible" {
-                r.erreurs.push(format!("{ou} : l'exemplaire « {code} » n'est pas disponible"));
+                r.erreurs.push(format!(
+                    "{ou} : l'exemplaire « {code} » n'est pas disponible"
+                ));
                 continue;
             }
             let exemplaire: Uuid = ex.get("id");
@@ -361,8 +467,27 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            crate::cdi::journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some("disponible"), Some("en_pret"), acteur, None).await?;
-            fait_pret(&mut tx, etab, Some(pret), exemplaire, "ouverture", acteur, None).await?;
+            crate::cdi::journaliser_exemplaire(
+                &mut tx,
+                etab,
+                exemplaire,
+                "statut",
+                Some("disponible"),
+                Some("en_pret"),
+                acteur,
+                None,
+            )
+            .await?;
+            fait_pret(
+                &mut tx,
+                etab,
+                Some(pret),
+                exemplaire,
+                "ouverture",
+                acteur,
+                None,
+            )
+            .await?;
             r.prets += 1;
         }
         // L'aperçu fait tout puis annule : il dit exactement ce que l'import fera.

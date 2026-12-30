@@ -35,8 +35,12 @@ pub struct IndicateursCalcules {
 impl IndicateursCalcules {
     /// Taux de présence en centre (en pourcentage, une décimale) ; `None` sans jour en centre attendu.
     pub fn taux_presence_centre(&self) -> Option<f64> {
-        (self.jours_centre_attendus > 0)
-            .then(|| (1000.0 * (self.jours_centre_attendus - self.jours_absents) as f64 / self.jours_centre_attendus as f64).round() / 10.0)
+        (self.jours_centre_attendus > 0).then(|| {
+            (1000.0 * (self.jours_centre_attendus - self.jours_absents) as f64
+                / self.jours_centre_attendus as f64)
+                .round()
+                / 10.0
+        })
     }
 }
 
@@ -66,13 +70,25 @@ fn premier_du_mois(d: NaiveDate) -> NaiveDate {
 
 fn fin_de_mois(d: NaiveDate) -> NaiveDate {
     let p = premier_du_mois(d);
-    let s = if p.month() == 12 { NaiveDate::from_ymd_opt(p.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(p.year(), p.month() + 1, 1) };
+    let s = if p.month() == 12 {
+        NaiveDate::from_ymd_opt(p.year() + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(p.year(), p.month() + 1, 1)
+    };
     s.map_or(p, |s| s - Duration::days(1))
 }
 
 impl PgEnt {
-    async fn indicateurs_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageContrats).await? {
+    async fn indicateurs_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ApprentissageContrats)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -80,7 +96,10 @@ impl PgEnt {
     }
 
     async fn reprise_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::InteropCfa).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::InteropCfa)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -88,7 +107,13 @@ impl PgEnt {
     }
 
     /// PBA-255 : indicateurs calculés en lecture au `jour` ; assiduité et ruptures sur le mois de `jour`.
-    pub async fn indicateurs_calcules(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<IndicateursCalcules, EntDbError> {
+    pub async fn indicateurs_calcules(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<IndicateursCalcules, EntDbError> {
         self.indicateurs_exiger(etab, acteur, role).await?;
         let (du, au) = (premier_du_mois(jour), fin_de_mois(jour));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -163,7 +188,9 @@ impl PgEnt {
             return Err(refus("unité inconnue (pourcentage ou nombre)"));
         }
         if !source_url.starts_with("https://") {
-            return Err(refus("la source d'un indicateur publié est une adresse https"));
+            return Err(refus(
+                "la source d'un indicateur publié est une adresse https",
+            ));
         }
         let v = valeur.trim().to_string();
         if v.parse::<f64>().is_err() || v.len() > 12 {
@@ -196,7 +223,12 @@ impl PgEnt {
     }
 
     /// Dernière publication de chaque indicateur (code, millésime).
-    pub async fn indicateurs_publies(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<IndicateurPublie>, EntDbError> {
+    pub async fn indicateurs_publies(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<IndicateurPublie>, EntDbError> {
         self.indicateurs_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
@@ -213,15 +245,33 @@ impl PgEnt {
     // ───────────────────────── PBA14 : reprise ─────────────────────────
 
     /// Dépose un lot de reprise (lignes `(numéro, colonne, valeur)`). Un lot identique déjà déposé est refusé (rejouable sans doublon).
-    pub async fn reprise_deposer(&self, etab: Uuid, acteur: Uuid, role: &str, libelle: &str, lignes: &[(i32, String, String)]) -> Result<Uuid, EntDbError> {
+    pub async fn reprise_deposer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        libelle: &str,
+        lignes: &[(i32, String, String)],
+    ) -> Result<Uuid, EntDbError> {
         self.reprise_exiger(etab, acteur, role).await?;
-        if libelle.trim().is_empty() || libelle.chars().count() > 200 || lignes.is_empty() || lignes.len() > 50_000 {
+        if libelle.trim().is_empty()
+            || libelle.chars().count() > 200
+            || lignes.is_empty()
+            || lignes.len() > 50_000
+        {
             return Err(refus("libellé requis et de 1 à 50 000 valeurs"));
         }
-        if lignes.iter().any(|(n, c, v)| *n < 1 || !COLONNES_REPRISE.contains(&c.as_str()) || v.chars().count() > 500) {
-            return Err(refus("numéro, colonne ou valeur invalide dans le lot de reprise"));
+        if lignes.iter().any(|(n, c, v)| {
+            *n < 1 || !COLONNES_REPRISE.contains(&c.as_str()) || v.chars().count() > 500
+        }) {
+            return Err(refus(
+                "numéro, colonne ou valeur invalide dans le lot de reprise",
+            ));
         }
-        let contenu: String = lignes.iter().map(|(n, c, v)| format!("{n}|{c}|{v}\n")).collect();
+        let contenu: String = lignes
+            .iter()
+            .map(|(n, c, v)| format!("{n}|{c}|{v}\n"))
+            .collect();
         let emp = empreinte(&contenu);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -258,7 +308,14 @@ impl PgEnt {
 
     /// Convertit un lot en **propositions d'import** pour l'échange `echange` : chaque numéro devient une ligne de contrat si ses
     /// colonnes sont complètes et valides, sinon il est rejeté avec son motif. Rien n'est créé : la validation reste humaine.
-    pub async fn reprise_vers_import(&self, etab: Uuid, acteur: Uuid, role: &str, lot: Uuid, echange: Uuid) -> Result<BilanReprise, EntDbError> {
+    pub async fn reprise_vers_import(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        lot: Uuid,
+        echange: Uuid,
+    ) -> Result<BilanReprise, EntDbError> {
         self.reprise_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(i32, String, String)> = sqlx::query_as(
@@ -277,17 +334,26 @@ impl PgEnt {
         for (n, c, v) in l {
             par_numero.entry(n).or_default().insert(c, v);
         }
-        let (mut acceptees, mut rejetees): (Vec<(i32, LigneImport)>, Vec<(i32, String)>) = (vec![], vec![]);
+        let (mut acceptees, mut rejetees): (Vec<(i32, LigneImport)>, Vec<(i32, String)>) =
+            (vec![], vec![]);
         for (n, cols) in par_numero {
-            let get = |c: &str| cols.get(c).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            let date = |c: &str| get(c).and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok());
+            let get = |c: &str| {
+                cols.get(c)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            };
+            let date =
+                |c: &str| get(c).and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok());
             let motif = if get("reference").is_none() {
                 Some("référence manquante")
             } else if !get("siret").is_some_and(|s| domain_eleve::siret_cle_valide(&s)) {
                 Some("SIRET absent ou invalide")
             } else if get("diplome").is_none() {
                 Some("diplôme manquant")
-            } else if date("debut").is_none() || date("fin").is_none() || date("fin") <= date("debut") {
+            } else if date("debut").is_none()
+                || date("fin").is_none()
+                || date("fin") <= date("debut")
+            {
                 Some("dates absentes, mal formées (AAAA-MM-JJ) ou incohérentes")
             } else {
                 None
@@ -311,7 +377,10 @@ impl PgEnt {
             None
         } else {
             let lignes: Vec<LigneImport> = acceptees.iter().map(|(_, l)| l.clone()).collect();
-            Some(self.import_cfa_recevoir(etab, acteur, role, echange, "contrats", &lignes).await?)
+            Some(
+                self.import_cfa_recevoir(etab, acteur, role, echange, "contrats", &lignes)
+                    .await?,
+            )
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for (n, _) in &acceptees {
@@ -334,11 +403,21 @@ impl PgEnt {
                 .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(BilanReprise { import_id, reprises: acceptees.len(), rejetees })
+        Ok(BilanReprise {
+            import_id,
+            reprises: acceptees.len(),
+            rejetees,
+        })
     }
 
     /// Détruit les lots de reprise déposés depuis plus de 60 jours (`jour` : jour de l'établissement). Retourne le nombre de lots.
-    pub async fn reprise_purger(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<u64, EntDbError> {
+    pub async fn reprise_purger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<u64, EntDbError> {
         self.reprise_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("DELETE FROM ent_apprentissage_reprise_lot WHERE etablissement_id = $1 AND depose_le::date <= $2")

@@ -3,20 +3,29 @@
 //! l'établissement. Rien n'est interprété : une donnée reste du texte.
 
 use ent_pdf::{
-    rendre_document, Align, Bloc, Colonne, Contenu, Couleur, Gabarit, Habillage, Ligne, Meta, Signature, Style, Tableau,
+    rendre_document, Align, Bloc, Colonne, Contenu, Couleur, Gabarit, Habillage, Ligne, Meta,
+    Signature, Style, Tableau,
 };
 
 use crate::documents::{DemandeRendu, ErreurRendu};
 
 fn toutes<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> Vec<&'a str> {
-    d.donnees.iter().filter(|x| x.cle == cle).map(|x| x.valeur.as_str()).collect()
+    d.donnees
+        .iter()
+        .filter(|x| x.cle == cle)
+        .map(|x| x.valeur.as_str())
+        .collect()
 }
 
 /// Les éléments d'une liste (`horaire.012`, …), dans l'ordre de saisie.
 fn liste<'a>(d: &'a DemandeRendu<'_>, prefixe: &str) -> Vec<&'a str> {
     d.donnees
         .iter()
-        .filter(|x| x.cle.strip_prefix(prefixe).is_some_and(|r| r.starts_with('.')))
+        .filter(|x| {
+            x.cle
+                .strip_prefix(prefixe)
+                .is_some_and(|r| r.starts_with('.'))
+        })
         .map(|x| x.valeur.as_str())
         .collect()
 }
@@ -41,8 +50,13 @@ fn article(blocs: &mut Vec<Bloc>, numero: u8, titre: &str, paragraphes: &[String
 }
 
 pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
-    if une(d, "eleve.nom").is_empty() || une(d, "organisme.nom").is_empty() || une(d, "stage.du").is_empty() {
-        return Err(ErreurRendu::Impossible("élève, organisme ou dates absents de la convention".into()));
+    if une(d, "eleve.nom").is_empty()
+        || une(d, "organisme.nom").is_empty()
+        || une(d, "stage.du").is_empty()
+    {
+        return Err(ErreurRendu::Impossible(
+            "élève, organisme ou dates absents de la convention".into(),
+        ));
     }
     let observation = une(d, "stage.observation") == "oui";
     let mut h = match d.habillage {
@@ -59,27 +73,36 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
 
     let mut blocs = vec![
         Bloc::SousTitre("L'élève".into()),
-        champs(d, &[
-            ("Nom et prénom", "eleve.nom"),
-            ("Né(e) le", "eleve.naissance"),
-            ("Classe", "eleve.classe"),
-            ("Responsables légaux", "eleve.responsables"),
-        ]),
+        champs(
+            d,
+            &[
+                ("Nom et prénom", "eleve.nom"),
+                ("Né(e) le", "eleve.naissance"),
+                ("Classe", "eleve.classe"),
+                ("Responsables légaux", "eleve.responsables"),
+            ],
+        ),
         Bloc::SousTitre("L'organisme d'accueil".into()),
-        champs(d, &[
-            ("Raison sociale", "organisme.nom"),
-            ("SIRET", "organisme.siret"),
-            ("Adresse", "organisme.adresse"),
-            ("Lieu du stage", "organisme.site"),
-            ("Représentant", "organisme.representant"),
-            ("Tuteur", "organisme.tuteur"),
-        ]),
+        champs(
+            d,
+            &[
+                ("Raison sociale", "organisme.nom"),
+                ("SIRET", "organisme.siret"),
+                ("Adresse", "organisme.adresse"),
+                ("Lieu du stage", "organisme.site"),
+                ("Représentant", "organisme.representant"),
+                ("Tuteur", "organisme.tuteur"),
+            ],
+        ),
         Bloc::SousTitre("L'établissement".into()),
-        champs(d, &[
-            ("Adresse", "etablissement.adresse"),
-            ("Signataire", "etablissement.signataire"),
-            ("Professeur référent", "etablissement.referent"),
-        ]),
+        champs(
+            d,
+            &[
+                ("Adresse", "etablissement.adresse"),
+                ("Signataire", "etablissement.signataire"),
+                ("Professeur référent", "etablissement.referent"),
+            ],
+        ),
         Bloc::Encadre(format!(
             "{} du {} au {}",
             une(d, "stage.dispositif"),
@@ -89,7 +112,11 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     ];
 
     let paragraphe = |t: &str| t.to_string();
-    let nature = if observation { "séquence d'observation" } else { "période de formation en milieu professionnel" };
+    let nature = if observation {
+        "séquence d'observation"
+    } else {
+        "période de formation en milieu professionnel"
+    };
     article(&mut blocs, 1, "Objet de la convention", &[format!(
         "La présente convention a pour objet la mise en œuvre, au bénéfice de l'élève désigné, d'une {nature} réalisée \
          dans le cadre de sa formation scolaire."
@@ -109,13 +136,18 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
         "s'il est mineur, son représentant légal ;".into(),
         "le tuteur chargé du suivi de l'élève.".into(),
     ]));
-    article(&mut blocs, 3, "Finalité", &[paragraphe(if observation {
-        "La séquence d'observation vise à sensibiliser l'élève à l'environnement technologique, économique et \
+    article(
+        &mut blocs,
+        3,
+        "Finalité",
+        &[paragraphe(if observation {
+            "La séquence d'observation vise à sensibiliser l'élève à l'environnement technologique, économique et \
          professionnel, en lien avec les programmes d'enseignement et l'éducation à l'orientation."
-    } else {
-        "La période en milieu professionnel permet à l'élève d'acquérir et de mettre en œuvre les compétences prévues \
+        } else {
+            "La période en milieu professionnel permet à l'élève d'acquérir et de mettre en œuvre les compétences prévues \
          par le référentiel de sa formation."
-    })]);
+        })],
+    );
     article(&mut blocs, 4, "Accueil et suivi de l'élève", &[paragraphe(
         "L'organisation est déterminée d'un commun accord entre le responsable de l'organisme d'accueil et le chef \
          d'établissement.",
@@ -123,7 +155,9 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     let activites = liste(d, "activite");
     if !activites.is_empty() {
         blocs.push(Bloc::Paragraphe("Activités prévues :".into()));
-        blocs.push(Bloc::Liste(activites.iter().map(|a| a.to_string()).collect()));
+        blocs.push(Bloc::Liste(
+            activites.iter().map(|a| a.to_string()).collect(),
+        ));
     }
     article(&mut blocs, 5, "Statut de l'élève", &[paragraphe(
         "Pendant toute la durée du stage, l'élève conserve son statut scolaire et reste sous l'autorité du chef \
@@ -162,7 +196,8 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
         ]);
         for l in horaires {
             let (jour, plages) = l.split_once('|').unwrap_or((l, ""));
-            t.lignes.push(Ligne::new(vec![jour.to_string(), plages.to_string()]));
+            t.lignes
+                .push(Ligne::new(vec![jour.to_string(), plages.to_string()]));
         }
         blocs.push(Bloc::Tableau(t));
     }
@@ -196,9 +231,14 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
         "Tout problème (discipline, absentéisme, santé, sécurité) est signalé sans délai. En cas de danger pour l'élève, \
          le chef d'établissement peut rompre immédiatement la convention.",
     )]);
-    article(&mut blocs, 12, "Durée de validité", &[paragraphe(
-        "La présente convention est conclue uniquement pour la durée du stage mentionné.",
-    )]);
+    article(
+        &mut blocs,
+        12,
+        "Durée de validité",
+        &[paragraphe(
+            "La présente convention est conclue uniquement pour la durée du stage mentionné.",
+        )],
+    );
     article(&mut blocs, 13, "Protection des données personnelles (RGPD)", &[
         paragraphe(
             "Les données recueillies pour l'organisation du stage sont traitées par l'établissement, responsable du \

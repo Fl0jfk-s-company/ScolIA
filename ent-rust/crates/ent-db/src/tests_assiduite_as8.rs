@@ -8,11 +8,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-        })
-        .await,
-    )
+    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await)
 }
 
 fn t(h: u32, m: u32) -> NaiveTime {

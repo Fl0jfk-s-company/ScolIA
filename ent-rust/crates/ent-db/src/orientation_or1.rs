@@ -45,12 +45,33 @@ pub const TYPES_PREREGLES: &[(&str, &str, bool)] = &[
 ];
 
 const NATURES_DATE: [&str; 18] = [
-    "affelnet_famille_debut", "affelnet_famille_fin", "affelnet_etab_debut", "affelnet_etab_fin", "affelnet_resultats",
-    "affelnet_tour2_debut", "affelnet_tour2_fin", "inscription_accueil_limite", "psup_voeux_debut", "psup_voeux_fin",
-    "psup_confirmation_fin", "fiche_avenir_limite", "fiche_avenir_consultable", "psup_admission_debut", "psup_admission_fin",
-    "psup_complementaire_fin", "rencontres_debut", "rencontres_fin",
+    "affelnet_famille_debut",
+    "affelnet_famille_fin",
+    "affelnet_etab_debut",
+    "affelnet_etab_fin",
+    "affelnet_resultats",
+    "affelnet_tour2_debut",
+    "affelnet_tour2_fin",
+    "inscription_accueil_limite",
+    "psup_voeux_debut",
+    "psup_voeux_fin",
+    "psup_confirmation_fin",
+    "fiche_avenir_limite",
+    "fiche_avenir_consultable",
+    "psup_admission_debut",
+    "psup_admission_fin",
+    "psup_complementaire_fin",
+    "rencontres_debut",
+    "rencontres_fin",
 ];
-const STATUTS: [&str; 6] = ["public", "prive_contrat", "prive_hors_contrat", "apprentissage", "superieur", "autre"];
+const STATUTS: [&str; 6] = [
+    "public",
+    "prive_contrat",
+    "prive_hors_contrat",
+    "apprentissage",
+    "superieur",
+    "autre",
+];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ParametresVue {
@@ -89,7 +110,10 @@ pub struct MajModeCampagne {
 }
 
 /// Vrai si l'année courante est en doublon sans accord d'envoi aux familles.
-pub(crate) async fn avis_familles_suspendus(conn: &mut PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn avis_familles_suspendus(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_ori_campagne_mode m JOIN ent_annee_scolaire a ON a.etablissement_id = m.etablissement_id AND a.id = m.annee_id AND a.courante
                          WHERE m.etablissement_id = $1 AND m.mode = 'doublon' AND NOT m.avis_familles)")
@@ -215,14 +239,24 @@ impl RefArchivable {
 }
 
 fn code_valide(c: &str) -> bool {
-    c.len() >= 2 && c.len() <= 40 && c.as_bytes()[0].is_ascii_lowercase() && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    c.len() >= 2
+        && c.len() <= 40
+        && c.as_bytes()[0].is_ascii_lowercase()
+        && c.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn optionnel(t: &Option<String>, max: usize) -> bool {
     t.as_deref().is_none_or(|s| texte_ligne(s, 1, max))
 }
 
-pub(crate) async fn ori_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn ori_evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    id: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -236,10 +270,29 @@ pub(crate) async fn ori_evenement(conn: &mut PgConnection, etab: Uuid, type_name
     Ok(())
 }
 
-async fn annee_ou_courante(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -> Result<Uuid, EntDbError> {
+async fn annee_ou_courante(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: Option<Uuid>,
+) -> Result<Uuid, EntDbError> {
     let r: Option<Uuid> = match annee {
-        Some(a) => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(a).fetch_optional(conn).await,
-        None => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_optional(conn).await,
+        Some(a) => {
+            sqlx::query_scalar(
+                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(a)
+            .fetch_optional(conn)
+            .await
+        }
+        None => {
+            sqlx::query_scalar(
+                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
+            )
+            .bind(etab)
+            .fetch_optional(conn)
+            .await
+        }
     }
     .map_err(db)?;
     r.ok_or_else(introuvable)
@@ -248,27 +301,51 @@ async fn annee_ou_courante(conn: &mut PgConnection, etab: Uuid, annee: Option<Uu
 fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.is_unique_violation() {
-            return refus(RefusMetier::Conflit, "Ce code, ou cette date en vigueur, existe déjà.");
+            return refus(
+                RefusMetier::Conflit,
+                "Ce code, ou cette date en vigueur, existe déjà.",
+            );
         }
         if d.code().as_deref() == Some("23514") {
-            return refus(RefusMetier::Invalide, "Valeur refusée par les règles de l'établissement.");
+            return refus(
+                RefusMetier::Invalide,
+                "Valeur refusée par les règles de l'établissement.",
+            );
         }
     }
     db(e)
 }
 
 impl PgEnt {
-    pub(crate) async fn ori_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.exiger_action_quelconque(etab, acteur, role, Action::OrientationGerer).await
+    pub(crate) async fn ori_gestion(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_quelconque(etab, acteur, role, Action::OrientationGerer)
+            .await
     }
 
-    pub(crate) async fn ori_parametrage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.exiger_action_quelconque(etab, acteur, role, Action::OrientationParametrer).await
+    pub(crate) async fn ori_parametrage(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_quelconque(etab, acteur, role, Action::OrientationParametrer)
+            .await
     }
 
     // ── Mode de l'année (ORI-399) ──
 
-    pub async fn orientation_mode_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<ModeCampagneVue, EntDbError> {
+    pub async fn orientation_mode_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<Uuid>,
+    ) -> Result<ModeCampagneVue, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -276,11 +353,21 @@ impl PgEnt {
             .bind(etab).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         let (mode, avis_familles) = l.unwrap_or(("reel".to_string(), false));
-        Ok(ModeCampagneVue { annee_id: annee, mode, avis_familles })
+        Ok(ModeCampagneVue {
+            annee_id: annee,
+            mode,
+            avis_familles,
+        })
     }
 
     /// Direction seule : bascule de l'année entre réel et doublon.
-    pub async fn orientation_mode_maj_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: MajModeCampagne) -> Result<(), EntDbError> {
+    pub async fn orientation_mode_maj_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: MajModeCampagne,
+    ) -> Result<(), EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         if m.mode != "reel" && m.mode != "doublon" {
             return Err(refus(RefusMetier::Invalide, "Mode : réel ou doublon."));
@@ -298,7 +385,13 @@ impl PgEnt {
 
     // ── Paramètres de l'année (ORI-100) ──
 
-    pub async fn orientation_parametres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<ParametresVue, EntDbError> {
+    pub async fn orientation_parametres_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<Uuid>,
+    ) -> Result<ParametresVue, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -308,17 +401,35 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         // Sans ligne : le préréglage (4 demi-journées, aucune date), version 0.
         let (d, c, f, v) = l.unwrap_or((4, None, None, 0));
-        Ok(ParametresVue { annee_id: annee, demi_journees_prevues_defaut: d, date_controle_sans_solution: c, date_cloture_suivi: f, version: v })
+        Ok(ParametresVue {
+            annee_id: annee,
+            demi_journees_prevues_defaut: d,
+            date_controle_sans_solution: c,
+            date_cloture_suivi: f,
+            version: v,
+        })
     }
 
-    pub async fn orientation_parametres_maj_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: MajParametres) -> Result<ParametresVue, EntDbError> {
+    pub async fn orientation_parametres_maj_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: MajParametres,
+    ) -> Result<ParametresVue, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         if !(0..=40).contains(&m.demi_journees_prevues_defaut) {
-            return Err(refus(RefusMetier::Invalide, "De 0 à 40 demi-journées prévues."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "De 0 à 40 demi-journées prévues.",
+            ));
         }
         if let (Some(a), Some(b)) = (m.date_controle_sans_solution, m.date_cloture_suivi) {
             if b < a {
-                return Err(refus(RefusMetier::Invalide, "La clôture du suivi ne précède pas le contrôle des élèves sans solution."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "La clôture du suivi ne précède pas le contrôle des élèves sans solution.",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -338,16 +449,28 @@ impl PgEnt {
                     .bind(etab).bind(annee).bind(m.demi_journees_prevues_defaut).bind(m.date_controle_sans_solution).bind(m.date_cloture_suivi).bind(acteur)
                     .execute(&mut *tx).await.map_err(erreur_ecriture)?;
             }
-            _ => return Err(refus(RefusMetier::Conflit, "Les paramètres ont changé depuis votre lecture : rechargez.")),
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les paramètres ont changé depuis votre lecture : rechargez.",
+                ))
+            }
         }
         ori_evenement(&mut tx, etab, types::PARAMETRES_MAJ, annee, acteur).await?;
         tx.commit().await.map_err(db)?;
-        self.orientation_parametres_for_actor(etab, acteur, role, Some(annee)).await
+        self.orientation_parametres_for_actor(etab, acteur, role, Some(annee))
+            .await
     }
 
     // ── Calendrier (ORI-101) ──
 
-    pub async fn orientation_calendrier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<DateVue>, EntDbError> {
+    pub async fn orientation_calendrier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<Uuid>,
+    ) -> Result<Vec<DateVue>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -355,17 +478,35 @@ impl PgEnt {
             "SELECT id, annee_id, nature, le, heure, source FROM ent_ori_calendrier_date WHERE etablissement_id = $1 AND annee_id = $2 AND retire_le IS NULL ORDER BY le, heure NULLS FIRST, nature LIMIT 100")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, annee_id, nature, le, heure, source)| DateVue { id, annee_id, nature, le, heure, source }).collect())
+        Ok(l.into_iter()
+            .map(|(id, annee_id, nature, le, heure, source)| DateVue {
+                id,
+                annee_id,
+                nature,
+                le,
+                heure,
+                source,
+            })
+            .collect())
     }
 
     /// Pose la date d'une nature pour l'année ; la date en vigueur est retirée dans la même transaction (jamais écrasée).
-    pub async fn orientation_date_poser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleDate) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_date_poser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleDate,
+    ) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if !NATURES_DATE.contains(&n.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Nature de date inconnue."));
         }
         if !texte_ligne(&n.source, 1, 300) {
-            return Err(refus(RefusMetier::Invalide, "Toute date nationale cite sa source."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Toute date nationale cite sa source.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, n.annee_id).await?;
@@ -380,7 +521,13 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn orientation_date_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn orientation_date_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_ori_calendrier_date SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
@@ -395,7 +542,12 @@ impl PgEnt {
 
     // ── Types d'activité (ORI-102) ──
 
-    pub async fn orientation_types_charger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<usize, EntDbError> {
+    pub async fn orientation_types_charger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<usize, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut n = 0;
@@ -412,17 +564,39 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub async fn orientation_types_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, avec_archives: bool) -> Result<Vec<TypeActiviteVue>, EntDbError> {
+    pub async fn orientation_types_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        avec_archives: bool,
+    ) -> Result<Vec<TypeActiviteVue>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
             "SELECT id, code, libelle, compte_demi_journee, archive_le IS NOT NULL FROM ent_ori_type_activite WHERE etablissement_id = $1 AND ($2 OR archive_le IS NULL) ORDER BY ordre, code LIMIT 200")
             .bind(etab).bind(avec_archives).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, code, libelle, compte_demi_journee, archive)| TypeActiviteVue { id, code, libelle, compte_demi_journee, archive }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, code, libelle, compte_demi_journee, archive)| TypeActiviteVue {
+                    id,
+                    code,
+                    libelle,
+                    compte_demi_journee,
+                    archive,
+                },
+            )
+            .collect())
     }
 
-    pub async fn orientation_type_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauType) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_type_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouveauType,
+    ) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if !code_valide(&n.code) || !texte_ligne(&n.libelle, 1, 120) {
             return Err(refus(RefusMetier::Invalide, "Code (2 à 40 caractères : minuscules, chiffres, tiret bas) ou libellé (120 caractères) invalide."));
@@ -440,30 +614,92 @@ impl PgEnt {
 
     // ── Catalogue des formations (ORI-103) ──
 
-    pub async fn orientation_formations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, avec_archivees: bool) -> Result<Vec<FormationVue>, EntDbError> {
+    pub async fn orientation_formations_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        avec_archivees: bool,
+    ) -> Result<Vec<FormationVue>, EntDbError> {
         // La famille et le professeur principal saisissent des vœux : ils lisent le catalogue en service, jamais les archives.
         let avec_archivees = match self.ori_gestion(etab, acteur, role).await {
             Ok(()) => avec_archivees,
-            Err(e) if !matches!(Role::parse(role), Some(Role::Parent | Role::Prof)) => return Err(e),
+            Err(e) if !matches!(Role::parse(role), Some(Role::Parent | Role::Prof)) => {
+                return Err(e)
+            }
             Err(_) => false,
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (Uuid, String, Option<String>, Option<String>, String, Option<String>, String, Option<String>, bool, bool);
+        type L = (
+            Uuid,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            bool,
+            bool,
+        );
         let l: Vec<L> = sqlx::query_as(
             "SELECT id, libelle, code_bcn, uai, etablissement_libelle, commune, statut, voie, recrutement_particulier, archive_le IS NOT NULL
                FROM ent_ori_formation_cible WHERE etablissement_id = $1 AND ($2 OR archive_le IS NULL) ORDER BY libelle, id LIMIT 1000")
             .bind(etab).bind(avec_archivees).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, libelle, code_bcn, uai, etablissement_libelle, commune, statut, voie, recrutement_particulier, archive)|
-            FormationVue { id, libelle, code_bcn, uai, etablissement_libelle, commune, statut, voie, recrutement_particulier, archive }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    id,
+                    libelle,
+                    code_bcn,
+                    uai,
+                    etablissement_libelle,
+                    commune,
+                    statut,
+                    voie,
+                    recrutement_particulier,
+                    archive,
+                )| FormationVue {
+                    id,
+                    libelle,
+                    code_bcn,
+                    uai,
+                    etablissement_libelle,
+                    commune,
+                    statut,
+                    voie,
+                    recrutement_particulier,
+                    archive,
+                },
+            )
+            .collect())
     }
 
-    pub async fn orientation_formation_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleFormation) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_formation_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleFormation,
+    ) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
-        let uai_ok = n.uai.as_deref().is_none_or(|u| u.len() == 8 && u[..7].bytes().all(|b| b.is_ascii_digit()) && u.as_bytes()[7].is_ascii_alphabetic());
-        let bcn_ok = n.code_bcn.as_deref().is_none_or(|c| (1..=20).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric()));
-        if !texte_ligne(&n.libelle, 1, 300) || !texte_ligne(&n.etablissement_libelle, 1, 200) || !STATUTS.contains(&n.statut.as_str())
-            || !uai_ok || !bcn_ok || !optionnel(&n.commune, 120) || !optionnel(&n.voie, 80) {
+        let uai_ok = n.uai.as_deref().is_none_or(|u| {
+            u.len() == 8
+                && u[..7].bytes().all(|b| b.is_ascii_digit())
+                && u.as_bytes()[7].is_ascii_alphabetic()
+        });
+        let bcn_ok = n.code_bcn.as_deref().is_none_or(|c| {
+            (1..=20).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
+        if !texte_ligne(&n.libelle, 1, 300)
+            || !texte_ligne(&n.etablissement_libelle, 1, 200)
+            || !STATUTS.contains(&n.statut.as_str())
+            || !uai_ok
+            || !bcn_ok
+            || !optionnel(&n.commune, 120)
+            || !optionnel(&n.voie, 80)
+        {
             return Err(refus(RefusMetier::Invalide, "Formation invalide : libellé, établissement, statut, UAI (7 chiffres et une lettre) ou code BCN."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -480,7 +716,13 @@ impl PgEnt {
 
     // ── Fiche Avenir et avis du chef : référentiels annuels chargés (RG-O13) ──
 
-    pub async fn orientation_champs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<ChampVue>, EntDbError> {
+    pub async fn orientation_champs_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<Uuid>,
+    ) -> Result<Vec<ChampVue>, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -488,13 +730,32 @@ impl PgEnt {
             "SELECT id, code, libelle, longueur_max FROM ent_ori_fiche_avenir_champ WHERE etablissement_id = $1 AND annee_id = $2 AND archive_le IS NULL ORDER BY ordre, code LIMIT 100")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, code, libelle, longueur_max)| ChampVue { id, code, libelle, longueur_max }).collect())
+        Ok(l.into_iter()
+            .map(|(id, code, libelle, longueur_max)| ChampVue {
+                id,
+                code,
+                libelle,
+                longueur_max,
+            })
+            .collect())
     }
 
-    pub async fn orientation_champ_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauChamp) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_champ_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouveauChamp,
+    ) -> Result<Uuid, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
-        if !code_valide(&n.code) || !texte_ligne(&n.libelle, 1, 200) || !(1..=4000).contains(&n.longueur_max) {
-            return Err(refus(RefusMetier::Invalide, "Code, libellé (200 caractères) ou longueur (1 à 4000) invalide."));
+        if !code_valide(&n.code)
+            || !texte_ligne(&n.libelle, 1, 200)
+            || !(1..=4000).contains(&n.longueur_max)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Code, libellé (200 caractères) ou longueur (1 à 4000) invalide.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, n.annee_id).await?;
@@ -508,7 +769,13 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn orientation_avis_valeurs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<AvisValeurVue>, EntDbError> {
+    pub async fn orientation_avis_valeurs_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<Uuid>,
+    ) -> Result<Vec<AvisValeurVue>, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -516,13 +783,31 @@ impl PgEnt {
             "SELECT id, code, libelle, rang, exige_relecture FROM ent_ori_avis_chef_valeur WHERE etablissement_id = $1 AND annee_id = $2 AND archive_le IS NULL ORDER BY rang, code LIMIT 50")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, code, libelle, rang, exige_relecture)| AvisValeurVue { id, code, libelle, rang, exige_relecture }).collect())
+        Ok(l.into_iter()
+            .map(|(id, code, libelle, rang, exige_relecture)| AvisValeurVue {
+                id,
+                code,
+                libelle,
+                rang,
+                exige_relecture,
+            })
+            .collect())
     }
 
-    pub async fn orientation_avis_valeur_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleAvisValeur) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_avis_valeur_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleAvisValeur,
+    ) -> Result<Uuid, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
-        if !code_valide(&n.code) || !texte_ligne(&n.libelle, 1, 120) || !(1..=20).contains(&n.rang) {
-            return Err(refus(RefusMetier::Invalide, "Code, libellé (120 caractères) ou rang (1 à 20) invalide."));
+        if !code_valide(&n.code) || !texte_ligne(&n.libelle, 1, 120) || !(1..=20).contains(&n.rang)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Code, libellé (120 caractères) ou rang (1 à 20) invalide.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, n.annee_id).await?;
@@ -537,10 +822,20 @@ impl PgEnt {
 
     /// Copie les champs de la fiche Avenir et les valeurs d'avis d'une année vers une autre (point de départ annuel, RG-O13) ;
     /// ce qui existe déjà dans l'année cible est conservé. Rend (champs, valeurs) ajoutés.
-    pub async fn orientation_referentiels_copier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, de: Uuid, vers: Uuid) -> Result<(i64, i64), EntDbError> {
+    pub async fn orientation_referentiels_copier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        de: Uuid,
+        vers: Uuid,
+    ) -> Result<(i64, i64), EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         if de == vers {
-            return Err(refus(RefusMetier::Invalide, "Choisissez deux années différentes."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Choisissez deux années différentes.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_ou_courante(&mut tx, etab, Some(de)).await?;
@@ -561,13 +856,32 @@ impl PgEnt {
     }
 
     /// Archive (ou rétablit) une ligne de référentiel : elle ne se supprime jamais. Droits : ceux de la famille de référentiel.
-    pub async fn orientation_referentiel_archiver_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, quoi: RefArchivable, id: Uuid, archiver: bool) -> Result<(), EntDbError> {
+    pub async fn orientation_referentiel_archiver_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        quoi: RefArchivable,
+        id: Uuid,
+        archiver: bool,
+    ) -> Result<(), EntDbError> {
         match quoi {
-            RefArchivable::Type | RefArchivable::Formation => self.ori_gestion(etab, acteur, role).await?,
-            RefArchivable::Champ | RefArchivable::AvisValeur => self.ori_parametrage(etab, acteur, role).await?,
+            RefArchivable::Type | RefArchivable::Formation => {
+                self.ori_gestion(etab, acteur, role).await?
+            }
+            RefArchivable::Champ | RefArchivable::AvisValeur => {
+                self.ori_parametrage(etab, acteur, role).await?
+            }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query(quoi.sql()).bind(etab).bind(id).bind(archiver).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        let n = sqlx::query(quoi.sql())
+            .bind(etab)
+            .bind(id)
+            .bind(archiver)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }

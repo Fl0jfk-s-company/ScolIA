@@ -2,23 +2,34 @@
 //! personnes de contact et le rattachement d'un compte payeur d'organisme (socle 24). Toute écriture est journalisée
 //! (sans valeur). Aucune coordonnée d'une personne à adresse protégée n'est servie ici.
 
-use ent_auth::Action;
-use ent_types::organismes::{
-    AjouterContactOrganismeBody, OrganismeCompteDto, OrganismeContactDto, OrganismeDto, OrganismeSaisieBody,
-    OrganismesDto,
-};
 use chrono::Utc;
 use domain_eleve::DomainError;
+use ent_auth::Action;
+use ent_types::organismes::{
+    AjouterContactOrganismeBody, OrganismeCompteDto, OrganismeContactDto, OrganismeDto,
+    OrganismeSaisieBody, OrganismesDto,
+};
 use uuid::Uuid;
 
 use crate::eleve_confidentialite::journaliser_tx;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
-const TYPES: [&str; 7] =
-    ["ase", "collectivite", "employeur", "association", "mutuelle_assurance", "etablissement_scolaire", "autre"];
+const TYPES: [&str; 7] = [
+    "ase",
+    "collectivite",
+    "employeur",
+    "association",
+    "mutuelle_assurance",
+    "etablissement_scolaire",
+    "autre",
+];
 
-fn facultatif(v: &Option<String>, max: usize, message: &'static str) -> Result<Option<String>, EntDbError> {
+fn facultatif(
+    v: &Option<String>,
+    max: usize,
+    message: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) if s.chars().count() > max => Err(EntDbError::SaisieInvalide(message)),
         s => Ok(s.map(str::to_string)),
@@ -41,14 +52,19 @@ fn valider(b: &OrganismeSaisieBody) -> Result<Valide, EntDbError> {
     }
     let nom = b.nom.trim();
     if nom.is_empty() || nom.chars().count() > 200 {
-        return Err(EntDbError::SaisieInvalide("nom de l'organisme obligatoire (200 caractères)"));
+        return Err(EntDbError::SaisieInvalide(
+            "nom de l'organisme obligatoire (200 caractères)",
+        ));
     }
     let siret = b
         .siret
         .as_deref()
         .map(|s| s.chars().filter(|c| !c.is_whitespace()).collect::<String>())
         .filter(|s| !s.is_empty());
-    if siret.as_ref().is_some_and(|s| s.len() != 14 || !s.chars().all(|c| c.is_ascii_digit())) {
+    if siret
+        .as_ref()
+        .is_some_and(|s| s.len() != 14 || !s.chars().all(|c| c.is_ascii_digit()))
+    {
         return Err(EntDbError::SaisieInvalide("SIRET invalide (14 chiffres)"));
     }
     Ok(Valide {
@@ -86,7 +102,13 @@ struct LigneContact {
 }
 
 impl PgEnt {
-    async fn exiger_organismes(&self, etab: Uuid, acteur: Uuid, role: &str, actions: &[Action]) -> Result<(), EntDbError> {
+    async fn exiger_organismes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actions: &[Action],
+    ) -> Result<(), EntDbError> {
         for a in actions {
             if self.a_action_etablissement(etab, acteur, role, *a).await? {
                 return Ok(());
@@ -103,21 +125,45 @@ impl PgEnt {
         action: &str,
         libelle: &str,
     ) -> Result<(), EntDbError> {
-        journaliser_tx(tx, etab, None, acteur, "dossier_administratif", action, libelle, role, Utc::now()).await?;
+        journaliser_tx(
+            tx,
+            etab,
+            None,
+            acteur,
+            "dossier_administratif",
+            action,
+            libelle,
+            role,
+            Utc::now(),
+        )
+        .await?;
         Ok(())
     }
 
     /// Organismes, contacts en cours et comptes payeurs (les comptes : droits de facturation ou des payeurs).
-    pub async fn organismes_payeurs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<OrganismesDto, EntDbError> {
+    pub async fn organismes_payeurs_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<OrganismesDto, EntDbError> {
         self.exiger_organismes(
             etab,
             acteur,
             role,
-            &[Action::PersonnesGerer, Action::PayeursDefinir, Action::FacturationEngagements],
+            &[
+                Action::PersonnesGerer,
+                Action::PayeursDefinir,
+                Action::FacturationEngagements,
+            ],
         )
         .await?;
-        let finances = self.a_action_etablissement(etab, acteur, role, Action::FacturationEngagements).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::PayeursDefinir).await?;
+        let finances = self
+            .a_action_etablissement(etab, acteur, role, Action::FacturationEngagements)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::PayeursDefinir)
+                .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let organismes: Vec<LigneOrganisme> = sqlx::query_as(
             "SELECT id, type AS type_, nom, siret, adresse, email, telephone, actif FROM ent_organisme
@@ -156,7 +202,9 @@ impl PgEnt {
         };
         // R-A18 : les coordonnées d'un proche en conflit restent fermées ici aussi.
         let personnes: Vec<Uuid> = contacts.iter().map(|c| c.personne_id).collect();
-        let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
+        let conflit = self
+            .personnes_en_conflit(etab, acteur, role, &personnes)
+            .await?;
         let organismes = organismes
             .into_iter()
             .map(|o| OrganismeDto {
@@ -168,14 +216,23 @@ impl PgEnt {
                         personne_id: c.personne_id,
                         nom: c.nom.clone(),
                         fonction: c.fonction.clone(),
-                        email: c.email.clone().filter(|_| !conflit.contains(&c.personne_id)),
-                        telephone: c.telephone.clone().filter(|_| !conflit.contains(&c.personne_id)),
+                        email: c
+                            .email
+                            .clone()
+                            .filter(|_| !conflit.contains(&c.personne_id)),
+                        telephone: c
+                            .telephone
+                            .clone()
+                            .filter(|_| !conflit.contains(&c.personne_id)),
                     })
                     .collect(),
                 comptes: comptes
                     .iter()
                     .filter(|(_, org, _)| *org == Some(o.id))
-                    .map(|(id, _, libelle)| OrganismeCompteDto { id: *id, libelle: libelle.clone() })
+                    .map(|(id, _, libelle)| OrganismeCompteDto {
+                        id: *id,
+                        libelle: libelle.clone(),
+                    })
                     .collect(),
                 id: o.id,
                 type_: o.type_,
@@ -192,7 +249,10 @@ impl PgEnt {
             .filter(|(_, org, _)| org.is_none())
             .map(|(id, _, libelle)| OrganismeCompteDto { id, libelle })
             .collect();
-        Ok(OrganismesDto { organismes, comptes_libres })
+        Ok(OrganismesDto {
+            organismes,
+            comptes_libres,
+        })
     }
 
     pub async fn creer_organisme_for_actor(
@@ -202,8 +262,13 @@ impl PgEnt {
         role: &str,
         b: &OrganismeSaisieBody,
     ) -> Result<Uuid, EntDbError> {
-        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer, Action::FacturationEngagements])
-            .await?;
+        self.exiger_organismes(
+            etab,
+            acteur,
+            role,
+            &[Action::PersonnesGerer, Action::FacturationEngagements],
+        )
+        .await?;
         let v = valider(b)?;
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -223,7 +288,15 @@ impl PgEnt {
         .bind(acteur)
         .execute(&mut *tx)
         .await?;
-        Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_cree", "Organisme créé").await?;
+        Self::journal_organisme(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "organisme_cree",
+            "Organisme créé",
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -236,8 +309,13 @@ impl PgEnt {
         id: Uuid,
         b: &OrganismeSaisieBody,
     ) -> Result<(), EntDbError> {
-        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer, Action::FacturationEngagements])
-            .await?;
+        self.exiger_organismes(
+            etab,
+            acteur,
+            role,
+            &[Action::PersonnesGerer, Action::FacturationEngagements],
+        )
+        .await?;
         let v = valider(b)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n = sqlx::query(
@@ -260,7 +338,15 @@ impl PgEnt {
         if n == 0 {
             return Err(DomainError::NotFound.into());
         }
-        Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_modifie", "Organisme modifié").await?;
+        Self::journal_organisme(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "organisme_modifie",
+            "Organisme modifié",
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -273,9 +359,11 @@ impl PgEnt {
         organisme: Uuid,
         b: &AjouterContactOrganismeBody,
     ) -> Result<(), EntDbError> {
-        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer]).await?;
+        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer])
+            .await?;
         // R-A18 : rattacher la fiche d'un proche en conflit ouvrirait ses coordonnées.
-        self.exiger_pas_de_conflit_personne(etab, acteur, role, b.personne_id).await?;
+        self.exiger_pas_de_conflit_personne(etab, acteur, role, b.personne_id)
+            .await?;
         let fonction = facultatif(&b.fonction, 80, "fonction trop longue")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let existe: bool = sqlx::query_scalar(
@@ -305,10 +393,19 @@ impl PgEnt {
         .await?
         .rows_affected();
         if n == 0 {
-            return Err(EntDbError::ConflitDossier("cette personne est déjà un contact de l'organisme"));
+            return Err(EntDbError::ConflitDossier(
+                "cette personne est déjà un contact de l'organisme",
+            ));
         }
-        Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_contact_ajoute", "Contact d'organisme ajouté")
-            .await?;
+        Self::journal_organisme(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "organisme_contact_ajoute",
+            "Contact d'organisme ajouté",
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -320,7 +417,8 @@ impl PgEnt {
         role: &str,
         contact: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer]).await?;
+        self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n = sqlx::query(
             "UPDATE ent_organisme_contact SET au = greatest(du, ent_jour_etablissement($1))
@@ -334,8 +432,15 @@ impl PgEnt {
         if n == 0 {
             return Err(DomainError::NotFound.into());
         }
-        Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_contact_clos", "Contact d'organisme clos")
-            .await?;
+        Self::journal_organisme(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "organisme_contact_clos",
+            "Contact d'organisme clos",
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -349,14 +454,16 @@ impl PgEnt {
         organisme: Uuid,
         compte: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_organismes(etab, acteur, role, &[Action::FacturationEngagements]).await?;
+        self.exiger_organismes(etab, acteur, role, &[Action::FacturationEngagements])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let existe: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_organisme WHERE etablissement_id = $1 AND id = $2)")
-                .bind(etab)
-                .bind(organisme)
-                .fetch_one(&mut *tx)
-                .await?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_organisme WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(organisme)
+        .fetch_one(&mut *tx)
+        .await?;
         if !existe {
             return Err(DomainError::NotFound.into());
         }
@@ -369,13 +476,24 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if pris {
-            return Err(EntDbError::ConflitDossier("cet organisme a déjà un compte payeur"));
+            return Err(EntDbError::ConflitDossier(
+                "cet organisme a déjà un compte payeur",
+            ));
         }
-        if !crate::facturation_comptes::rattacher_organisme_tx(&mut tx, etab, compte, organisme).await? {
+        if !crate::facturation_comptes::rattacher_organisme_tx(&mut tx, etab, compte, organisme)
+            .await?
+        {
             return Err(DomainError::NotFound.into());
         }
-        Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_compte_rattache", "Compte payeur rattaché")
-            .await?;
+        Self::journal_organisme(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "organisme_compte_rattache",
+            "Compte payeur rattaché",
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }

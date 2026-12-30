@@ -10,8 +10,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_types::evaluations_v16::{
-    ControleBacDto, JournalEnseignementExterneDto, ModifierEnseignementExterneBody, MoyennesAttenduesDto,
-    RelanceExterneDto, RelancePrepareeDto, TracerRelanceBody,
+    ControleBacDto, JournalEnseignementExterneDto, ModifierEnseignementExterneBody,
+    MoyennesAttenduesDto, RelanceExterneDto, RelancePrepareeDto, TracerRelanceBody,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -37,10 +37,7 @@ pub fn routes() -> Router<AppState> {
             "/eva/v16/enseignements-externes/{id}/modifier",
             post(modifier),
         )
-        .route(
-            "/eva/v16/enseignements-externes/{id}/journal",
-            get(journal),
-        )
+        .route("/eva/v16/enseignements-externes/{id}/journal", get(journal))
         .route("/eva/v16/controle-bac", get(controle_bac))
 }
 

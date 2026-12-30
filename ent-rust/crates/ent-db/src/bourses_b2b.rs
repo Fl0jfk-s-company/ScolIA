@@ -117,7 +117,9 @@ pub fn ligne_valide(l: &LigneBareme) -> Result<(), &'static str> {
     if !(1..=MONTANT_MAX).contains(&l.montant_annuel_centimes) {
         return Err("montant annuel hors bornes (0,01 à 5 000 €)");
     }
-    if l.plafond_ressources_centimes.is_some_and(|p| !(1..=PLAFOND_RESSOURCES_MAX).contains(&p)) {
+    if l.plafond_ressources_centimes
+        .is_some_and(|p| !(1..=PLAFOND_RESSOURCES_MAX).contains(&p))
+    {
         return Err("plafond de ressources hors bornes");
     }
     Ok(())
@@ -125,20 +127,34 @@ pub fn ligne_valide(l: &LigneBareme) -> Result<(), &'static str> {
 
 /// Pièces requises qui ne figurent pas parmi les natures jointes.
 pub fn pieces_manquantes(jointes: &[String]) -> Vec<String> {
-    PIECES_REQUISES.iter().filter(|r| !jointes.iter().any(|j| j == **r)).map(|r| r.to_string()).collect()
+    PIECES_REQUISES
+        .iter()
+        .filter(|r| !jointes.iter().any(|j| j == **r))
+        .map(|r| r.to_string())
+        .collect()
 }
 
-async fn campagne_a_modifier(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid) -> Result<bool, EntDbError> {
-    let c: Option<(Option<DateTime<Utc>>,)> = sqlx::query_as("SELECT close_le FROM brs_campagne WHERE etablissement_id = $1 AND id = $2 FOR SHARE")
-        .bind(etab)
-        .bind(campagne)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?;
+async fn campagne_a_modifier(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<bool, EntDbError> {
+    let c: Option<(Option<DateTime<Utc>>,)> = sqlx::query_as(
+        "SELECT close_le FROM brs_campagne WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(etab)
+    .bind(campagne)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     Ok(c.ok_or_else(introuvable)?.0.is_none())
 }
 
-async fn lire_bareme(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<LigneBareme>, EntDbError> {
+async fn lire_bareme(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<LigneBareme>, EntDbError> {
     let rows = sqlx::query(
         "SELECT cycle, echelon, montant_annuel_centimes, plafond_ressources_centimes FROM brs_bareme
           WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY cycle, echelon",
@@ -161,30 +177,58 @@ async fn lire_bareme(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid) 
 
 impl PgEnt {
     /// Barème d'une campagne (peut être vide).
-    pub async fn bourses_bareme_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<BaremeVue, EntDbError> {
+    pub async fn bourses_bareme_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<BaremeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         campagne_a_modifier(&mut tx, etab, campagne).await?;
         let lignes = lire_bareme(&mut tx, etab, campagne).await?;
         tx.commit().await.map_err(db)?;
-        Ok(BaremeVue { campagne_id: campagne, lignes })
+        Ok(BaremeVue {
+            campagne_id: campagne,
+            lignes,
+        })
     }
 
     /// Pose ou met à jour des lignes du barème (les autres lignes restent). Refusé sur une campagne close.
-    pub async fn bourses_bareme_poser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, cmd: PoserBareme) -> Result<BaremeVue, EntDbError> {
+    pub async fn bourses_bareme_poser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        cmd: PoserBareme,
+    ) -> Result<BaremeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if cmd.lignes.is_empty() || cmd.lignes.len() > LIGNES_MAX {
-            return Err(refus(RefusMetier::Invalide, "entre 1 et 9 lignes de barème"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "entre 1 et 9 lignes de barème",
+            ));
         }
         for (i, l) in cmd.lignes.iter().enumerate() {
             ligne_valide(l).map_err(|m| refus(RefusMetier::Invalide, m))?;
-            if cmd.lignes[..i].iter().any(|a| a.cycle == l.cycle && a.echelon == l.echelon) {
-                return Err(refus(RefusMetier::Invalide, "deux lignes pour le même cycle et le même échelon"));
+            if cmd.lignes[..i]
+                .iter()
+                .any(|a| a.cycle == l.cycle && a.echelon == l.echelon)
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "deux lignes pour le même cycle et le même échelon",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !campagne_a_modifier(&mut tx, etab, campagne).await? {
-            return Err(refus(RefusMetier::Conflit, "la campagne est close : son barème ne change plus"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "la campagne est close : son barème ne change plus",
+            ));
         }
         for l in &cmd.lignes {
             sqlx::query(
@@ -209,11 +253,21 @@ impl PgEnt {
         }
         let lignes = lire_bareme(&mut tx, etab, campagne).await?;
         tx.commit().await.map_err(db)?;
-        Ok(BaremeVue { campagne_id: campagne, lignes })
+        Ok(BaremeVue {
+            campagne_id: campagne,
+            lignes,
+        })
     }
 
     /// Accord d'un dossier, avec contrôle du cycle et du barème quand un cycle est donné.
-    pub async fn bourses_dossier_accorder_cycle_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: AccorderAvecCycle) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_accorder_cycle_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cmd: AccorderAvecCycle,
+    ) -> Result<DossierVue, EntDbError> {
         let AccorderAvecCycle { accord, cycle } = cmd;
         self.b0_droit(etab, acteur, role).await?;
         let Some(cycle) = cycle else {
@@ -233,25 +287,35 @@ impl PgEnt {
                 v
             };
             if pose {
-                return Err(refus(RefusMetier::Invalide, "le barème de la campagne est posé : indiquez le cycle (collège ou lycée)"));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "le barème de la campagne est posé : indiquez le cycle (collège ou lycée)",
+                ));
             }
-            return self.bourses_dossier_accorder_for_actor(etab, acteur, role, id, accord).await;
+            return self
+                .bourses_dossier_accorder_for_actor(etab, acteur, role, id, accord)
+                .await;
         };
         if !cycle_valide(&cycle) {
             return Err(refus(RefusMetier::Invalide, "cycle : college ou lycee"));
         }
         if !(1..=echelon_max(&cycle)).contains(&accord.echelon) {
-            return Err(refus(RefusMetier::Invalide, "échelon hors du cycle (collège 1 à 3, lycée 1 à 6)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "échelon hors du cycle (collège 1 à 3, lycée 1 à 6)",
+            ));
         }
         // Le barème se lit hors de la transaction de décision : l'accord vérifie ensuite sa propre version.
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let campagne: Uuid = sqlx::query_scalar("SELECT campagne_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let campagne: Uuid = sqlx::query_scalar(
+            "SELECT campagne_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let attendu: Option<i64> = sqlx::query_scalar(
             "SELECT montant_annuel_centimes FROM brs_bareme WHERE etablissement_id = $1 AND campagne_id = $2 AND cycle = $3 AND echelon = $4",
         )
@@ -267,17 +331,33 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "le montant ne correspond pas au barème de la campagne pour ce cycle et cet échelon"));
         }
         if !matches!(accord.mode_versement.as_str(), "deduction" | "famille") {
-            return Err(refus(RefusMetier::Invalide, "mode de versement : deduction ou famille"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "mode de versement : deduction ou famille",
+            ));
         }
         if !(1..=MONTANT_MAX).contains(&accord.montant_annuel_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant annuel hors bornes"));
         }
-        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", id).await?;
+        self.b0_sans_conflit(
+            etab,
+            acteur,
+            role,
+            "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
+            id,
+        )
+        .await?;
         self.b0_accord_cycle(etab, acteur, id, accord, cycle).await
     }
 
     /// Dossiers en demande ou en instruction auxquels manque une pièce requise (une requête pour toute la liste).
-    pub async fn bourses_incomplets_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<Vec<DossierIncompletVue>, EntDbError> {
+    pub async fn bourses_incomplets_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<Vec<DossierIncompletVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         campagne_a_modifier(&mut tx, etab, campagne).await?;
@@ -287,19 +367,44 @@ impl PgEnt {
     }
 
     /// Relance les responsables des dossiers incomplets (tous, ou ceux demandés). Une relance par dossier et par semaine.
-    pub async fn bourses_relancer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, cmd: DemanderRelances) -> Result<BilanRelances, EntDbError> {
+    pub async fn bourses_relancer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        cmd: DemanderRelances,
+    ) -> Result<BilanRelances, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        if cmd.dossier_ids.as_ref().is_some_and(|v| v.len() > RELANCES_PAR_APPEL_MAX) {
-            return Err(refus(RefusMetier::Invalide, "200 dossiers au plus par envoi"));
+        if cmd
+            .dossier_ids
+            .as_ref()
+            .is_some_and(|v| v.len() > RELANCES_PAR_APPEL_MAX)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "200 dossiers au plus par envoi",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !campagne_a_modifier(&mut tx, etab, campagne).await? {
-            return Err(refus(RefusMetier::Conflit, "la campagne est close : plus de relance"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "la campagne est close : plus de relance",
+            ));
         }
         let liste = incomplets(&mut tx, etab, campagne).await?;
-        let mut bilan = BilanRelances { relances: 0, deja_relances_cette_semaine: 0, sans_destinataire: 0 };
+        let mut bilan = BilanRelances {
+            relances: 0,
+            deja_relances_cette_semaine: 0,
+            sans_destinataire: 0,
+        };
         for d in liste {
-            if cmd.dossier_ids.as_ref().is_some_and(|ids| !ids.contains(&d.dossier_id)) {
+            if cmd
+                .dossier_ids
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&d.dossier_id))
+            {
                 continue;
             }
             if d.relance_recente {
@@ -310,12 +415,14 @@ impl PgEnt {
                 break;
             }
             // Verrou du dossier seul : deux envois simultanés ne relancent pas deux fois (relecture après verrou).
-            sqlx::query("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-                .bind(etab)
-                .bind(d.dossier_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(etab)
+            .bind(d.dossier_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             let recente: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM brs_relance WHERE etablissement_id = $1 AND dossier_id = $2 AND cree_le > now() - interval '7 days')",
             )
@@ -328,12 +435,21 @@ impl PgEnt {
                 bilan.deja_relances_cette_semaine += 1;
                 continue;
             }
-            let (prenom, destinataires) = crate::bourses_b1::destinataires_famille(&mut tx, etab, d.eleve_id).await?;
+            let (prenom, destinataires) =
+                crate::bourses_b1::destinataires_famille(&mut tx, etab, d.eleve_id).await?;
             if destinataires.is_empty() {
                 bilan.sans_destinataire += 1;
                 continue;
             }
-            let evt = crate::bourses_b0::b0_evenement(&mut tx, etab, types::DOSSIER_RELANCE, d.dossier_id, d.eleve_id, acteur).await?;
+            let evt = crate::bourses_b0::b0_evenement(
+                &mut tx,
+                etab,
+                types::DOSSIER_RELANCE,
+                d.dossier_id,
+                d.eleve_id,
+                acteur,
+            )
+            .await?;
             let numero = d.relances + 1;
             let corps = format!("Le dossier de bourse de {prenom} n'est pas complet. Ouvrez « Bourses » ou contactez le secrétariat.");
             let maintenant = Utc::now();
@@ -378,7 +494,11 @@ impl PgEnt {
     }
 }
 
-async fn incomplets(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<DossierIncompletVue>, EntDbError> {
+async fn incomplets(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<DossierIncompletVue>, EntDbError> {
     let rows = sqlx::query(
         "SELECT d.id, d.eleve_id, d.statut,
                 COALESCE((SELECT array_agg(DISTINCT p.nature) FROM brs_piece p
@@ -405,7 +525,10 @@ async fn incomplets(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid) -
             if manquantes.is_empty() {
                 return None;
             }
-            let libelles = manquantes.iter().map(|m| nature_libelle(m).to_string()).collect();
+            let libelles = manquantes
+                .iter()
+                .map(|m| nature_libelle(m).to_string())
+                .collect();
             Some(DossierIncompletVue {
                 dossier_id: r.get("id"),
                 eleve_id: r.get("eleve_id"),
@@ -426,7 +549,12 @@ mod tests {
     use crate::bourses_b2::NATURES;
 
     fn ligne(cycle: &str, echelon: i16, montant: i64) -> LigneBareme {
-        LigneBareme { cycle: cycle.into(), echelon, montant_annuel_centimes: montant, plafond_ressources_centimes: None }
+        LigneBareme {
+            cycle: cycle.into(),
+            echelon,
+            montant_annuel_centimes: montant,
+            plafond_ressources_centimes: None,
+        }
     }
 
     #[test]
@@ -456,7 +584,10 @@ mod tests {
     #[test]
     fn un_dossier_sans_avis_d_imposition_est_incomplet() {
         assert_eq!(pieces_manquantes(&[]), vec!["avis_imposition".to_string()]);
-        assert_eq!(pieces_manquantes(&["rib".to_string()]), vec!["avis_imposition".to_string()]);
+        assert_eq!(
+            pieces_manquantes(&["rib".to_string()]),
+            vec!["avis_imposition".to_string()]
+        );
         assert!(pieces_manquantes(&["rib".to_string(), "avis_imposition".to_string()]).is_empty());
     }
 

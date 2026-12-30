@@ -7,7 +7,8 @@ use ent_auth::Action;
 use uuid::Uuid;
 
 pub use ent_types::structure_cours::{
-    LigneRepriseDto as LigneReprise, RapportRepriseDto as RapportReprise, RejetRepriseDto as RejetReprise,
+    LigneRepriseDto as LigneReprise, RapportRepriseDto as RapportReprise,
+    RejetRepriseDto as RejetReprise,
 };
 
 use crate::ref_commun::{db, introuvable, Acteur};
@@ -28,7 +29,9 @@ impl PgEnt {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
         if lignes.len() > MAX_LIGNES {
-            return Err(EntDbError::SaisieInvalide("10 000 lignes au plus par reprise"));
+            return Err(EntDbError::SaisieInvalide(
+                "10 000 lignes au plus par reprise",
+            ));
         }
         let mut t = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         crate::ref_commun::contexte_etab(&mut t, e).await?;
@@ -46,16 +49,24 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let Some((debut, fin, cloturee, courante)) = annee else { return Err(introuvable()) };
+        let Some((debut, fin, cloturee, courante)) = annee else {
+            return Err(introuvable());
+        };
         if cloturee {
             return Err(EntDbError::SaisieInvalide("année clôturée"));
         }
-        let mut r = RapportReprise { apercu, ..Default::default() };
+        let mut r = RapportReprise {
+            apercu,
+            ..Default::default()
+        };
         for (i, l) in lignes.iter().enumerate() {
             let numero = i as i64 + 1;
             macro_rules! rejeter {
                 ($m:expr) => {{
-                    r.rejets.push(RejetReprise { ligne: numero, motif: $m.to_string() });
+                    r.rejets.push(RejetReprise {
+                        ligne: numero,
+                        motif: $m.to_string(),
+                    });
                     continue;
                 }};
             }
@@ -102,7 +113,11 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                     let Some(cible) = cible else {
-                        rejeter!(if classe { "classe inconnue dans cette année" } else { "groupe inconnu dans cette année" })
+                        rejeter!(if classe {
+                            "classe inconnue dans cette année"
+                        } else {
+                            "groupe inconnu dans cette année"
+                        })
                     };
                     // Une classe à la fois ; un groupe peut se cumuler avec d'autres, pas avec lui-même.
                     let chevauche: Vec<(Uuid, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
@@ -170,7 +185,9 @@ impl PgEnt {
                     .fetch_optional(&mut *t)
                     .await
                     .map_err(db)?;
-                    let Some(offre) = offre else { rejeter!("enseignement inconnu dans l'offre de cette année") };
+                    let Some(offre) = offre else {
+                        rejeter!("enseignement inconnu dans l'offre de cette année")
+                    };
                     let suivis: Vec<(String, Option<NaiveDate>, Option<NaiveDate>)> = sqlx::query_as(
                         "SELECT etat, debut_le, quitte_le FROM ent_eleve_enseignement
                           WHERE etablissement_id = $1 AND eleve_id = $2 AND offre_id = $3 AND etat IN ('choisi','accepte','quitte')",
@@ -181,12 +198,18 @@ impl PgEnt {
                     .fetch_all(&mut *t)
                     .await
                     .map_err(db)?;
-                    if suivis.iter().any(|(_, d, f)| *d == Some(l.debut) && *f == au) {
+                    if suivis
+                        .iter()
+                        .any(|(_, d, f)| *d == Some(l.debut) && *f == au)
+                    {
                         r.deja_presentes += 1;
                         continue;
                     }
                     if suivis.iter().any(|(etat, d, f)| {
-                        etat == "choisi" || d.is_some_and(|d| au.is_none_or(|a| d <= a) && f.is_none_or(|f| f >= l.debut))
+                        etat == "choisi"
+                            || d.is_some_and(|d| {
+                                au.is_none_or(|a| d <= a) && f.is_none_or(|f| f >= l.debut)
+                            })
                     }) {
                         rejeter!("cet enseignement est déjà saisi pour cet élève sur la période");
                     }
@@ -219,7 +242,14 @@ impl PgEnt {
             t.rollback().await.map_err(db)?;
             return Ok(r);
         }
-        let ev = publier(&mut t, a, "referentiel.affectations_lot", annee_id, serde_json::json!({ "reprise": true, "creees": r.a_creer })).await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "referentiel.affectations_lot",
+            annee_id,
+            serde_json::json!({ "reprise": true, "creees": r.a_creer }),
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(r)

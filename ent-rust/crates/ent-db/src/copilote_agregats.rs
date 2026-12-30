@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::copilote::{
-    self, Cycle, Intention, Niveau, Perimetre, Regroupement, ReponseCopilote, SEUIL_DIFFICULTE_DEFAUT,
+    self, Cycle, Intention, Niveau, Perimetre, Regroupement, ReponseCopilote,
+    SEUIL_DIFFICULTE_DEFAUT,
 };
 use crate::copilote_garde::{ClasseResolue, COPILOTE_PLAFOND_LISTE};
 use crate::evaluations_v1::moyennes_tx;
@@ -108,22 +109,69 @@ impl PgEnt {
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         match intention {
             Intention::Effectif { perimetre, par } => {
-                self.copilote_effectif(etablissement_id, acteur, role, question, jour, &perimetre, par).await
-            }
-            Intention::AbsencesNonJustifiees { perimetre, jours, plus_de, par } => {
-                self.copilote_absences_ou_retards(
-                    etablissement_id, acteur, role, question, jour, &perimetre, jours, plus_de, par, Mesure::Absences,
+                self.copilote_effectif(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    par,
                 )
                 .await
             }
-            Intention::Retards { perimetre, jours, plus_de, par } => {
+            Intention::AbsencesNonJustifiees {
+                perimetre,
+                jours,
+                plus_de,
+                par,
+            } => {
                 self.copilote_absences_ou_retards(
-                    etablissement_id, acteur, role, question, jour, &perimetre, jours, plus_de, par, Mesure::Retards,
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    jours,
+                    plus_de,
+                    par,
+                    Mesure::Absences,
+                )
+                .await
+            }
+            Intention::Retards {
+                perimetre,
+                jours,
+                plus_de,
+                par,
+            } => {
+                self.copilote_absences_ou_retards(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    jours,
+                    plus_de,
+                    par,
+                    Mesure::Retards,
                 )
                 .await
             }
             Intention::Moyennes { perimetre, par } => {
-                self.copilote_moyennes(etablissement_id, acteur, role, question, jour, &perimetre, par, None).await
+                self.copilote_moyennes(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    par,
+                    None,
+                )
+                .await
             }
             Intention::ElevesEnDifficulte { perimetre, seuil } => {
                 self.copilote_moyennes(
@@ -139,30 +187,94 @@ impl PgEnt {
                 .await
             }
             Intention::Impayes { perimetre } => {
-                self.copilote_impayes(etablissement_id, acteur, role, question, jour, &perimetre).await
+                self.copilote_impayes(etablissement_id, acteur, role, question, jour, &perimetre)
+                    .await
             }
-            Intention::AppelsManquants => self.copilote_appels(etablissement_id, acteur, role, question, jour).await,
+            Intention::AppelsManquants => {
+                self.copilote_appels(etablissement_id, acteur, role, question, jour)
+                    .await
+            }
             Intention::EmploiDuTemps { perimetre, demain } => {
-                self.copilote_edt(etablissement_id, acteur, role, question, jour, &perimetre, demain).await
+                self.copilote_edt(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    demain,
+                )
+                .await
             }
-            Intention::SallesLibres { demain, heure, places } => {
-                self.copilote_salles(etablissement_id, acteur, role, question, jour, demain, heure, places).await
+            Intention::SallesLibres {
+                demain,
+                heure,
+                places,
+            } => {
+                self.copilote_salles(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    demain,
+                    heure,
+                    places,
+                )
+                .await
             }
-            Intention::MenuCantine { demain } => self.copilote_menu(etablissement_id, acteur, role, question, jour, demain).await,
+            Intention::MenuCantine { demain } => {
+                self.copilote_menu(etablissement_id, acteur, role, question, jour, demain)
+                    .await
+            }
             Intention::ProgrammeSemaine { prochaine } => {
-                self.copilote_programme(etablissement_id, acteur, role, question, jour, prochaine).await
+                self.copilote_programme(etablissement_id, acteur, role, question, jour, prochaine)
+                    .await
             }
             Intention::Absents { perimetre, hier } => {
-                self.copilote_absents(etablissement_id, acteur, role, question, jour, &perimetre, hier).await
+                self.copilote_absents(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                    hier,
+                )
+                .await
             }
             Intention::ListeEleves { perimetre } => {
-                self.copilote_liste_eleves(etablissement_id, acteur, role, question, jour, &perimetre).await
+                self.copilote_liste_eleves(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                )
+                .await
             }
             Intention::Professeurs { perimetre } => {
-                self.copilote_professeurs(etablissement_id, acteur, role, question, jour, &perimetre).await
+                self.copilote_professeurs(
+                    etablissement_id,
+                    acteur,
+                    role,
+                    question,
+                    jour,
+                    &perimetre,
+                )
+                .await
             }
             // Les autres intentions ne portent pas sur un périmètre : elles restent dans `copilote_calculer`.
-            _ => Ok((ReponseCopilote::new("inconnu", question, "Question non prise en charge ici.", Value::Null), 0)),
+            _ => Ok((
+                ReponseCopilote::new(
+                    "inconnu",
+                    question,
+                    "Question non prise en charge ici.",
+                    Value::Null,
+                ),
+                0,
+            )),
         }
     }
 
@@ -177,9 +289,14 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         let maintenant = jour.and_time(PgEnt::maintenant_local().time());
-        let v = match self.verifier_appels_for_actor(etablissement_id, acteur, role, jour, maintenant).await {
+        let v = match self
+            .verifier_appels_for_actor(etablissement_id, acteur, role, jour, maintenant)
+            .await
+        {
             Ok(v) => v,
-            Err(EntDbError::Forbidden) => return Ok((ReponseCopilote::refus("appels_manquants", question), 0)),
+            Err(EntDbError::Forbidden) => {
+                return Ok((ReponseCopilote::refus("appels_manquants", question), 0))
+            }
             Err(e) => return Err(e),
         };
         let mut sans = v.seances_sans_appel;
@@ -189,19 +306,40 @@ impl PgEnt {
             .iter()
             .take(COPILOTE_PLAFOND_LISTE)
             .map(|s| {
-                let etat = if s.etat == "non_clos" { "non clos" } else { "non fait" };
-                format!("{} {} à {} ({etat})", s.classe, s.matiere, s.heure_debut.format("%H h %M"))
+                let etat = if s.etat == "non_clos" {
+                    "non clos"
+                } else {
+                    "non fait"
+                };
+                format!(
+                    "{} {} à {} ({etat})",
+                    s.classe,
+                    s.matiere,
+                    s.heure_debut.format("%H h %M")
+                )
             })
             .collect::<Vec<_>>();
         let reponse = match total {
             0 => "Aucun appel en retard à cette heure.".to_string(),
             _ => {
-                let suite = if total > detail.len() { " ; et d'autres à voir dans la vie scolaire" } else { "" };
-                format!("{total} appel(s) à vérifier : {}{suite}.", detail.join(" ; "))
+                let suite = if total > detail.len() {
+                    " ; et d'autres à voir dans la vie scolaire"
+                } else {
+                    ""
+                };
+                format!(
+                    "{total} appel(s) à vérifier : {}{suite}.",
+                    detail.join(" ; ")
+                )
             }
         };
         Ok((
-            ReponseCopilote::new("appels_manquants", question, reponse, json!({ "total": total })),
+            ReponseCopilote::new(
+                "appels_manquants",
+                question,
+                reponse,
+                json!({ "total": total }),
+            ),
             i64::try_from(total).unwrap_or(i64::MAX),
         ))
     }
@@ -214,7 +352,9 @@ impl PgEnt {
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<ClasseInfo>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT c.id, c.code, c.niveau
                FROM ent_classe c
@@ -251,7 +391,9 @@ impl PgEnt {
         if classes.is_empty() {
             return Ok(Vec::new());
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT p.classe_id, e.id
                FROM ent_eleve e
@@ -282,7 +424,9 @@ impl PgEnt {
         if eleves.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT DISTINCT ON (p.eleve_id) p.eleve_id, c.code, c.niveau
                FROM ent_eleve_periode p
@@ -318,14 +462,17 @@ impl PgEnt {
         if eleves.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let rows: Vec<(Uuid, String, String)> =
-            sqlx::query_as("SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-                .bind(etablissement_id)
-                .bind(eleves)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etablissement_id)
+        .bind(eleves)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rows.into_iter().map(|(id, n, p)| (id, (n, p))).collect())
     }
@@ -342,26 +489,46 @@ impl PgEnt {
             return Ok(HashSet::new());
         }
         let profil = self.profil_champs(etablissement_id, acteur, role).await?;
-        self.proteges_caches(etablissement_id, role, &profil, ids).await
+        self.proteges_caches(etablissement_id, role, &profil, ids)
+            .await
     }
 
     /// Réponse commune à un périmètre inconnu **et** à un périmètre hors de la portée de la personne.
-    fn copilote_perimetre_introuvable(&self, question: &str, perimetre: &Perimetre) -> ReponseCopilote {
+    fn copilote_perimetre_introuvable(
+        &self,
+        question: &str,
+        perimetre: &Perimetre,
+    ) -> ReponseCopilote {
         let reponse = match perimetre {
             Perimetre::Classe(c) if copilote::ressemble_a_un_niveau(c) => format!(
                 "Je ne trouve aucune classe du niveau {} dans votre périmètre cette année.",
                 c.to_lowercase()
             ),
-            Perimetre::Classe(c) => format!("Je ne trouve pas de classe « {c} » dans votre périmètre cette année."),
+            Perimetre::Classe(c) => {
+                format!("Je ne trouve pas de classe « {c} » dans votre périmètre cette année.")
+            }
             Perimetre::Niveau(n) => {
-                format!("Je ne trouve aucune classe du niveau {} dans votre périmètre cette année.", n.libelle())
+                format!(
+                    "Je ne trouve aucune classe du niveau {} dans votre périmètre cette année.",
+                    n.libelle()
+                )
             }
             Perimetre::Cycle(c) => {
-                format!("Je ne trouve aucune classe du {} dans votre périmètre cette année.", c.libelle())
+                format!(
+                    "Je ne trouve aucune classe du {} dans votre périmètre cette année.",
+                    c.libelle()
+                )
             }
-            Perimetre::Etablissement | Perimetre::MesClasses => "Je ne trouve aucun élève dans votre périmètre cette année.".to_string(),
+            Perimetre::Etablissement | Perimetre::MesClasses => {
+                "Je ne trouve aucun élève dans votre périmètre cette année.".to_string()
+            }
         };
-        ReponseCopilote::new("classe_introuvable", question, reponse, json!({ "classe": null }))
+        ReponseCopilote::new(
+            "classe_introuvable",
+            question,
+            reponse,
+            json!({ "classe": null }),
+        )
     }
 
     /// Résout le périmètre en classes ; `avec_classes` force le chargement des classes de l'établissement (répartition).
@@ -373,12 +540,26 @@ impl PgEnt {
         jour: NaiveDate,
         avec_classes: bool,
     ) -> Result<Resolution, EntDbError> {
-        let introuvable = || Resolution::Reponse(Box::new(self.copilote_perimetre_introuvable(question, perimetre)));
+        let introuvable = || {
+            Resolution::Reponse(Box::new(
+                self.copilote_perimetre_introuvable(question, perimetre),
+            ))
+        };
         let niveau_de = |n: Niveau, classes: &[ClasseInfo]| -> Vec<ClasseInfo> {
-            classes.iter().filter(|c| c.niveau == Some(n)).cloned().collect()
+            classes
+                .iter()
+                .filter(|c| c.niveau == Some(n))
+                .cloned()
+                .collect()
         };
         let ens = |libelle: String, genre: Genre, classes: Vec<ClasseInfo>| {
-            Resolution::Ensemble(Box::new(Ensemble { libelle, genre, classes, eleves: None, portee_limitee: false }))
+            Resolution::Ensemble(Box::new(Ensemble {
+                libelle,
+                genre,
+                classes,
+                eleves: None,
+                portee_limitee: false,
+            }))
         };
         Ok(match perimetre {
             Perimetre::Etablissement | Perimetre::MesClasses => {
@@ -525,19 +706,32 @@ impl PgEnt {
         hier: bool,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         const I: &str = "absents_du_jour";
-        let portee = self.eleves_autorises(etablissement_id, acteur, role, Action::AbsencesLire).await?;
+        let portee = self
+            .eleves_autorises(etablissement_id, acteur, role, Action::AbsencesLire)
+            .await?;
         if !personnel(role)
-            || !self.a_action_quelconque(etablissement_id, acteur, role, Action::AbsencesLire).await?
+            || !self
+                .a_action_quelconque(etablissement_id, acteur, role, Action::AbsencesLire)
+                .await?
             || matches!(&portee, Some(ids) if ids.is_empty())
         {
             return Ok((ReponseCopilote::refus(I, question), 0));
         }
-        let jour = if hier { jour - chrono::Duration::days(1) } else { jour };
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false).await? {
+        let jour = if hier {
+            jour - chrono::Duration::days(1)
+        } else {
+            jour
+        };
+        let ens = match self
+            .copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false)
+            .await?
+        {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT e.id FROM ent_eleve e
               WHERE e.etablissement_id = $1
@@ -557,9 +751,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let (eleves, detail, total) = self.copilote_nommer(etablissement_id, acteur, role, jour, ids, "/web/assiduite/eleves/").await?;
-        let ou = if ens.libelle.is_empty() { String::new() } else { format!(", {}", ens.libelle) };
-        let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
+        let (eleves, detail, total) = self
+            .copilote_nommer(
+                etablissement_id,
+                acteur,
+                role,
+                jour,
+                ids,
+                "/web/assiduite/eleves/",
+            )
+            .await?;
+        let ou = if ens.libelle.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", ens.libelle)
+        };
+        let portee_txt = if ens.portee_limitee {
+            ", dans votre périmètre"
+        } else {
+            ""
+        };
         let le = jour.format("%d/%m/%Y");
         let mut texte = format!("Absences enregistrées le {le}{ou}{portee_txt} : {total} élève(s)");
         if !detail.is_empty() {
@@ -567,7 +778,12 @@ impl PgEnt {
         }
         texte.push_str(". Un appel pas encore fait n'y figure pas.");
         Ok((
-            ReponseCopilote::new(I, question, texte, json!({ "total": total, "au": jour.to_string(), "eleves": eleves })),
+            ReponseCopilote::new(
+                I,
+                question,
+                texte,
+                json!({ "total": total, "au": jour.to_string(), "eleves": eleves }),
+            ),
             i64::try_from(total).unwrap_or(i64::MAX),
         ))
     }
@@ -583,20 +799,35 @@ impl PgEnt {
         perimetre: &Perimetre,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         const I: &str = "liste_eleves";
-        let portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesAnnuaire).await?;
+        let portee = self
+            .eleves_autorises(etablissement_id, acteur, role, Action::ElevesAnnuaire)
+            .await?;
         if !personnel(role) || matches!(&portee, Some(ids) if ids.is_empty()) {
             return Ok((ReponseCopilote::refus(I, question), 0));
         }
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false).await? {
+        let ens = match self
+            .copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false)
+            .await?
+        {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };
         // Une classe à la fois (ou les siennes) : jamais la liste d'un niveau ou de l'établissement.
         if ens.genre != Genre::Classe && *perimetre != Perimetre::MesClasses {
-            return Ok((ReponseCopilote::new("precision", question, "Précisez la classe (ex. : « liste des élèves de la 3B »).", Value::Null), 0));
+            return Ok((
+                ReponseCopilote::new(
+                    "precision",
+                    question,
+                    "Précisez la classe (ex. : « liste des élèves de la 3B »).",
+                    Value::Null,
+                ),
+                0,
+            ));
         }
         let choisis = ens.eleves.clone().unwrap_or_default();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY nom, prenom, id LIMIT 5000",
         )
@@ -606,12 +837,27 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let (eleves, detail, total) = self.copilote_nommer(etablissement_id, acteur, role, jour, ids, "/web/eleves/").await?;
-        let libelle = if ens.genre == Genre::Classe { ens.libelle.clone() } else { "vos classes".to_string() };
-        let de_qui = if ens.genre == Genre::Classe { format!("la {libelle}") } else { libelle };
+        let (eleves, detail, total) = self
+            .copilote_nommer(etablissement_id, acteur, role, jour, ids, "/web/eleves/")
+            .await?;
+        let libelle = if ens.genre == Genre::Classe {
+            ens.libelle.clone()
+        } else {
+            "vos classes".to_string()
+        };
+        let de_qui = if ens.genre == Genre::Classe {
+            format!("la {libelle}")
+        } else {
+            libelle
+        };
         let texte = format!("Élèves de {de_qui} ({total}) : {detail}.");
         Ok((
-            ReponseCopilote::new(I, question, texte, json!({ "total": total, "eleves": eleves })),
+            ReponseCopilote::new(
+                I,
+                question,
+                texte,
+                json!({ "total": total, "eleves": eleves }),
+            ),
             i64::try_from(total).unwrap_or(i64::MAX),
         ))
     }
@@ -626,12 +872,16 @@ impl PgEnt {
         mut ids: Vec<Uuid>,
         lien: &str,
     ) -> Result<(Vec<Value>, String, usize), EntDbError> {
-        let caches = self.copilote_caches(etablissement_id, acteur, role, &ids).await?;
+        let caches = self
+            .copilote_caches(etablissement_id, acteur, role, &ids)
+            .await?;
         ids.retain(|i| !caches.contains(i));
         let total = ids.len();
         ids.truncate(COPILOTE_PLAFOND_LISTE);
         let noms = self.copilote_noms(etablissement_id, &ids).await?;
-        let classes = self.copilote_classe_des_eleves(etablissement_id, &ids, jour).await?;
+        let classes = self
+            .copilote_classe_des_eleves(etablissement_id, &ids, jour)
+            .await?;
         let mut phrase = Vec::new();
         let donnees = ids
             .iter()
@@ -666,12 +916,23 @@ impl PgEnt {
         if !personnel(role) {
             return Ok((ReponseCopilote::refus(I, question), 0));
         }
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false).await? {
+        let ens = match self
+            .copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false)
+            .await?
+        {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };
         let (Genre::Classe, Some(classe)) = (ens.genre, ens.classes.first()) else {
-            return Ok((ReponseCopilote::new("precision", question, "Précisez la classe (ex. : « professeurs de la 3B »).", Value::Null), 0));
+            return Ok((
+                ReponseCopilote::new(
+                    "precision",
+                    question,
+                    "Précisez la classe (ex. : « professeurs de la 3B »).",
+                    Value::Null,
+                ),
+                0,
+            ));
         };
         let f = ent_types::personnels_equipes::FiltreEquipeCalculee {
             nature: "classe".into(),
@@ -679,7 +940,10 @@ impl PgEnt {
             discipline_code: None,
             date: Some(jour),
         };
-        let equipe = match self.equipe_calculee_for_actor(etablissement_id, acteur, role, &f).await {
+        let equipe = match self
+            .equipe_calculee_for_actor(etablissement_id, acteur, role, &f)
+            .await
+        {
             Ok(e) => e,
             Err(EntDbError::Forbidden) => return Ok((ReponseCopilote::refus(I, question), 0)),
             Err(e) => return Err(e),
@@ -689,9 +953,16 @@ impl PgEnt {
         noms.dedup();
         let total = noms.len();
         let texte = if total == 0 {
-            format!("Aucune équipe pédagogique enregistrée pour la {}.", classe.code)
+            format!(
+                "Aucune équipe pédagogique enregistrée pour la {}.",
+                classe.code
+            )
         } else {
-            let liste = noms.into_iter().take(COPILOTE_PLAFOND_LISTE).collect::<Vec<_>>().join(", ");
+            let liste = noms
+                .into_iter()
+                .take(COPILOTE_PLAFOND_LISTE)
+                .collect::<Vec<_>>()
+                .join(", ");
             format!("Équipe de la {} : {liste}.", classe.code)
         };
         Ok((
@@ -715,15 +986,26 @@ impl PgEnt {
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         // DI-01 : moteur D-017. Un effectif est un nombre : l'annuaire (nom et classe, ouvert à la vie scolaire) suffit ;
         // qui n'a que `eleves.lire` par un rôle paramétré garde sa portée. Aucun des deux : refus.
-        let mut portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesAnnuaire).await?;
+        let mut portee = self
+            .eleves_autorises(etablissement_id, acteur, role, Action::ElevesAnnuaire)
+            .await?;
         if matches!(&portee, Some(ids) if ids.is_empty()) {
-            portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesLire).await?;
+            portee = self
+                .eleves_autorises(etablissement_id, acteur, role, Action::ElevesLire)
+                .await?;
         }
         if matches!(&portee, Some(ids) if ids.is_empty()) {
             return Ok((ReponseCopilote::refus("effectif", question), 0));
         }
         let ens = match self
-            .copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, par.is_some())
+            .copilote_ensemble(
+                etablissement_id,
+                question,
+                perimetre,
+                jour,
+                &portee,
+                par.is_some(),
+            )
             .await?
         {
             Ok(e) => e,
@@ -732,8 +1014,14 @@ impl PgEnt {
 
         // Effectif global sans répartition : un nombre, jamais une liste.
         if ens.genre == Genre::Etablissement && par.is_none() {
-            let n = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
-            let portee_txt = if ens.portee_limitee { " dans votre périmètre" } else { "" };
+            let n = self
+                .copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref())
+                .await?;
+            let portee_txt = if ens.portee_limitee {
+                " dans votre périmètre"
+            } else {
+                ""
+            };
             let le = jour.format("%d/%m/%Y");
             return Ok((
                 ReponseCopilote::new(
@@ -767,7 +1055,15 @@ impl PgEnt {
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif {} : {n} élève(s) au {le}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
+                    format!(
+                        "Effectif {} : {n} élève(s) au {le}{}.",
+                        c.code,
+                        if ens.portee_limitee {
+                            ", dans votre périmètre"
+                        } else {
+                            ""
+                        }
+                    ),
                     json!({ "classe": c.code, "classe_id": c.id, "effectif": n, "au": au }),
                 ),
                 1,
@@ -776,21 +1072,38 @@ impl PgEnt {
 
         let regroupement = par.or(ens.regroupement_par_defaut());
         let groupes = groupes_effectif(&ens.classes, &par_classe, regroupement);
-        let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
-        let mut texte = match ens.genre {
-            Genre::Etablissement if ens.portee_limitee => format!("Effectif de vos classes : {n} élève(s) au {le}"),
-            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {le}"),
-            _ => format!("Effectif ({}) : {n} élève(s) au {le}{portee_txt}", ens.libelle),
+        let portee_txt = if ens.portee_limitee {
+            ", dans votre périmètre"
+        } else {
+            ""
         };
-        texte.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.eleves)));
+        let mut texte = match ens.genre {
+            Genre::Etablissement if ens.portee_limitee => {
+                format!("Effectif de vos classes : {n} élève(s) au {le}")
+            }
+            Genre::Etablissement => {
+                format!("Effectif des classes de l'établissement : {n} élève(s) au {le}")
+            }
+            _ => format!(
+                "Effectif ({}) : {n} élève(s) au {le}{portee_txt}",
+                ens.libelle
+            ),
+        };
+        texte.push_str(&phrase_groupes(&groupes, |g| {
+            format!("{} {}", g.libelle, g.eleves)
+        }));
         texte.push('.');
         // Sans cela, la somme par niveau paraîtrait être l'effectif de l'établissement.
         let mut sans_classe = 0;
         if ens.genre == Genre::Etablissement {
-            let actifs = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
+            let actifs = self
+                .copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref())
+                .await?;
             sans_classe = (actifs - n as i64).max(0);
             if sans_classe > 0 {
-                texte.push_str(&format!(" S'y ajoutent {sans_classe} élève(s) sans classe, soit {actifs} en tout."));
+                texte.push_str(&format!(
+                    " S'y ajoutent {sans_classe} élève(s) sans classe, soit {actifs} en tout."
+                ));
             }
         }
         Ok((
@@ -817,7 +1130,9 @@ impl PgEnt {
         jour: NaiveDate,
         eleves: Option<&[Uuid]>,
     ) -> Result<i64, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let (n,): (i64,) = sqlx::query_as(
             "SELECT COUNT(*)::bigint FROM ent_eleve
               WHERE etablissement_id = $1
@@ -882,7 +1197,9 @@ impl PgEnt {
                   LIMIT 5000"
             }
         };
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(Uuid, i64)> = sqlx::query_as(sql)
             .bind(etablissement_id)
             .bind(depuis)
@@ -913,31 +1230,57 @@ impl PgEnt {
         let intention = mesure.intention();
         // Absences : `absences.lire`. Retards : le même droit de lecture de l'assiduité (la déclaration d'un retard et
         // celle d'une absence partagent le droit de lecture des élèves concernés).
-        let portee = self.eleves_autorises(etablissement_id, acteur, role, Action::AbsencesLire).await?;
-        if !self.a_action_quelconque(etablissement_id, acteur, role, Action::AbsencesLire).await?
+        let portee = self
+            .eleves_autorises(etablissement_id, acteur, role, Action::AbsencesLire)
+            .await?;
+        if !self
+            .a_action_quelconque(etablissement_id, acteur, role, Action::AbsencesLire)
+            .await?
             || matches!(&portee, Some(ids) if ids.is_empty())
         {
             return Ok((ReponseCopilote::refus(intention, question), 0));
         }
         // DI-07 : le périmètre est résolu par identifiant (année en cours) avant toute lecture.
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false).await? {
+        let ens = match self
+            .copilote_ensemble(etablissement_id, question, perimetre, jour, &portee, false)
+            .await?
+        {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };
         // « cette semaine » : depuis lundi.
         let semaine = jours == copilote::COPILOTE_CETTE_SEMAINE;
-        let recul = if semaine { jour.weekday().num_days_from_monday() } else { jours };
+        let recul = if semaine {
+            jour.weekday().num_days_from_monday()
+        } else {
+            jours
+        };
         let depuis = jour - chrono::Duration::days(i64::from(recul));
         let depuis_lisible = depuis.format("%d/%m/%Y");
-        let fenetre = if semaine { "cette semaine".to_string() } else { format!("{jours} derniers jours") };
+        let fenetre = if semaine {
+            "cette semaine".to_string()
+        } else {
+            format!("{jours} derniers jours")
+        };
         // Le registre d'assiduité (AS7) n'est lisible à l'écran qu'avec la vérification des appels : la réponse aussi.
-        let registre = self.a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier).await?;
+        let registre = self
+            .a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier)
+            .await?;
         let mut rows = self
-            .copilote_compter_par_eleve(etablissement_id, mesure, depuis, jour, ens.eleves.as_deref(), registre)
+            .copilote_compter_par_eleve(
+                etablissement_id,
+                mesure,
+                depuis,
+                jour,
+                ens.eleves.as_deref(),
+                registre,
+            )
             .await?;
         // Élèves protégés : jamais cités à un tiers (socle 2).
         let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
-        let caches = self.copilote_caches(etablissement_id, acteur, role, &ids).await?;
+        let caches = self
+            .copilote_caches(etablissement_id, acteur, role, &ids)
+            .await?;
         rows.retain(|r| !caches.contains(&r.0));
         // « plus de N » : seuil strict, appliqué après la portée (aucun nom hors périmètre).
         if let Some(seuil) = plus_de {
@@ -950,9 +1293,14 @@ impl PgEnt {
         let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
         let autres = nb_eleves - servis;
         let liste_ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
-        let classes_de = self.copilote_classe_des_eleves(etablissement_id, &liste_ids, jour).await?;
+        let classes_de = self
+            .copilote_classe_des_eleves(etablissement_id, &liste_ids, jour)
+            .await?;
         let noms = self
-            .copilote_noms(etablissement_id, &rows.iter().take(servis).map(|r| r.0).collect::<Vec<_>>())
+            .copilote_noms(
+                etablissement_id,
+                &rows.iter().take(servis).map(|r| r.0).collect::<Vec<_>>(),
+            )
             .await?;
         let eleves: Vec<Value> = rows
             .iter()
@@ -982,9 +1330,19 @@ impl PgEnt {
         let regroupement = par.or(ens.regroupement_par_defaut());
         let groupes = groupes_valeurs(&rows, &classes_de, regroupement);
 
-        let contexte = if ens.libelle.is_empty() { String::new() } else { format!("{}, ", ens.libelle) };
-        let seuil = plus_de.map(|s| format!(", plus de {s} par élève")).unwrap_or_default();
-        let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
+        let contexte = if ens.libelle.is_empty() {
+            String::new()
+        } else {
+            format!("{}, ", ens.libelle)
+        };
+        let seuil = plus_de
+            .map(|s| format!(", plus de {s} par élève"))
+            .unwrap_or_default();
+        let portee_txt = if ens.portee_limitee {
+            ", dans votre périmètre"
+        } else {
+            ""
+        };
         let mut msg = match mesure {
             Mesure::Absences => format!(
                 "Absences à traiter, comptées par séance ({contexte}{fenetre}, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
@@ -1001,11 +1359,15 @@ impl PgEnt {
             msg.push_str(&format!(" Détail : {detail}."));
         }
         if autres > 0 {
-            msg.push_str(&format!(" Et {autres} autre(s) élève(s) : ouvrez la liste complète."));
+            msg.push_str(&format!(
+                " Et {autres} autre(s) élève(s) : ouvrez la liste complète."
+            ));
         }
         if groupes.len() > 1 {
             msg.push_str(" Répartition");
-            msg.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.total)));
+            msg.push_str(&phrase_groupes(&groupes, |g| {
+                format!("{} {}", g.libelle, g.total)
+            }));
             msg.push('.');
         }
         let lien = match mesure {
@@ -1044,7 +1406,9 @@ impl PgEnt {
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<(Uuid, String)>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT p.id, p.libelle
                FROM ent_periode p
@@ -1071,7 +1435,9 @@ impl PgEnt {
         eleves: &[Uuid],
         periode: Uuid,
     ) -> Result<Vec<(Uuid, i64)>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let mut out = Vec::new();
         for e in eleves {
             let m = moyennes_tx(&mut tx, etablissement_id, *e, periode, false).await?;
@@ -1098,13 +1464,22 @@ impl PgEnt {
         // `Some(seuil)` : liste des élèves dont la moyenne est sous ce seuil (sur 20).
         difficulte: Option<i64>,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
-        let intention = if difficulte.is_some() { "eleves_en_difficulte" } else { "moyennes" };
+        let intention = if difficulte.is_some() {
+            "eleves_en_difficulte"
+        } else {
+            "moyennes"
+        };
         // Même droit que les moyennes du personnel (`eva_v1_moyennes_personnel_for_actor`) : le calcul comprend les notes non
         // publiées de toutes les matières, qu'un professeur ne voit pas chez ses collègues (D-069).
         // Seule autre porte : le professeur principal, pour **sa** classe et elle seule, comme à la préparation du conseil.
-        let tout = self.a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire).await?;
+        let tout = self
+            .a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire)
+            .await?;
         if !tout {
-            if !self.a_action_etablissement(etablissement_id, acteur, role, Action::ConseilsGerer).await? {
+            if !self
+                .a_action_etablissement(etablissement_id, acteur, role, Action::ConseilsGerer)
+                .await?
+            {
                 return Ok((ReponseCopilote::refus(intention, question), 0));
             }
             // Un professeur principal qui n'a pas nommé de classe : on la lui demande, au lieu d'un refus qu'il ne
@@ -1122,7 +1497,10 @@ impl PgEnt {
                 ));
             }
         }
-        let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false).await? {
+        let ens = match self
+            .copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false)
+            .await?
+        {
             Ok(e) => e,
             // Sans le droit général, une classe inconnue et une classe d'autrui se répondent pareil.
             Err(_) if !tout => return Ok((ReponseCopilote::refus(intention, question), 0)),
@@ -1130,7 +1508,9 @@ impl PgEnt {
         };
         if !tout {
             let sienne = match ens.classes.as_slice() {
-                [c] if ens.genre == Genre::Classe => self.eva_est_pp(etablissement_id, acteur, c.id).await?,
+                [c] if ens.genre == Genre::Classe => {
+                    self.eva_est_pp(etablissement_id, acteur, c.id).await?
+                }
                 _ => false,
             };
             if !sienne {
@@ -1141,16 +1521,24 @@ impl PgEnt {
         let eleves: Vec<Uuid> = match &ens.eleves {
             Some(v) => v.clone(),
             None => {
-                let classes = self.copilote_classes_de_l_annee(etablissement_id, jour).await?;
+                let classes = self
+                    .copilote_classes_de_l_annee(etablissement_id, jour)
+                    .await?;
                 let ids: Vec<Uuid> = classes.iter().map(|c| c.id).collect();
-                let mut v: Vec<Uuid> =
-                    self.copilote_inscrits(etablissement_id, &ids, jour).await?.into_iter().map(|(_, e)| e).collect();
+                let mut v: Vec<Uuid> = self
+                    .copilote_inscrits(etablissement_id, &ids, jour)
+                    .await?
+                    .into_iter()
+                    .map(|(_, e)| e)
+                    .collect();
                 v.sort();
                 v.dedup();
                 v
             }
         };
-        let caches = self.copilote_caches(etablissement_id, acteur, role, &eleves).await?;
+        let caches = self
+            .copilote_caches(etablissement_id, acteur, role, &eleves)
+            .await?;
         let eleves: Vec<Uuid> = eleves.into_iter().filter(|e| !caches.contains(e)).collect();
         if eleves.len() > COPILOTE_PLAFOND_MOYENNES {
             return Ok((
@@ -1169,8 +1557,13 @@ impl PgEnt {
 
         // Période : la plus récente qui porte au moins une moyenne.
         let mut choisie: Option<(String, Vec<(Uuid, i64)>)> = None;
-        for (periode, libelle) in self.copilote_periodes_candidates(etablissement_id, jour).await? {
-            let moyennes = self.copilote_moyennes_generales(etablissement_id, &eleves, periode).await?;
+        for (periode, libelle) in self
+            .copilote_periodes_candidates(etablissement_id, jour)
+            .await?
+        {
+            let moyennes = self
+                .copilote_moyennes_generales(etablissement_id, &eleves, periode)
+                .await?;
             if !moyennes.is_empty() {
                 choisie = Some((libelle, moyennes));
                 break;
@@ -1189,19 +1582,29 @@ impl PgEnt {
         };
         moyennes.sort_by_key(|(e, m)| (*m, *e));
         let n = moyennes.len();
-        let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
+        let portee_txt = if ens.portee_limitee {
+            ", dans votre périmètre"
+        } else {
+            ""
+        };
 
         let ids: Vec<Uuid> = moyennes.iter().map(|m| m.0).collect();
-        let classes_de = self.copilote_classe_des_eleves(etablissement_id, &ids, jour).await?;
+        let classes_de = self
+            .copilote_classe_des_eleves(etablissement_id, &ids, jour)
+            .await?;
 
         // ── Élèves en difficulté : la liste nominative (plafonnée), du plus bas au plus haut.
         if let Some(seuil) = difficulte {
-            let sous: Vec<&(Uuid, i64)> = moyennes.iter().filter(|(_, m)| *m < seuil * 1000).collect();
+            let sous: Vec<&(Uuid, i64)> =
+                moyennes.iter().filter(|(_, m)| *m < seuil * 1000).collect();
             let nb = sous.len();
             let servis = nb.min(COPILOTE_PLAFOND_LISTE);
             let autres = nb - servis;
             let noms = self
-                .copilote_noms(etablissement_id, &sous.iter().take(servis).map(|m| m.0).collect::<Vec<_>>())
+                .copilote_noms(
+                    etablissement_id,
+                    &sous.iter().take(servis).map(|m| m.0).collect::<Vec<_>>(),
+                )
                 .await?;
             let liste: Vec<Value> = sous
                 .iter()
@@ -1236,7 +1639,9 @@ impl PgEnt {
                 msg.push_str(&format!(" Les plus bas : {detail}."));
             }
             if autres > 0 {
-                msg.push_str(&format!(" Et {autres} autre(s) élève(s) : ouvrez le suivi des évaluations."));
+                msg.push_str(&format!(
+                    " Et {autres} autre(s) élève(s) : ouvrez le suivi des évaluations."
+                ));
             }
             return Ok((
                 ReponseCopilote::new(
@@ -1292,7 +1697,9 @@ impl PgEnt {
         );
         if groupes.len() > 1 {
             msg.push_str(" Par groupe");
-            msg.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, format_moyenne(g.total))));
+            msg.push_str(&phrase_groupes(&groupes, |g| {
+                format!("{} {}", g.libelle, format_moyenne(g.total))
+            }));
             msg.push('.');
         }
         Ok((
@@ -1332,7 +1739,10 @@ impl PgEnt {
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
         // DI-01 (D-017) ; DI-06 : un compteur et un montant, aucun nom de famille tant que le port de lecture du
         // socle 24 (confidentialité de foyer) n'existe pas.
-        if !self.a_action_etablissement(etablissement_id, acteur, role, Action::FacturationLire).await? {
+        if !self
+            .a_action_etablissement(etablissement_id, acteur, role, Action::FacturationLire)
+            .await?
+        {
             return Ok((ReponseCopilote::refus("impayes", question), 0));
         }
         // Périmètre : les élèves du niveau ou de la classe, sans restriction de portée (aucun nom n'est rendu).
@@ -1346,7 +1756,9 @@ impl PgEnt {
         let concernees: Option<HashSet<Uuid>> = match &ens.eleves {
             None => None,
             Some(eleves) => {
-                let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+                let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+                    .await
+                    .map_err(db)?;
                 let rows: Vec<(Uuid,)> = sqlx::query_as(
                     "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = ANY($2)",
                 )
@@ -1360,15 +1772,24 @@ impl PgEnt {
             }
         };
         let factures: Option<Vec<Uuid>> = concernees.map(|c| c.into_iter().collect());
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         // Calcul en base sur toutes les factures émises (pas seulement les dernières pièces listées).
         let (nb, reste, nb_foyers) =
-            crate::finances::impayes_des_factures(&mut tx, etablissement_id, factures.as_deref()).await?;
+            crate::finances::impayes_des_factures(&mut tx, etablissement_id, factures.as_deref())
+                .await?;
         tx.commit().await.map_err(db)?;
         // RD-07 : le solde est celui du jour de l'établissement, et la réponse le dit.
         let au = crate::copilote_quotidien::date_fr(jour);
         let (msg, perimetre_txt) = if ens.libelle.is_empty() {
-            (format!("Factures non soldées au {au} : {nb} facture(s), reste dû {}.", copilote::format_eur(reste)), String::new())
+            (
+                format!(
+                    "Factures non soldées au {au} : {nb} facture(s), reste dû {}.",
+                    copilote::format_eur(reste)
+                ),
+                String::new(),
+            )
         } else {
             (
                 format!(
@@ -1434,7 +1855,10 @@ pub(crate) fn nom_regroupement(r: Option<Regroupement>) -> Option<&'static str> 
 
 fn cle_groupe(code: &str, niveau: Option<Niveau>, par: Regroupement) -> (CleGroupe, String) {
     match par {
-        Regroupement::Classe => ((niveau.map_or(99, |n| n as u8), code.to_string()), code.to_string()),
+        Regroupement::Classe => (
+            (niveau.map_or(99, |n| n as u8), code.to_string()),
+            code.to_string(),
+        ),
         Regroupement::Niveau => match niveau {
             Some(n) => ((n as u8, String::new()), n.libelle().to_string()),
             None => ((99, String::new()), "autres".to_string()),
@@ -1451,9 +1875,15 @@ pub(crate) fn groupes_valeurs(
     let Some(par) = par else { return Vec::new() };
     let mut m: BTreeMap<CleGroupe, Groupe> = BTreeMap::new();
     for (id, v) in valeurs {
-        let Some((code, niveau)) = classes_de.get(id) else { continue };
+        let Some((code, niveau)) = classes_de.get(id) else {
+            continue;
+        };
         let (cle, libelle) = cle_groupe(code, *niveau, par);
-        let g = m.entry(cle).or_insert(Groupe { libelle, eleves: 0, total: 0 });
+        let g = m.entry(cle).or_insert(Groupe {
+            libelle,
+            eleves: 0,
+            total: 0,
+        });
         g.eleves += 1;
         g.total += v;
     }
@@ -1469,9 +1899,18 @@ pub(crate) fn groupes_effectif(
     let Some(par) = par else { return Vec::new() };
     let mut m: BTreeMap<CleGroupe, (Groupe, HashSet<Uuid>)> = BTreeMap::new();
     for c in classes {
-        let Some(eleves) = par_classe.get(&c.id).filter(|e| !e.is_empty()) else { continue };
+        let Some(eleves) = par_classe.get(&c.id).filter(|e| !e.is_empty()) else {
+            continue;
+        };
         let (cle, libelle) = cle_groupe(&c.code, c.niveau, par);
-        let (g, tous) = m.entry(cle).or_insert((Groupe { libelle, eleves: 0, total: 0 }, HashSet::new()));
+        let (g, tous) = m.entry(cle).or_insert((
+            Groupe {
+                libelle,
+                eleves: 0,
+                total: 0,
+            },
+            HashSet::new(),
+        ));
         tous.extend(eleves.iter().copied());
         g.eleves = tous.len();
     }
@@ -1484,9 +1923,19 @@ fn phrase_groupes(groupes: &[Groupe], rendre: impl Fn(&Groupe) -> String) -> Str
         return String::new();
     }
     let mut s = String::from(" : ");
-    s.push_str(&groupes.iter().take(GROUPES_DANS_LA_PHRASE).map(rendre).collect::<Vec<_>>().join(", "));
+    s.push_str(
+        &groupes
+            .iter()
+            .take(GROUPES_DANS_LA_PHRASE)
+            .map(rendre)
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
     if groupes.len() > GROUPES_DANS_LA_PHRASE {
-        s.push_str(&format!(" et {} autre(s)", groupes.len() - GROUPES_DANS_LA_PHRASE));
+        s.push_str(&format!(
+            " et {} autre(s)",
+            groupes.len() - GROUPES_DANS_LA_PHRASE
+        ));
     }
     s
 }
@@ -1494,7 +1943,11 @@ fn phrase_groupes(groupes: &[Groupe], rendre: impl Fn(&Groupe) -> String) -> Str
 /// `12345` (millièmes) → `12,35` (deux décimales, arrondi à l'entier le plus proche).
 pub(crate) fn format_moyenne(milliemes: i64) -> String {
     let centiemes = (milliemes + 5).div_euclid(10);
-    format!("{},{:02}", centiemes.div_euclid(100), centiemes.rem_euclid(100))
+    format!(
+        "{},{:02}",
+        centiemes.div_euclid(100),
+        centiemes.rem_euclid(100)
+    )
 }
 
 /// `12345` (millièmes) → `12.35` (nombre, pour les données).
@@ -1505,7 +1958,10 @@ pub(crate) fn moyenne_en_nombre(milliemes: i64) -> f64 {
 /// Cycles de la question à ses niveaux (pour les tests et la documentation).
 #[allow(dead_code)]
 pub(crate) fn niveaux_du_cycle(c: Cycle) -> Vec<Niveau> {
-    Niveau::TOUS.into_iter().filter(|n| c.contient(*n)).collect()
+    Niveau::TOUS
+        .into_iter()
+        .filter(|n| c.contient(*n))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1540,38 +1996,84 @@ mod tests {
         assert_eq!(
             niveaux,
             vec![
-                Groupe { libelle: "4e".into(), eleves: 1, total: 5 },
-                Groupe { libelle: "3e".into(), eleves: 2, total: 17 },
+                Groupe {
+                    libelle: "4e".into(),
+                    eleves: 1,
+                    total: 5
+                },
+                Groupe {
+                    libelle: "3e".into(),
+                    eleves: 2,
+                    total: 17
+                },
             ]
         );
         let classes = groupes_valeurs(&valeurs, &classes_de, Some(Regroupement::Classe));
-        assert_eq!(classes.iter().map(|g| g.libelle.as_str()).collect::<Vec<_>>(), ["4A", "3A", "3B"]);
+        assert_eq!(
+            classes
+                .iter()
+                .map(|g| g.libelle.as_str())
+                .collect::<Vec<_>>(),
+            ["4A", "3A", "3B"]
+        );
         assert!(groupes_valeurs(&valeurs, &classes_de, None).is_empty());
     }
 
     #[test]
     fn effectifs_regroupes_sans_compter_deux_fois() {
         let classes = vec![
-            ClasseInfo { id: id(10), code: "3A".into(), niveau: Some(Niveau::Troisieme) },
-            ClasseInfo { id: id(11), code: "3B".into(), niveau: Some(Niveau::Troisieme) },
-            ClasseInfo { id: id(12), code: "3C".into(), niveau: Some(Niveau::Troisieme) },
+            ClasseInfo {
+                id: id(10),
+                code: "3A".into(),
+                niveau: Some(Niveau::Troisieme),
+            },
+            ClasseInfo {
+                id: id(11),
+                code: "3B".into(),
+                niveau: Some(Niveau::Troisieme),
+            },
+            ClasseInfo {
+                id: id(12),
+                code: "3C".into(),
+                niveau: Some(Niveau::Troisieme),
+            },
         ];
         let mut par_classe: BTreeMap<Uuid, HashSet<Uuid>> = BTreeMap::new();
         par_classe.insert(id(10), [id(1), id(2)].into_iter().collect());
         par_classe.insert(id(11), [id(3)].into_iter().collect());
         // 3C : aucun élève dans la portée, la classe n'apparaît pas.
         let niveau = groupes_effectif(&classes, &par_classe, Some(Regroupement::Niveau));
-        assert_eq!(niveau, vec![Groupe { libelle: "3e".into(), eleves: 3, total: 0 }]);
+        assert_eq!(
+            niveau,
+            vec![Groupe {
+                libelle: "3e".into(),
+                eleves: 3,
+                total: 0
+            }]
+        );
         let classe = groupes_effectif(&classes, &par_classe, Some(Regroupement::Classe));
-        assert_eq!(classe.iter().map(|g| (g.libelle.as_str(), g.eleves)).collect::<Vec<_>>(), [("3A", 2), ("3B", 1)]);
+        assert_eq!(
+            classe
+                .iter()
+                .map(|g| (g.libelle.as_str(), g.eleves))
+                .collect::<Vec<_>>(),
+            [("3A", 2), ("3B", 1)]
+        );
     }
 
     #[test]
     fn la_phrase_de_repartition_est_bornee() {
-        let g = |i: usize| Groupe { libelle: format!("C{i}"), eleves: 1, total: 1 };
+        let g = |i: usize| Groupe {
+            libelle: format!("C{i}"),
+            eleves: 1,
+            total: 1,
+        };
         let beaucoup: Vec<Groupe> = (0..15).map(g).collect();
         let s = phrase_groupes(&beaucoup, |g| g.libelle.clone());
-        assert!(s.starts_with(" : C0, C1") && s.ends_with("et 3 autre(s)"), "{s}");
+        assert!(
+            s.starts_with(" : C0, C1") && s.ends_with("et 3 autre(s)"),
+            "{s}"
+        );
         // Un seul groupe : pas de répartition.
         assert_eq!(phrase_groupes(&[g(0)], |g| g.libelle.clone()), "");
     }

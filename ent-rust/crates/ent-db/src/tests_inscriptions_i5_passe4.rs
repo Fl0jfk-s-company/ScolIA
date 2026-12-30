@@ -33,9 +33,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain_eleve::DomainError;
 use ent_types::inscriptions::*;
 use ent_types::inscriptions_decisions::*;
-use domain_eleve::DomainError;
 use uuid::Uuid;
 
 use super::tests_inscriptions::{dir, labo};
@@ -159,7 +159,9 @@ pub(super) async fn tous_libres(ent: &PgEnt, ds: &[&Dos], quoi: &str) {
 pub(super) fn est_technique(e: &EntDbError) -> bool {
     !matches!(
         e,
-        EntDbError::ConflitDossier(_) | EntDbError::SaisieInvalide(_) | EntDbError::Domain(DomainError::NotFound)
+        EntDbError::ConflitDossier(_)
+            | EntDbError::SaisieInvalide(_)
+            | EntDbError::Domain(DomainError::NotFound)
     )
 }
 
@@ -167,7 +169,9 @@ pub(super) fn est_technique(e: &EntDbError) -> bool {
 pub(super) async fn issue<T>(h: tokio::task::JoinHandle<T>, quoi: &str) -> T {
     tokio::time::timeout(Duration::from_secs(30), h)
         .await
-        .unwrap_or_else(|_| panic!("{quoi} : l'opération ne s'est pas terminée après le relâchement du verrou"))
+        .unwrap_or_else(|_| {
+            panic!("{quoi} : l'opération ne s'est pas terminée après le relâchement du verrou")
+        })
         .unwrap()
 }
 
@@ -186,13 +190,34 @@ pub(super) async fn positions(ent: &PgEnt, c: &LaboCast, offre: Uuid) -> Vec<(Uu
 
 pub(super) const SOURCES_INSCRIPTION: [(&str, &str); 8] = [
     ("inscriptions.rs", include_str!("inscriptions.rs")),
-    ("inscriptions_accords.rs", include_str!("inscriptions_accords.rs")),
-    ("inscriptions_attente.rs", include_str!("inscriptions_attente.rs")),
-    ("inscriptions_decisions.rs", include_str!("inscriptions_decisions.rs")),
-    ("inscriptions_etats.rs", include_str!("inscriptions_etats.rs")),
-    ("inscriptions_modele.rs", include_str!("inscriptions_modele.rs")),
-    ("inscriptions_pieces.rs", include_str!("inscriptions_pieces.rs")),
-    ("inscriptions_reactions.rs", include_str!("inscriptions_reactions.rs")),
+    (
+        "inscriptions_accords.rs",
+        include_str!("inscriptions_accords.rs"),
+    ),
+    (
+        "inscriptions_attente.rs",
+        include_str!("inscriptions_attente.rs"),
+    ),
+    (
+        "inscriptions_decisions.rs",
+        include_str!("inscriptions_decisions.rs"),
+    ),
+    (
+        "inscriptions_etats.rs",
+        include_str!("inscriptions_etats.rs"),
+    ),
+    (
+        "inscriptions_modele.rs",
+        include_str!("inscriptions_modele.rs"),
+    ),
+    (
+        "inscriptions_pieces.rs",
+        include_str!("inscriptions_pieces.rs"),
+    ),
+    (
+        "inscriptions_reactions.rs",
+        include_str!("inscriptions_reactions.rs"),
+    ),
 ];
 
 /// Le mot `table` (borné : `ent_inscription_offre` n'est pas `ent_inscription_offre_historique`) figure dans `texte`.
@@ -201,8 +226,14 @@ pub(super) fn contient_table(texte: &str, table: &str) -> bool {
     while let Some(i) = texte[debut..].find(table) {
         let a = debut + i;
         let b = a + table.len();
-        let avant = texte[..a].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-        let apres = texte[b..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        let avant = texte[..a]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        let apres = texte[b..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
         if avant && apres {
             return true;
         }
@@ -246,7 +277,12 @@ fn p4_garde_statique_un_seul_point_de_verrou() {
             a..b
         });
         let dans_fonction = |pos: usize| fonction.as_ref().is_some_and(|f| f.contains(&pos));
-        for motif in ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"] {
+        for motif in [
+            "FOR UPDATE",
+            "FOR NO KEY UPDATE",
+            "FOR SHARE",
+            "FOR KEY SHARE",
+        ] {
             let mut debut = 0;
             while let Some(i) = src[debut..].find(motif) {
                 let pos = debut + i;
@@ -258,16 +294,30 @@ fn p4_garde_statique_un_seul_point_de_verrou() {
                 let lit = litteral_autour(src, pos);
                 for table in ["ent_inscription_offre", "ent_inscription_dossier"] {
                     if contient_table(lit, table) && !lit.contains(" OF ") {
-                        fautes.push(format!("{nom} : `{motif}` sur {table} hors de verrouiller_dans_l_ordre_tx"));
+                        fautes.push(format!(
+                            "{nom} : `{motif}` sur {table} hors de verrouiller_dans_l_ordre_tx"
+                        ));
                     }
                 }
             }
         }
         for (interdit, pourquoi) in [
-            ("pg_advisory", "verrou consultatif hors de verrouiller_dans_l_ordre_tx"),
-            ("NOWAIT", "NOWAIT sans réessai (l'ordre étant unique, on attend)"),
-            ("SKIP LOCKED", "SKIP LOCKED sur la liste (un autre dossier désigné à la place)"),
-            ("compacter_rangs", "compactage physique du rang (le rang se calcule en lecture)"),
+            (
+                "pg_advisory",
+                "verrou consultatif hors de verrouiller_dans_l_ordre_tx",
+            ),
+            (
+                "NOWAIT",
+                "NOWAIT sans réessai (l'ordre étant unique, on attend)",
+            ),
+            (
+                "SKIP LOCKED",
+                "SKIP LOCKED sur la liste (un autre dossier désigné à la place)",
+            ),
+            (
+                "compacter_rangs",
+                "compactage physique du rang (le rang se calcule en lecture)",
+            ),
         ] {
             let mut debut = 0;
             while let Some(i) = src[debut..].find(interdit) {
@@ -277,7 +327,9 @@ fn p4_garde_statique_un_seul_point_de_verrou() {
                     continue;
                 }
                 // `ent_inscription_reactions` : file d'envoi transverse, `SKIP LOCKED` sur ses propres lignes seulement.
-                if interdit == "SKIP LOCKED" && litteral_autour(src, pos).contains("ent_inscription_envoi") {
+                if interdit == "SKIP LOCKED"
+                    && litteral_autour(src, pos).contains("ent_inscription_envoi")
+                {
                     continue;
                 }
                 fautes.push(format!("{nom} : {pourquoi}"));
@@ -291,13 +343,21 @@ fn p4_garde_statique_un_seul_point_de_verrou() {
                 continue;
             }
             let lit = litteral_autour(src, pos);
-            let ecrit = lit.contains("SET rang_attente") || lit.contains("rang_attente = $") || lit.contains("rang_attente=");
+            let ecrit = lit.contains("SET rang_attente")
+                || lit.contains("rang_attente = $")
+                || lit.contains("rang_attente=");
             if ecrit {
-                fautes.push(format!("{nom} : écriture de rang_attente (colonne en lecture seule depuis 315)"));
+                fautes.push(format!(
+                    "{nom} : écriture de rang_attente (colonne en lecture seule depuis 315)"
+                ));
             }
         }
     }
-    assert!(fautes.is_empty(), "garde statique des verrous :\n{}", fautes.join("\n"));
+    assert!(
+        fautes.is_empty(),
+        "garde statique des verrous :\n{}",
+        fautes.join("\n")
+    );
 }
 
 // ───────────────────────────── Clé du verrou, rang calculé ─────────────────────────────
@@ -319,16 +379,26 @@ async fn p4_cle_de_verrou_et_rang_calcule() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(fonction, attendu, "une seule clé, pour le code comme pour les tests");
+    assert_eq!(
+        fonction, attendu,
+        "une seule clé, pour le code comme pour les tests"
+    );
 
     let x = dossier(&ent, &c, camp, "OccupantX", None).await;
-    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis")).await.unwrap();
+    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis"))
+        .await
+        .unwrap();
     let mut file = Vec::new();
     for i in 0..5 {
         let d = dossier(&ent, &c, camp, &format!("File{i}"), None).await;
-        decider(&ent, &c, &d, &corps("liste_attente", Some(offre), "Complet"))
-            .await
-            .unwrap();
+        decider(
+            &ent,
+            &c,
+            &d,
+            &corps("liste_attente", Some(offre), "Complet"),
+        )
+        .await
+        .unwrap();
         file.push(d);
     }
     let avant = positions(&ent, &c, offre).await;
@@ -339,11 +409,12 @@ async fn p4_cle_de_verrou_et_rang_calcule() {
     );
     // La colonne stockée n'est jamais écrite : aucun rang en base pour ces dossiers.
     for d in &file {
-        let stocke: Option<i32> = sqlx::query_scalar("SELECT rang_attente FROM ent_inscription_dossier WHERE id = $1")
-            .bind(d.id)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+        let stocke: Option<i32> =
+            sqlx::query_scalar("SELECT rang_attente FROM ent_inscription_dossier WHERE id = $1")
+                .bind(d.id)
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap();
         assert_eq!(stocke, None, "rang_attente n'est plus écrit");
     }
     // Un départ au milieu : les suivants avancent **en lecture**, sans qu'aucune ligne ne soit réécrite.
@@ -354,11 +425,18 @@ async fn p4_cle_de_verrou_et_rang_calcule() {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    ent.retirer_candidature_famille(etab, &file[1].jeton, file[1].id).await.unwrap();
+    ent.retirer_candidature_famille(etab, &file[1].jeton, file[1].id)
+        .await
+        .unwrap();
     let apres = positions(&ent, &c, offre).await;
     assert_eq!(
         apres,
-        vec![(file[0].id, 1), (file[2].id, 2), (file[3].id, 3), (file[4].id, 4)],
+        vec![
+            (file[0].id, 1),
+            (file[2].id, 2),
+            (file[3].id, 3),
+            (file[4].id, 4)
+        ],
         "le départ du rang 2 ne laisse pas de trou et ne change pas l'ordre"
     );
     let versions_apres: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
@@ -373,25 +451,38 @@ async fn p4_cle_de_verrou_et_rang_calcule() {
             continue;
         }
         let apres_maj = versions_apres.iter().find(|v| v.0 == id).unwrap().1;
-        assert_eq!(apres_maj, avant_maj, "aucun dossier derrière le partant n'est réécrit (plus de compactage)");
+        assert_eq!(
+            apres_maj, avant_maj,
+            "aucun dossier derrière le partant n'est réécrit (plus de compactage)"
+        );
     }
     // Le rang de chaque dossier passe par la même fonction : personnel et famille.
     let (d3, d2) = (&file[3], &file[2]);
-    let rang_perso: Option<i64> = sqlx::query_scalar("SELECT ent_inscription_rang_attente($1, $2, false)")
-        .bind(etab)
-        .bind(d3.id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let rang_perso: Option<i64> =
+        sqlx::query_scalar("SELECT ent_inscription_rang_attente($1, $2, false)")
+            .bind(etab)
+            .bind(d3.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(rang_perso, Some(3));
     let dto = ent.dossier_for_actor(etab, u, r, d2.id).await.unwrap();
-    assert_eq!(dto.rang_attente, Some(2), "le dossier du personnel porte le rang calculé");
+    assert_eq!(
+        dto.rang_attente,
+        Some(2),
+        "le dossier du personnel porte le rang calculé"
+    );
     // La colonne reste en lecture seule (reprise) : toute modification est refusée.
-    let ecriture = sqlx::query("UPDATE ent_inscription_dossier SET rang_attente = 99 WHERE id = $1")
-        .bind(d3.id)
-        .execute(ent.pool_verif())
-        .await;
-    assert_eq!(sqlstate(&ecriture), "23514", "rang_attente : lecture seule : {ecriture:?}");
+    let ecriture =
+        sqlx::query("UPDATE ent_inscription_dossier SET rang_attente = 99 WHERE id = $1")
+            .bind(d3.id)
+            .execute(ent.pool_verif())
+            .await;
+    assert_eq!(
+        sqlstate(&ecriture),
+        "23514",
+        "rang_attente : lecture seule : {ecriture:?}"
+    );
 }
 
 // ───────────────────────────── Concurrence déterministe ─────────────────────────────
@@ -410,43 +501,74 @@ async fn p4_desistement_rang_3_pendant_decision_rang_20() {
     let (u, r) = dir(&c);
     let (camp, offre) = campagne_cap(&ent, &c, Some(1), "2027-2028").await;
     let x = dossier(&ent, &c, camp, "Occupant", None).await;
-    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis")).await.unwrap();
+    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis"))
+        .await
+        .unwrap();
     let mut file: Vec<Dos> = Vec::new();
     for i in 0..25 {
         let d = dossier(&ent, &c, camp, &format!("Rang{}", i + 1), None).await;
-        decider(&ent, &c, &d, &corps("liste_attente", Some(offre), "Complet"))
-            .await
-            .unwrap();
+        decider(
+            &ent,
+            &c,
+            &d,
+            &corps("liste_attente", Some(offre), "Complet"),
+        )
+        .await
+        .unwrap();
         file.push(d);
     }
-    assert_eq!(positions(&ent, &c, offre).await.len(), 25, "liste de 25 dossiers");
+    assert_eq!(
+        positions(&ent, &c, offre).await.len(),
+        25,
+        "liste de 25 dossiers"
+    );
 
     let verrou = tenir(&ent, &[offre]).await;
     let (rang3, rang20) = (&file[2], &file[19]);
     let desistement = {
         let (e, jeton, id) = (ent.clone(), rang3.jeton.clone(), rang3.id);
-        tokio::spawn(async move { e.retirer_candidature_famille(etab, &jeton, id).await.map(|_| ()) })
+        tokio::spawn(async move {
+            e.retirer_candidature_famille(etab, &jeton, id)
+                .await
+                .map(|_| ())
+        })
     };
     let decision = {
         let (e, id) = (ent.clone(), rang20.id);
         let b = corps("refuse", Some(offre), "Refus du rang 20");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     attendre_attentes(&ent, offre, 2, "désistement + décision").await;
     // Ni l'une ni l'autre ne tient un dossier pendant qu'elle attend l'offre : le rang 3, le rang 20 et le premier.
-    tous_libres(&ent, &[rang3, rang20, &file[0], &file[24]], "désistement + décision").await;
-    assert!(!desistement.is_finished() && !decision.is_finished(), "elles attendent");
+    tous_libres(
+        &ent,
+        &[rang3, rang20, &file[0], &file[24]],
+        "désistement + décision",
+    )
+    .await;
+    assert!(
+        !desistement.is_finished() && !decision.is_finished(),
+        "elles attendent"
+    );
     verrou.relacher().await;
-    let (a, b) = (issue(desistement, "désistement").await, issue(decision, "décision").await);
+    let (a, b) = (
+        issue(desistement, "désistement").await,
+        issue(decision, "décision").await,
+    );
     assert!(a.is_ok(), "désistement du rang 3 : {a:?}");
     assert!(b.is_ok(), "décision sur le rang 20 : {b:?}");
 
     // 25 − 2 = 23 dossiers, rangs 1..=23 sans trou, ordre d'entrée conservé.
     let apres = positions(&ent, &c, offre).await;
     assert_eq!(apres.len(), 23);
-    assert_eq!(apres.iter().map(|p| p.1).collect::<Vec<_>>(), (1..=23).collect::<Vec<i64>>());
+    assert_eq!(
+        apres.iter().map(|p| p.1).collect::<Vec<_>>(),
+        (1..=23).collect::<Vec<i64>>()
+    );
     let attendu: Vec<Uuid> = file
         .iter()
         .enumerate()
@@ -488,20 +610,30 @@ async fn p4_deplacements_croises_et_campagnes_independantes() {
         .id;
     let a = dossier(&ent, &c, camp, "DeplaceA", None).await;
     let b = dossier(&ent, &c, camp, "DeplaceB", None).await;
-    decider(&ent, &c, &a, &corps("admis", Some(offre1), "Admis")).await.unwrap();
-    decider(&ent, &c, &b, &corps("admis", Some(offre2), "Admis")).await.unwrap();
+    decider(&ent, &c, &a, &corps("admis", Some(offre1), "Admis"))
+        .await
+        .unwrap();
+    decider(&ent, &c, &b, &corps("admis", Some(offre2), "Admis"))
+        .await
+        .unwrap();
     // Une autre campagne, indépendante, avec son offre.
     let (camp_bis, offre_bis) = campagne_cap(&ent, &c, Some(2), "2028-2029").await;
     let autre = dossier(&ent, &c, camp_bis, "AutreCampagne", None).await;
 
-    let (petite, grande) = if offre1 < offre2 { (offre1, offre2) } else { (offre2, offre1) };
+    let (petite, grande) = if offre1 < offre2 {
+        (offre1, offre2)
+    } else {
+        (offre2, offre1)
+    };
     // L'extérieur tient les **deux** offres : la campagne bis, elle, n'attend rien.
     let verrou = tenir(&ent, &[petite, grande]).await;
     let autre_decision = {
         let (e, id) = (ent.clone(), autre.id);
         let b = corps("admis", Some(offre_bis), "Admis ailleurs");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     let ailleurs = tokio::time::timeout(Duration::from_secs(20), autre_decision)
@@ -514,19 +646,29 @@ async fn p4_deplacements_croises_et_campagnes_independantes() {
         let (e, id) = (ent.clone(), a.id);
         let bd = corps("admis", Some(vers_a), "A change d'offre");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &bd, true, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &bd, true, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     let op_b = {
         let (e, id) = (ent.clone(), b.id);
         let bd = corps("admis", Some(vers_b), "B change d'offre");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &bd, true, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &bd, true, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     // Même ordre : les deux demandent d'abord l'offre de plus petit UUID (une seule l'obtient quand l'extérieur la lâche, mais
     // ici l'extérieur tient les deux : les deux attendent la plus petite, aucune ne passe à la grande).
-    attendre_attentes(&ent, petite, 2, "A→B et B→A attendent d'abord la plus petite offre").await;
+    attendre_attentes(
+        &ent,
+        petite,
+        2,
+        "A→B et B→A attendent d'abord la plus petite offre",
+    )
+    .await;
     assert_eq!(
         en_attente(&ent, cle_offre(&ent, grande).await).await,
         0,
@@ -611,20 +753,31 @@ async fn p4_publication_de_seance_concurrente_d_une_decision() {
         let e = ent.clone();
         let id = seance.id;
         tokio::spawn(async move {
-            e.publier_commission_for_actor(etab, u, r, id, &PublierBody::default(), maintenant()).await
+            e.publier_commission_for_actor(etab, u, r, id, &PublierBody::default(), maintenant())
+                .await
         })
     };
     let revue = {
         let (e, id) = (ent.clone(), ds[1].id);
         let b = corps("refuse", Some(offre), "Revue du deuxième dossier");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &b, true, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &b, true, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     attendre_attentes(&ent, offre, 2, "publication de séance + revue").await;
-    tous_libres(&ent, &[&ds[0], &ds[1], &ds[2]], "publication de séance + revue").await;
+    tous_libres(
+        &ent,
+        &[&ds[0], &ds[1], &ds[2]],
+        "publication de séance + revue",
+    )
+    .await;
     verrou.relacher().await;
-    let (p, rv) = (issue(publication, "publication").await, issue(revue, "revue").await);
+    let (p, rv) = (
+        issue(publication, "publication").await,
+        issue(revue, "revue").await,
+    );
     // Selon l'ordre d'obtention de l'offre, la publication voit la décision remplacée (refus métier) ou publie avant la revue :
     // les deux issues sont **métier** ; jamais un interblocage ni une erreur technique.
     if let Err(e) = &p {
@@ -633,10 +786,18 @@ async fn p4_publication_de_seance_concurrente_d_une_decision() {
     if let Err(e) = &rv {
         assert!(!est_technique(e), "revue : erreur technique {e:?}");
     }
-    assert!(p.is_ok() || rv.is_ok(), "l'une des deux aboutit : {:?} / {:?}", p.as_ref().err(), rv.as_ref().err());
+    assert!(
+        p.is_ok() || rv.is_ok(),
+        "l'une des deux aboutit : {:?} / {:?}",
+        p.as_ref().err(),
+        rv.as_ref().err()
+    );
     // Cohérence : le dossier revu est refusé si la revue a abouti.
     if rv.is_ok() {
-        assert_eq!(super::tests_inscriptions_i5::etat(&ent, etab, &ds[1]).await, "refuse");
+        assert_eq!(
+            super::tests_inscriptions_i5::etat(&ent, etab, &ds[1]).await,
+            "refuse"
+        );
     }
 }
 
@@ -652,7 +813,9 @@ async fn p4_capacite_concurrente_d_une_decision() {
     let (u, r) = dir(&c);
     let (camp, offre) = campagne_cap(&ent, &c, Some(1), "2027-2028").await;
     let x = dossier(&ent, &c, camp, "Occupant", None).await;
-    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis")).await.unwrap();
+    decider(&ent, &c, &x, &corps("admis", Some(offre), "Admis"))
+        .await
+        .unwrap();
     let y = dossier(&ent, &c, camp, "Candidat", None).await;
     let verrou = tenir(&ent, &[offre]).await;
     let capacite = {
@@ -679,17 +842,25 @@ async fn p4_capacite_concurrente_d_une_decision() {
         let (e, id) = (ent.clone(), y.id);
         let b = corps("admis", Some(offre), "Admission sur la place ouverte");
         tokio::spawn(async move {
-            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant()).await.map(|_| ())
+            e.decider_complete_for_actor(etab, u, r, id, &b, false, maintenant())
+                .await
+                .map(|_| ())
         })
     };
     attendre_attentes(&ent, offre, 2, "capacité + décision").await;
     tous_libres(&ent, &[&x, &y], "capacité + décision").await;
     verrou.relacher().await;
-    let (cap, dec) = (issue(capacite, "capacité").await, issue(decision, "décision").await);
+    let (cap, dec) = (
+        issue(capacite, "capacité").await,
+        issue(decision, "décision").await,
+    );
     assert!(cap.is_ok(), "capacité : {cap:?}");
     // Capacité d'abord : l'admission passe ; décision d'abord : l'offre est pleine, refus métier (dépassement non confirmé).
     match &dec {
-        Ok(()) => assert_eq!(super::tests_inscriptions_i5::etat(&ent, etab, &y).await, "admis"),
+        Ok(()) => assert_eq!(
+            super::tests_inscriptions_i5::etat(&ent, etab, &y).await,
+            "admis"
+        ),
         Err(e) => assert!(!est_technique(e), "décision : erreur technique {e:?}"),
     }
     let admis: i64 = sqlx::query_scalar(
@@ -718,8 +889,20 @@ async fn p4_reutilisations_croisees() {
         &c,
         "un_seul",
         &[
-            regle("justificatif_domicile", "Justificatif de domicile", true, "dossier", vec![]),
-            regle("livret_famille", "Livret de famille", true, "dossier", vec![]),
+            regle(
+                "justificatif_domicile",
+                "Justificatif de domicile",
+                true,
+                "dossier",
+                vec![],
+            ),
+            regle(
+                "livret_famille",
+                "Livret de famille",
+                true,
+                "dossier",
+                vec![],
+            ),
         ],
     )
     .await;
@@ -738,7 +921,8 @@ async fn p4_reutilisations_croisees() {
         .unwrap();
     let (d1, d2) = (dem.dossiers[0].id, dem.dossiers[1].id);
     ent.deposer_reel(etab, &jeton, d1, "livret_famille").await;
-    ent.deposer_reel(etab, &jeton, d2, "justificatif_domicile").await;
+    ent.deposer_reel(etab, &jeton, d2, "justificatif_domicile")
+        .await;
     // Les deux dossiers retiennent l'offre (liste d'attente : aucune place à compter, aucun accord à réunir).
     for d in [d1, d2] {
         ent.changer_statut_for_actor(
@@ -769,20 +953,32 @@ async fn p4_reutilisations_croisees() {
     let verrou = tenir(&ent, &[offre]).await;
     let op1 = {
         let (e, j) = (ent.clone(), jeton.clone());
-        tokio::spawn(async move { e.reutiliser_piece_famille(etab, &j, d2, "livret_famille", d1).await.map(|_| ()) })
+        tokio::spawn(async move {
+            e.reutiliser_piece_famille(etab, &j, d2, "livret_famille", d1)
+                .await
+                .map(|_| ())
+        })
     };
     let op2 = {
         let (e, j) = (ent.clone(), jeton.clone());
         tokio::spawn(async move {
-            e.reutiliser_piece_famille(etab, &j, d1, "justificatif_domicile", d2).await.map(|_| ())
+            e.reutiliser_piece_famille(etab, &j, d1, "justificatif_domicile", d2)
+                .await
+                .map(|_| ())
         })
     };
     attendre_attentes(&ent, offre, 2, "deux réutilisations croisées").await;
     for d in [d1, d2] {
-        assert!(dossier_libre(&ent, d).await, "une réutilisation qui attend l'offre ne tient pas encore ses dossiers");
+        assert!(
+            dossier_libre(&ent, d).await,
+            "une réutilisation qui attend l'offre ne tient pas encore ses dossiers"
+        );
     }
     verrou.relacher().await;
-    let (r1, r2) = (issue(op1, "d2 reprend d1").await, issue(op2, "d1 reprend d2").await);
+    let (r1, r2) = (
+        issue(op1, "d2 reprend d1").await,
+        issue(op2, "d1 reprend d2").await,
+    );
     assert!(r1.is_ok(), "d2 reprend le livret de d1 : {r1:?}");
     assert!(r2.is_ok(), "d1 reprend le justificatif de d2 : {r2:?}");
 }
@@ -800,10 +996,25 @@ async fn p4_controle_d_ecart_avant_les_verrous() {
     let (u, r) = dir(&c);
     let (camp, offre) = campagne_cap(&ent, &c, Some(1), "2027-2028").await;
     let d = dossier(&ent, &c, camp, "Ecarte", None).await;
-    decider(&ent, &c, &d, &corps("liste_attente", Some(offre), "Complet")).await.unwrap();
-    ent.se_deporter_for_actor(etab, u, r, d.id, &DeportBody { motif: "Parent du candidat".into() })
-        .await
-        .unwrap();
+    decider(
+        &ent,
+        &c,
+        &d,
+        &corps("liste_attente", Some(offre), "Complet"),
+    )
+    .await
+    .unwrap();
+    ent.se_deporter_for_actor(
+        etab,
+        u,
+        r,
+        d.id,
+        &DeportBody {
+            motif: "Parent du candidat".into(),
+        },
+    )
+    .await
+    .unwrap();
     let verrou = tenir(&ent, &[offre]).await;
     // Le dossier est aussi tenu par l'extérieur : un acteur écarté ne doit attendre ni l'offre ni le dossier.
     let mut tenu = ent.pool_verif().begin().await.unwrap();
@@ -815,7 +1026,9 @@ async fn p4_controle_d_ecart_avant_les_verrous() {
     let (e, id) = (ent.clone(), d.id);
     let b = corps("refuse", Some(offre), "Refus d'un écarté");
     let appel = tokio::spawn(async move {
-        e.decider_complete_for_actor(etab, u, r, id, &b, true, maintenant()).await.map(|_| ())
+        e.decider_complete_for_actor(etab, u, r, id, &b, true, maintenant())
+            .await
+            .map(|_| ())
     });
     let issue_rapide = tokio::time::timeout(Duration::from_secs(10), appel)
         .await
@@ -838,21 +1051,41 @@ async fn p4_interblocage_n_est_pas_un_conflit() {
         eprintln!("skip: ENT_DATABASE_URL");
         return;
     };
-    let (k1, k2) = (Uuid::new_v4().as_u128() as i64, Uuid::new_v4().as_u128() as i64);
+    let (k1, k2) = (
+        Uuid::new_v4().as_u128() as i64,
+        Uuid::new_v4().as_u128() as i64,
+    );
     let mut c1 = ent.pool_verif().acquire().await.unwrap().detach();
     let mut c2 = ent.pool_verif().acquire().await.unwrap().detach();
     sqlx::query("BEGIN").execute(&mut c1).await.unwrap();
     sqlx::query("BEGIN").execute(&mut c2).await.unwrap();
-    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(k1).execute(&mut c1).await.unwrap();
-    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(k2).execute(&mut c2).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(k1)
+        .execute(&mut c1)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(k2)
+        .execute(&mut c2)
+        .await
+        .unwrap();
     let h1 = tokio::spawn(async move {
-        let r = sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(k2).execute(&mut c1).await;
+        let r = sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(k2)
+            .execute(&mut c1)
+            .await;
         (r, c1)
     });
     // Laisser la première attendre avant de fermer le cercle.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let r2 = sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(k1).execute(&mut c2).await;
-    let (r1, _c1) = tokio::time::timeout(Duration::from_secs(20), h1).await.unwrap().unwrap();
+    let r2 = sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(k1)
+        .execute(&mut c2)
+        .await;
+    let (r1, _c1) = tokio::time::timeout(Duration::from_secs(20), h1)
+        .await
+        .unwrap()
+        .unwrap();
     let erreurs: Vec<sqlx::Error> = [r1, r2].into_iter().filter_map(Result::err).collect();
     assert_eq!(erreurs.len(), 1, "un interblocage : exactement une victime");
     let victime = erreurs.into_iter().next().unwrap();
@@ -874,7 +1107,10 @@ async fn p4_interblocage_n_est_pas_un_conflit() {
 // ───────────────────────────── Export : chaque table, condition exécutée ─────────────────────────────
 
 fn classe(nom: &str) -> crate::registre_donnees::ClasseTable {
-    *crate::registre_donnees::REGISTRE.iter().find(|t| t.nom == nom).unwrap()
+    *crate::registre_donnees::REGISTRE
+        .iter()
+        .find(|t| t.nom == nom)
+        .unwrap()
 }
 
 async fn exportables(ent: &PgEnt, nom: &str, dossier: Uuid) -> i64 {
@@ -888,7 +1124,12 @@ async fn exportables(ent: &PgEnt, nom: &str, dossier: Uuid) -> i64 {
 }
 
 async fn existantes(ent: &PgEnt, nom: &str, dossier: Uuid) -> i64 {
-    nombre(ent, &format!("SELECT count(*) FROM {nom} WHERE dossier_id = $1"), dossier).await
+    nombre(
+        ent,
+        &format!("SELECT count(*) FROM {nom} WHERE dossier_id = $1"),
+        dossier,
+    )
+    .await
 }
 
 /// M3, F6 : **chaque** table d'inscription qui porte une règle de ligne voit sa vraie condition exécutée, avant puis après
@@ -933,18 +1174,26 @@ async fn p4_export_chaque_table_condition_executee() {
         .id;
     let _ = offre;
     let d = dossier(&ent, &c, camp, "ExportM3", None).await;
-    let mut b = corps("admis_sous_reserve", Some(offre_decision), "Admission avec réserve interne");
+    let mut b = corps(
+        "admis_sous_reserve",
+        Some(offre_decision),
+        "Admission avec réserve interne",
+    );
     b.reserve = Some("Réserve confidentielle".into());
     b.publier_le = Some(maintenant() + jours(7));
-    ent.decider_complete_for_actor(etab, u, r, d.id, &b, false, maintenant()).await.unwrap();
-
-    // Le vœu créé par la décision porte son origine.
-    let origine: String = sqlx::query_scalar("SELECT origine FROM ent_inscription_voeu WHERE dossier_id = $1 AND offre_id = $2")
-        .bind(d.id)
-        .bind(offre_decision)
-        .fetch_one(ent.pool_verif())
+    ent.decider_complete_for_actor(etab, u, r, d.id, &b, false, maintenant())
         .await
         .unwrap();
+
+    // Le vœu créé par la décision porte son origine.
+    let origine: String = sqlx::query_scalar(
+        "SELECT origine FROM ent_inscription_voeu WHERE dossier_id = $1 AND offre_id = $2",
+    )
+    .bind(d.id)
+    .bind(offre_decision)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(origine, "decision");
 
     // **Toutes** les tables d'inscription qui déclarent une règle de ligne et portent `dossier_id` sont exécutées : une table
@@ -962,10 +1211,16 @@ async fn p4_export_chaque_table_condition_executee() {
         "ent_inscription_voeu",
     ];
     for nom in &avec_regle {
-        assert!(couvertes.contains(nom), "{nom} : table à règle de ligne sans cas de test d'export");
+        assert!(
+            couvertes.contains(nom),
+            "{nom} : table à règle de ligne sans cas de test d'export"
+        );
     }
     for nom in couvertes {
-        assert!(classe(nom).export_si.is_some(), "{nom} : règle de ligne déclarée");
+        assert!(
+            classe(nom).export_si.is_some(),
+            "{nom} : règle de ligne déclarée"
+        );
     }
     // Avant publication : des lignes existent, aucune n'est exportable (suivi : aucune ligne rattachée à la décision).
     // Le vœu de la décision, seul : la famille a aussi son propre vœu (origine « famille »), exportable.
@@ -975,12 +1230,33 @@ async fn p4_export_chaque_table_condition_executee() {
             "SELECT count(*) FROM ent_inscription_voeu x WHERE x.dossier_id = $1 AND x.offre_id = '{offre_decision}' AND ({cond})"
         );
         let ent_pool = ent.pool_verif().clone();
-        async move { sqlx::query_scalar::<_, i64>(&sql).bind(d.id).fetch_one(&ent_pool).await.unwrap() }
+        async move {
+            sqlx::query_scalar::<_, i64>(&sql)
+                .bind(d.id)
+                .fetch_one(&ent_pool)
+                .await
+                .unwrap()
+        }
     };
-    assert_eq!(voeu_decision(&ent).await, 0, "vœu créé par la décision : pas exporté avant sa publication");
-    for nom in ["ent_inscription_condition", "ent_inscription_decision", "ent_inscription_proposition_place"] {
-        assert!(existantes(&ent, nom, d.id).await > 0, "{nom} : des lignes existent");
-        assert_eq!(exportables(&ent, nom, d.id).await, 0, "{nom} : rien d'exportable avant la publication");
+    assert_eq!(
+        voeu_decision(&ent).await,
+        0,
+        "vœu créé par la décision : pas exporté avant sa publication"
+    );
+    for nom in [
+        "ent_inscription_condition",
+        "ent_inscription_decision",
+        "ent_inscription_proposition_place",
+    ] {
+        assert!(
+            existantes(&ent, nom, d.id).await > 0,
+            "{nom} : des lignes existent"
+        );
+        assert_eq!(
+            exportables(&ent, nom, d.id).await,
+            0,
+            "{nom} : rien d'exportable avant la publication"
+        );
     }
     let suivi_rattache: i64 = nombre(
         &ent,
@@ -992,16 +1268,47 @@ async fn p4_export_chaque_table_condition_executee() {
         d.id,
     )
     .await;
-    assert_eq!(suivi_rattache, 0, "aucune ligne de suivi rattachée à la décision non publiée n'est exportable");
+    assert_eq!(
+        suivi_rattache, 0,
+        "aucune ligne de suivi rattachée à la décision non publiée n'est exportable"
+    );
     // Publication à l'échéance : les lignes deviennent exportables.
-    assert!(ent.publier_decisions_echues_tache(maintenant() + jours(8)).await.unwrap() >= 1);
-    for nom in ["ent_inscription_condition", "ent_inscription_decision", "ent_inscription_proposition_place"] {
-        assert!(exportables(&ent, nom, d.id).await > 0, "{nom} : exportable une fois la décision publiée");
+    assert!(
+        ent.publier_decisions_echues_tache(maintenant() + jours(8))
+            .await
+            .unwrap()
+            >= 1
+    );
+    for nom in [
+        "ent_inscription_condition",
+        "ent_inscription_decision",
+        "ent_inscription_proposition_place",
+    ] {
+        assert!(
+            exportables(&ent, nom, d.id).await > 0,
+            "{nom} : exportable une fois la décision publiée"
+        );
     }
-    assert_eq!(voeu_decision(&ent).await, 1, "vœu de la décision : exporté une fois la décision publiée");
+    assert_eq!(
+        voeu_decision(&ent).await,
+        1,
+        "vœu de la décision : exporté une fois la décision publiée"
+    );
     // F6 : colonnes hors export de la proposition.
-    for col in ["place_no", "origine", "designee_le", "motif", "envoyee_par", "rang_au_moment"] {
-        assert!(classe("ent_inscription_proposition_place").colonnes_hors_export.contains(&col), "proposition.{col}");
+    for col in [
+        "place_no",
+        "origine",
+        "designee_le",
+        "motif",
+        "envoyee_par",
+        "rang_au_moment",
+    ] {
+        assert!(
+            classe("ent_inscription_proposition_place")
+                .colonnes_hors_export
+                .contains(&col),
+            "proposition.{col}"
+        );
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM information_schema.columns
                              WHERE table_schema = 'public' AND table_name = 'ent_inscription_proposition_place' AND column_name = $1)",
@@ -1030,21 +1337,36 @@ async fn p4_export_des_conditions_bout_de_chaine() {
         u,
         r,
         camp,
-        &ConditionsCampagneBody { codes: vec!["contrat_signe".into()] },
+        &ConditionsCampagneBody {
+            codes: vec!["contrat_signe".into()],
+        },
     )
     .await
     .unwrap();
     let d = dossier(&ent, &c, camp, "BoutDeChaine", None).await;
     // 1. Admission publiée tout de suite.
-    ent.decider_complete_for_actor(etab, u, r, d.id, &corps("admis", Some(offre), "Admis"), false, maintenant())
-        .await
-        .unwrap();
-    assert!(exportables(&ent, "ent_inscription_condition", d.id).await > 0, "admission publiée : conditions exportables");
+    ent.decider_complete_for_actor(
+        etab,
+        u,
+        r,
+        d.id,
+        &corps("admis", Some(offre), "Admis"),
+        false,
+        maintenant(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        exportables(&ent, "ent_inscription_condition", d.id).await > 0,
+        "admission publiée : conditions exportables"
+    );
     // 2. Revue programmée (non publiée) : elle bloque l'export tant qu'elle est le bout de la chaîne.
     let mut b2 = corps("admis_sous_reserve", Some(offre), "Revue programmée");
     b2.publier_le = Some(maintenant() + jours(7));
     b2.reserve = Some("Réserve A".into());
-    ent.decider_complete_for_actor(etab, u, r, d.id, &b2, true, maintenant()).await.unwrap();
+    ent.decider_complete_for_actor(etab, u, r, d.id, &b2, true, maintenant())
+        .await
+        .unwrap();
     assert_eq!(
         exportables(&ent, "ent_inscription_condition", d.id).await,
         0,
@@ -1052,13 +1374,21 @@ async fn p4_export_des_conditions_bout_de_chaine() {
     );
     // 3. Elle est remplacée avant publication par une autre, publiée tout de suite : la remplacée (ni publiée ni caduque, mais
     //    **avec successeur**) ne bloque plus rien.
-    ent.decider_complete_for_actor(etab, u, r, d.id, &{
+    ent.decider_complete_for_actor(
+        etab,
+        u,
+        r,
+        d.id,
+        &{
             let mut b3 = corps("admis_sous_reserve", Some(offre), "Revue publiée");
             b3.reserve = Some("Réserve B".into());
             b3
-        }, true, maintenant())
-        .await
-        .unwrap();
+        },
+        true,
+        maintenant(),
+    )
+    .await
+    .unwrap();
     let remplacee_non_publiee: i64 = nombre(
         &ent,
         "SELECT count(*) FROM ent_inscription_decision x WHERE x.dossier_id = $1 AND x.publiee_le IS NULL AND x.caduque_le IS NULL
@@ -1066,7 +1396,10 @@ async fn p4_export_des_conditions_bout_de_chaine() {
         d.id,
     )
     .await;
-    assert_eq!(remplacee_non_publiee, 1, "une décision remplacée avant publication existe");
+    assert_eq!(
+        remplacee_non_publiee, 1,
+        "une décision remplacée avant publication existe"
+    );
     assert!(
         exportables(&ent, "ent_inscription_condition", d.id).await > 0,
         "une décision remplacée ne bloque plus l'export des conditions"
@@ -1127,8 +1460,15 @@ async fn p4_garde_search_path_table_temporaire_remplie() {
     .bind(faux)
     .execute(&mut *tx)
     .await;
-    assert_eq!(sqlstate(&a_tort), "23514", "prédécesseur seulement dans la table temporaire : refusé ({a_tort:?})");
-    sqlx::query("ROLLBACK TO SAVEPOINT s1").execute(&mut *tx).await.unwrap();
+    assert_eq!(
+        sqlstate(&a_tort),
+        "23514",
+        "prédécesseur seulement dans la table temporaire : refusé ({a_tort:?})"
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT s1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let a_raison = sqlx::query(
         "INSERT INTO public.ent_inscription_decision (id, etablissement_id, dossier_id, sens, motif_interne, remplace_decision_id)
          VALUES ($1,$2,$3,'ajourne','Prédécesseur réel',$4)",
@@ -1139,7 +1479,10 @@ async fn p4_garde_search_path_table_temporaire_remplie() {
     .bind(reel)
     .execute(&mut *tx)
     .await;
-    assert!(a_raison.is_ok(), "prédécesseur réel du même dossier : accepté malgré la table temporaire ({a_raison:?})");
+    assert!(
+        a_raison.is_ok(),
+        "prédécesseur réel du même dossier : accepté malgré la table temporaire ({a_raison:?})"
+    );
     tx.rollback().await.unwrap();
 }
 
@@ -1148,7 +1491,10 @@ async fn p4_garde_search_path_table_temporaire_remplie() {
 async fn statut_decision(
     ent: &PgEnt,
     id: Uuid,
-) -> (Option<chrono::DateTime<chrono::Utc>>, Option<chrono::DateTime<chrono::Utc>>) {
+) -> (
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+) {
     sqlx::query_as("SELECT publiee_le, caduque_le FROM ent_inscription_decision WHERE id = $1")
         .bind(id)
         .fetch_one(ent.pool_verif())
@@ -1182,7 +1528,10 @@ async fn p4_caducite_famille_d_etats_et_alerte_direction() {
     let admis = dossier(&ent, &c, camp, "AdmisConfirme", None).await;
     let mut b = corps("admis", Some(offre), "Admission programmée");
     b.publier_le = Some(maintenant() + jours(7));
-    let d1 = ent.decider_complete_for_actor(etab, u, r, admis.id, &b, false, maintenant()).await.unwrap();
+    let d1 = ent
+        .decider_complete_for_actor(etab, u, r, admis.id, &b, false, maintenant())
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_inscription_dossier SET etat = 'confirme' WHERE id = $1")
         .bind(admis.id)
         .execute(ent.pool_verif())
@@ -1193,7 +1542,10 @@ async fn p4_caducite_famille_d_etats_et_alerte_direction() {
     let ajourne = dossier(&ent, &c, camp, "AjourneAttente", None).await;
     let mut b = corps("ajourne", None, "Ajournement programmé");
     b.publier_le = Some(maintenant() + jours(7));
-    let d2 = ent.decider_complete_for_actor(etab, u, r, ajourne.id, &b, false, maintenant()).await.unwrap();
+    let d2 = ent
+        .decider_complete_for_actor(etab, u, r, ajourne.id, &b, false, maintenant())
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_inscription_dossier SET etat = 'attente_famille' WHERE id = $1")
         .bind(ajourne.id)
         .execute(ent.pool_verif())
@@ -1204,13 +1556,19 @@ async fn p4_caducite_famille_d_etats_et_alerte_direction() {
     let annule = dossier(&ent, &c, camp, "AjourneAnnule", None).await;
     let mut b = corps("ajourne", None, "Ajournement programmé");
     b.publier_le = Some(maintenant() + jours(7));
-    let d3 = ent.decider_complete_for_actor(etab, u, r, annule.id, &b, false, maintenant()).await.unwrap();
+    let d3 = ent
+        .decider_complete_for_actor(etab, u, r, annule.id, &b, false, maintenant())
+        .await
+        .unwrap();
     ent.transition_for_actor(
         etab,
         u,
         r,
         annule.id,
-        &TransitionBody { action: "annuler".into(), motif: "Annulation demandée".into() },
+        &TransitionBody {
+            action: "annuler".into(),
+            motif: "Annulation demandée".into(),
+        },
     )
     .await
     .unwrap();
@@ -1219,27 +1577,54 @@ async fn p4_caducite_famille_d_etats_et_alerte_direction() {
     let attente = dossier(&ent, &c, camp, "AttenteRefusee", None).await;
     let mut b = corps("liste_attente", Some(offre), "Liste programmée");
     b.publier_le = Some(maintenant() + jours(7));
-    let d4 = ent.decider_complete_for_actor(etab, u, r, attente.id, &b, false, maintenant()).await.unwrap();
+    let d4 = ent
+        .decider_complete_for_actor(etab, u, r, attente.id, &b, false, maintenant())
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_inscription_dossier SET etat = 'refuse' WHERE id = $1")
         .bind(attente.id)
         .execute(ent.pool_verif())
         .await
         .unwrap();
 
-    let publiees = ent.publier_decisions_echues_tache(maintenant() + jours(7)).await.unwrap();
-    assert!(publiees >= 2, "admis→confirme et ajourne→attente_famille sont publiées");
-    for (id, nom) in [(d1.id, "admis→confirme"), (d2.id, "ajourne→attente_famille")] {
+    let publiees = ent
+        .publier_decisions_echues_tache(maintenant() + jours(7))
+        .await
+        .unwrap();
+    assert!(
+        publiees >= 2,
+        "admis→confirme et ajourne→attente_famille sont publiées"
+    );
+    for (id, nom) in [
+        (d1.id, "admis→confirme"),
+        (d2.id, "ajourne→attente_famille"),
+    ] {
         let (publiee, caduque) = statut_decision(&ent, id).await;
-        assert!(publiee.is_some() && caduque.is_none(), "{nom} : publiée, pas caduque");
-        assert!(notifications_caduque(&ent, id).await.is_empty(), "{nom} : aucune alerte");
+        assert!(
+            publiee.is_some() && caduque.is_none(),
+            "{nom} : publiée, pas caduque"
+        );
+        assert!(
+            notifications_caduque(&ent, id).await.is_empty(),
+            "{nom} : aucune alerte"
+        );
     }
-    for (id, nom, prenom) in [(d3.id, "ajourne→annule", "AjourneAnnule"), (d4.id, "liste_attente→refuse", "AttenteRefusee")] {
+    for (id, nom, prenom) in [
+        (d3.id, "ajourne→annule", "AjourneAnnule"),
+        (d4.id, "liste_attente→refuse", "AttenteRefusee"),
+    ] {
         let (publiee, caduque) = statut_decision(&ent, id).await;
-        assert!(publiee.is_none() && caduque.is_some(), "{nom} : caduque, jamais publiée");
+        assert!(
+            publiee.is_none() && caduque.is_some(),
+            "{nom} : caduque, jamais publiée"
+        );
         let alertes = notifications_caduque(&ent, id).await;
         assert!(!alertes.is_empty(), "{nom} : la direction est alertée");
         for (titre, corps_alerte) in alertes {
-            assert!(!titre.contains(prenom) && !corps_alerte.contains(prenom), "{nom} : aucun nom d'élève dans l'avis");
+            assert!(
+                !titre.contains(prenom) && !corps_alerte.contains(prenom),
+                "{nom} : aucun nom d'élève dans l'avis"
+            );
         }
     }
     // La direction (le compte de test) reçoit bien l'avis interne.
@@ -1251,7 +1636,10 @@ async fn p4_caducite_famille_d_etats_et_alerte_direction() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(destinataires, 1, "l'avis interne atteint la direction, une seule fois");
+    assert_eq!(
+        destinataires, 1,
+        "l'avis interne atteint la direction, une seule fois"
+    );
 }
 
 // ───────────────────────────── F1 : une seule connexion ─────────────────────────────
@@ -1267,7 +1655,9 @@ async fn p4_dossier_dto_une_seule_connexion() {
     let etab = c.etablissement_id;
     let (camp, offre) = campagne_cap(&ent, &c, None, "2027-2028").await;
     let d = dossier(&ent, &c, camp, "UneConnexion", None).await;
-    decider(&ent, &c, &d, &corps("admis", Some(offre), "Admis")).await.unwrap();
+    decider(&ent, &c, &d, &corps("admis", Some(offre), "Admis"))
+        .await
+        .unwrap();
     let url = crate::url_base_de_test().unwrap();
     // Pool d'**une** connexion : toute lecture qui en demanderait une seconde pendant qu'elle tient la première échoue.
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -1278,9 +1668,12 @@ async fn p4_dossier_dto_une_seule_connexion() {
         .unwrap();
     let petit = PgEnt::from_pool(pool);
     let (u, r) = dir(&c);
-    let lecture = tokio::time::timeout(Duration::from_secs(20), petit.dossier_for_actor(etab, u, r, d.id))
-        .await
-        .expect("dossier_dto ne demande pas une seconde connexion pendant qu'il en tient une");
+    let lecture = tokio::time::timeout(
+        Duration::from_secs(20),
+        petit.dossier_for_actor(etab, u, r, d.id),
+    )
+    .await
+    .expect("dossier_dto ne demande pas une seconde connexion pendant qu'il en tient une");
     let dto = lecture.unwrap();
     assert_eq!(dto.etat, "admis", "état lu dans le snapshot");
 }

@@ -94,7 +94,10 @@ pub struct MonInvitation {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(RefusMetier::Conflit, "Opération impossible dans l'état actuel de la cérémonie.");
+            return refus(
+                RefusMetier::Conflit,
+                "Opération impossible dans l'état actuel de la cérémonie.",
+            );
         }
         if d.is_unique_violation() {
             return refus(RefusMetier::Conflit, "Cette opposition est déjà déposée.");
@@ -107,29 +110,54 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 }
 
 /// État d'une cérémonie, verrouillée.
-async fn charger(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<String, EntDbError> {
+async fn charger(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<String, EntDbError> {
     let r: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_exa_ceremonie WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
         .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?;
     r.ok_or_else(introuvable)
 }
 
 /// L'élève doit être invité, sinon `introuvable` (pas d'oracle).
-async fn exiger_invite(conn: &mut sqlx::PgConnection, etab: Uuid, ceremonie: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+async fn exiger_invite(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    ceremonie: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_ceremonie_invite WHERE etablissement_id = $1 AND ceremonie_id = $2 AND eleve_id = $3)")
         .bind(etab).bind(ceremonie).bind(eleve).fetch_one(conn).await.map_err(db)?;
-    if ok { Ok(()) } else { Err(introuvable()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(introuvable())
+    }
 }
 
 impl PgEnt {
     /// EXA-440 : crée une cérémonie.
-    pub async fn examens_ceremonie_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleCeremonie) -> Result<Uuid, EntDbError> {
+    pub async fn examens_ceremonie_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleCeremonie,
+    ) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !texte_ok(&n.titre, 160) || n.lieu.as_deref().is_some_and(|l| !texte_ok(l, 160)) {
             return Err(refus(RefusMetier::Invalide, "Titre ou lieu invalide."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
-            .bind(etab).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        let annee: Uuid = sqlx::query_scalar(
+            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_ceremonie (id, etablissement_id, annee_id, titre, lieu, a_lieu_le, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(id).bind(etab).bind(annee).bind(n.titre.trim()).bind(n.lieu.as_deref().map(str::trim)).bind(n.a_lieu_le).bind(acteur)
@@ -139,7 +167,12 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn examens_ceremonies_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CeremonieVue>, EntDbError> {
+    pub async fn examens_ceremonies_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CeremonieVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, String, i64)> = sqlx::query_as(
@@ -148,19 +181,41 @@ impl PgEnt {
                FROM ent_exa_ceremonie c WHERE c.etablissement_id = $1 ORDER BY c.a_lieu_le DESC, c.id LIMIT 200")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, titre, lieu, a_lieu_le, etat, invites)| CeremonieVue { id, titre, lieu, a_lieu_le, etat, invites }).collect())
+        Ok(l.into_iter()
+            .map(|(id, titre, lieu, a_lieu_le, etat, invites)| CeremonieVue {
+                id,
+                titre,
+                lieu,
+                a_lieu_le,
+                etat,
+                invites,
+            })
+            .collect())
     }
 
     /// EXA-441 : invite des élèves (idempotent) ; rend le nombre d'invitations ajoutées.
-    pub async fn examens_ceremonie_inviter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, eleves: Vec<Uuid>) -> Result<usize, EntDbError> {
+    pub async fn examens_ceremonie_inviter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        eleves: Vec<Uuid>,
+    ) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if eleves.is_empty() || eleves.len() > 500 {
-            return Err(refus(RefusMetier::Invalide, "Entre 1 et 500 élèves à la fois."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Entre 1 et 500 élèves à la fois.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat = charger(&mut tx, etab, id).await?;
         if etat != "preparee" && etat != "convoquee" {
-            return Err(refus(RefusMetier::Conflit, "Cette cérémonie n'accepte plus d'invités."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette cérémonie n'accepte plus d'invités.",
+            ));
         }
         let mut n = 0;
         for e in eleves {
@@ -172,12 +227,23 @@ impl PgEnt {
     }
 
     /// EXA-442 : invite les lauréats d'un examen (résultats officiels publiés, admis), sauf les élèves qui ont une opposition vivante.
-    pub async fn examens_ceremonie_inviter_laureats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, examen_code: &str, session_libelle: &str) -> Result<usize, EntDbError> {
+    pub async fn examens_ceremonie_inviter_laureats_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        examen_code: &str,
+        session_libelle: &str,
+    ) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat = charger(&mut tx, etab, id).await?;
         if etat != "preparee" && etat != "convoquee" {
-            return Err(refus(RefusMetier::Conflit, "Cette cérémonie n'accepte plus d'invités."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette cérémonie n'accepte plus d'invités.",
+            ));
         }
         let eleves: Vec<Uuid> = sqlx::query_scalar(
             "SELECT r.eleve_id FROM ent_exa_resultat_officiel r
@@ -187,7 +253,10 @@ impl PgEnt {
               ORDER BY r.eleve_id LIMIT 2000")
             .bind(etab).bind(examen_code).bind(session_libelle.trim()).fetch_all(&mut *tx).await.map_err(db)?;
         if eleves.is_empty() {
-            return Err(refus(RefusMetier::Invalide, "Aucun lauréat publié pour cet examen et cette session."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Aucun lauréat publié pour cet examen et cette session.",
+            ));
         }
         let mut n = 0;
         for e in eleves {
@@ -199,7 +268,14 @@ impl PgEnt {
     }
 
     /// EXA-442 : avance l'état (`convoquee`, `tenue`) ou annule (`annulee`).
-    pub async fn examens_ceremonie_etat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, vers: String) -> Result<(), EntDbError> {
+    pub async fn examens_ceremonie_etat_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        vers: String,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let type_name = match vers.as_str() {
             "convoquee" => types::CEREMONIE_CONVOQUEE,
@@ -211,21 +287,43 @@ impl PgEnt {
         let etat = charger(&mut tx, etab, id).await?;
         let permis = matches!((etat.as_str(), vers.as_str()), ("preparee", "convoquee") | ("convoquee", "tenue") | (_, "annulee") if etat != "annulee" && etat != "tenue");
         if !permis {
-            return Err(refus(RefusMetier::Conflit, "Transition impossible depuis l'état actuel."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Transition impossible depuis l'état actuel.",
+            ));
         }
-        sqlx::query("UPDATE ent_exa_ceremonie SET etat = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).bind(&vers).execute(&mut *tx).await.map_err(erreur_garde)?;
+        sqlx::query(
+            "UPDATE ent_exa_ceremonie SET etat = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(&vers)
+        .execute(&mut *tx)
+        .await
+        .map_err(erreur_garde)?;
         exa_evenement(&mut tx, etab, type_name, id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// EXA-443 : un titulaire donne (ou retire) l'accord de figurer sur une liste publiée, pour un mineur invité.
-    pub async fn examens_ceremonie_accord_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, ceremonie: Uuid, eleve: Uuid, donne: bool) -> Result<(), EntDbError> {
+    pub async fn examens_ceremonie_accord_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ceremonie: Uuid,
+        eleve: Uuid,
+        donne: bool,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         exiger_invite(&mut tx, etab, ceremonie, eleve).await?;
         if est_eleve || majeur {
-            return Err(refus(RefusMetier::Conflit, "L'accord d'un responsable ne concerne que les élèves mineurs."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'accord d'un responsable ne concerne que les élèves mineurs.",
+            ));
         }
         let etat = charger(&mut tx, etab, ceremonie).await?;
         if etat == "annulee" || etat == "tenue" {
@@ -240,14 +338,25 @@ impl PgEnt {
     }
 
     /// EXA-444 : réponse de présence (l'élève majeur seul ; un titulaire pour un mineur).
-    pub async fn examens_ceremonie_presence_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, ceremonie: Uuid, eleve: Uuid, presence: String) -> Result<(), EntDbError> {
+    pub async fn examens_ceremonie_presence_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ceremonie: Uuid,
+        eleve: Uuid,
+        presence: String,
+    ) -> Result<(), EntDbError> {
         if !PRESENCES.contains(&presence.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Présence inconnue."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if majeur && !est_eleve {
-            return Err(refus(RefusMetier::Conflit, "L'élève est majeur : il répond seul."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'élève est majeur : il répond seul.",
+            ));
         }
         exiger_invite(&mut tx, etab, ceremonie, eleve).await?;
         let etat = charger(&mut tx, etab, ceremonie).await?;
@@ -261,14 +370,28 @@ impl PgEnt {
     }
 
     /// EXA-445 : dépose (`depose = true`) ou lève l'opposition au droit à l'image et à la publication (R-EX29).
-    pub async fn examens_ceremonie_opposition_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, ceremonie: Uuid, eleve: Uuid, depose: bool) -> Result<(), EntDbError> {
+    pub async fn examens_ceremonie_opposition_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ceremonie: Uuid,
+        eleve: Uuid,
+        depose: bool,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if majeur && !est_eleve {
-            return Err(refus(RefusMetier::Conflit, "L'élève est majeur : il décide seul."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'élève est majeur : il décide seul.",
+            ));
         }
         if est_eleve && !majeur {
-            return Err(refus(RefusMetier::Conflit, "L'élève est mineur : l'opposition est déposée par un responsable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'élève est mineur : l'opposition est déposée par un responsable.",
+            ));
         }
         exiger_invite(&mut tx, etab, ceremonie, eleve).await?;
         if depose {
@@ -287,7 +410,13 @@ impl PgEnt {
 
     /// EXA-446 : la liste imprimable des invités. Exclut tout élève opposé et tout mineur sans accord du responsable (R-EX29).
     /// Réservée à la gestion, authentifiée : aucun lien public n'est produit (R-EX30).
-    pub async fn examens_ceremonie_liste_imprimable_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ListeImprimable, EntDbError> {
+    pub async fn examens_ceremonie_liste_imprimable_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<ListeImprimable, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c: Option<(String, DateTime<Utc>, String)> = sqlx::query_as("SELECT titre, a_lieu_le, etat FROM ent_exa_ceremonie WHERE etablissement_id = $1 AND id = $2")
@@ -314,19 +443,41 @@ impl PgEnt {
             if oppose || !(majeur || accord) {
                 non_listes += 1;
             } else {
-                lignes.push(LigneListe { eleve_id, nom, prenom });
+                lignes.push(LigneListe {
+                    eleve_id,
+                    nom,
+                    prenom,
+                });
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(ListeImprimable { ceremonie_id: id, titre, a_lieu_le, lignes, non_listes })
+        Ok(ListeImprimable {
+            ceremonie_id: id,
+            titre,
+            a_lieu_le,
+            lignes,
+            non_listes,
+        })
     }
 
     /// EXA-448 : le tableau des réponses (gestion), en nombres. Reprend la règle de la liste imprimable pour les accords manquants.
-    pub async fn examens_ceremonie_reponses_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ReponsesCeremonie, EntDbError> {
+    pub async fn examens_ceremonie_reponses_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<ReponsesCeremonie, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_exa_ceremonie WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar(
+            "SELECT etat FROM ent_exa_ceremonie WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let etat = etat.ok_or_else(introuvable)?;
         let inv: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
             "SELECT i.eleve_id, i.presence, i.accord_responsable,
@@ -335,7 +486,16 @@ impl PgEnt {
                FROM ent_exa_ceremonie_invite i WHERE i.etablissement_id = $1 AND i.ceremonie_id = $2 ORDER BY i.eleve_id LIMIT 2000")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
-        let mut r = ReponsesCeremonie { ceremonie_id: id, etat, invites: inv.len() as i64, confirmees: 0, declinees: 0, attendues: 0, accords_manquants: 0, oppositions: 0 };
+        let mut r = ReponsesCeremonie {
+            ceremonie_id: id,
+            etat,
+            invites: inv.len() as i64,
+            confirmees: 0,
+            declinees: 0,
+            attendues: 0,
+            accords_manquants: 0,
+            oppositions: 0,
+        };
         for (eleve_id, presence, accord, oppose) in inv {
             match presence.as_str() {
                 "confirmee" => r.confirmees += 1,
@@ -345,7 +505,10 @@ impl PgEnt {
             if oppose {
                 r.oppositions += 1;
             }
-            if presence != "declinee" && !accord && !majeur_ou_emancipe_tx(&mut tx, etab, eleve_id, jour).await? {
+            if presence != "declinee"
+                && !accord
+                && !majeur_ou_emancipe_tx(&mut tx, etab, eleve_id, jour).await?
+            {
                 r.accords_manquants += 1;
             }
         }
@@ -354,7 +517,13 @@ impl PgEnt {
     }
 
     /// EXA-447 : les invitations d'un élève, pour lui ou ses titulaires.
-    pub async fn examens_mes_invitations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MonInvitation>, EntDbError> {
+    pub async fn examens_mes_invitations_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<MonInvitation>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (_, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, String, String, bool, bool)> = sqlx::query_as(
@@ -366,8 +535,29 @@ impl PgEnt {
               ORDER BY c.a_lieu_le DESC, c.id LIMIT 50")
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(ceremonie_id, titre, lieu, a_lieu_le, etat, presence, accord_responsable, opposition)| MonInvitation {
-            ceremonie_id, titre, lieu, a_lieu_le, etat, presence, accord_responsable, opposition, majeur,
-        }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    ceremonie_id,
+                    titre,
+                    lieu,
+                    a_lieu_le,
+                    etat,
+                    presence,
+                    accord_responsable,
+                    opposition,
+                )| MonInvitation {
+                    ceremonie_id,
+                    titre,
+                    lieu,
+                    a_lieu_le,
+                    etat,
+                    presence,
+                    accord_responsable,
+                    opposition,
+                    majeur,
+                },
+            )
+            .collect())
     }
 }

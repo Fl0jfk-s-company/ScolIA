@@ -53,7 +53,17 @@ pub(crate) async fn prevenir_participants(
     .await
     .map_err(crate::ref_commun::db)?;
     for eleve in eleves {
-        prevenir_famille(conn, etab, eleve, kind, titre, corps, activite, format!("{kind}:{activite}:{eleve}")).await?;
+        prevenir_famille(
+            conn,
+            etab,
+            eleve,
+            kind,
+            titre,
+            corps,
+            activite,
+            format!("{kind}:{activite}:{eleve}"),
+        )
+        .await?;
     }
     Ok(())
 }

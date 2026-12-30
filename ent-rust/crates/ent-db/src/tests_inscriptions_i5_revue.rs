@@ -811,13 +811,24 @@ async fn r_m4_chaine_et_concurrence() {
     // Assertion exacte (passe 3) : au moins une revue passe, chaque refus est un conflit de dossier (jamais une erreur
     // technique), et la chaîne compte exactement la décision initiale (une seule des deux décisions concurrentes passe) et chaque revue réussie.
     let revues_reussies = [&r3, &r4].iter().filter(|r| r.is_ok()).count();
-    assert!(revues_reussies >= 1, "au moins une revue passe : {r3:?} / {r4:?}");
+    assert!(
+        revues_reussies >= 1,
+        "au moins une revue passe : {r3:?} / {r4:?}"
+    );
     for r in [&r3, &r4] {
         if let Err(e) = r {
-            assert!(matches!(e, EntDbError::ConflitDossier(_)), "refus exact attendu (conflit de dossier) : {e:?}");
+            assert!(
+                matches!(e, EntDbError::ConflitDossier(_)),
+                "refus exact attendu (conflit de dossier) : {e:?}"
+            );
         }
     }
-    let longueur_chaine = nombre(&ent, "SELECT count(*) FROM ent_inscription_decision WHERE dossier_id = $1", d.id).await;
+    let longueur_chaine = nombre(
+        &ent,
+        "SELECT count(*) FROM ent_inscription_decision WHERE dossier_id = $1",
+        d.id,
+    )
+    .await;
     assert_eq!(longueur_chaine, 1 + i64::try_from(revues_reussies).unwrap());
     let doubles = nombre(
         &ent,
@@ -1577,7 +1588,11 @@ pub(super) async fn agent_role(ent: &PgEnt, etab: Uuid, mail: &str, role: &str) 
 }
 
 /// Rang vu par la famille par les deux lectures : `dossier_famille` et `decision_famille` (un seul calcul).
-pub(super) async fn rang_vu(ent: &PgEnt, etab: Uuid, d: &super::tests_inscriptions_i5::Dos) -> Option<i64> {
+pub(super) async fn rang_vu(
+    ent: &PgEnt,
+    etab: Uuid,
+    d: &super::tests_inscriptions_i5::Dos,
+) -> Option<i64> {
     let dossier = ent.dossier_famille(etab, &d.jeton, d.id).await.unwrap();
     let decision = ent.decision_famille(etab, &d.jeton, d.id).await.unwrap();
     assert_eq!(
@@ -1627,12 +1642,13 @@ async fn p2_ma_rang_famille_sortie_de_liste_non_publiee() {
     let mut refus = corps("refuse", Some(offre), "Refus programmé");
     refus.publier_le = Some(t("2027-03-10T09:00:00Z"));
     revoir(&ent, &c, &b, &refus).await.unwrap();
-    let reel: Option<i64> = sqlx::query_scalar("SELECT ent_inscription_rang_attente($1, $2, false)")
-        .bind(etab)
-        .bind(cc.id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let reel: Option<i64> =
+        sqlx::query_scalar("SELECT ent_inscription_rang_attente($1, $2, false)")
+            .bind(etab)
+            .bind(cc.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(reel, Some(2), "le rang réel (personnel) a bougé");
     assert_eq!(
         rang_vu(&ent, etab, &cc).await,

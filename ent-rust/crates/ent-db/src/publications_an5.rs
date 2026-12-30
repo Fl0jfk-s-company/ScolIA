@@ -71,7 +71,11 @@ struct LigneImage {
 
 impl PgEnt {
     /// Usage du droit à l'image selon l'audience : classes et groupes seulement = `fil_classe`, sinon établissement.
-    async fn pub_usage_image(&self, etab: Uuid, publication: Uuid) -> Result<&'static str, EntDbError> {
+    async fn pub_usage_image(
+        &self,
+        etab: Uuid,
+        publication: Uuid,
+    ) -> Result<&'static str, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (large,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_pub_audience_critere
@@ -82,7 +86,11 @@ impl PgEnt {
         .bind(publication)
         .fetch_one(&mut *tx)
         .await?;
-        Ok(if large { "fil_etablissement" } else { "fil_classe" })
+        Ok(if large {
+            "fil_etablissement"
+        } else {
+            "fil_classe"
+        })
     }
 
     /// Les images dont **chaque** élève déclaré est autorisé pour l'usage. Toute erreur du port donne « non ».
@@ -143,7 +151,8 @@ impl PgEnt {
             .collect()
         };
         // R-PB27 : productions d'élèves, accord « publication des productions » de chaque auteur.
-        let mut sujets_auteurs: Vec<Sujet> = auteurs.iter().map(|(_, e)| Sujet::Eleve(*e)).collect();
+        let mut sujets_auteurs: Vec<Sujet> =
+            auteurs.iter().map(|(_, e)| Sujet::Eleve(*e)).collect();
         sujets_auteurs.sort_by_key(|s| match s {
             Sujet::Eleve(i) | Sujet::Personne(i) => *i,
         });
@@ -168,15 +177,20 @@ impl PgEnt {
         Ok(images
             .iter()
             .map(|i| {
-                let declares: Vec<Uuid> = liens.iter().filter(|(x, _)| x == i).map(|(_, e)| *e).collect();
+                let declares: Vec<Uuid> = liens
+                    .iter()
+                    .filter(|(x, _)| x == i)
+                    .map(|(_, e)| *e)
+                    .collect();
                 let manque_liste = declares.is_empty() && listees.iter().any(|(x,)| x == i);
                 let ok = !manque_liste
-                    && declares.iter().all(|e| verdicts.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise));
-                let ok = ok
-                    && auteurs
+                    && declares
                         .iter()
-                        .filter(|(x, _)| x == i)
-                        .all(|(_, e)| verdicts_auteurs.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise));
+                        .all(|e| verdicts.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise));
+                let ok = ok
+                    && auteurs.iter().filter(|(x, _)| x == i).all(|(_, e)| {
+                        verdicts_auteurs.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise)
+                    });
                 (*i, ok)
             })
             .collect())
@@ -217,10 +231,17 @@ impl PgEnt {
             return Ok(());
         }
         drop(tx);
-        self.pub_visible(etab, user, role, publication).await.map(|_| ()).map_err(|_| introuvable())
+        self.pub_visible(etab, user, role, publication)
+            .await
+            .map(|_| ())
+            .map_err(|_| introuvable())
     }
 
-    async fn pub_images_lignes(&self, etab: Uuid, publication: Uuid) -> Result<Vec<LigneImage>, EntDbError> {
+    async fn pub_images_lignes(
+        &self,
+        etab: Uuid,
+        publication: Uuid,
+    ) -> Result<Vec<LigneImage>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let lignes = sqlx::query_as(
             "SELECT id, texte_alternatif, cle_objet, mime, masquee_le IS NOT NULL AS masquee FROM ent_pub_image
@@ -246,7 +267,9 @@ impl PgEnt {
         let limite = self.limite_publieur(etab, user, role).await?;
         let alt = a.texte_alternatif.trim().to_string();
         if !(3..=300).contains(&alt.chars().count()) {
-            return Err(EntDbError::SaisieInvalide("texte alternatif obligatoire : 3 à 300 caractères"));
+            return Err(EntDbError::SaisieInvalide(
+                "texte alternatif obligatoire : 3 à 300 caractères",
+            ));
         }
         let mut eleves = a.eleves.clone();
         eleves.sort();
@@ -256,12 +279,20 @@ impl PgEnt {
                 "déclarez les élèves reconnaissables, ou attestez qu'aucune personne ne l'est",
             ));
         }
-        if limite.as_ref().is_some_and(|p| eleves.iter().any(|e| !p.contains(e))) {
+        if limite
+            .as_ref()
+            .is_some_and(|p| eleves.iter().any(|e| !p.contains(e)))
+        {
             return Err(EntDbError::Forbidden);
         }
         let valide = self
             .politique_fichiers()
-            .valider(UsageFichier::Photo, "image", Some(&a.content_type), &a.octets)
+            .valider(
+                UsageFichier::Photo,
+                "image",
+                Some(&a.content_type),
+                &a.octets,
+            )
             .map_err(EntDbError::Fichier)?;
         let propre = crate::photo_nettoyage::sans_metadonnees(valide.mime, &a.octets)
             .map_err(EntDbError::SaisieInvalide)?;
@@ -279,7 +310,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if !matches!(b.statut.as_str(), "brouillon" | "renvoyee") {
-            return Err(EntDbError::ConflitDossier("une image ne s'ajoute qu'à un brouillon ou à une publication renvoyée"));
+            return Err(EntDbError::ConflitDossier(
+                "une image ne s'ajoute qu'à un brouillon ou à une publication renvoyée",
+            ));
         }
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_pub_image WHERE etablissement_id = $1 AND publication_id = $2 AND supprimee_le IS NULL",
@@ -289,18 +322,22 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if n >= IMAGES_MAX_PAR_PUBLICATION {
-            return Err(EntDbError::ConflitDossier("10 images au plus par publication"));
+            return Err(EntDbError::ConflitDossier(
+                "10 images au plus par publication",
+            ));
         }
-        let (connus,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-                .bind(etab)
-                .bind(&eleves)
-                .fetch_one(&mut *tx)
-                .await?;
+        let (connus,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&eleves)
+        .fetch_one(&mut *tx)
+        .await?;
         if connus != eleves.len() as i64 {
             return Err(introuvable());
         }
-        self.stocker_objet(etab, &cle, Some(valide.mime), &propre).await?;
+        self.stocker_objet(etab, &cle, Some(valide.mime), &propre)
+            .await?;
         sqlx::query(
             "INSERT INTO ent_pub_image (id, etablissement_id, publication_id, cle_objet, mime, texte_alternatif,
                                         personnes_reconnaissables, atteste_par_user_id)
@@ -352,9 +389,14 @@ impl PgEnt {
         eleves.sort();
         eleves.dedup();
         if eleves.is_empty() || eleves.len() > 100 {
-            return Err(EntDbError::SaisieInvalide("indiquez les élèves auteurs (100 au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "indiquez les élèves auteurs (100 au plus)",
+            ));
         }
-        if limite.as_ref().is_some_and(|p| eleves.iter().any(|e| !p.contains(e))) {
+        if limite
+            .as_ref()
+            .is_some_and(|p| eleves.iter().any(|e| !p.contains(e)))
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -363,7 +405,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if !matches!(b.statut.as_str(), "brouillon" | "renvoyee") {
-            return Err(EntDbError::ConflitDossier("les auteurs se déclarent sur un brouillon"));
+            return Err(EntDbError::ConflitDossier(
+                "les auteurs se déclarent sur un brouillon",
+            ));
         }
         let existe: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_pub_image WHERE etablissement_id = $1 AND publication_id = $2 AND id = $3
@@ -375,12 +419,13 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         existe.ok_or_else(introuvable)?;
-        let (connus,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-                .bind(etab)
-                .bind(&eleves)
-                .fetch_one(&mut *tx)
-                .await?;
+        let (connus,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&eleves)
+        .fetch_one(&mut *tx)
+        .await?;
         if connus != eleves.len() as i64 {
             return Err(introuvable());
         }
@@ -415,8 +460,12 @@ impl PgEnt {
         role: &str,
         publication: Uuid,
     ) -> Result<Vec<ImagePublication>, EntDbError> {
-        self.pub_exiger_lecture_images(etab, user, role, publication).await?;
-        let auteur = self.pub_visible(etab, user, role, publication).await.is_ok();
+        self.pub_exiger_lecture_images(etab, user, role, publication)
+            .await?;
+        let auteur = self
+            .pub_visible(etab, user, role, publication)
+            .await
+            .is_ok();
         let lignes = self.pub_images_lignes(etab, publication).await?;
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.id).collect();
         let ok = self.pub_images_autorisees(etab, publication, &ids).await?;
@@ -440,14 +489,20 @@ impl PgEnt {
         publication: Uuid,
         image: Uuid,
     ) -> Result<(String, Vec<u8>), EntDbError> {
-        self.pub_exiger_lecture_images(etab, user, role, publication).await?;
+        self.pub_exiger_lecture_images(etab, user, role, publication)
+            .await?;
         let l = self
             .pub_images_lignes(etab, publication)
             .await?
             .into_iter()
             .find(|l| l.id == image && !l.masquee)
             .ok_or_else(introuvable)?;
-        if self.pub_images_autorisees(etab, publication, &[image]).await?.get(&image) != Some(&true) {
+        if self
+            .pub_images_autorisees(etab, publication, &[image])
+            .await?
+            .get(&image)
+            != Some(&true)
+        {
             return Err(introuvable());
         }
         let octets = self.lire_objet(etab, &l.cle_objet).await?;
@@ -496,16 +551,27 @@ impl PgEnt {
         image: Uuid,
         s: SignalementImage,
     ) -> Result<(), EntDbError> {
-        self.pub_exiger_lecture_images(etab, user, role, publication).await?;
-        if !matches!(s.motif_code.as_str(), "je_suis_dessus" | "mon_enfant_y_est" | "erreur" | "autre") {
+        self.pub_exiger_lecture_images(etab, user, role, publication)
+            .await?;
+        if !matches!(
+            s.motif_code.as_str(),
+            "je_suis_dessus" | "mon_enfant_y_est" | "erreur" | "autre"
+        ) {
             return Err(EntDbError::SaisieInvalide("motif de signalement inconnu"));
         }
-        let commentaire = s.commentaire.as_deref().map(str::trim).filter(|c| !c.is_empty());
+        let commentaire = s
+            .commentaire
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
         if commentaire.is_some_and(|c| c.chars().count() > 500) {
-            return Err(EntDbError::SaisieInvalide("commentaire : 500 caractères au plus"));
+            return Err(EntDbError::SaisieInvalide(
+                "commentaire : 500 caractères au plus",
+            ));
         }
         let famille = matches!(Role::parse(role), Some(Role::Parent | Role::Eleve));
-        let masque = famille && matches!(s.motif_code.as_str(), "je_suis_dessus" | "mon_enfant_y_est");
+        let masque =
+            famille && matches!(s.motif_code.as_str(), "je_suis_dessus" | "mon_enfant_y_est");
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let existe: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_pub_image WHERE etablissement_id = $1 AND publication_id = $2 AND id = $3
@@ -608,7 +674,9 @@ impl PgEnt {
         let (image, auteur) = image.ok_or_else(introuvable)?;
         // L'auteur peut retirer son image, pas écarter seul un signalement qui le vise (sauf la direction).
         if maintenir && auteur == user && Role::parse(role) != Some(Role::Direction) {
-            return Err(EntDbError::ConflitDossier("une autre personne doit décider du maintien de votre image"));
+            return Err(EntDbError::ConflitDossier(
+                "une autre personne doit décider du maintien de votre image",
+            ));
         }
         // La décision porte sur l'image : elle solde tous ses signalements ouverts.
         sqlx::query(
@@ -639,7 +707,11 @@ impl PgEnt {
 
 /// Une image ajoutée ou retirée après la correction du valideur : l'accord de l'auteur ne suffit plus, il soumet de
 /// nouveau.
-async fn reprendre_validation(conn: &mut sqlx::PgConnection, etab: Uuid, publication: Uuid) -> Result<(), EntDbError> {
+async fn reprendre_validation(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    publication: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE ent_pub_publication SET accord_version = NULL, modifie_le = now()
           WHERE etablissement_id = $1 AND id = $2 AND statut = 'renvoyee' AND accord_version IS NOT NULL",

@@ -1488,7 +1488,9 @@ impl PgEnt {
             .map(|c| (c.mission_id, c.cible_id))
             .collect();
         let mut props = Vec::new();
-        for (mid, type_id, code, agent, nom, vise_classe, deja, type_libelle, vise_groupe) in sources {
+        for (mid, type_id, code, agent, nom, vise_classe, deja, type_libelle, vise_groupe) in
+            sources
+        {
             let (engage,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_agent_engagement e
                                  WHERE e.etablissement_id = $1 AND e.agent_id = $2
@@ -1990,46 +1992,38 @@ pub(crate) async fn annuler_tx(
     mission_id: Uuid,
     jour: NaiveDate,
 ) -> Result<(), EntDbError> {
-        let (type_code,): (String,) = sqlx::query_as(
-            "SELECT t.code FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id
+    let (type_code,): (String,) = sqlx::query_as(
+        "SELECT t.code FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id
               WHERE m.etablissement_id = $1 AND m.id = $2 AND m.annule_le IS NULL FOR UPDATE OF m",
-        )
-        .bind(etab)
-        .bind(mission_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        sqlx::query(
-            "UPDATE ent_mission SET annule_le = now(), annule_par_user_id = $3
+    )
+    .bind(etab)
+    .bind(mission_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)?;
+    sqlx::query(
+        "UPDATE ent_mission SET annule_le = now(), annule_par_user_id = $3
               WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(mission_id)
-        .bind(actor)
-        .execute(&mut **tx)
-        .await
-        .map_err(erreur_mission)?;
-        fermer_attributions_vides_tx(tx, etab, actor, mission_id, jour, true).await?;
-        let payload = json!({ "mission_id": mission_id, "type": type_code });
-        journal_tx(
-            tx,
-            etab,
-            "mission_annulee",
-            "Mission annulée",
-            payload.clone(),
-            actor,
-        )
-        .await?;
-        publier_mission_tx(
-            tx,
-            etab,
-            types::MISSION_ANNULEE,
-            mission_id,
-            payload,
-            actor,
-        )
-        .await?;
+    )
+    .bind(etab)
+    .bind(mission_id)
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(erreur_mission)?;
+    fermer_attributions_vides_tx(tx, etab, actor, mission_id, jour, true).await?;
+    let payload = json!({ "mission_id": mission_id, "type": type_code });
+    journal_tx(
+        tx,
+        etab,
+        "mission_annulee",
+        "Mission annulée",
+        payload.clone(),
+        actor,
+    )
+    .await?;
+    publier_mission_tx(tx, etab, types::MISSION_ANNULEE, mission_id, payload, actor).await?;
     Ok(())
 }
 
@@ -2069,18 +2063,28 @@ pub(crate) async fn mission_de_l_agent_tx(
     etab: Uuid,
     agent_id: Uuid,
     mission_id: Uuid,
-) -> Result<(Uuid, Option<Uuid>, NaiveDate, Option<NaiveDate>, Vec<PerimetreMissionDto>), EntDbError> {
-    let (type_id, annee_id, du, au): (Uuid, Option<Uuid>, NaiveDate, Option<NaiveDate>) = sqlx::query_as(
-        "SELECT type_id, annee_id, du, au FROM ent_mission
+) -> Result<
+    (
+        Uuid,
+        Option<Uuid>,
+        NaiveDate,
+        Option<NaiveDate>,
+        Vec<PerimetreMissionDto>,
+    ),
+    EntDbError,
+> {
+    let (type_id, annee_id, du, au): (Uuid, Option<Uuid>, NaiveDate, Option<NaiveDate>) =
+        sqlx::query_as(
+            "SELECT type_id, annee_id, du, au FROM ent_mission
           WHERE etablissement_id = $1 AND id = $2 AND agent_id = $3 AND annule_le IS NULL",
-    )
-    .bind(etab)
-    .bind(mission_id)
-    .bind(agent_id)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)?;
+        )
+        .bind(etab)
+        .bind(mission_id)
+        .bind(agent_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
     let per: Vec<(String, Option<Uuid>, Option<String>)> = sqlx::query_as(
         "SELECT nature, cible_id, discipline_code FROM ent_mission_perimetre
           WHERE etablissement_id = $1 AND mission_id = $2 ORDER BY cree_le, id",
@@ -2096,7 +2100,11 @@ pub(crate) async fn mission_de_l_agent_tx(
         du,
         au,
         per.into_iter()
-            .map(|(nature, cible_id, discipline_code)| PerimetreMissionDto { nature, cible_id, discipline_code })
+            .map(|(nature, cible_id, discipline_code)| PerimetreMissionDto {
+                nature,
+                cible_id,
+                discipline_code,
+            })
             .collect(),
     ))
 }

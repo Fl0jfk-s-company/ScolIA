@@ -22,19 +22,22 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::documents::{DonneeRendu, CONVENTION_STAGE};
-use crate::documents_repo::{journaliser as journaliser_document, publier, DemandeEmission, SujetDoc};
+use crate::documents_repo::{
+    journaliser as journaliser_document, publier, DemandeEmission, SujetDoc,
+};
 use crate::documents_signature::{ModeSignature, Ordre, RoleSignataire};
 use crate::documents_signature_repo::{
     charger_circuit, clore_circuit, compte_du_signataire, jour_etab, masquer_nom_vide,
     titulaire_en_droit, DemandeCircuit, Externe, SignataireDemande,
 };
 use crate::documents_signature_signer::{
-    contact_du_signataire, masquer_adresse, responsables_sortis, ContexteSignature, DecisionPapier, DefiPasskey, EnvoiCodeSignature, FutureEnvoi,
+    contact_du_signataire, masquer_adresse, responsables_sortis, ContexteSignature, DecisionPapier,
+    DefiPasskey, EnvoiCodeSignature, FutureEnvoi,
 };
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::stages_abri::{abri_actif, message_urgence, refus_abri};
 use crate::stage_repo::ecriture;
+use crate::stages_abri::{abri_actif, message_urgence, refus_abri};
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::{charger, incrementer, journaliser, verrouiller};
 
@@ -176,7 +179,10 @@ pub(crate) async fn annuler_convention_tx(
     .await
     .map_err(ecriture)?;
     // Le document ne doit pas rester « émis » : une convention annulée ne fait plus foi.
-    let motif: String = format!("convention annulée : {motif}").chars().take(500).collect();
+    let motif: String = format!("convention annulée : {motif}")
+        .chars()
+        .take(500)
+        .collect();
     let version: Option<(i32,)> = sqlx::query_as(
         "UPDATE ent_doc_document SET etat = 'annule', annule_le = now(), annule_par = $3, annule_motif = $4, maj_le = now()
           WHERE etablissement_id = $1 AND id = $2 AND etat = 'emis' RETURNING version_courante",
@@ -280,7 +286,8 @@ async fn signataires(
             nom: masquer_nom_vide(l.get("nom")),
             etat: l.get("etat"),
             // Élève devenu majeur : la signature de ses responsables n'est plus attendue.
-            requis: l.get::<bool, _>("requis") && !(sortis && l.get::<String, _>("role") == "titulaire"),
+            requis: l.get::<bool, _>("requis")
+                && !(sortis && l.get::<String, _>("role") == "titulaire"),
         })
         .collect())
 }
@@ -615,7 +622,8 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let jour = jour_etab(&mut tx, etab).await?;
-        let reglement = crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
+        let reglement =
+            crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
         tx.commit().await.map_err(|_| introuvable())?;
 
         let eleve = format!("{} {}", dossier.eleve_prenom, dossier.eleve_nom);
@@ -690,7 +698,10 @@ impl PgEnt {
             ),
         );
         if let Some((reference, le)) = deliberation {
-            donnee("etablissement.deliberation", format!("délibération {reference} du {}", jour_fr(le)));
+            donnee(
+                "etablissement.deliberation",
+                format!("délibération {reference} du {}", jour_fr(le)),
+            );
         }
         if let Some(m) = reglement.gratification_horaire_centimes {
             donnee(
@@ -701,11 +712,17 @@ impl PgEnt {
         if dossier.travaux_reglementes {
             donnee(
                 "travaux.description",
-                reglement.travaux_description.clone().unwrap_or_else(|| "non détaillés".to_string()),
+                reglement
+                    .travaux_description
+                    .clone()
+                    .unwrap_or_else(|| "non détaillés".to_string()),
             );
             donnee(
                 "travaux.derogation",
-                reglement.derogation_organisme_le.map(jour_fr).unwrap_or_default(),
+                reglement
+                    .derogation_organisme_le
+                    .map(jour_fr)
+                    .unwrap_or_default(),
             );
         }
         donnee(
@@ -780,7 +797,13 @@ impl PgEnt {
         };
 
         if let Err(e) = self
-            .enregistrer_convention_stage(a, stage_id, b.version, document.document_id, lance.circuit_id)
+            .enregistrer_convention_stage(
+                a,
+                stage_id,
+                b.version,
+                document.document_id,
+                lance.circuit_id,
+            )
             .await
         {
             // Dossier renvoyé ou annulé pendant l'émission : ni liens valables ni convention orpheline.
@@ -1100,7 +1123,10 @@ impl PgEnt {
         fin(tx).await?;
         // Le tuteur reçoit son lien de suivi dès que la convention est signée ; le référent peut le renvoyer.
         if d.tuteur_contact_id.is_some() {
-            if let Err(e) = self.envoyer_lien_tuteur(etab, stage_id, None, base_url).await {
+            if let Err(e) = self
+                .envoyer_lien_tuteur(etab, stage_id, None, base_url)
+                .await
+            {
                 tracing::warn!("stages : convention signée, lien du tuteur non envoyé : {e}");
             }
         }
@@ -1147,7 +1173,8 @@ impl PgEnt {
         if !self.clore_circuit_si_complet(a, ctx, c.circuit_id).await? {
             return Ok(false);
         }
-        self.suites_signature_stage(etab, c.circuit_id, base_url).await?;
+        self.suites_signature_stage(etab, c.circuit_id, base_url)
+            .await?;
         Ok(true)
     }
 
@@ -1173,7 +1200,10 @@ impl PgEnt {
         // Dernière signature posée hors de ce module (compte ENT, parapheur) : le dossier suit ici.
         let mut c = c;
         if c.etat == "a_signer"
-            && charger_circuit(&mut tx, etab, c.circuit_id, false).await?.etat == "complet"
+            && charger_circuit(&mut tx, etab, c.circuit_id, false)
+                .await?
+                .etat
+                == "complet"
         {
             fin(tx).await?;
             if let Err(e) = self.suites_signature_stage(etab, c.circuit_id, "").await {
@@ -1253,7 +1283,10 @@ impl PgEnt {
             })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
         // Vérifié avant tout dépôt : un responsable hors droit ne doit pas laisser le lot à moitié saisi.
-        for s in tous.iter().filter(|s| s.role == "titulaire" && b.signataires.contains(&s.id)) {
+        for s in tous
+            .iter()
+            .filter(|s| s.role == "titulaire" && b.signataires.contains(&s.id))
+        {
             if !encore_en_droit(&mut tx, etab, s.id).await? {
                 return Err(refus(
                     RefusMetier::Conflit,
@@ -1276,7 +1309,9 @@ impl PgEnt {
         }
         // Le réglage se lit avant tout dépôt, pour ne pas laisser le lot à moitié saisi.
         if ent_auth::Role::parse(a.role) != Some(ent_auth::Role::Direction)
-            && tous.iter().any(|s| s.role == "etablissement" && b.signataires.contains(&s.id))
+            && tous
+                .iter()
+                .any(|s| s.role == "etablissement" && b.signataires.contains(&s.id))
         {
             let mut tx = tenant(self.pool(), etab).await?;
             crate::documents_signature_signer::exiger_papier_du_chef_permis(&mut tx, etab).await?;
@@ -1291,7 +1326,12 @@ impl PgEnt {
     }
 
     /// Le signataire d'une convention active de ce stage dont le scan attend le contrôle ; refus sinon.
-    async fn papier_a_controler(&self, a: &Acteur<'_>, stage_id: Uuid, signataire_id: Uuid) -> R<Uuid> {
+    async fn papier_a_controler(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+        signataire_id: Uuid,
+    ) -> R<Uuid> {
         let etab = a.etablissement_id;
         self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
             .await?;
@@ -1302,14 +1342,22 @@ impl PgEnt {
         let c = convention_active(&mut tx, etab, stage_id)
             .await?
             .filter(|c| c.etat == "a_signer")
-            .ok_or_else(|| refus(RefusMetier::Conflit, "aucune convention n'attend de signature"))?;
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "aucune convention n'attend de signature",
+                )
+            })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
         fin(tx).await?;
         if !tous
             .iter()
             .any(|s| s.id == signataire_id && s.etat == "papier_depose")
         {
-            return Err(refus(RefusMetier::Conflit, "aucun document n'attend votre contrôle"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucun document n'attend votre contrôle",
+            ));
         }
         Ok(c.circuit_id)
     }

@@ -442,7 +442,12 @@ impl PgEnt {
             ));
         }
         let peut_lire = self
-            .a_action_etablissement(cmd.etablissement_id, acteur, role, Action::ElevesIdentifiantsLire)
+            .a_action_etablissement(
+                cmd.etablissement_id,
+                acteur,
+                role,
+                Action::ElevesIdentifiantsLire,
+            )
             .await?;
         let mut tx = self
             .ouvrir_commande_identifiant(cmd.etablissement_id, cmd.eleve_id)
@@ -522,7 +527,10 @@ impl PgEnt {
         transition_identifiant_permise(de, vers).map_err(erreur)?;
         // Lot E5 : confirmer ou révoquer un identifiant géré par une source externe (ou sur un
         // champ verrouillé) est une écriture locale ; contester n'en est pas une (c'est un doute).
-        if matches!(vers, StatutIdentifiant::Confirme | StatutIdentifiant::Revoque) {
+        if matches!(
+            vers,
+            StatutIdentifiant::Confirme | StatutIdentifiant::Revoque
+        ) {
             if let Some(champ) = domain_eleve::champ_catalogue_du_systeme(systeme) {
                 Self::exiger_champs_modifiables(&mut tx, etab, &[champ]).await?;
             }
@@ -530,9 +538,15 @@ impl PgEnt {
         if vers == StatutIdentifiant::Confirme {
             // Un identifiant contesté ne redevient confirmé que si la collision a disparu.
             if systeme.unique_par_etablissement()
-                && PgIdentifiantRepo::collision(&mut tx, etab, eleve, &actuel.systeme, &actuel.valeur)
-                    .await?
-                    .is_some()
+                && PgIdentifiantRepo::collision(
+                    &mut tx,
+                    etab,
+                    eleve,
+                    &actuel.systeme,
+                    &actuel.valeur,
+                )
+                .await?
+                .is_some()
             {
                 return Err(EntDbError::ConflitDossier(
                     "un autre élève porte cette valeur : traiter le doublon d'abord",
@@ -562,7 +576,15 @@ impl PgEnt {
         let apres = PgIdentifiantRepo::lire(&mut tx, etab, eleve, id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        tracer(&mut tx, action, &apres, Some(&actuel.statut), false, Some(acteur)).await?;
+        tracer(
+            &mut tx,
+            action,
+            &apres,
+            Some(&actuel.statut),
+            false,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await?;
         Ok(apres)
     }
@@ -666,7 +688,8 @@ impl PgEnt {
             .filter(|i| {
                 i.systeme == "BADGE"
                     && i.valide_au.is_none()
-                    && StatutIdentifiant::parse(&i.statut).is_some_and(|s| s != StatutIdentifiant::Revoque)
+                    && StatutIdentifiant::parse(&i.statut)
+                        .is_some_and(|s| s != StatutIdentifiant::Revoque)
             })
             .collect();
         if actifs.is_empty() && nouveau.is_none() {
@@ -689,7 +712,15 @@ impl PgEnt {
             let apres = PgIdentifiantRepo::lire(&mut tx, etab, eleve, a.id)
                 .await?
                 .ok_or(DomainError::NotFound)?;
-            tracer(&mut tx, "revoque", &apres, Some(&a.statut), false, Some(acteur)).await?;
+            tracer(
+                &mut tx,
+                "revoque",
+                &apres,
+                Some(&a.statut),
+                false,
+                Some(acteur),
+            )
+            .await?;
         }
         let resultat = match nouveau {
             Some(valeur) => Some(

@@ -19,7 +19,11 @@ async fn besoins_et_taches_de_rentree() {
     let Some(c) = cadre().await else { return };
     let dir = c.a(c.dir, Role::Direction);
     let prof = c.a(c.prof, Role::Prof);
-    let annee = c.ent.referentiel_annee_courante_assuree(c.etab).await.unwrap();
+    let annee = c
+        .ent
+        .referentiel_annee_courante_assuree(c.etab)
+        .await
+        .unwrap();
 
     assert!(c.ent.rentree_tableau(&prof, None).await.is_err());
     let saisie = RentreeBesoinSaisieDto {
@@ -32,18 +36,41 @@ async fn besoins_et_taches_de_rentree() {
         effectif_prevu: Some(40),
         stock_saisi: Some(10),
     };
-    assert!(c.ent.rentree_besoin_creer(&prof, saisie.clone()).await.is_err());
+    assert!(c
+        .ent
+        .rentree_besoin_creer(&prof, saisie.clone())
+        .await
+        .is_err());
     c.ent.rentree_besoin_creer(&dir, saisie).await.unwrap();
     let t = c.ent.rentree_tableau(&dir, Some(annee.id)).await.unwrap();
     let b = &t.besoins[0];
-    assert_eq!((b.total, b.stock, b.a_commander, b.effectif_source.as_str()), (42, 10, 32, "saisi"));
-    let modif = RentreeBesoinModifDto { version: b.version + 1, quantite: 1, effectif_prevu: None, stock_saisi: None, actif: false };
-    assert!(c.ent.rentree_besoin_modifier(&dir, b.id, modif).await.is_err());
+    assert_eq!(
+        (b.total, b.stock, b.a_commander, b.effectif_source.as_str()),
+        (42, 10, 32, "saisi")
+    );
+    let modif = RentreeBesoinModifDto {
+        version: b.version + 1,
+        quantite: 1,
+        effectif_prevu: None,
+        stock_saisi: None,
+        actif: false,
+    };
+    assert!(c
+        .ent
+        .rentree_besoin_modifier(&dir, b.id, modif)
+        .await
+        .is_err());
 
-    assert_eq!(c.ent.rentree_preparer(&dir, annee.id).await.unwrap(), MODELES.len());
+    assert_eq!(
+        c.ent.rentree_preparer(&dir, annee.id).await.unwrap(),
+        MODELES.len()
+    );
     assert_eq!(c.ent.rentree_preparer(&dir, annee.id).await.unwrap(), 0);
     let t = c.ent.rentree_tableau(&dir, Some(annee.id)).await.unwrap();
-    c.ent.rentree_tache_fait(&dir, t.taches[0].id, true).await.unwrap();
+    c.ent
+        .rentree_tache_fait(&dir, t.taches[0].id, true)
+        .await
+        .unwrap();
     let t2 = c.ent.rentree_tableau(&dir, Some(annee.id)).await.unwrap();
     assert_eq!(t2.taches.iter().filter(|x| x.etat == "faite").count(), 1);
     // Rappels : rejouables.

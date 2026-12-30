@@ -110,13 +110,17 @@ pub struct Indicateurs {
     pub programmation_budget_valide_centimes: i64,
 }
 
-fn valider_saisie(s: &ProgrammationSaisie) -> Result<(String, i64, Option<String>, Option<String>), EntDbError> {
+fn valider_saisie(
+    s: &ProgrammationSaisie,
+) -> Result<(String, i64, Option<String>, Option<String>), EntDbError> {
     let titre = texte(&s.titre, 200)?;
     if !FORMES.contains(&s.forme.as_str()) || !DESTINATIONS.contains(&s.destination.as_str()) {
         return Err(invalide());
     }
     // Un voyage avec nuitées de proximité n'existe pas ; une destination étrangère est un voyage.
-    if (s.forme == "sans_nuitee" && s.destination == "etranger") || (s.forme == "voyage" && s.destination == "proximite") {
+    if (s.forme == "sans_nuitee" && s.destination == "etranger")
+        || (s.forme == "voyage" && s.destination == "proximite")
+    {
         return Err(refus(
             RefusMetier::Invalide,
             "Cette forme et cette destination ne vont pas ensemble.",
@@ -127,9 +131,16 @@ fn valider_saisie(s: &ProgrammationSaisie) -> Result<(String, i64, Option<String
             return Err(invalide());
         }
     }
-    let budget = match s.budget_previsionnel.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    let budget = match s
+        .budget_previsionnel
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
         None => 0,
-        Some(t) => centimes_de_texte(t).filter(|c| *c <= 100_000_000_000).ok_or_else(invalide)?,
+        Some(t) => centimes_de_texte(t)
+            .filter(|c| *c <= 100_000_000_000)
+            .ok_or_else(invalide)?,
     };
     let public = texte_opt(s.public_vise.as_deref(), 500)?;
     let objectifs = texte_opt(s.objectifs.as_deref(), 2000)?;
@@ -142,17 +153,21 @@ async fn annee_de_l_etablissement(
     demandee: Option<Uuid>,
 ) -> Result<Uuid, EntDbError> {
     let annee: Option<Uuid> = match demandee {
-        Some(id) => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?,
-        None => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?,
+        Some(id) => sqlx::query_scalar(
+            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?,
+        None => sqlx::query_scalar(
+            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
+        )
+        .bind(etab)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?,
     };
     annee.ok_or_else(introuvable)
 }
@@ -185,7 +200,11 @@ async fn fait(
     Ok(())
 }
 
-async fn charger(conn: &mut PgConnection, a: &Acteur<'_>, id: Uuid) -> Result<ProgrammationVue, EntDbError> {
+async fn charger(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    id: Uuid,
+) -> Result<ProgrammationVue, EntDbError> {
     sqlx::query_as::<_, ProgrammationVue>(&format!(
         "SELECT {COLONNES} FROM ent_sortie_programmation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
     ))
@@ -245,7 +264,10 @@ impl PgEnt {
         annee: Option<Uuid>,
     ) -> Result<ProgrammationListe, EntDbError> {
         let d = self.voyages_droits(a).await?;
-        if !(d.contains(&Action::VoyagesCreer) || d.contains(&Action::VoyagesLire) || d.contains(&Action::VoyagesValider)) {
+        if !(d.contains(&Action::VoyagesCreer)
+            || d.contains(&Action::VoyagesLire)
+            || d.contains(&Action::VoyagesValider))
+        {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -265,7 +287,10 @@ impl PgEnt {
             .filter(|p| matches!(p.etat.as_str(), "validee" | "realisee"))
             .map(|p| p.budget_previsionnel_centimes)
             .sum();
-        Ok(ProgrammationListe { projets, budget_valide_centimes })
+        Ok(ProgrammationListe {
+            projets,
+            budget_valide_centimes,
+        })
     }
 
     /// Modifie un projet encore « proposé » : son auteur, ou la direction. Verrou optimiste sur la version.
@@ -280,7 +305,9 @@ impl PgEnt {
         let d = self.voyages_droits(a).await?;
         let mut t = tx(self, a).await?;
         let p = charger(&mut t, a, id).await?;
-        if !(d.contains(&Action::VoyagesValider) || (d.contains(&Action::VoyagesCreer) && p.propose_par_user_id == a.user_id)) {
+        if !(d.contains(&Action::VoyagesValider)
+            || (d.contains(&Action::VoyagesCreer) && p.propose_par_user_id == a.user_id))
+        {
             return Err(interdit());
         }
         if p.etat != "proposee" {
@@ -310,7 +337,16 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        fait(&mut t, a, id, "modifiee", Some("proposee"), "proposee", None).await?;
+        fait(
+            &mut t,
+            a,
+            id,
+            "modifiee",
+            Some("proposee"),
+            "proposee",
+            None,
+        )
+        .await?;
         let v = charger(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
@@ -346,7 +382,11 @@ impl PgEnt {
                 "Le projet a été modifié entre-temps : rechargez-le avant de décider.",
             ));
         }
-        let vers = if dec.decision == "valider" { "validee" } else { "refusee" };
+        let vers = if dec.decision == "valider" {
+            "validee"
+        } else {
+            "refusee"
+        };
         sqlx::query(
             "UPDATE ent_sortie_programmation
                 SET etat = $3, decide_par_user_id = $4, decide_le = now(), deliberation_le = $5, reference_decision = $6,
@@ -363,19 +403,34 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        fait(&mut t, a, id, vers, Some("proposee"), vers, motif.as_deref()).await?;
+        fait(
+            &mut t,
+            a,
+            id,
+            vers,
+            Some("proposee"),
+            vers,
+            motif.as_deref(),
+        )
+        .await?;
         let v = charger(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Retire un projet (son auteur tant qu'il est proposé, la direction tant qu'il n'est pas réalisé).
-    pub async fn voyage_programmation_retirer(&self, a: &Acteur<'_>, id: Uuid) -> Result<ProgrammationVue, EntDbError> {
+    pub async fn voyage_programmation_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<ProgrammationVue, EntDbError> {
         let d = self.voyages_droits(a).await?;
         let mut t = tx(self, a).await?;
         let p = charger(&mut t, a, id).await?;
         let direction = d.contains(&Action::VoyagesValider);
-        let auteur = d.contains(&Action::VoyagesCreer) && p.propose_par_user_id == a.user_id && p.etat == "proposee";
+        let auteur = d.contains(&Action::VoyagesCreer)
+            && p.propose_par_user_id == a.user_id
+            && p.etat == "proposee";
         if !(direction || auteur) {
             return Err(interdit());
         }
@@ -413,13 +468,14 @@ impl PgEnt {
         if p.etat != "validee" {
             return Err(conflit());
         }
-        let annee_sortie: Option<Uuid> =
-            sqlx::query_scalar("SELECT annee_id FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(sortie_id)
-                .fetch_optional(&mut *t)
-                .await
-                .map_err(db)?;
+        let annee_sortie: Option<Uuid> = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(sortie_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
         let annee_sortie = annee_sortie.ok_or_else(introuvable)?;
         if annee_sortie != p.annee_id {
             return Err(refus(
@@ -455,7 +511,11 @@ impl PgEnt {
     }
 
     /// V10 : indicateurs de pilotage d'une année (l'année courante à défaut).
-    pub async fn voyage_indicateurs(&self, a: &Acteur<'_>, annee: Option<Uuid>) -> Result<Indicateurs, EntDbError> {
+    pub async fn voyage_indicateurs(
+        &self,
+        a: &Acteur<'_>,
+        annee: Option<Uuid>,
+    ) -> Result<Indicateurs, EntDbError> {
         let d = self.voyages_droits(a).await?;
         if !(d.contains(&Action::VoyagesLire) || d.contains(&Action::VoyagesValider)) {
             return Err(interdit());

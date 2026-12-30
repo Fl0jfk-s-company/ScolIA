@@ -61,7 +61,11 @@ fn code(ent: &PgEnt) -> String {
         .to_string()
 }
 
-pub(crate) async fn dossier_a_valider(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool) -> (Uuid, i32) {
+pub(crate) async fn dossier_a_valider(
+    ent: &PgEnt,
+    cast: &LaboCast,
+    pool: &sqlx::PgPool,
+) -> (Uuid, i32) {
     let etab = cast.etablissement_id;
     let adm = cast.administratif.user_id;
     let dec = decor(ent, cast, pool, true).await;
@@ -283,7 +287,12 @@ async fn st1c_validation_signatures_par_lien_papier_et_convention_signee() {
     .await
     .expect("refus");
     let etat = |s: &ConventionStageSuiviDto| {
-        s.signataires.iter().find(|x| x.id == un).unwrap().etat.clone()
+        s.signataires
+            .iter()
+            .find(|x| x.id == un)
+            .unwrap()
+            .etat
+            .clone()
     };
     let suivi = ent.convention_stage_for_actor(&adm, stage).await.unwrap();
     assert_eq!(etat(&suivi), "invite", "{suivi:?}");
@@ -460,17 +469,22 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
         horodatage: &HorodatageAucun,
     };
     // Double clic : une seule convention, un seul circuit.
-    let corps = || ValiderStageBody { version, signataire_agent_id: None };
+    let corps = || ValiderStageBody {
+        version,
+        signataire_agent_id: None,
+    };
     let (un, deux) = tokio::join!(
         ent.valider_stage_for_actor(&adm, stage, corps(), &ctx, BASE),
         ent.valider_stage_for_actor(&adm, stage, corps(), &ctx, BASE)
     );
     assert!(un.is_ok() != deux.is_ok(), "{un:?} {deux:?}");
-    let ouverts: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_doc_circuit WHERE etablissement_id = $1 AND etat = 'ouvert'")
-        .bind(etab)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let ouverts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_doc_circuit WHERE etablissement_id = $1 AND etat = 'ouvert'",
+    )
+    .bind(etab)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(ouverts, 1);
 
     // Le chef n'a aucun lien, ni ne signe tant que les autres n'ont pas signé.
@@ -524,16 +538,25 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
 
     // Un lien échu ne s'ouvre plus ; la relance le rend de nouveau valable.
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
-    sqlx::query("UPDATE ent_doc_signataire SET lien_expire_le = now() - interval '1 day' WHERE id = $1")
-        .bind(parent)
+    sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::query(
+        "UPDATE ent_doc_signataire SET lien_expire_le = now() - interval '1 day' WHERE id = $1",
+    )
+    .bind(parent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     assert!(ent.lien_signature_stage(etab, &jp).await.is_err());
-    let cible = RelanceConventionBody { signataire_id: Some(parent) };
-    ent.relancer_convention_stage_for_actor(&adm, stage, cible, BASE).await.unwrap();
+    let cible = RelanceConventionBody {
+        signataire_id: Some(parent),
+    };
+    ent.relancer_convention_stage_for_actor(&adm, stage, cible, BASE)
+        .await
+        .unwrap();
     assert!(ent.lien_signature_stage(etab, &jp).await.is_ok());
 
     // Les autres signent sur papier, puis le chef avec sa passkey.
@@ -602,28 +625,61 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
     ] {
         sqlx::query(sql).bind(etab).execute(&pool).await.unwrap();
     }
-    assert_eq!(ent.convention_stage_for_actor(&adm, stage).await.unwrap().etat, "signee");
-    let d = ent.dossier_stage_for_actor(etab, adm.user_id, adm.role, stage).await.unwrap();
+    assert_eq!(
+        ent.convention_stage_for_actor(&adm, stage)
+            .await
+            .unwrap()
+            .etat,
+        "signee"
+    );
+    let d = ent
+        .dossier_stage_for_actor(etab, adm.user_id, adm.role, stage)
+        .await
+        .unwrap();
     assert_eq!(d.etat, "signe");
 
     // R-SG1 : signée, l'élève est attendu « en stage » ; sans signature complète, au lycée.
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     sqlx::query("UPDATE ent_stage SET du = $2, au = $2 WHERE etablissement_id = $1")
-        .bind(etab).bind(jour).execute(&pool).await.unwrap();
+        .bind(etab)
+        .bind(jour)
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM ent_stage_horaire_type WHERE etablissement_id = $1")
-        .bind(etab).execute(&pool).await.unwrap();
-    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab).bind(stage).fetch_one(&pool).await.unwrap();
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let eleve: Uuid = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(stage)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let en_stage = "SELECT count(*) FROM ent_asd_situation WHERE etablissement_id = $1 AND eleve_id = $2
                     AND origine_ref_type = 'socle_stage' AND nature = 'pfmp' AND etat = 'active' AND debut_jour = $3";
     for (signature, attendu) in [("a_signer", 0_i64), ("signee", 1)] {
         sqlx::query("UPDATE ent_stage_convention SET etat = $2 WHERE etablissement_id = $1")
-            .bind(etab).bind(signature).execute(&pool).await.unwrap();
+            .bind(etab)
+            .bind(signature)
+            .execute(&pool)
+            .await
+            .unwrap();
         let mut tx = pool.begin().await.unwrap();
-        crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve]).await.unwrap();
+        crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve])
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         let n: i64 = sqlx::query_scalar(en_stage)
-            .bind(etab).bind(eleve).bind(jour).fetch_one(&pool).await.unwrap();
+            .bind(etab)
+            .bind(eleve)
+            .bind(jour)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(n, attendu, "{signature}");
     }
 }

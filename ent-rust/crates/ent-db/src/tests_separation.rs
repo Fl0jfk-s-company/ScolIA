@@ -108,7 +108,13 @@ async fn famille(l: &Labo) -> Famille {
         .await
         .unwrap();
     }
-    Famille { foyer, pere, eleve, lien_mere, lien_pere }
+    Famille {
+        foyer,
+        pere,
+        eleve,
+        lien_mere,
+        lien_pere,
+    }
 }
 
 fn saisie(f: &Famille, apercu: bool) -> SeparationBody {
@@ -119,7 +125,10 @@ fn saisie(f: &Famille, apercu: bool) -> SeparationBody {
             personnes: vec![f.pere],
             adresse: Some(adresse("rue Neuve")),
         }],
-        courriels: vec![CourrielParentBody { personne_id: f.pere, courriel: courriel() }],
+        courriels: vec![CourrielParentBody {
+            personne_id: f.pere,
+            courriel: courriel(),
+        }],
         residences: vec![ResidenceSepareeBody {
             eleve_id: f.eleve,
             mode: "principale".into(),
@@ -142,7 +151,11 @@ async fn foyer_du_lien(l: &Labo, lien: Uuid) -> Uuid {
     f
 }
 
-async fn separer(l: &Labo, f: &Famille, b: &SeparationBody) -> Result<SeparationResultatDto, EntDbError> {
+async fn separer(
+    l: &Labo,
+    f: &Famille,
+    b: &SeparationBody,
+) -> Result<SeparationResultatDto, EntDbError> {
     l.ent
         .foyer_separer_for_actor(l.etab, l.direction, Role::Direction.as_str(), f.foyer, b)
         .await
@@ -156,24 +169,35 @@ async fn apercu_puis_separation_sans_rien_perdre() {
     let vu = separer(&l, &f, &saisie(&f, true)).await.expect("aperçu");
     assert!(vu.apercu);
     assert_eq!(vu.foyers.len(), 2);
-    assert_eq!(foyer_du_lien(&l, f.lien_pere).await, f.foyer, "l'aperçu n'écrit rien");
+    assert_eq!(
+        foyer_du_lien(&l, f.lien_pere).await,
+        f.foyer,
+        "l'aperçu n'écrit rien"
+    );
 
-    let fait = separer(&l, &f, &saisie(&f, false)).await.expect("séparation");
+    let fait = separer(&l, &f, &saisie(&f, false))
+        .await
+        .expect("séparation");
     let neuf = fait.foyers[1].foyer_id;
-    assert_eq!(fait.foyers[0].foyer_id, f.foyer, "le débiteur d'origine reste");
+    assert_eq!(
+        fait.foyers[0].foyer_id, f.foyer,
+        "le débiteur d'origine reste"
+    );
     assert_eq!(foyer_du_lien(&l, f.lien_pere).await, neuf);
     assert_eq!(foyer_du_lien(&l, f.lien_mere).await, f.foyer);
-    let (membres,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_foyer_membre WHERE personne_id = $1")
-        .bind(f.pere)
-        .fetch_one(l.ent.pool_verif())
-        .await
-        .unwrap();
+    let (membres,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM ent_foyer_membre WHERE personne_id = $1")
+            .bind(f.pere)
+            .fetch_one(l.ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(membres, 2, "l'ancienne appartenance est close, pas effacée");
-    let (adresse_pere,): (Option<String>,) = sqlx::query_as("SELECT adresse FROM ent_personne WHERE id = $1")
-        .bind(f.pere)
-        .fetch_one(l.ent.pool_verif())
-        .await
-        .unwrap();
+    let (adresse_pere,): (Option<String>,) =
+        sqlx::query_as("SELECT adresse FROM ent_personne WHERE id = $1")
+            .bind(f.pere)
+            .fetch_one(l.ent.pool_verif())
+            .await
+            .unwrap();
     assert!(adresse_pere.is_some_and(|a| a.contains("rue Neuve")));
     let charges: Vec<(String,)> = sqlx::query_as(
         "SELECT payload::text FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'foyer.separe' AND aggregate_id = $2",
@@ -184,7 +208,11 @@ async fn apercu_puis_separation_sans_rien_perdre() {
     .await
     .unwrap();
     assert_eq!(charges.len(), 1);
-    assert!(!charges[0].0.contains("rue") && !charges[0].0.contains('@') && !charges[0].0.contains("Sepfamille"));
+    assert!(
+        !charges[0].0.contains("rue")
+            && !charges[0].0.contains('@')
+            && !charges[0].0.contains("Sepfamille")
+    );
 }
 
 #[tokio::test]
@@ -194,7 +222,10 @@ async fn refus_email_partage_parent_et_date_a_venir() {
 
     let mut sans_email = saisie(&f, false);
     sans_email.courriels.clear();
-    assert!(separer(&l, &f, &sans_email).await.is_err(), "un e-mail par parent (D-014)");
+    assert!(
+        separer(&l, &f, &sans_email).await.is_err(),
+        "un e-mail par parent (D-014)"
+    );
 
     let mut demain = saisie(&f, false);
     let (d,): (chrono::NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
@@ -207,9 +238,18 @@ async fn refus_email_partage_parent_et_date_a_venir() {
 
     let parent = l
         .ent
-        .foyer_separer_for_actor(l.etab, l.parent_compte, Role::Parent.as_str(), f.foyer, &saisie(&f, true))
+        .foyer_separer_for_actor(
+            l.etab,
+            l.parent_compte,
+            Role::Parent.as_str(),
+            f.foyer,
+            &saisie(&f, true),
+        )
         .await;
-    assert!(matches!(parent, Err(EntDbError::Forbidden)), "réservé à personnes.gerer");
+    assert!(
+        matches!(parent, Err(EntDbError::Forbidden)),
+        "réservé à personnes.gerer"
+    );
     assert_eq!(foyer_du_lien(&l, f.lien_pere).await, f.foyer);
 }
 
@@ -226,7 +266,10 @@ async fn adresse_protegee_sans_adresse_ecrite() {
     .await
     .unwrap();
 
-    assert!(separer(&l, &f, &saisie(&f, false)).await.is_err(), "aucune adresse en clair");
+    assert!(
+        separer(&l, &f, &saisie(&f, false)).await.is_err(),
+        "aucune adresse en clair"
+    );
     let mut b = saisie(&f, false);
     b.nouveaux[0].adresse = None;
     let fait = separer(&l, &f, &b).await.expect("séparation sans adresse");

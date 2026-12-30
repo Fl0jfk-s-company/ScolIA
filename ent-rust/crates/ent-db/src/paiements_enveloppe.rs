@@ -89,7 +89,8 @@ impl PgEnt {
         role: &str,
         b: &RecevoirEnveloppeBody,
     ) -> Result<EnveloppeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGuichet).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGuichet)
+            .await?;
         if !["cheque", "especes", "autre"].contains(&b.moyen.as_str()) {
             return Err(invalide("Moyen : cheque, especes ou autre."));
         }
@@ -97,7 +98,9 @@ impl PgEnt {
             return Err(invalide("Montant entre 0,01 € et 1 000 000 €."));
         }
         if b.moyen == "especes" && b.montant_declare_centimes > PLAFOND_ESPECES_CENTIMES {
-            return Err(invalide("Espèces : 1 000 € au plus par paiement (D. 112-3)."));
+            return Err(invalide(
+                "Espèces : 1 000 € au plus par paiement (D. 112-3).",
+            ));
         }
         let depose_par = match b.depose_par.as_deref().map(str::trim) {
             None | Some("") => None,
@@ -147,9 +150,16 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let mut acte = Acte::new(etab, Some(actor), role, Chemin::Guichet, "enveloppe.recevoir", "enveloppe")
-            .objet(id)
-            .montant(b.montant_declare_centimes);
+        let mut acte = Acte::new(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Guichet,
+            "enveloppe.recevoir",
+            "enveloppe",
+        )
+        .objet(id)
+        .montant(b.montant_declare_centimes);
         if let Some(c) = b.compte_id {
             acte = acte.compte(c);
         }
@@ -173,29 +183,38 @@ impl PgEnt {
         id: Uuid,
         b: &ReceptionnerEnveloppeBody,
     ) -> Result<EnveloppeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         if !(0..=100_000_000).contains(&b.montant_compte_centimes) {
             return Err(invalide("Montant compté entre 0 et 1 000 000 €."));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let o: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let o: Ligne = sqlx::query_as(&format!(
+            "{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if o.statut != "a_remettre" {
             return Err(conflit("Cette enveloppe n'est plus à remettre."));
         }
         let ecart = b.montant_compte_centimes != o.montant_declare_centimes;
         let m = match (&b.motif_ecart, ecart) {
             (Some(t), true) => Some(motif(t)?),
-            (None, true) => return Err(invalide("Le montant compté diffère du déclaré : un motif est exigé.")),
+            (None, true) => {
+                return Err(invalide(
+                    "Le montant compté diffère du déclaré : un motif est exigé.",
+                ))
+            }
             _ => None,
         };
         if o.moyen == "especes" && b.montant_compte_centimes > PLAFOND_ESPECES_CENTIMES {
-            return Err(invalide("Espèces : 1 000 € au plus par paiement (D. 112-3)."));
+            return Err(invalide(
+                "Espèces : 1 000 € au plus par paiement (D. 112-3).",
+            ));
         }
         sqlx::query(
             "UPDATE ent_fin_enveloppe SET statut = 'receptionnee', receptionnee_par = $3, receptionnee_le = now(),
@@ -221,9 +240,16 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let mut acte = Acte::new(etab, Some(actor), role, Chemin::Finances, "enveloppe.receptionner", "enveloppe")
-            .objet(id)
-            .montant(b.montant_compte_centimes - o.montant_declare_centimes);
+        let mut acte = Acte::new(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Finances,
+            "enveloppe.receptionner",
+            "enveloppe",
+        )
+        .objet(id)
+        .montant(b.montant_compte_centimes - o.montant_declare_centimes);
         if let Some(t) = &m {
             acte = acte.motif(t);
         }
@@ -250,24 +276,31 @@ impl PgEnt {
         id: Uuid,
         b: &RattacherReglementBody,
     ) -> Result<EnveloppeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let o: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let o: Ligne = sqlx::query_as(&format!(
+            "{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if o.statut != "receptionnee" {
-            return Err(conflit("Seule une enveloppe réceptionnée se relie à un règlement."));
+            return Err(conflit(
+                "Seule une enveloppe réceptionnée se relie à un règlement.",
+            ));
         }
         if o.reglement_id == Some(b.reglement_id) {
             tx.commit().await.map_err(db)?;
             return Ok(o.into());
         }
         if o.reglement_id.is_some() {
-            return Err(conflit("Cette enveloppe est déjà reliée à un autre règlement."));
+            return Err(conflit(
+                "Cette enveloppe est déjà reliée à un autre règlement.",
+            ));
         }
         let r: Option<(i64, String, bool)> = sqlx::query_as(
             "SELECT r.montant_centimes, r.moyen,
@@ -285,10 +318,14 @@ impl PgEnt {
             return Err(conflit("Ce règlement est annulé."));
         }
         if o.moyen != "autre" && o.moyen != moyen {
-            return Err(invalide("Le moyen du règlement n'est pas celui de l'enveloppe."));
+            return Err(invalide(
+                "Le moyen du règlement n'est pas celui de l'enveloppe.",
+            ));
         }
         if Some(montant) != o.montant_compte_centimes {
-            return Err(invalide("Le montant du règlement n'est pas celui compté dans l'enveloppe."));
+            return Err(invalide(
+                "Le montant du règlement n'est pas celui compté dans l'enveloppe.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_fin_enveloppe SET reglement_id = $3, reglement_lie_le = now(), reglement_lie_par = $4
@@ -303,7 +340,15 @@ impl PgEnt {
         .map_err(|e| if crate::finances::est_doublon(&e) { conflit("Ce règlement vient déjà d'une autre enveloppe.") } else { db(e) })?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "enveloppe.relier_reglement", "enveloppe").objet(id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "enveloppe.relier_reglement",
+                "enveloppe",
+            )
+            .objet(id),
         )
         .await?;
         let l: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2"))
@@ -325,16 +370,19 @@ impl PgEnt {
         id: Uuid,
         b: &ContrePasserBody,
     ) -> Result<EnveloppeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let m = motif(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
-        let o: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let o: Ligne = sqlx::query_as(&format!(
+            "{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if o.statut != "a_remettre" {
             return Err(conflit("Cette enveloppe n'est plus à remettre."));
         }
@@ -351,7 +399,16 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "enveloppe.annuler", "enveloppe").objet(id).motif(&m),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "enveloppe.annuler",
+                "enveloppe",
+            )
+            .objet(id)
+            .motif(&m),
         )
         .await?;
         let l: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2"))
@@ -365,8 +422,14 @@ impl PgEnt {
     }
 
     /// File des enveloppes : à remettre d'abord, puis les plus récentes.
-    pub async fn enveloppes_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<EnveloppeDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn enveloppes_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<EnveloppeDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let l: Vec<Ligne> = sqlx::query_as(&format!(
             "{SELECT} WHERE etablissement_id = $1 ORDER BY (statut = 'a_remettre') DESC, recue_le DESC, id LIMIT 500"

@@ -21,19 +21,31 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/rh/agents/{id}/habilitations", post(h_rh_declarer_habilitation_a))
+        .route(
+            "/rh/agents/{id}/habilitations",
+            post(h_rh_declarer_habilitation_a),
+        )
         .route("/rh/habilitations", get(h_rh_habilitations_a))
         .route("/rh/agents/{id}/epi", post(h_rh_remettre_epi_agent_a))
         .route("/rh/epi-agents", get(h_rh_epi_agent_a))
-        .route("/rh/agents/{id}/accidents-service", post(h_rh_declarer_accident_service_a))
-        .route("/rh/accidents-service/{id}/transmission", post(h_rh_transmettre_accident_a))
+        .route(
+            "/rh/agents/{id}/accidents-service",
+            post(h_rh_declarer_accident_service_a),
+        )
+        .route(
+            "/rh/accidents-service/{id}/transmission",
+            post(h_rh_transmettre_accident_a),
+        )
         .route("/rh/accidents-service", get(h_rh_accidents_service_a))
         .route("/rh/collectivite/export", get(h_rh_export_collectivite_a))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -46,14 +58,7 @@ async fn h_rh_declarer_habilitation_a(
 ) -> Res<(StatusCode, Json<HabilitationDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_declarer_habilitation_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_declarer_habilitation_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -96,14 +101,7 @@ async fn h_rh_remettre_epi_agent_a(
 ) -> Res<(StatusCode, Json<EpiDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_remettre_epi_agent_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_remettre_epi_agent_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -146,14 +144,7 @@ async fn h_rh_declarer_accident_service_a(
 ) -> Res<(StatusCode, Json<AccidentServiceDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_declarer_accident_service_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_declarer_accident_service_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -225,13 +216,7 @@ async fn h_rh_export_collectivite_a(
 ) -> Res<Json<ExportCollectiviteDto>> {
     let maintenant = Utc::now();
     st.ent
-        .rh_export_collectivite_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            q.mois,
-            maintenant,
-        )
+        .rh_export_collectivite_a(s.etablissement_id, s.user_id, &s.role, q.mois, maintenant)
         .await
         .map(Json)
         .map_err(map_db)

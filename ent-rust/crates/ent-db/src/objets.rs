@@ -83,7 +83,10 @@ pub(crate) async fn marquer_objet_supprime<'e, E: PgExecutor<'e>>(
 
 /// Exécute un appel de stockage (client S3 **synchrone**, 60 s × 3 tentatives) sur le pool
 /// des tâches bloquantes de Tokio : un S3 lent ne fige plus les fils qui servent l'API (R-06).
-pub(crate) async fn hors_runtime<T, F>(store: &ent_object::ObjectStore, f: F) -> Result<T, EntDbError>
+pub(crate) async fn hors_runtime<T, F>(
+    store: &ent_object::ObjectStore,
+    f: F,
+) -> Result<T, EntDbError>
 where
     T: Send + 'static,
     F: FnOnce(ent_object::ObjectStore) -> Result<T, ent_object::ObjectStoreError> + Send + 'static,
@@ -101,7 +104,11 @@ where
 
 impl PgEnt {
     /// Écriture synchrone du magasin, hors des fils de l'API (R-06).
-    pub(crate) async fn objet_put(&self, key: &str, bytes: &[u8]) -> Result<ObjectInfo, EntDbError> {
+    pub(crate) async fn objet_put(
+        &self,
+        key: &str,
+        bytes: &[u8],
+    ) -> Result<ObjectInfo, EntDbError> {
         let (key, bytes) = (key.to_string(), bytes.to_vec());
         hors_runtime(self.objects(), move |s| s.put(&key, &bytes)).await
     }
@@ -224,7 +231,10 @@ mod tests_non_bloquant {
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         let cle = ent_object::ObjectStore::key_for(a, "documents", Uuid::new_v4(), "pdf");
         assert!(exiger_cle_de(a, &cle).is_ok());
-        assert!(matches!(exiger_cle_de(b, &cle), Err(EntDbError::FichierAbsent)));
+        assert!(matches!(
+            exiger_cle_de(b, &cle),
+            Err(EntDbError::FichierAbsent)
+        ));
         assert!(exiger_cle_de(a, "ancien/chemin.pdf").is_ok());
     }
     use ent_object::provider::{ObjectHead, StorageProvider, StoredObject};
@@ -273,6 +283,9 @@ mod tests_non_bloquant {
             .expect("écriture");
         assert_eq!(info.taille, 7);
         let ticks = ticker.await.unwrap();
-        assert!(ticks >= 10, "l'exécuteur doit rester disponible pendant l'écriture : {ticks} tours");
+        assert!(
+            ticks >= 10,
+            "l'exécuteur doit rester disponible pendant l'écriture : {ticks} tours"
+        );
     }
 }

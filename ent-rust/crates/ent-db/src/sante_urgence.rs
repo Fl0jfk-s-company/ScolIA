@@ -18,7 +18,11 @@ use crate::tenant_tx::TenantTx;
 use ent_events::{AggregateKind, MetierEventDraft};
 
 /// Numéros d'urgence français, toujours rendus avec l'alerte.
-pub const NUMEROS_URGENCE: [(&str, &str); 3] = [("Urgences (Europe)", "112"), ("SAMU", "15"), ("Pompiers", "18")];
+pub const NUMEROS_URGENCE: [(&str, &str); 3] = [
+    ("Urgences (Europe)", "112"),
+    ("SAMU", "15"),
+    ("Pompiers", "18"),
+];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct UrgenceClasse {
@@ -45,7 +49,9 @@ impl PgEnt {
     ) -> Result<UrgenceEnvoyee, EntDbError> {
         let lieu = u.lieu.trim().to_string();
         if lieu.is_empty() || lieu.chars().count() > 80 || lieu.chars().any(char::is_control) {
-            return Err(EntDbError::SaisieInvalide("indiquez la salle ou le lieu (80 caractères au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "indiquez la salle ou le lieu (80 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Tout personnel qui envoie à l'infirmerie, fait l'appel ou suit les mouvements : en urgence, on ne
@@ -55,9 +61,13 @@ impl PgEnt {
             .await?
             .iter()
             .any(|d| {
-                [Action::SanteEnvoyer, Action::SanteMouvementsLire, Action::AppelFaire]
-                    .iter()
-                    .any(|a| crate::droits_ctx::accorde(d.action, *a))
+                [
+                    Action::SanteEnvoyer,
+                    Action::SanteMouvementsLire,
+                    Action::AppelFaire,
+                ]
+                .iter()
+                .any(|a| crate::droits_ctx::accorde(d.action, *a))
             })
         {
             return Err(EntDbError::Forbidden);
@@ -101,11 +111,12 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let qui: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
-            .bind(acteur)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let qui: Option<String> =
+            sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+                .bind(acteur)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let id = Uuid::new_v4();
         // Le nom de l'élève ne part pas sur un écran verrouillé.
         let corps = format!(
@@ -113,7 +124,10 @@ impl PgEnt {
             qui.as_deref().unwrap_or("Un membre du personnel")
         );
         let maintenant = Utc::now();
-        let cibles = [("push".to_string(), maintenant, false), ("email".to_string(), maintenant, false)];
+        let cibles = [
+            ("push".to_string(), maintenant, false),
+            ("email".to_string(), maintenant, false),
+        ];
         for user in &comptes {
             notifier_personne_cibles(
                 &mut tx,
@@ -150,7 +164,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(UrgenceEnvoyee {
             prevenus: comptes.len(),
-            numeros: NUMEROS_URGENCE.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            numeros: NUMEROS_URGENCE
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect(),
         })
     }
 }

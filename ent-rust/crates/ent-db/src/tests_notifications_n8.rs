@@ -553,10 +553,18 @@ async fn n8_a_verifier_statut_famille_et_explications() {
     );
 
     // « Tout marquer lu » : l'avis se montre lu à la personne, mais la famille n'est pas jointe pour autant.
-    marquer_tout_lu(&mut tx, c.etab, c.parent, None, midi() + Duration::minutes(34))
+    marquer_tout_lu(
+        &mut tx,
+        c.etab,
+        c.parent,
+        None,
+        midi() + Duration::minutes(34),
+    )
+    .await
+    .unwrap();
+    let vus = ce_que_j_ai_recu(&mut tx, c.etab, c.parent, 50)
         .await
         .unwrap();
-    let vus = ce_que_j_ai_recu(&mut tx, c.etab, c.parent, 50).await.unwrap();
     assert!(vus.iter().any(|r| r.avis_id == c.avis && r.statut == "lu"));
     assert_ne!(
         statut_famille(&mut tx, c.etab, c.avis).await.unwrap(),

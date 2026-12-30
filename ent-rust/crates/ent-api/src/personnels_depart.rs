@@ -17,13 +17,20 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/personnels/agents/{id}/departs", get(lister).post(planifier))
+        .route(
+            "/personnels/agents/{id}/departs",
+            get(lister).post(planifier),
+        )
         .route("/personnels/departs/{id}", get(lire))
         .route("/personnels/departs/{id}/execution", post(executer))
         .route("/personnels/departs/{id}/annulation", post(annuler))
 }
 
-async fn lister(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<DepartDto>>> {
+async fn lister(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DepartDto>>> {
     state
         .ent
         .departs_agent_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -40,13 +47,23 @@ async fn planifier(
 ) -> Res<(StatusCode, Json<DepartDto>)> {
     state
         .ent
-        .planifier_depart_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .planifier_depart_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
 }
 
-async fn lire(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<DepartDto>> {
+async fn lire(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DepartDto>> {
     state
         .ent
         .depart_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -55,7 +72,11 @@ async fn lire(State(state): State<AppState>, session: EntSession, Path(id): Path
         .map_err(map_db)
 }
 
-async fn executer(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<DepartDto>> {
+async fn executer(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DepartDto>> {
     state
         .ent
         .executer_depart_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -64,7 +85,11 @@ async fn executer(State(state): State<AppState>, session: EntSession, Path(id): 
         .map_err(map_db)
 }
 
-async fn annuler(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<DepartDto>> {
+async fn annuler(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DepartDto>> {
     state
         .ent
         .annuler_depart_for_actor(session.etablissement_id, session.user_id, &session.role, id)

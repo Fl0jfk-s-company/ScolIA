@@ -28,13 +28,16 @@ impl PgEnt {
         engagement_id: Uuid,
         b: &RenouvelerEngagementBody,
     ) -> Result<RenouvellementDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
+            .await?;
         let (agent, au_avant, user, acces_avant, a_renouveler, jour, deja) = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let jour = aujourdhui_tx(&mut tx, etab).await?;
             let e = engagement_tx(&mut tx, etab, engagement_id, false).await?;
             let Some(au_avant) = e.au else {
-                return Err(invalide("Cet engagement n'a pas de fin : rien à renouveler."));
+                return Err(invalide(
+                    "Cet engagement n'a pas de fin : rien à renouveler.",
+                ));
             };
             // Reprise : la prolongation a déjà eu lieu avec cette même fin ; seule la réouverture reste.
             let deja = au_avant == b.au;
@@ -53,7 +56,11 @@ impl PgEnt {
                 Some(u) => sqlx::query_as::<_, (String,)>(
                     "SELECT etat FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2",
                 )
-                .bind(etab).bind(u).fetch_optional(&mut *tx).await.map_err(db)?
+                .bind(etab)
+                .bind(u)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
                 .map_or_else(|| "sans_compte".to_string(), |(s,)| s),
             };
             // Éléments qui prenaient fin à la même date que l'engagement (la veille du lendemain : `au` inclusif).
@@ -70,7 +77,12 @@ impl PgEnt {
                 au_avant,
                 user,
                 acces,
-                ARenouvelerDto { interventions: i, missions: m, responsabilites_groupes: r, equipes: q },
+                ARenouvelerDto {
+                    interventions: i,
+                    missions: m,
+                    responsabilites_groupes: r,
+                    equipes: q,
+                },
                 jour,
                 deja,
             )
@@ -79,7 +91,14 @@ impl PgEnt {
         let cible: Option<NaiveDate> = Some(b.au);
         if !b.apercu {
             if !deja {
-                self.prolonger_engagement_for_actor(etab, actor, role, engagement_id, &ProlongerEngagementBody { au: cible }).await?;
+                self.prolonger_engagement_for_actor(
+                    etab,
+                    actor,
+                    role,
+                    engagement_id,
+                    &ProlongerEngagementBody { au: cible },
+                )
+                .await?;
             }
             if rouvrir {
                 let u = user.ok_or_else(|| conflit("Aucun compte à rouvrir."))?;
@@ -89,7 +108,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let _ = agent;
-        let dto = crate::personnels::engagement_dto_tx(&mut tx, etab, agent, engagement_id, jour).await?;
+        let dto =
+            crate::personnels::engagement_dto_tx(&mut tx, etab, agent, engagement_id, jour).await?;
         Ok(RenouvellementDto {
             engagement: dto,
             au_avant,

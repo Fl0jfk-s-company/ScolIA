@@ -32,25 +32,55 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/personnels/engagements/{id}/installation", post(installer))
         .route("/personnels/agents/{id}/dossier-arrivee", get(dossier))
-        .route("/personnels/agents/{id}/dossier-arrivee/demandes", post(demander))
-        .route("/personnels/dossier-arrivee/demandes/{id}/annulation", post(annuler))
+        .route(
+            "/personnels/agents/{id}/dossier-arrivee/demandes",
+            post(demander),
+        )
+        .route(
+            "/personnels/dossier-arrivee/demandes/{id}/annulation",
+            post(annuler),
+        )
         .route("/personnels/dossier-arrivee/pieces/{id}", get(piece))
-        .route("/personnels/dossier-arrivee/pieces/{id}/controle", post(controler))
+        .route(
+            "/personnels/dossier-arrivee/pieces/{id}/controle",
+            post(controler),
+        )
         .route("/personnels/moi/dossier-arrivee", get(mon_dossier))
-        .route("/personnels/moi/dossier-arrivee/demandes/{id}/depot", post(deposer).layer(depot))
+        .route(
+            "/personnels/moi/dossier-arrivee/demandes/{id}/depot",
+            post(deposer).layer(depot),
+        )
         .route("/personnels/moi/dossier-arrivee/pieces/{id}", get(piece))
         .route("/personnels/moi/installations/{id}/pdf", get(pv_pdf))
-        .route("/personnels/moi/installations/{id}/signature/defi", post(pv_defi))
-        .route("/personnels/moi/installations/{id}/signature", post(pv_signer))
+        .route(
+            "/personnels/moi/installations/{id}/signature/defi",
+            post(pv_defi),
+        )
+        .route(
+            "/personnels/moi/installations/{id}/signature",
+            post(pv_signer),
+        )
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {
-    Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role }
+    Acteur {
+        etablissement_id: se.etablissement_id,
+        user_id: se.user_id,
+        role: &se.role,
+    }
 }
 
-async fn exiger_la_mienne(s: &AppState, se: &EntSession, piece: Option<Uuid>, pv: Option<Uuid>) -> Res<()> {
+async fn exiger_la_mienne(
+    s: &AppState,
+    se: &EntSession,
+    piece: Option<Uuid>,
+    pv: Option<Uuid>,
+) -> Res<()> {
     if se.portee == ent_db::PorteeSession::Arrivee {
-        s.ent.exiger_mon_arrivee(&acteur(se), piece, pv).await.map_err(map_db)?;
+        s.ent
+            .exiger_mon_arrivee(&acteur(se), piece, pv)
+            .await
+            .map_err(map_db)?;
     }
     Ok(())
 }
@@ -65,66 +95,170 @@ fn pdf(octets: Vec<u8>, nom: &'static str) -> impl IntoResponse {
     (entetes, octets)
 }
 
-async fn installer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<InstallerBody>) -> Res<Json<DossierArriveeDto>> {
+async fn installer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<InstallerBody>,
+) -> Res<Json<DossierArriveeDto>> {
     let m = MoteurDocuments::depuis_env();
-    let ctx = ContexteSignature { moteur: m.moteur(), horodatage: &HorodatageAucun };
-    s.ent.installer_agent_for_actor(&acteur(&se), id, &b, &ctx).await.map(Json).map_err(map_db)
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    s.ent
+        .installer_agent_for_actor(&acteur(&se), id, &b, &ctx)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<DossierArriveeDto>> {
-    s.ent.dossier_arrivee_for_actor(&acteur(&se), id).await.map(Json).map_err(map_db)
+async fn dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DossierArriveeDto>> {
+    s.ent
+        .dossier_arrivee_for_actor(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn mon_dossier(State(s): State<AppState>, se: EntSession) -> Res<Json<DossierArriveeDto>> {
-    s.ent.mon_dossier_arrivee_for_actor(&acteur(&se)).await.map(Json).map_err(map_db)
+    s.ent
+        .mon_dossier_arrivee_for_actor(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn demander(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DemanderPiecesBody>) -> Res<Json<DossierArriveeDto>> {
-    s.ent.demander_pieces_arrivee_for_actor(&acteur(&se), id, &b).await.map(Json).map_err(map_db)
+async fn demander(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemanderPiecesBody>,
+) -> Res<Json<DossierArriveeDto>> {
+    s.ent
+        .demander_pieces_arrivee_for_actor(&acteur(&se), id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn annuler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.annuler_demande_arrivee_for_actor(&acteur(&se), id).await.map_err(map_db)?;
+async fn annuler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .annuler_demande_arrivee_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn deposer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeposerPieceArriveeBody>) -> Res<StatusCode> {
+async fn deposer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeposerPieceArriveeBody>,
+) -> Res<StatusCode> {
     let fichiers = b
         .fichiers_base64
         .iter()
         .map(|f| base64::engine::general_purpose::STANDARD.decode(f.trim()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| (StatusCode::BAD_REQUEST, "fichier illisible".to_string()))?;
-    s.ent.deposer_piece_arrivee_for_actor(&acteur(&se), id, fichiers).await.map_err(map_db)?;
+    s.ent
+        .deposer_piece_arrivee_for_actor(&acteur(&se), id, fichiers)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn piece(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<impl IntoResponse> {
+async fn piece(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
     exiger_la_mienne(&s, &se, Some(id), None).await?;
-    let p = s.ent.lire_piece_arrivee_for_actor(&acteur(&se), id).await.map_err(map_db)?;
+    let p = s
+        .ent
+        .lire_piece_arrivee_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
     Ok(pdf(p.octets, "inline; filename=\"piece.pdf\""))
 }
 
-async fn controler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ControlerPieceArriveeBody>) -> Res<Json<DossierArriveeDto>> {
-    s.ent.controler_piece_arrivee_for_actor(&acteur(&se), id, &b).await.map(Json).map_err(map_db)
+async fn controler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ControlerPieceArriveeBody>,
+) -> Res<Json<DossierArriveeDto>> {
+    s.ent
+        .controler_piece_arrivee_for_actor(&acteur(&se), id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn pv_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<impl IntoResponse> {
+async fn pv_pdf(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
     exiger_la_mienne(&s, &se, None, Some(id)).await?;
-    let octets = s.ent.installation_pdf_for_actor(&acteur(&se), id).await.map_err(map_db)?;
-    Ok(pdf(octets, "inline; filename=\"proces-verbal-installation.pdf\""))
+    let octets = s
+        .ent
+        .installation_pdf_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(pdf(
+        octets,
+        "inline; filename=\"proces-verbal-installation.pdf\"",
+    ))
 }
 
-async fn pv_defi(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<DefiEtatServiceDto>> {
-    let d = s.ent.installation_defi_for_actor(&acteur(&se), id).await.map_err(map_db)?;
-    Ok(Json(DefiEtatServiceDto { defi_id: d.defi_id, intention: d.intention, options: d.options }))
+async fn pv_defi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DefiEtatServiceDto>> {
+    let d = s
+        .ent
+        .installation_defi_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(DefiEtatServiceDto {
+        defi_id: d.defi_id,
+        intention: d.intention,
+        options: d.options,
+    }))
 }
 
-async fn pv_signer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<SignerEtatServiceBody>) -> Res<StatusCode> {
+async fn pv_signer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignerEtatServiceBody>,
+) -> Res<StatusCode> {
     let credential: ent_auth::PublicKeyCredential =
-        serde_json::from_value(b.credential).map_err(|_| (StatusCode::BAD_REQUEST, "réponse de passkey illisible".to_string()))?;
+        serde_json::from_value(b.credential).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "réponse de passkey illisible".to_string(),
+            )
+        })?;
     let m = MoteurDocuments::depuis_env();
-    let ctx = ContexteSignature { moteur: m.moteur(), horodatage: &HorodatageAucun };
-    s.ent.installation_signer_for_actor(&acteur(&se), id, b.defi_id, &credential, &ctx).await.map_err(map_db)?;
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    s.ent
+        .installation_signer_for_actor(&acteur(&se), id, b.defi_id, &credential, &ctx)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

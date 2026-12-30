@@ -11,8 +11,8 @@ use ent_pdf::{Bloc, Contenu, Couleur, Gabarit, Habillage, Meta, Style};
 
 use crate::documents::*;
 use crate::documents_natures::{
-    CLE_ANNEE, CLE_ENTREE, CLE_SORTIE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PARCOURS, CLE_PRENOM,
-    PREFIXE_LIGNE, PREFIXE_SIGNATAIRE,
+    CLE_ANNEE, CLE_ENTREE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PARCOURS, CLE_PRENOM,
+    CLE_SORTIE, PREFIXE_LIGNE, PREFIXE_SIGNATAIRE,
 };
 
 /// Le moteur de rendu des natures de la famille « attestation » (certificat de scolarité, attestation d'inscription).
@@ -266,22 +266,31 @@ pub struct RenduPdfDocuments;
 impl RenduDocument for RenduPdfDocuments {
     fn rendre(&self, d: &DemandeRendu<'_>) -> Result<DocumentRendu, ErreurRendu> {
         match d.nature.famille {
-            FamilleTrame::Attestation if d.nature.code == crate::documents::ATTESTATION_STAGE.code => {
+            FamilleTrame::Attestation
+                if d.nature.code == crate::documents::ATTESTATION_STAGE.code =>
+            {
                 let octets = crate::stages_attestation::rendre(d)?;
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             FamilleTrame::Attestation => RenduPdfAttestation.rendre(d),
             FamilleTrame::Bulletin => {
-                let octets = match crate::paie_bulletin_fige::BulletinComplet::depuis_donnees(d.donnees) {
-                    Some(c) => c.rendre(),
-                    None => {
-                        let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees).ok_or_else(
-                            || ErreurRendu::Impossible("données du bulletin incomplètes".into()),
-                        )?;
-                        crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale)
-                    }
-                };
+                let octets =
+                    match crate::paie_bulletin_fige::BulletinComplet::depuis_donnees(d.donnees) {
+                        Some(c) => c.rendre(),
+                        None => {
+                            let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees)
+                                .ok_or_else(|| {
+                                    ErreurRendu::Impossible(
+                                        "données du bulletin incomplètes".into(),
+                                    )
+                                })?;
+                            crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale)
+                        }
+                    };
                 let nb_pages = compter_pages(&octets);
                 Ok(DocumentRendu {
                     octets,
@@ -291,22 +300,34 @@ impl RenduDocument for RenduPdfDocuments {
             FamilleTrame::Contrat if d.nature.code == crate::documents::CONVENTION_STAGE.code => {
                 let octets = crate::stages_convention_pdf::rendre(d)?;
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             FamilleTrame::Contrat if d.nature.code == crate::documents::ETAT_SERVICE.code => {
                 let octets = crate::personnels_etat_service_pdf::rendre(d)?;
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             FamilleTrame::Contrat if d.nature.code == crate::documents::PV_INSTALLATION.code => {
                 let octets = crate::personnels_installation_pdf::rendre(d)?;
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             FamilleTrame::Contrat if d.nature.code == crate::documents::ACCORD_FAMILLE.code => {
                 let octets = crate::accords_signature::rendre(d)?;
                 let nb_pages = compter_pages(&octets);
-                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+                Ok(DocumentRendu {
+                    octets,
+                    nb_pages: nb_pages.max(1),
+                })
             }
             _ => Err(ErreurRendu::Impossible(
                 "famille de nature non prise en charge par ce moteur".into(),

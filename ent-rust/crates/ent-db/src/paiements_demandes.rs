@@ -211,7 +211,12 @@ impl PgEnt {
         let mut echeances = Vec::new();
         let mut consommes = 0;
         for f in &foyers {
-            echeances.extend(a_venir(&mut tx, etab, *f, jour).await?.into_iter().map(|x| x.1));
+            echeances.extend(
+                a_venir(&mut tx, etab, *f, jour)
+                    .await?
+                    .into_iter()
+                    .map(|x| x.1),
+            );
             consommes = consommes.max(reports_consommes(&mut tx, etab, *f, jour).await?);
         }
         echeances.sort_by_key(|e| e.date_echeance);
@@ -300,7 +305,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(&mut tx, etab, "paiements.demande", id, Some(actor), &[("nature", b.nature.clone())]).await?;
+        evt(
+            &mut tx,
+            etab,
+            "paiements.demande",
+            id,
+            Some(actor),
+            &[("nature", b.nature.clone())],
+        )
+        .await?;
         let compta = comptes_avec_action(self, &mut tx, etab, Action::FacturationGerer).await?;
         notifier_comptes(
             &mut tx,
@@ -326,7 +339,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<DemandeDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let r = demandes_tx(&mut tx, etab, None).await?;
         tx.commit().await.map_err(db)?;
@@ -341,7 +355,8 @@ impl PgEnt {
         id: Uuid,
         b: &DeciderBody,
     ) -> Result<Vec<DemandeDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let reponse = b.reponse.trim();
         if reponse.chars().count() > 500 || (!b.accepter && reponse.is_empty()) {
             return Err(invalide("un refus s'explique (500 caractères au plus)"));
@@ -360,14 +375,20 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if siens.contains(&foyer) {
-            return Err(conflit("vous ne pouvez pas décider pour votre propre foyer"));
+            return Err(conflit(
+                "vous ne pouvez pas décider pour votre propre foyer",
+            ));
         }
         if statut != "en_attente" {
             return Err(conflit("cette demande a déjà reçu une réponse"));
         }
         let date = b.date_retenue.filter(|_| b.accepter);
-        if date.is_some_and(|d| d <= echeance || d <= aujourd_hui() || d > echeance + Duration::days(365)) {
-            return Err(invalide("la date retenue doit suivre l'échéance, dans l'année"));
+        if date.is_some_and(|d| {
+            d <= echeance || d <= aujourd_hui() || d > echeance + Duration::days(365)
+        }) {
+            return Err(invalide(
+                "la date retenue doit suivre l'échéance, dans l'année",
+            ));
         }
         sqlx::query(
             "UPDATE ent_pay_demande SET statut = $3, traite_par = $4, traite_le = now(), reponse = NULLIF($5, ''),
@@ -383,7 +404,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(&mut tx, etab, "paiements.demande_reponse", id, Some(actor), &[]).await?;
+        evt(
+            &mut tx,
+            etab,
+            "paiements.demande_reponse",
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         let payeurs = crate::finances::comptes_payeurs(&mut tx, etab, foyer).await?;
         notifier_comptes(
             &mut tx,
@@ -417,7 +446,8 @@ impl PgEnt {
         id: Uuid,
         b: &LeverBody,
     ) -> Result<Vec<DemandeDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = b.motif.trim();
         if motif.is_empty() || motif.chars().count() > 500 {
             return Err(invalide("expliquez la levée (500 caractères au plus)"));
@@ -434,7 +464,9 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if siens.contains(&foyer) {
-            return Err(conflit("vous ne pouvez pas décider pour votre propre foyer"));
+            return Err(conflit(
+                "vous ne pouvez pas décider pour votre propre foyer",
+            ));
         }
         if statut != "acceptee" {
             return Err(conflit("seule une demande acceptée se lève"));
@@ -450,7 +482,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(&mut tx, etab, "paiements.demande_levee", id, Some(actor), &[]).await?;
+        evt(
+            &mut tx,
+            etab,
+            "paiements.demande_levee",
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         let payeurs = crate::finances::comptes_payeurs(&mut tx, etab, foyer).await?;
         notifier_comptes(
             &mut tx,

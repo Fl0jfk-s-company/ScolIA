@@ -6,7 +6,9 @@
 //! depuis un compte et se confirme depuis l'autre ; les tables sont en ajout seul ; les propositions ne relient rien.
 
 use super::*;
-use crate::individu::{comptes_de, meme_individu, personnes_du_compte, MSG_DEJA_RELIEES, MSG_LEVEE_PAR_SOI};
+use crate::individu::{
+    comptes_de, meme_individu, personnes_du_compte, MSG_DEJA_RELIEES, MSG_LEVEE_PAR_SOI,
+};
 use crate::service::RefusMetier;
 use domain_eleve::DomainError;
 use uuid::Uuid;
@@ -35,13 +37,14 @@ pub(crate) async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> (Uuid, String
 /// La fiche du compte (créée si le compte n'en a pas : compte parent sans lien).
 pub(crate) async fn fiche_du_compte(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
-    let existante: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(user)
-            .fetch_optional(&mut *tx)
-            .await
-            .unwrap();
+    let existante: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2",
+    )
+    .bind(etab)
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
     let id = match existante {
         Some(id) => id,
         None => {
@@ -61,7 +64,12 @@ pub(crate) async fn fiche_du_compte(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid
 }
 
 /// Une fiche sans compte (parent saisi par le secrétariat).
-pub(crate) async fn fiche_sans_compte(ent: &PgEnt, etab: Uuid, nom: &str, telephone: Option<&str>) -> Uuid {
+pub(crate) async fn fiche_sans_compte(
+    ent: &PgEnt,
+    etab: Uuid,
+    nom: &str,
+    telephone: Option<&str>,
+) -> Uuid {
     let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, telephone) VALUES ($1, $2, $3, 'Sans compte', $4)")
@@ -106,7 +114,10 @@ async fn individu_relier_chaine_et_levee() {
     let p_sans = fiche_sans_compte(&ent, etab, "Martin", None).await;
 
     assert!(meme(&ent, etab, prof, prof).await, "un compte est lui-même");
-    assert!(!meme(&ent, etab, prof, parent).await, "deux comptes non reliés : deux individus");
+    assert!(
+        !meme(&ent, etab, prof, parent).await,
+        "deux comptes non reliés : deux individus"
+    );
 
     // Un professeur ne relie pas ; le secrétariat relie.
     let e = ent
@@ -115,33 +126,72 @@ async fn individu_relier_chaine_et_levee() {
         .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     let e = ent
-        .individu_relier_for_actor(etab, sec, "administratif", p_prof, p_parent, "inconnu", false)
+        .individu_relier_for_actor(
+            etab,
+            sec,
+            "administratif",
+            p_prof,
+            p_parent,
+            "inconnu",
+            false,
+        )
         .await
         .unwrap_err();
-    assert!(est_refus(&e, RefusMetier::Invalide), "motif hors liste : {e:?}");
+    assert!(
+        est_refus(&e, RefusMetier::Invalide),
+        "motif hors liste : {e:?}"
+    );
     let l1 = ent
-        .individu_relier_for_actor(etab, sec, "administratif", p_parent, p_prof, "deux_comptes", false)
+        .individu_relier_for_actor(
+            etab,
+            sec,
+            "administratif",
+            p_parent,
+            p_prof,
+            "deux_comptes",
+            false,
+        )
         .await
         .unwrap();
-    assert!(meme(&ent, etab, prof, parent).await && meme(&ent, etab, parent, prof).await, "dans les deux sens");
+    assert!(
+        meme(&ent, etab, prof, parent).await && meme(&ent, etab, parent, prof).await,
+        "dans les deux sens"
+    );
     let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
     let c = comptes_de(&mut tx, etab, prof).await.unwrap();
     drop(tx);
-    assert!(c.contains(&prof) && c.contains(&parent) && c.len() == 2, "{c:?}");
+    assert!(
+        c.contains(&prof) && c.contains(&parent) && c.len() == 2,
+        "{c:?}"
+    );
 
     // Une seconde fois, dans un sens ou dans l'autre : déjà reliées.
     let e = ent
         .individu_relier_for_actor(etab, dir, "direction", p_prof, p_parent, "autre", false)
         .await
         .unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Conflit, m) if m == MSG_DEJA_RELIEES), "{e:?}");
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Conflit, m) if m == MSG_DEJA_RELIEES),
+        "{e:?}"
+    );
 
     // Chaîne : la fiche sans compte reliée au parent est aussi le professeur.
     let l2 = ent
-        .individu_relier_for_actor(etab, dir, "direction", p_parent, p_sans, "fiche_sans_compte", false)
+        .individu_relier_for_actor(
+            etab,
+            dir,
+            "direction",
+            p_parent,
+            p_sans,
+            "fiche_sans_compte",
+            false,
+        )
         .await
         .unwrap();
-    assert!(fiches(&ent, etab, prof).await.contains(&p_sans), "chaîne prof – parent – fiche sans compte");
+    assert!(
+        fiches(&ent, etab, prof).await.contains(&p_sans),
+        "chaîne prof – parent – fiche sans compte"
+    );
     // Fermer la boucle ne dit rien de plus : refusé.
     let e = ent
         .individu_relier_for_actor(etab, dir, "direction", p_prof, p_sans, "autre", false)
@@ -149,33 +199,61 @@ async fn individu_relier_chaine_et_levee() {
         .unwrap_err();
     assert!(est_refus(&e, RefusMetier::Conflit), "{e:?}");
 
-    let liens = ent.individu_liens_for_actor(etab, sec, "administratif").await.unwrap();
+    let liens = ent
+        .individu_liens_for_actor(etab, sec, "administratif")
+        .await
+        .unwrap();
     assert_eq!(liens.len(), 2);
-    assert!(ent.individu_liens_for_actor(etab, prof, "prof").await.is_err());
+    assert!(ent
+        .individu_liens_for_actor(etab, prof, "prof")
+        .await
+        .is_err());
 
     // Le secrétariat ne lève pas ; la direction lève, avec un motif codé ; une seule fois.
     assert!(matches!(
-        ent.individu_lever_for_actor(etab, sec, "administratif", l1, "erreur").await.unwrap_err(),
+        ent.individu_lever_for_actor(etab, sec, "administratif", l1, "erreur")
+            .await
+            .unwrap_err(),
         EntDbError::Forbidden
     ));
     assert!(est_refus(
-        &ent.individu_lever_for_actor(etab, dir, "direction", l1, "texte libre").await.unwrap_err(),
+        &ent.individu_lever_for_actor(etab, dir, "direction", l1, "texte libre")
+            .await
+            .unwrap_err(),
         RefusMetier::Invalide
     ));
-    ent.individu_lever_for_actor(etab, dir, "direction", l1, "erreur").await.unwrap();
+    ent.individu_lever_for_actor(etab, dir, "direction", l1, "erreur")
+        .await
+        .unwrap();
     assert!(est_refus(
-        &ent.individu_lever_for_actor(etab, dir, "direction", l1, "erreur").await.unwrap_err(),
+        &ent.individu_lever_for_actor(etab, dir, "direction", l1, "erreur")
+            .await
+            .unwrap_err(),
         RefusMetier::Conflit
     ));
-    assert!(!meme(&ent, etab, prof, parent).await, "levé : deux individus");
-    assert!(fiches(&ent, etab, parent).await.contains(&p_sans), "l'autre lien reste");
+    assert!(
+        !meme(&ent, etab, prof, parent).await,
+        "levé : deux individus"
+    );
+    assert!(
+        fiches(&ent, etab, parent).await.contains(&p_sans),
+        "l'autre lien reste"
+    );
     assert!(!fiches(&ent, etab, prof).await.contains(&p_sans));
     let _ = l2;
 
     // Après la levée, la paire peut être reliée de nouveau.
-    ent.individu_relier_for_actor(etab, dir, "direction", p_prof, p_parent, "deux_comptes", false)
-        .await
-        .unwrap();
+    ent.individu_relier_for_actor(
+        etab,
+        dir,
+        "direction",
+        p_prof,
+        p_parent,
+        "deux_comptes",
+        false,
+    )
+    .await
+    .unwrap();
     assert!(meme(&ent, etab, prof, parent).await);
 }
 
@@ -192,11 +270,25 @@ async fn individu_la_direction_ne_leve_pas_son_propre_lien() {
     let p_dir = fiche_du_compte(&ent, etab, dir).await;
     let p_parent = fiche_du_compte(&ent, etab, parent).await;
     let l = ent
-        .individu_relier_for_actor(etab, dir, "direction", p_dir, p_parent, "deux_comptes", false)
+        .individu_relier_for_actor(
+            etab,
+            dir,
+            "direction",
+            p_dir,
+            p_parent,
+            "deux_comptes",
+            false,
+        )
         .await
         .unwrap();
-    let e = ent.individu_lever_for_actor(etab, dir, "direction", l, "erreur").await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Interdit, m) if m == MSG_LEVEE_PAR_SOI), "{e:?}");
+    let e = ent
+        .individu_lever_for_actor(etab, dir, "direction", l, "erreur")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Interdit, m) if m == MSG_LEVEE_PAR_SOI),
+        "{e:?}"
+    );
     assert!(meme(&ent, etab, dir, parent).await, "le refus ne lève rien");
     // En base aussi : ni le compte de direction, ni le compte parent du même individu ne lèvent en SQL direct.
     for sujet in [dir, parent] {
@@ -211,7 +303,9 @@ async fn individu_la_direction_ne_leve_pas_son_propre_lien() {
         .unwrap_err();
         assert!(e.to_string().contains("personne concernée"), "{e}");
     }
-    ent.individu_lever_for_actor(etab, dir2, "direction", l, "homonyme").await.unwrap();
+    ent.individu_lever_for_actor(etab, dir2, "direction", l, "homonyme")
+        .await
+        .unwrap();
     assert!(!meme(&ent, etab, dir, parent).await);
 }
 
@@ -230,42 +324,73 @@ async fn individu_declaration_en_deux_temps() {
     let p_parent = fiche_du_compte(&ent, etab, parent).await;
 
     // Adresse inconnue ou d'un autre établissement : même réponse, rien n'est écrit.
-    ent.individu_declarer_for_actor(etab, prof, "personne@nulle-part.local").await.unwrap();
-    ent.individu_declarer_for_actor(etab, prof, &email_ailleurs).await.unwrap();
+    ent.individu_declarer_for_actor(etab, prof, "personne@nulle-part.local")
+        .await
+        .unwrap();
+    ent.individu_declarer_for_actor(etab, prof, &email_ailleurs)
+        .await
+        .unwrap();
     assert!(est_refus(
-        &ent.individu_declarer_for_actor(etab, prof, "pas une adresse").await.unwrap_err(),
+        &ent.individu_declarer_for_actor(etab, prof, "pas une adresse")
+            .await
+            .unwrap_err(),
         RefusMetier::Invalide
     ));
     let n: i64 = {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
-        sqlx::query_scalar("SELECT count(*) FROM ent_individu_declaration WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT count(*) FROM ent_individu_declaration WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
     };
     assert_eq!(n, 0);
 
     // Déclaration (deux fois : une seule en attente), vue du seul compte cible.
-    ent.individu_declarer_for_actor(etab, prof, &email_parent.to_uppercase()).await.unwrap();
-    ent.individu_declarer_for_actor(etab, prof, &email_parent).await.unwrap();
+    ent.individu_declarer_for_actor(etab, prof, &email_parent.to_uppercase())
+        .await
+        .unwrap();
+    ent.individu_declarer_for_actor(etab, prof, &email_parent)
+        .await
+        .unwrap();
     let moi = ent.individu_moi_for_actor(etab, parent).await.unwrap();
     assert_eq!(moi.declarations_recues.len(), 1);
     assert_eq!(moi.declarations_recues[0].declarant, "Nom prof");
-    assert!(ent.individu_moi_for_actor(etab, prof).await.unwrap().declarations_recues.is_empty());
+    assert!(ent
+        .individu_moi_for_actor(etab, prof)
+        .await
+        .unwrap()
+        .declarations_recues
+        .is_empty());
     let d = moi.declarations_recues[0].id;
 
     // Le déclarant ne confirme pas lui-même : la déclaration n'existe pas pour lui.
-    let e = ent.individu_repondre_for_actor(etab, prof, d, true).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = ent
+        .individu_repondre_for_actor(etab, prof, d, true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     assert!(!meme(&ent, etab, prof, parent).await);
 
     // Le compte cible confirme : les deux fiches sont reliées.
-    let lien = ent.individu_repondre_for_actor(etab, parent, d, true).await.unwrap();
+    let lien = ent
+        .individu_repondre_for_actor(etab, parent, d, true)
+        .await
+        .unwrap();
     assert!(lien.is_some());
     assert!(meme(&ent, etab, prof, parent).await);
     assert!(fiches(&ent, etab, prof).await.contains(&p_parent));
-    assert!(est_refus(&ent.individu_repondre_for_actor(etab, parent, d, true).await.unwrap_err(), RefusMetier::Conflit));
+    assert!(est_refus(
+        &ent.individu_repondre_for_actor(etab, parent, d, true)
+            .await
+            .unwrap_err(),
+        RefusMetier::Conflit
+    ));
     let moi = ent.individu_moi_for_actor(etab, prof).await.unwrap();
     assert_eq!((moi.autres_comptes, moi.fiches_reliees), (1, 2));
     let _ = p_prof;
@@ -273,19 +398,41 @@ async fn individu_declaration_en_deux_temps() {
     // Refus : rien n'est relié.
     let (prof2, email_prof2) = compte(&ent, etab, "prof").await;
     let (cpe, _) = compte(&ent, etab, "cpe").await;
-    ent.individu_declarer_for_actor(etab, cpe, &email_prof2).await.unwrap();
-    let d2 = ent.individu_moi_for_actor(etab, prof2).await.unwrap().declarations_recues[0].id;
-    assert_eq!(ent.individu_repondre_for_actor(etab, prof2, d2, false).await.unwrap(), None);
+    ent.individu_declarer_for_actor(etab, cpe, &email_prof2)
+        .await
+        .unwrap();
+    let d2 = ent
+        .individu_moi_for_actor(etab, prof2)
+        .await
+        .unwrap()
+        .declarations_recues[0]
+        .id;
+    assert_eq!(
+        ent.individu_repondre_for_actor(etab, prof2, d2, false)
+            .await
+            .unwrap(),
+        None
+    );
     assert!(!meme(&ent, etab, cpe, prof2).await);
 
     // Expiration : une déclaration de plus de 24 h ne se confirme plus (vieillie par la purge volontaire seulement). Un
     // autre déclarant : après un refus, `cpe` ne peut plus redemander à `prof2` pendant 30 jours.
     let (cpe, _) = compte(&ent, etab, "cpe").await;
-    ent.individu_declarer_for_actor(etab, cpe, &email_prof2).await.unwrap();
-    let d3 = ent.individu_moi_for_actor(etab, prof2).await.unwrap().declarations_recues[0].id;
+    ent.individu_declarer_for_actor(etab, cpe, &email_prof2)
+        .await
+        .unwrap();
+    let d3 = ent
+        .individu_moi_for_actor(etab, prof2)
+        .await
+        .unwrap()
+        .declarations_recues[0]
+        .id;
     {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
-        sqlx::query("SET LOCAL ent.purge_etablissement = 'on'").execute(&mut *tx).await.unwrap();
+        sqlx::query("SET LOCAL ent.purge_etablissement = 'on'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         sqlx::query("UPDATE ent_individu_declaration SET declare_le = now() - interval '2 days', expire_le = now() - interval '1 day' WHERE id = $1")
             .bind(d3)
             .execute(&mut *tx)
@@ -293,17 +440,30 @@ async fn individu_declaration_en_deux_temps() {
             .unwrap();
         tx.commit().await.unwrap();
     }
-    assert!(ent.individu_moi_for_actor(etab, prof2).await.unwrap().declarations_recues.is_empty(), "expirée : plus listée");
-    assert!(est_refus(&ent.individu_repondre_for_actor(etab, prof2, d3, true).await.unwrap_err(), RefusMetier::Conflit));
+    assert!(
+        ent.individu_moi_for_actor(etab, prof2)
+            .await
+            .unwrap()
+            .declarations_recues
+            .is_empty(),
+        "expirée : plus listée"
+    );
+    assert!(est_refus(
+        &ent.individu_repondre_for_actor(etab, prof2, d3, true)
+            .await
+            .unwrap_err(),
+        RefusMetier::Conflit
+    ));
     assert!(!meme(&ent, etab, cpe, prof2).await);
     // La base refuse aussi la confirmation d'une déclaration expirée en SQL direct.
     {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
-        let e = sqlx::query("UPDATE ent_individu_declaration SET issue = 'confirmee' WHERE id = $1")
-            .bind(d3)
-            .execute(&mut *tx)
-            .await
-            .unwrap_err();
+        let e =
+            sqlx::query("UPDATE ent_individu_declaration SET issue = 'confirmee' WHERE id = $1")
+                .bind(d3)
+                .execute(&mut *tx)
+                .await
+                .unwrap_err();
         assert!(format!("{e}").contains("expirée"), "{e}");
     }
 
@@ -311,7 +471,11 @@ async fn individu_declaration_en_deux_temps() {
     let (sec, _) = compte(&ent, etab, "administratif").await;
     let mut refuse = false;
     for i in 0..6 {
-        if ent.individu_declarer_for_actor(etab, sec, &format!("x{i}@inconnu.local")).await.is_err() {
+        if ent
+            .individu_declarer_for_actor(etab, sec, &format!("x{i}@inconnu.local"))
+            .await
+            .is_err()
+        {
             refuse = true;
         }
     }
@@ -332,11 +496,27 @@ async fn individu_tables_en_ajout_seul() {
     let p_parent = fiche_du_compte(&ent, etab, parent).await;
     let p_sans = fiche_sans_compte(&ent, etab, "Durand", None).await;
     let l = ent
-        .individu_relier_for_actor(etab, dir, "direction", p_dir, p_parent, "deux_comptes", false)
+        .individu_relier_for_actor(
+            etab,
+            dir,
+            "direction",
+            p_dir,
+            p_parent,
+            "deux_comptes",
+            false,
+        )
         .await
         .unwrap();
     let l2 = ent
-        .individu_relier_for_actor(etab, dir, "direction", p_parent, p_sans, "fiche_sans_compte", false)
+        .individu_relier_for_actor(
+            etab,
+            dir,
+            "direction",
+            p_parent,
+            p_sans,
+            "fiche_sans_compte",
+            false,
+        )
         .await
         .unwrap();
 
@@ -354,13 +534,22 @@ async fn individu_tables_en_ajout_seul() {
         let r = sql(&ent, etab, q, l).await;
         assert!(r.is_err(), "{q}");
     }
-    let e = sql(&ent, etab, "DELETE FROM ent_individu_lien WHERE id = $1", l).await.unwrap_err();
+    let e = sql(&ent, etab, "DELETE FROM ent_individu_lien WHERE id = $1", l)
+        .await
+        .unwrap_err();
     assert!(format!("{e}").contains("ajout seul"), "{e}");
     // Une levée en SQL direct passe une fois, puis plus rien ne change.
     sql(&ent, etab, "UPDATE ent_individu_lien SET leve_le = now(), leve_par_user_id = gen_random_uuid(), leve_motif_code = 'autre' WHERE id = $1", l)
         .await
         .unwrap();
-    assert!(sql(&ent, etab, "UPDATE ent_individu_lien SET leve_motif_code = 'erreur' WHERE id = $1", l).await.is_err());
+    assert!(sql(
+        &ent,
+        etab,
+        "UPDATE ent_individu_lien SET leve_motif_code = 'erreur' WHERE id = $1",
+        l
+    )
+    .await
+    .is_err());
     // Un lien ne naît pas levé.
     let e = {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
@@ -380,10 +569,15 @@ async fn individu_tables_en_ajout_seul() {
     // TRUNCATE refusé.
     {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
-        assert!(sqlx::query("TRUNCATE ent_individu_lien").execute(&mut *tx).await.is_err());
+        assert!(sqlx::query("TRUNCATE ent_individu_lien")
+            .execute(&mut *tx)
+            .await
+            .is_err());
     }
     // La fiche sans compte supprimée emporte son lien (cascade), sans erreur.
-    sql(&ent, etab, "DELETE FROM ent_personne WHERE id = $1", p_sans).await.unwrap();
+    sql(&ent, etab, "DELETE FROM ent_personne WHERE id = $1", p_sans)
+        .await
+        .unwrap();
     let reste: i64 = {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
         sqlx::query_scalar("SELECT count(*) FROM ent_individu_lien WHERE id = $1")
@@ -410,16 +604,30 @@ async fn individu_cloisonne_par_etablissement() {
     let p_prof = fiche_du_compte(&ent, a, prof).await;
     let p_parent = fiche_du_compte(&ent, a, parent).await;
     let p_b = fiche_sans_compte(&ent, b, "Ailleurs", None).await;
-    ent.individu_relier_for_actor(a, dir_a, "direction", p_prof, p_parent, "deux_comptes", false)
-        .await
-        .unwrap();
+    ent.individu_relier_for_actor(
+        a,
+        dir_a,
+        "direction",
+        p_prof,
+        p_parent,
+        "deux_comptes",
+        false,
+    )
+    .await
+    .unwrap();
     assert!(meme(&ent, a, prof, parent).await);
     // Les deux comptes ont aussi une fiche dans B : le lien posé dans A n'y vaut rien.
     let pb_prof = fiche_du_compte(&ent, b, prof).await;
     let pb_parent = fiche_du_compte(&ent, b, parent).await;
-    assert!(!meme(&ent, b, prof, parent).await, "le lien de A ne vaut pas dans B");
+    assert!(
+        !meme(&ent, b, prof, parent).await,
+        "le lien de A ne vaut pas dans B"
+    );
     assert!(!fiches(&ent, b, prof).await.contains(&pb_parent));
-    assert!(!fiches(&ent, a, prof).await.contains(&pb_parent), "aucune fiche de B dans l'individu de A");
+    assert!(
+        !fiches(&ent, a, prof).await.contains(&pb_parent),
+        "aucune fiche de B dans l'individu de A"
+    );
     // En base : un lien entre une fiche de A et une fiche de B est refusé (clés composites).
     let r = sqlx::query(
         "INSERT INTO ent_individu_lien (id, etablissement_id, personne_a, personne_b, origine, motif_code, pose_par_user_id)
@@ -437,8 +645,15 @@ async fn individu_cloisonne_par_etablissement() {
         .individu_relier_for_actor(a, dir_a, "direction", p_prof, p_b, "autre", false)
         .await
         .unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    assert!(ent.individu_liens_for_actor(b, dir_b, "direction").await.unwrap().is_empty());
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    assert!(ent
+        .individu_liens_for_actor(b, dir_b, "direction")
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// Fusion : la fiche absorbée suit sa cible ; défusionnée, elle ne la suit plus.
@@ -454,9 +669,17 @@ async fn individu_suit_la_fusion_de_fiches() {
     let p_prof = fiche_du_compte(&ent, etab, prof).await;
     let p_parent = fiche_du_compte(&ent, etab, parent).await;
     let p_doublon = fiche_sans_compte(&ent, etab, "Doublon", None).await;
-    ent.individu_relier_for_actor(etab, dir, "direction", p_prof, p_doublon, "fiche_sans_compte", false)
-        .await
-        .unwrap();
+    ent.individu_relier_for_actor(
+        etab,
+        dir,
+        "direction",
+        p_prof,
+        p_doublon,
+        "fiche_sans_compte",
+        false,
+    )
+    .await
+    .unwrap();
     // Le doublon est absorbé par la fiche du parent : prof et parent deviennent le même individu.
     let poser = |cible: Option<Uuid>| {
         let ent = &ent;
@@ -473,7 +696,10 @@ async fn individu_suit_la_fusion_de_fiches() {
         }
     };
     poser(Some(p_parent)).await;
-    assert!(meme(&ent, etab, prof, parent).await, "la fiche absorbée suit sa cible");
+    assert!(
+        meme(&ent, etab, prof, parent).await,
+        "la fiche absorbée suit sa cible"
+    );
     poser(None).await;
     assert!(!meme(&ent, etab, prof, parent).await, "défusion : retour");
 }
@@ -494,13 +720,19 @@ async fn individu_propositions_sans_rapprochement_automatique() {
     {
         let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
         for p in [p_prof, p_cpe] {
-            sqlx::query("UPDATE ent_personne SET telephone = $3 WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(p)
-                .bind(if p == p_prof { "06 12 34 56 78" } else { "06 99 99 99 01" })
-                .execute(&mut *tx)
-                .await
-                .unwrap();
+            sqlx::query(
+                "UPDATE ent_personne SET telephone = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(p)
+            .bind(if p == p_prof {
+                "06 12 34 56 78"
+            } else {
+                "06 99 99 99 01"
+            })
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         }
         tx.commit().await.unwrap();
     }
@@ -510,25 +742,54 @@ async fn individu_propositions_sans_rapprochement_automatique() {
     let _x = fiche_sans_compte(&ent, etab, "X", Some("0711111111")).await;
     let _y = fiche_sans_compte(&ent, etab, "Y", Some("0711111111")).await;
 
-    let props = ent.individu_propositions_for_actor(etab, dir, "direction").await.unwrap();
+    let props = ent
+        .individu_propositions_for_actor(etab, dir, "direction")
+        .await
+        .unwrap();
     let paire = |a: Uuid, b: Uuid| if a < b { (a, b) } else { (b, a) };
     let vues: Vec<(Uuid, Uuid)> = props.iter().map(|p| (p.personne_a, p.personne_b)).collect();
     assert!(vues.contains(&paire(p_prof, parent_tel)), "{props:?}");
     assert!(vues.contains(&paire(p_cpe, parent_cpe)), "{props:?}");
-    assert!(!vues.contains(&paire(_x, _y)), "sans agent : pas de proposition");
+    assert!(
+        !vues.contains(&paire(_x, _y)),
+        "sans agent : pas de proposition"
+    );
     let json = serde_json::to_string(&props).unwrap();
-    assert!(!json.contains("56 78") && !json.contains("5678"), "jamais la coordonnée : {json}");
-    assert!(props.iter().all(|p| p.raisons == vec!["telephone".to_string()]));
-    assert!(fiches(&ent, etab, prof).await == vec![p_prof], "une proposition ne relie rien");
-    assert!(ent.individu_propositions_for_actor(etab, prof, "prof").await.is_err());
+    assert!(
+        !json.contains("56 78") && !json.contains("5678"),
+        "jamais la coordonnée : {json}"
+    );
+    assert!(props
+        .iter()
+        .all(|p| p.raisons == vec!["telephone".to_string()]));
+    assert!(
+        fiches(&ent, etab, prof).await == vec![p_prof],
+        "une proposition ne relie rien"
+    );
+    assert!(ent
+        .individu_propositions_for_actor(etab, prof, "prof")
+        .await
+        .is_err());
 
     // Écartée : plus proposée.
-    ent.individu_ecarter_for_actor(etab, dir, "direction", parent_cpe, p_cpe, "homonyme").await.unwrap();
-    ent.individu_ecarter_for_actor(etab, dir, "direction", parent_cpe, p_cpe, "homonyme").await.unwrap();
-    // Acceptée : reliée, plus proposée.
-    ent.individu_relier_for_actor(etab, dir, "direction", parent_tel, p_prof, "fiche_sans_compte", true)
+    ent.individu_ecarter_for_actor(etab, dir, "direction", parent_cpe, p_cpe, "homonyme")
         .await
         .unwrap();
+    ent.individu_ecarter_for_actor(etab, dir, "direction", parent_cpe, p_cpe, "homonyme")
+        .await
+        .unwrap();
+    // Acceptée : reliée, plus proposée.
+    ent.individu_relier_for_actor(
+        etab,
+        dir,
+        "direction",
+        parent_tel,
+        p_prof,
+        "fiche_sans_compte",
+        true,
+    )
+    .await
+    .unwrap();
     let vues: Vec<(Uuid, Uuid)> = ent
         .individu_propositions_for_actor(etab, dir, "direction")
         .await
@@ -538,7 +799,10 @@ async fn individu_propositions_sans_rapprochement_automatique() {
         .collect();
     assert!(!vues.contains(&paire(p_prof, parent_tel)));
     assert!(!vues.contains(&paire(p_cpe, parent_cpe)));
-    let liens = ent.individu_liens_for_actor(etab, dir, "direction").await.unwrap();
+    let liens = ent
+        .individu_liens_for_actor(etab, dir, "direction")
+        .await
+        .unwrap();
     assert_eq!(liens.len(), 1);
     assert_eq!(liens[0].origine, "proposition_acceptee");
 }

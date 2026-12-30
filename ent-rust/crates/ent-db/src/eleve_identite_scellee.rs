@@ -18,7 +18,9 @@
 
 use std::collections::HashMap;
 
-use domain_eleve::{decoder_prenoms, encoder_prenoms, ChampScelle, IdentiteVersion, MARQUEUR_SCELLE};
+use domain_eleve::{
+    decoder_prenoms, encoder_prenoms, ChampScelle, IdentiteVersion, MARQUEUR_SCELLE,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -50,8 +52,13 @@ async fn valeurs(
     let c = coffre();
     let mut out = HashMap::new();
     for (id, version, champ, stocke) in lignes {
-        let Some(champ) = ChampScelle::parse(&champ) else { continue };
-        out.insert((version, champ.code()), c.ouvrir(TABLE, COLONNE, id, &stocke)?);
+        let Some(champ) = ChampScelle::parse(&champ) else {
+            continue;
+        };
+        out.insert(
+            (version, champ.code()),
+            c.ouvrir(TABLE, COLONNE, id, &stocke)?,
+        );
     }
     Ok(out)
 }
@@ -81,8 +88,11 @@ pub(crate) async fn desceller_versions(
     etab: Uuid,
     versions: &mut [IdentiteVersion],
 ) -> Result<(), sqlx::Error> {
-    let scellees: Vec<Uuid> =
-        versions.iter().filter(|v| v.nom_naissance == MARQUEUR_SCELLE).map(|v| v.id).collect();
+    let scellees: Vec<Uuid> = versions
+        .iter()
+        .filter(|v| v.nom_naissance == MARQUEUR_SCELLE)
+        .map(|v| v.id)
+        .collect();
     if scellees.is_empty() {
         return Ok(());
     }
@@ -152,14 +162,23 @@ impl PgEnt {
             let mut champs: Vec<(ChampScelle, String)> = vec![
                 (ChampScelle::NomNaissance, v.nom_naissance.clone()),
                 (ChampScelle::Prenoms, encoder_prenoms(&v.prenoms)),
-                (ChampScelle::RangPrenomUsuel, v.rang_prenom_usuel.to_string()),
+                (
+                    ChampScelle::RangPrenomUsuel,
+                    v.rang_prenom_usuel.to_string(),
+                ),
             ];
             for (champ, valeur) in [
                 (ChampScelle::NomUsage, v.nom_usage.as_ref()),
                 (ChampScelle::PrenomUsage, v.prenom_usage.as_ref()),
                 (ChampScelle::Sexe, v.sexe.as_ref()),
-                (ChampScelle::NomEcritureOrigine, v.nom_ecriture_origine.as_ref()),
-                (ChampScelle::PrenomsEcritureOrigine, v.prenoms_ecriture_origine.as_ref()),
+                (
+                    ChampScelle::NomEcritureOrigine,
+                    v.nom_ecriture_origine.as_ref(),
+                ),
+                (
+                    ChampScelle::PrenomsEcritureOrigine,
+                    v.prenoms_ecriture_origine.as_ref(),
+                ),
             ] {
                 if let Some(x) = valeur {
                     champs.push((champ, x.clone()));
@@ -186,7 +205,9 @@ impl PgEnt {
                 .await?;
             }
             // Le drapeau n'autorise l'opération que le temps de cet UPDATE (local à la transaction).
-            sqlx::query("SELECT set_config('ent.identite_scellement', 'on', true)").execute(&mut **tx).await?;
+            sqlx::query("SELECT set_config('ent.identite_scellement', 'on', true)")
+                .execute(&mut **tx)
+                .await?;
             let r = sqlx::query(
                 "UPDATE ent_eleve_identite
                     SET nom_naissance = $3, nom_usage = NULL, prenoms = ARRAY[$3]::TEXT[], rang_prenom_usuel = 1,
@@ -198,7 +219,9 @@ impl PgEnt {
             .bind(MARQUEUR_SCELLE)
             .execute(&mut **tx)
             .await;
-            sqlx::query("SELECT set_config('ent.identite_scellement', 'off', true)").execute(&mut **tx).await?;
+            sqlx::query("SELECT set_config('ent.identite_scellement', 'off', true)")
+                .execute(&mut **tx)
+                .await?;
             r?;
             n += 1;
         }
@@ -230,12 +253,16 @@ impl PgEnt {
             for (eleve,) in eleves {
                 let mut tx = TenantTx::begin(self.pool(), etab).await?;
                 // Verrou de la fiche : sérialise avec les commandes d'identité sur cet élève.
-                sqlx::query("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-                    .bind(etab)
-                    .bind(eleve)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                total += i64::try_from(Self::sceller_versions_sensibles_tx(&mut tx, etab, eleve).await?).unwrap_or(0);
+                sqlx::query(
+                    "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .fetch_optional(&mut *tx)
+                .await?;
+                total +=
+                    i64::try_from(Self::sceller_versions_sensibles_tx(&mut tx, etab, eleve).await?)
+                        .unwrap_or(0);
                 tx.commit().await?;
             }
         }

@@ -26,11 +26,16 @@ fn routes_par_module_bien_formees_et_sans_doublon() {
         .map(|d| d.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     fichiers.sort();
-    for f in fichiers.iter().filter(|f| f.extension().is_some_and(|e| e == "txt")) {
+    for f in fichiers
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "txt"))
+    {
         let nom = f.file_name().unwrap().to_string_lossy().to_string();
         for l in lignes(f) {
             let ok = l.split_once(' ').is_some_and(|(m, c)| {
-                ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&m) && c.starts_with('/') && !c.contains(' ')
+                ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&m)
+                    && c.starts_with('/')
+                    && !c.contains(' ')
             });
             if !ok {
                 erreurs.push(format!("{nom} : « {l} » : attendu « MÉTHODE /chemin »"));

@@ -1,7 +1,7 @@
 //! Fiches 18 à 34, seconde série : à-faire des formulaires et accords (29/P3), inaptitude EPS vers les notes (34/S4).
 
+use crate::tests_accords_fo1::{objet_propre, objet_publie, saisie, vider_accords};
 use crate::tests_afaire_p3::sans_plage;
-use crate::tests_accords_fo1::{objet_publie, objet_propre, saisie, vider_accords};
 use crate::tests_formulaires_fo0::labo;
 use crate::tests_formulaires_fo2::{publie_oui_non, vider_fo23};
 use chrono::Utc;
@@ -36,7 +36,13 @@ async fn formulaire_et_accord_en_attente_sont_des_taches_de_la_famille() {
         &ent,
         etab,
         dir,
-        objet_propre(&code, "autorisation", "un", Some("signer_documents"), &["sortie"]),
+        objet_propre(
+            &code,
+            "autorisation",
+            "un",
+            Some("signer_documents"),
+            &["sortie"],
+        ),
     )
     .await;
     assert_eq!(taches(&ent, etab, parent, "frm.repondre", eleve).await, 1);
@@ -49,8 +55,22 @@ async fn formulaire_et_accord_en_attente_sont_des_taches_de_la_famille() {
 
     // Un accord annuel de l'an dernier n'est plus une réponse : la tâche revient. Un accord récent la ferme.
     let code2 = format!("f1834_{}", &Uuid::new_v4().simple().to_string()[..8]);
-    let o = objet_publie(&ent, etab, dir, objet_propre(&code2, "autorisation", "un", Some("signer_documents"), &["sortie"])).await;
-    ent.accords_decider(etab, parent, saisie(&code2, eleve, &["sortie"], true)).await.unwrap();
+    let o = objet_publie(
+        &ent,
+        etab,
+        dir,
+        objet_propre(
+            &code2,
+            "autorisation",
+            "un",
+            Some("signer_documents"),
+            &["sortie"],
+        ),
+    )
+    .await;
+    ent.accords_decider(etab, parent, saisie(&code2, eleve, &["sortie"], true))
+        .await
+        .unwrap();
     assert_eq!(taches(&ent, etab, parent, "accord.decider", eleve).await, 0);
     sqlx::raw_sql(&format!(
         "BEGIN; SET LOCAL session_replication_role = 'replica';
@@ -69,10 +89,15 @@ async fn inaptitude_eps_lue_par_les_notes() {
         return;
     };
     let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     let eps = Uuid::new_v4();
     let maths = Uuid::new_v4();
-    for (id, code, libelle) in [(eps, "EPS", "Éducation physique et sportive"), (maths, "MATHX", "Calcul")] {
+    for (id, code, libelle) in [
+        (eps, "EPS", "Éducation physique et sportive"),
+        (maths, "MATHX", "Calcul"),
+    ] {
         sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING")
             .bind(id)
             .bind(etab)
@@ -99,14 +124,15 @@ async fn inaptitude_eps_lue_par_les_notes() {
         (eps, "2033-03-01", None),
         (maths, "2033-01-15", None),
     ] {
-        let n: Option<String> = sqlx::query_scalar("SELECT eva_dispense_a_la_date($1,$2,$3,$4::date)")
-            .bind(etab)
-            .bind(eleve)
-            .bind(matiere)
-            .bind(jour)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+        let n: Option<String> =
+            sqlx::query_scalar("SELECT eva_dispense_a_la_date($1,$2,$3,$4::date)")
+                .bind(etab)
+                .bind(eleve)
+                .bind(matiere)
+                .bind(jour)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
         assert_eq!(n.as_deref(), attendu, "{jour}");
     }
     // Rien n'est gardé : la transaction est abandonnée.
@@ -117,8 +143,14 @@ async fn le_tiers_temps_reel_atteint_le_cahier_de_textes() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, eleve, dir) = (cast.etablissement_id, cast.eleve_lea_id, cast.direction.user_id);
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let (etab, eleve, dir) = (
+        cast.etablissement_id,
+        cast.eleve_lea_id,
+        cast.direction.user_id,
+    );
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     for code in ["tiers_temps", "place_premier_rang"] {
         sqlx::query(
             "INSERT INTO ent_amenagement (id, etablissement_id, eleve_id, code, portee, date_debut, defini_par_user_id)
@@ -136,13 +168,23 @@ async fn le_tiers_temps_reel_atteint_le_cahier_de_textes() {
     }
     tx.commit().await.unwrap();
     let lu = ent
-        .cdt_amenagements_utiles(etab, &[eleve], chrono::NaiveDate::from_ymd_opt(2033, 2, 1).unwrap())
+        .cdt_amenagements_utiles(
+            etab,
+            &[eleve],
+            chrono::NaiveDate::from_ymd_opt(2033, 2, 1).unwrap(),
+        )
         .await
         .unwrap();
     let l = lu.get(&eleve).expect("aménagement lu");
-    let temps = l.iter().find(|a| a.code == "temps_majore").expect("temps majoré");
+    let temps = l
+        .iter()
+        .find(|a| a.code == "temps_majore")
+        .expect("temps majoré");
     assert_eq!(temps.valeur_pct, Some(33));
-    assert!(l.iter().all(|a| a.code != "place_premier_rang"), "seuls les faits utiles au cahier sortent");
+    assert!(
+        l.iter().all(|a| a.code != "place_premier_rang"),
+        "seuls les faits utiles au cahier sortent"
+    );
 }
 
 #[tokio::test]
@@ -181,12 +223,14 @@ async fn urgence_en_classe_previent_la_vie_scolaire_sans_motif() {
     .unwrap();
     assert_eq!(avis, 1);
     // Un compte fermé n'est plus prévenu, et ne compte pas parmi les personnes prévenues.
-    sqlx::query("UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2")
-        .bind(etab)
-        .bind(cast.cpe.user_id)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2",
+    )
+    .bind(etab)
+    .bind(cast.cpe.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let apres = ent
         .sante_urgence_classe_for_actor(etab, cast.direction.user_id, DIR, corps("Salle 12"))
         .await

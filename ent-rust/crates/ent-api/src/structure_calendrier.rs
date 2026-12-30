@@ -12,12 +12,12 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use ent_db::calendrier_ics::RapportImportIcs;
 use ent_db::structure_calendrier::{
     modele_saisie, Cible, Comparaison, Evenement, EvenementModif, EvenementSaisie, FermetureModif,
     FermetureSaisie, HistoriqueFermeture, Jour, JourService, ModeleSaisie, RapportAdoption,
     RegleSemaineSaisie, ResultatEvenement, ResultatFermeture, SemainesVue,
 };
-use ent_db::calendrier_ics::RapportImportIcs;
 use serde::Deserialize;
 use uuid::Uuid;
 

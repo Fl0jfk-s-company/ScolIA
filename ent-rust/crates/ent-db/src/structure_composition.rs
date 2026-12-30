@@ -837,7 +837,9 @@ impl PgEnt {
                 Vec::new()
             },
         };
-        if crate::eloignements::eloigne_de_la_classe(&mut t, etab, s.eleve_id, s.classe_id, date).await? {
+        if crate::eloignements::eloigne_de_la_classe(&mut t, etab, s.eleve_id, s.classe_id, date)
+            .await?
+        {
             return Err(crate::eloignements::refus());
         }
         if s.apercu {
@@ -1082,10 +1084,24 @@ impl PgEnt {
                         }),
                         None => {
                             // 13/D9 : ni avec un élève déjà dans la classe, ni avec un autre élève du même lot.
-                            if crate::eloignements::eloigne_de_la_classe(&mut t, etab, *e, s.classe_id, date).await?
-                                || crate::eloignements::eloignes_parmi(&mut t, etab, *e, &affectes, "classe").await? > 0
+                            if crate::eloignements::eloigne_de_la_classe(
+                                &mut t,
+                                etab,
+                                *e,
+                                s.classe_id,
+                                date,
+                            )
+                            .await?
+                                || crate::eloignements::eloignes_parmi(
+                                    &mut t, etab, *e, &affectes, "classe",
+                                )
+                                .await?
+                                    > 0
                             {
-                                refuses.push(Refus { eleve_id: *e, cause: "consigne_de_protection".into() });
+                                refuses.push(Refus {
+                                    eleve_id: *e,
+                                    cause: "consigne_de_protection".into(),
+                                });
                             } else {
                                 affectes.push(*e);
                             }
@@ -1672,7 +1688,14 @@ impl PgEnt {
             {
                 return Err(invalide());
             }
-            atelier_exiger_tx(&mut t, etab, CibleAtelier::Groupe(j), s.eleve_id, du.max(aujourd)).await?;
+            atelier_exiger_tx(
+                &mut t,
+                etab,
+                CibleAtelier::Groupe(j),
+                s.eleve_id,
+                du.max(aujourd),
+            )
+            .await?;
         }
         let res = CorrectionResultat {
             applique: !s.apercu,
@@ -1863,12 +1886,19 @@ impl PgEnt {
             .chain(incoh.iter().filter_map(|i| i.1))
             .chain(hors.iter().map(|h| h.1))
             .collect();
-        let caches = self.eleves_caches_au_tiers(etab, a.user_id, a.role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers(etab, a.user_id, a.role, &ids)
+            .await?;
         sans_classe.retain(|e| !caches.contains(e));
         incoh.retain(|i| i.1.is_none_or(|e| !caches.contains(&e)));
         hors.retain(|h| !caches.contains(&h.1));
         let mut noms: Vec<(Uuid, String)> = Vec::new();
-        if !sans_classe.is_empty() && self.exiger_referentiel(a, Action::ReferentielGerer).await.is_ok() {
+        if !sans_classe.is_empty()
+            && self
+                .exiger_referentiel(a, Action::ReferentielGerer)
+                .await
+                .is_ok()
+        {
             let mut t = tx(self, a).await?;
             noms = sqlx::query_as(
                 "SELECT id, btrim(concat_ws(' ', upper(nom), prenom)) FROM ent_eleve

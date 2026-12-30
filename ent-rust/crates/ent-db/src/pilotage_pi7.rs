@@ -215,13 +215,25 @@ fn requete(code: &str) -> Option<&'static str> {
 
 impl PgEnt {
     /// Cellules d'un indicateur de ce port. Les modalités codées (axe « nature ») sont créées à la demande.
-    pub(crate) async fn pilotage_port_suite(&self, etab: Uuid, code: &str, p: &PeriodeCalcul) -> Result<Vec<CelluleCalculee>, EntDbError> {
+    pub(crate) async fn pilotage_port_suite(
+        &self,
+        etab: Uuid,
+        code: &str,
+        p: &PeriodeCalcul,
+    ) -> Result<Vec<CelluleCalculee>, EntDbError> {
         let Some(sql) = requete(code) else {
             return Ok(Vec::new());
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(Option<String>, Option<f64>, Option<f64>, i64, Option<i64>)> =
-            sqlx::query_as(sql).bind(etab).bind(p.debut).bind(p.fin).bind(p.annee).fetch_all(&mut *tx).await.map_err(db)?;
+            sqlx::query_as(sql)
+                .bind(etab)
+                .bind(p.debut)
+                .bind(p.fin)
+                .bind(p.annee)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let lignes: Vec<Ligne> = lignes
             .into_iter()
             // Rien à compter : aucune cellule, jamais un zéro inventé.

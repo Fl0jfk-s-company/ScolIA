@@ -1767,7 +1767,9 @@ impl PgEnt {
         for (etab,) in etabs {
             match self.groupe_purger(etab, Utc::now()).await {
                 Ok(x) => n += x,
-                Err(e) => tracing::warn!(etablissement = %etab, error = %e, "purge des fils de classe en échec"),
+                Err(e) => {
+                    tracing::warn!(etablissement = %etab, error = %e, "purge des fils de classe en échec")
+                }
             }
         }
         Ok(n)

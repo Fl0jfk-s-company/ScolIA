@@ -13,7 +13,12 @@ fn mail(p: &str) -> String {
 
 fn avec_lien(lien: &str, email: &str, personnes: i32) -> InvRepondreBody {
     InvRepondreBody {
-        jeton: Some(lien.split_once("#lien=").expect("jeton dans le fragment").1.to_string()),
+        jeton: Some(
+            lien.split_once("#lien=")
+                .expect("jeton dans le fragment")
+                .1
+                .to_string(),
+        ),
         ..reponse("", "", email, personnes)
     }
 }
@@ -108,14 +113,24 @@ async fn invitation_de_bout_en_bout() {
     let ancien = ent.inv_lien_creer(etab, a, ar, zoe).await.unwrap();
     let lien_zoe = ent.inv_lien_creer(etab, a, ar, zoe).await.unwrap();
     // Le lien remplacé ne vaut plus.
-    assert!(ent.inv_repondre(etab, &slug, &avec_lien(&ancien, &famille, 1)).await.is_err());
-    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 3)).await.unwrap();
+    assert!(ent
+        .inv_repondre(etab, &slug, &avec_lien(&ancien, &famille, 1))
+        .await
+        .is_err());
+    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 3))
+        .await
+        .unwrap();
     ent.expedier_envois_accueil_public(500).await.unwrap();
     assert!(courriels_vers(&ent, &famille) > 0);
     let jeton = lien_zoe.split_once("#lien=").unwrap().1;
     let vu = ent.inv_lien_consulter(etab, &slug, jeton).await.unwrap();
-    assert_eq!((vu.prenom.as_str(), vu.presence, vu.personnes), ("Zoé", Some(true), 3));
-    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 4)).await.unwrap();
+    assert_eq!(
+        (vu.prenom.as_str(), vu.presence, vu.personnes),
+        ("Zoé", Some(true), 3)
+    );
+    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 4))
+        .await
+        .unwrap();
     // Il ne reste qu'une place : deux de plus sont refusées.
     let lien_leo = ent.inv_lien_creer(etab, a, ar, leo).await.unwrap();
     assert!(ent
@@ -131,7 +146,13 @@ async fn invitation_de_bout_en_bout() {
         .await
         .unwrap();
     let jeton_leo = lien_leo.split_once("#lien=").unwrap().1;
-    assert_eq!(ent.inv_lien_consulter(etab, &slug, jeton_leo).await.unwrap().email, connue);
+    assert_eq!(
+        ent.inv_lien_consulter(etab, &slug, jeton_leo)
+            .await
+            .unwrap()
+            .email,
+        connue
+    );
     // Un lien annulé ne vaut plus.
     ent.inv_lien_annuler(etab, a, ar, leo).await.unwrap();
     assert!(ent
@@ -218,7 +239,9 @@ async fn un_eleve_protege_est_indiscernable_d_un_inconnu() {
     )
     .await
     .unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     let (invite, eleve, prenom, nom): (Uuid, Uuid, String, String) = sqlx::query_as(
         "SELECT id, eleve_id, prenom, nom FROM ent_inv_invite
           WHERE etablissement_id = $1 AND evenement_id = $2 AND eleve_id IS NOT NULL LIMIT 1",
@@ -248,8 +271,13 @@ async fn un_eleve_protege_est_indiscernable_d_un_inconnu() {
 
     // Ni lien à l'envoi, ni renvoi, et un lien posé avant la protection ne vaut plus.
     let _ = (prenom.as_str(), eleve);
-    let (envoyes, _) = ent.inv_envoyer_liens(etab, c.direction.user_id, "direction", id).await.unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let (envoyes, _) = ent
+        .inv_envoyer_liens(etab, c.direction.user_id, "direction", id)
+        .await
+        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     let pose: Option<String> = sqlx::query_scalar(
         "SELECT lien_hash FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
     )

@@ -643,10 +643,30 @@ async fn v3c_les_lectures_de_classe_retirent_les_eleves_proteges() {
         .await
         .unwrap();
     assert!(vue.lignes.iter().any(|l| l.eleve_id == protege));
-    let introuvable = |r: Result<Vec<_>, EntDbError>| matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)));
-    assert!(introuvable(ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", protege).await));
-    ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0]).await.unwrap();
-    let r = ent.bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", protege).await;
-    assert!(matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "{r:?}");
-    ent.bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0]).await.unwrap();
+    let introuvable = |r: Result<Vec<_>, EntDbError>| {
+        matches!(
+            r,
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+        )
+    };
+    assert!(introuvable(
+        ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", protege)
+            .await
+    ));
+    ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0])
+        .await
+        .unwrap();
+    let r = ent
+        .bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", protege)
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+        ),
+        "{r:?}"
+    );
+    ent.bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0])
+        .await
+        .unwrap();
 }

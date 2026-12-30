@@ -354,7 +354,7 @@ impl PgEnt {
                   FROM ent_per_seance s
                   JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
                  WHERE s.etablissement_id = $1 AND s.jour = $2
-                   AND ($4::uuid IS NULL OR a.responsable_agent_id = $4 OR s.suppleant_agent_id = $4)
+                   AND ($4::uuid IS NULL OR a.responsable_agent_id = $4 OR s.suppleant_agent_id = $4 OR $4 = ANY(s.renfort_agent_ids))
              ), eleves AS (
                 SELECT o.seance_id, i.eleve_id, false AS ponctuel
                   FROM soir o JOIN ent_per_inscription i ON i.etablissement_id = $1 AND i.activite_id = o.activite_id AND i.etat = 'inscrit'
@@ -411,7 +411,14 @@ impl PgEnt {
                     heure_fin,
                     encadrant,
                     ponctuel,
-                    situation: situation(remis, annulee, absent, statut.as_deref(), parti.as_deref()).to_string(),
+                    situation: situation(
+                        remis,
+                        annulee,
+                        absent,
+                        statut.as_deref(),
+                        parti.as_deref(),
+                    )
+                    .to_string(),
                 },
             )
             .collect();
@@ -438,8 +445,14 @@ mod tests {
             situation(false, false, true, Some("absent"), None),
             "ne_reste_pas"
         );
-        assert_eq!(situation(false, false, false, Some("retard"), None), "present");
-        assert_eq!(situation(false, false, false, Some("excuse"), None), "excuse");
+        assert_eq!(
+            situation(false, false, false, Some("retard"), None),
+            "present"
+        );
+        assert_eq!(
+            situation(false, false, false, Some("excuse"), None),
+            "excuse"
+        );
         assert_eq!(situation(false, false, false, None, None), "attendu");
     }
 }

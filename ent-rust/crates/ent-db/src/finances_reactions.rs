@@ -104,11 +104,16 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         }
         types::ELEVE_SORTIE => {
             // Deux publieurs : le dossier élève envoie `date_sortie`, la saisie en finances `date`.
-            let (Some(eleve), Some(d)) = (e.eleve_id, date(evt, "date_sortie").or_else(|| date(evt, "date"))) else {
+            let (Some(eleve), Some(d)) = (
+                e.eleve_id,
+                date(evt, "date_sortie").or_else(|| date(evt, "date")),
+            ) else {
                 return Ok(());
             };
             // Une date corrigée remplace l'avoir encore en brouillon : jamais deux avoirs pour un même départ.
-            crate::finances_auto::retirer_avoirs_sortie_brouillon(tx, etab, eleve).await.map_err(err)?;
+            crate::finances_auto::retirer_avoirs_sortie_brouillon(tx, etab, eleve)
+                .await
+                .map_err(err)?;
             finances::facturer_sortie(tx, etab, eleve, d, e.id, None, causalite)
                 .await
                 .map_err(err)?;
@@ -121,19 +126,27 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .await
             .map_err(|x| err(finances::db(x)))?;
             if auto {
-                finances::arreter_prelevements_depart_tx(tx, etab, eleve, d, None, "systeme").await.map_err(err)?;
+                finances::arreter_prelevements_depart_tx(tx, etab, eleve, d, None, "systeme")
+                    .await
+                    .map_err(err)?;
             }
         }
         // Désistement après validation : la facture de l'année suivante ne doit pas partir.
         types::INSCRIPTION_DESISTEMENT | types::ADMISSION_ETAPE_CHANGEE => {
             let parti = matches!(
                 texte(evt, "vers"),
-                Some("desiste" | "non_reinscription_famille" | "non_reinscription_etablissement" | "non_presente")
+                Some(
+                    "desiste"
+                        | "non_reinscription_famille"
+                        | "non_reinscription_etablissement"
+                        | "non_presente"
+                )
             );
             let (Some(eleve), Some("validee"), true) = (e.eleve_id, texte(evt, "de"), parti) else {
                 return Ok(());
             };
-            let Some(dossier) = texte(evt, "dossier_id").and_then(|d| Uuid::parse_str(d).ok()) else {
+            let Some(dossier) = texte(evt, "dossier_id").and_then(|d| Uuid::parse_str(d).ok())
+            else {
                 return Ok(());
             };
             let annee: Option<String> = sqlx::query_scalar(
@@ -156,7 +169,11 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             let Some(eleve) = e.eleve_id else {
                 return Ok(());
             };
-            let Some(acteur) = e.actor_user_id.as_deref().and_then(|a| Uuid::parse_str(a).ok()) else {
+            let Some(acteur) = e
+                .actor_user_id
+                .as_deref()
+                .and_then(|a| Uuid::parse_str(a).ok())
+            else {
                 return Ok(());
             };
             crate::facturation_payeurs::miroir_dossier_tx(

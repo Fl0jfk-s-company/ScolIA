@@ -252,15 +252,12 @@ impl PgEnt {
         .map_err(db)?;
         let classes = lignes
             .into_iter()
-            .map(
-                |(classe_id, code, niveau, choix)| ClasseBulletinDto {
-                    classe_id,
-                    code,
-                    choisi: choix.is_some(),
-                    type_classe: choix
-                        .unwrap_or_else(|| type_classe_de_niveau(&niveau).to_string()),
-                },
-            )
+            .map(|(classe_id, code, niveau, choix)| ClasseBulletinDto {
+                classe_id,
+                code,
+                choisi: choix.is_some(),
+                type_classe: choix.unwrap_or_else(|| type_classe_de_niveau(&niveau).to_string()),
+            })
             .collect();
         let alertes = alertes_reglage(&reglage, &matieres);
         Ok(EcranReglagesBulletinDto {

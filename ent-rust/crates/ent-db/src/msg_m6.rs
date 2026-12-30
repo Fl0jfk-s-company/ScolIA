@@ -32,7 +32,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::ntf::catalogue::MESSAGERIE_REPONSE_ATTENDUE;
-use crate::ntf::reglages::{local_de, lire_parametre};
+use crate::ntf::reglages::{lire_parametre, local_de};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -88,7 +88,9 @@ pub fn disponibilite_a(plages: &[PlageOuverture], local: NaiveDateTime) -> Dispo
 }
 
 fn jour_francais(i: u32) -> &'static str {
-    ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][(i as usize).min(6)]
+    [
+        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+    ][(i as usize).min(6)]
 }
 
 /// « lundi à 7 h 30 » (le jour de la semaine suffit : la prochaine ouverture est dans la semaine).
@@ -96,13 +98,20 @@ pub fn libelle_ouverture(ouverture: NaiveDateTime, local: NaiveDateTime) -> Stri
     use chrono::Timelike;
     let h = ouverture.hour();
     let m = ouverture.minute();
-    let heure = if m == 0 { format!("{h} h") } else { format!("{h} h {m:02}") };
+    let heure = if m == 0 {
+        format!("{h} h")
+    } else {
+        format!("{h} h {m:02}")
+    };
     if ouverture.date() == local.date() {
         format!("aujourd'hui à {heure}")
     } else if ouverture.date() == local.date() + Duration::days(1) {
         format!("demain à {heure}")
     } else {
-        format!("{} à {heure}", jour_francais(ouverture.date().weekday().num_days_from_monday()))
+        format!(
+            "{} à {heure}",
+            jour_francais(ouverture.date().weekday().num_days_from_monday())
+        )
     }
 }
 
@@ -327,12 +336,17 @@ impl PgEnt {
         fil_id: Uuid,
         jusqua: Option<Uuid>,
     ) -> Result<bool, EntDbError> {
-        let fil = self.messages.get_fil(etab, fil_id).await?.ok_or_else(introuvable)?;
+        let fil = self
+            .messages
+            .get_fil(etab, fil_id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !self.actor_can_access_fil(etab, user, role, &fil).await? {
             return Err(introuvable());
         }
         let msgs = self.messages.list_messages(etab, fil_id, user).await?;
-        self.poser_lu_jusqua(etab, user, fil_id, &msgs, jusqua).await
+        self.poser_lu_jusqua(etab, user, fil_id, &msgs, jusqua)
+            .await
     }
 
     /// L'état de lecture, la prise en charge et la disponibilité d'un fil **tels que ce compte les voit**.
@@ -343,7 +357,8 @@ impl PgEnt {
         role: &str,
         fil_id: Uuid,
     ) -> Result<VueLecture, EntDbError> {
-        self.lecture_du_fil_a(etab, user, role, fil_id, Utc::now()).await
+        self.lecture_du_fil_a(etab, user, role, fil_id, Utc::now())
+            .await
     }
 
     pub(crate) async fn lecture_du_fil_a(
@@ -354,7 +369,11 @@ impl PgEnt {
         fil_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<VueLecture, EntDbError> {
-        let fil = self.messages.get_fil(etab, fil_id).await?.ok_or_else(introuvable)?;
+        let fil = self
+            .messages
+            .get_fil(etab, fil_id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !self.actor_can_access_fil(etab, user, role, &fil).await? {
             return Err(introuvable());
         }
@@ -407,10 +426,14 @@ impl PgEnt {
         if est_personnel {
             // Le personnel : jusqu'où chaque participant famille ou élève a lu, depuis quand, et « non lu après 3 jours ».
             let seuil = maintenant - Duration::days(NON_LU_APRES_JOURS);
-            for l in lignes.iter().filter(|l| l.cote == "famille" || l.cote == "eleve") {
-                let non_lu = msgs.iter().filter(|m| !est_famille_auteur(m) && m.created_at <= seuil).any(|m| {
-                    l.lu_jusqua_message_le.is_none_or(|lu| lu < m.created_at)
-                });
+            for l in lignes
+                .iter()
+                .filter(|l| l.cote == "famille" || l.cote == "eleve")
+            {
+                let non_lu = msgs
+                    .iter()
+                    .filter(|m| !est_famille_auteur(m) && m.created_at <= seuil)
+                    .any(|m| l.lu_jusqua_message_le.is_none_or(|lu| lu < m.created_at));
                 participants.push(LectureParticipant {
                     participant_id: l.participant_id,
                     cote: l.cote.clone(),
@@ -423,18 +446,31 @@ impl PgEnt {
         } else if cote_lecteur != "hors_participation" {
             // La famille ou l'élève : « lu par l'établissement » ou « lu par Prénom X. », **sans l'heure**, jamais le nom d'un membre
             // d'une boîte ni d'un autre membre du personnel qui aurait ouvert le fil (§21.3 point 4).
-            let cote_etab: Vec<&LigneLecture> = lignes.iter().filter(|l| l.cote == "etablissement").collect();
-            let un_seul_nomme = boite.is_none() && cote_etab.len() == 1 && cote_etab[0].personne_id.is_some();
+            let cote_etab: Vec<&LigneLecture> = lignes
+                .iter()
+                .filter(|l| l.cote == "etablissement")
+                .collect();
+            let un_seul_nomme =
+                boite.is_none() && cote_etab.len() == 1 && cote_etab[0].personne_id.is_some();
             for m in msgs.iter().filter(|m| est_famille_auteur(m)) {
-                let lu = cote_etab.iter().any(|l| l.lu_jusqua_message_le.is_some_and(|le| le >= m.created_at));
+                let lu = cote_etab
+                    .iter()
+                    .any(|l| l.lu_jusqua_message_le.is_some_and(|le| le >= m.created_at));
                 let lu_par = lu.then(|| {
                     if un_seul_nomme {
-                        cote_etab[0].libelle.clone().unwrap_or_else(|| "l'établissement".into())
+                        cote_etab[0]
+                            .libelle
+                            .clone()
+                            .unwrap_or_else(|| "l'établissement".into())
                     } else {
                         "l'établissement".to_string()
                     }
                 });
-                messages.push(LectureMessage { message_id: m.id, lu, lu_par });
+                messages.push(LectureMessage {
+                    message_id: m.id,
+                    lu,
+                    lu_par,
+                });
             }
         }
 
@@ -460,8 +496,16 @@ impl PgEnt {
             if let Some((statut, nom)) = t {
                 let (code, libelle) = libelle_statut(&statut);
                 // Les membres de la boîte (côté établissement, participation active) voient qui s'en occupe.
-                let pris_par = if cote_lecteur == "etablissement" && code != "nouveau" { nom } else { None };
-                prise = Some(PriseEnCharge { statut: code, libelle, pris_par });
+                let pris_par = if cote_lecteur == "etablissement" && code != "nouveau" {
+                    nom
+                } else {
+                    None
+                };
+                prise = Some(PriseEnCharge {
+                    statut: code,
+                    libelle,
+                    pris_par,
+                });
             }
         }
 
@@ -472,22 +516,38 @@ impl PgEnt {
             if !plages.is_empty() {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let param = lire_parametre(&mut tx, etab).await.map_err(db)?;
-                let local = local_de(&mut tx, &param.fuseau, maintenant).await.map_err(db)?;
+                let local = local_de(&mut tx, &param.fuseau, maintenant)
+                    .await
+                    .map_err(db)?;
                 tx.commit().await.map_err(db)?;
                 disponibilite = Some(match disponibilite_a(&plages, local) {
-                    Disponibilite::Ouverte => DisponibiliteVue { ouverte: true, libelle: None },
+                    Disponibilite::Ouverte => DisponibiliteVue {
+                        ouverte: true,
+                        libelle: None,
+                    },
                     Disponibilite::ProchaineOuverture(o) => DisponibiliteVue {
                         ouverte: false,
                         libelle: Some(format!(
                             "{} lira votre message à partir de {}.",
-                            if boite.is_some() { "Le service" } else { "Votre interlocuteur" },
+                            if boite.is_some() {
+                                "Le service"
+                            } else {
+                                "Votre interlocuteur"
+                            },
                             libelle_ouverture(o, local)
                         )),
                     },
                 });
             }
         }
-        Ok(VueLecture { fil_id, cote_lecteur, messages, participants, prise_en_charge: prise, disponibilite })
+        Ok(VueLecture {
+            fil_id,
+            cote_lecteur,
+            messages,
+            participants,
+            prise_en_charge: prise,
+            disponibilite,
+        })
     }
 
     /// Plages d'ouverture de l'interlocuteur côté établissement : celles de la boîte, sinon celles de l'**unique** personnel
@@ -623,7 +683,9 @@ mod tests {
     }
     fn dt(j: u32, h: u32, m: u32) -> NaiveDateTime {
         // 2030-04-xx : le 1er avril 2030 est un lundi.
-        NaiveDate::from_ymd_opt(2030, 4, j).unwrap().and_time(t(h, m))
+        NaiveDate::from_ymd_opt(2030, 4, j)
+            .unwrap()
+            .and_time(t(h, m))
     }
     /// Lundi à vendredi, 7 h 30 – 19 h 00.
     fn semaine() -> Vec<PlageOuverture> {
@@ -632,37 +694,72 @@ mod tests {
 
     #[test]
     fn ouverte_dans_une_plage_et_sans_plage() {
-        assert_eq!(disponibilite_a(&semaine(), dt(1, 10, 0)), Disponibilite::Ouverte);
-        assert_eq!(disponibilite_a(&[], dt(1, 3, 0)), Disponibilite::Ouverte, "aucune plage : aucune promesse");
+        assert_eq!(
+            disponibilite_a(&semaine(), dt(1, 10, 0)),
+            Disponibilite::Ouverte
+        );
+        assert_eq!(
+            disponibilite_a(&[], dt(1, 3, 0)),
+            Disponibilite::Ouverte,
+            "aucune plage : aucune promesse"
+        );
     }
 
     #[test]
     fn prochaine_ouverture_de_nuit_de_soiree_et_de_week_end() {
         // Lundi 6 h : le jour même à 7 h 30.
-        assert_eq!(disponibilite_a(&semaine(), dt(1, 6, 0)), Disponibilite::ProchaineOuverture(dt(1, 7, 30)));
+        assert_eq!(
+            disponibilite_a(&semaine(), dt(1, 6, 0)),
+            Disponibilite::ProchaineOuverture(dt(1, 7, 30))
+        );
         // Lundi 20 h : mardi 7 h 30.
-        assert_eq!(disponibilite_a(&semaine(), dt(1, 20, 0)), Disponibilite::ProchaineOuverture(dt(2, 7, 30)));
+        assert_eq!(
+            disponibilite_a(&semaine(), dt(1, 20, 0)),
+            Disponibilite::ProchaineOuverture(dt(2, 7, 30))
+        );
         // Vendredi 19 h pile (fin exclue) puis samedi : lundi 7 h 30.
-        assert_eq!(disponibilite_a(&semaine(), dt(5, 19, 0)), Disponibilite::ProchaineOuverture(dt(8, 7, 30)));
-        assert_eq!(disponibilite_a(&semaine(), dt(6, 11, 0)), Disponibilite::ProchaineOuverture(dt(8, 7, 30)));
+        assert_eq!(
+            disponibilite_a(&semaine(), dt(5, 19, 0)),
+            Disponibilite::ProchaineOuverture(dt(8, 7, 30))
+        );
+        assert_eq!(
+            disponibilite_a(&semaine(), dt(6, 11, 0)),
+            Disponibilite::ProchaineOuverture(dt(8, 7, 30))
+        );
         // Plusieurs plages le même jour : la pause du midi.
         let midi = vec![(1, t(8, 0), t(12, 0)), (1, t(14, 0), t(17, 0))];
-        assert_eq!(disponibilite_a(&midi, dt(1, 12, 30)), Disponibilite::ProchaineOuverture(dt(1, 14, 0)));
+        assert_eq!(
+            disponibilite_a(&midi, dt(1, 12, 30)),
+            Disponibilite::ProchaineOuverture(dt(1, 14, 0))
+        );
         assert_eq!(disponibilite_a(&midi, dt(1, 9, 0)), Disponibilite::Ouverte);
     }
 
     #[test]
     fn libelles_en_francais() {
-        assert_eq!(libelle_ouverture(dt(1, 7, 30), dt(1, 6, 0)), "aujourd'hui à 7 h 30");
+        assert_eq!(
+            libelle_ouverture(dt(1, 7, 30), dt(1, 6, 0)),
+            "aujourd'hui à 7 h 30"
+        );
         assert_eq!(libelle_ouverture(dt(2, 8, 0), dt(1, 20, 0)), "demain à 8 h");
-        assert_eq!(libelle_ouverture(dt(8, 7, 30), dt(5, 19, 0)), "lundi à 7 h 30");
+        assert_eq!(
+            libelle_ouverture(dt(8, 7, 30), dt(5, 19, 0)),
+            "lundi à 7 h 30"
+        );
     }
 
     #[test]
     fn statuts_neutres_pour_la_famille() {
         assert_eq!(libelle_statut("pris"), ("pris", "pris en charge"));
-        assert_eq!(libelle_statut("transfere"), ("pris", "pris en charge"), "un transfert est interne");
-        assert_eq!(libelle_statut("attente_famille").1, "en attente de votre réponse");
+        assert_eq!(
+            libelle_statut("transfere"),
+            ("pris", "pris en charge"),
+            "un transfert est interne"
+        );
+        assert_eq!(
+            libelle_statut("attente_famille").1,
+            "en attente de votre réponse"
+        );
         assert_eq!(libelle_statut("traite").1, "traité");
         assert_eq!(libelle_statut("nouveau").0, "nouveau");
     }

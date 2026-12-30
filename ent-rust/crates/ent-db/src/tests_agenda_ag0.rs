@@ -147,7 +147,8 @@ async fn rencontre_ouverte(
             role,
             NouvelleRencontre {
                 titre: "AG0".into(),
-                classe_id: c4b, en_visio: false
+                classe_id: c4b,
+                en_visio: false,
             },
         )
         .await
@@ -468,7 +469,12 @@ async fn rd03_interdiction_ou_adresse_protegee_ne_revele_rien_au_second_parent()
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.reserver_creneau(etab, lea, creneaux[1], cast.eleve_lea_id).await.is_err(), "parent visé");
+    assert!(
+        ent.reserver_creneau(etab, lea, creneaux[1], cast.eleve_lea_id)
+            .await
+            .is_err(),
+        "parent visé"
+    );
     assert!(
         corps_notifications(&ent, etab, second, "rdv_pris")
             .await

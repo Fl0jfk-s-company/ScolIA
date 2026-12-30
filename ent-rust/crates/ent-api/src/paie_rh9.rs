@@ -6,7 +6,7 @@
 
 use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
-use axum::routing::{get};
+use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_types::paie_rh::*;
@@ -22,12 +22,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/rh/rapports/effectifs", get(h_rh_rapport_effectifs_a))
         .route("/rh/rapports/masse-salariale", get(h_rh_masse_salariale_a))
-        .route("/rh/rapports/comparaison-remunerations", get(h_rh_comparer_remunerations_a))
+        .route(
+            "/rh/rapports/comparaison-remunerations",
+            get(h_rh_comparer_remunerations_a),
+        )
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -69,12 +75,7 @@ async fn h_rh_masse_salariale_a(
     Query(q): Query<QRhMasseSalarialeA>,
 ) -> Res<Json<MasseSalarialeDto>> {
     st.ent
-        .rh_masse_salariale_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            q.mois,
-        )
+        .rh_masse_salariale_a(s.etablissement_id, s.user_id, &s.role, q.mois)
         .await
         .map(Json)
         .map_err(map_db)

@@ -327,7 +327,12 @@ pub(crate) async fn lignes_agenda(
     lignes.extend(anciens.into_iter().map(|t| {
         let controle = t.type_travail == "controle";
         AgendaLigneDto {
-            genre: if controle { GENRE_EVALUATION } else { GENRE_TRAVAIL }.to_string(),
+            genre: if controle {
+                GENRE_EVALUATION
+            } else {
+                GENRE_TRAVAIL
+            }
+            .to_string(),
             id: t.id,
             cours_id: None,
             matiere: t.matiere,
@@ -337,7 +342,14 @@ pub(crate) async fn lignes_agenda(
             jour: t.jour,
             heure: None,
             duree_estimee_min: t.duree.and_then(|d| i16::try_from(d).ok()),
-            rendu: Some(if t.rendu_en_ligne { "en_ligne" } else { "aucun" }.to_string()),
+            rendu: Some(
+                if t.rendu_en_ligne {
+                    "en_ligne"
+                } else {
+                    "aucun"
+                }
+                .to_string(),
+            ),
             auteur: Some(t.auteur),
             // Pas de statut : aucune remise attendue (pas de badge).
             statut: None,

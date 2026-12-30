@@ -13,8 +13,8 @@
 use crate::discipline_d1::{journaliser, publier};
 use crate::discipline_d3::{lire_procedure, Decision, SanctionVue};
 use crate::discipline_d5::{
-    aujourdhui, classer_tx, controle, exemplaires_decision, exiger_inscrite, lire_seance, parties_decision,
-    prononcer_tx, refus, DecisionConseilVue, Prononce, VoteVue, COLONNES_VOTE,
+    aujourdhui, classer_tx, controle, exemplaires_decision, exiger_inscrite, lire_seance,
+    parties_decision, prononcer_tx, refus, DecisionConseilVue, Prononce, VoteVue, COLONNES_VOTE,
 };
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -78,14 +78,20 @@ pub(crate) fn ecart(avis: Option<&VoteVue>, decision: Option<&Decision>) -> bool
     match (avis, decision) {
         (None, None) => false,
         (Some(v), Some(d)) => {
-            v.categorie != d.categorie.code() || v.duree_jours != d.duree_jours || v.avec_sursis != (d.sursis != Sursis::Aucun)
+            v.categorie != d.categorie.code()
+                || v.duree_jours != d.duree_jours
+                || v.avec_sursis != (d.sursis != Sursis::Aucun)
         }
         _ => true,
     }
 }
 
 /// Dernier avis rendu sur une procédure (la plus récente des séances qui l'ont examinée).
-async fn dernier_avis(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> Result<Option<AvisVue>, EntDbError> {
+async fn dernier_avis(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    procedure: Uuid,
+) -> Result<Option<AvisVue>, EntDbError> {
     let r: Option<(Uuid, String, DateTime<Utc>, Option<Uuid>, Option<String>, String)> = sqlx::query_as(
         "SELECT i.seance_id, s.numero, i.issue_le, i.avis_vote_id, i.avis_motif, p.etat
            FROM ent_dis_seance_procedure i
@@ -130,8 +136,14 @@ async fn dernier_avis(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> R
 impl PgEnt {
     /// Avis du conseil consultatif (privé) sur une procédure inscrite à la séance ouverte : la proposition adoptée au
     /// vote, ou aucune sanction (motif). La procédure reste devant le chef, qui décide ensuite.
-    pub async fn discipline_conseil_avis_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid,
-                                                   cmd: AvisConseil) -> Result<AvisVue, EntDbError> {
+    pub async fn discipline_conseil_avis_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+        cmd: AvisConseil,
+    ) -> Result<AvisVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = lire_seance(&mut tx, etab, seance_id, true).await?;
         self.d5_tenir(etab, acteur, role, &s).await?;
@@ -196,22 +208,52 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "procedure", p.id, "conseil_avis", Some(acteur), Origine::Ecran,
-                    Some(if vote_id.is_some() { "sanction" } else { "sans_sanction" })).await?;
-        publier(&mut tx, etab, ev::CONSEIL_AVIS, s.id, Some(p.eleve_id),
-                json!({ "seance_id": s.id, "procedure_id": p.id, "avec_sanction": vote_id.is_some() }), acteur).await?;
-        let vue = dernier_avis(&mut tx, etab, p.id).await?.ok_or(refus(Refus::AvisManquant))?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            "conseil_avis",
+            Some(acteur),
+            Origine::Ecran,
+            Some(if vote_id.is_some() {
+                "sanction"
+            } else {
+                "sans_sanction"
+            }),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::CONSEIL_AVIS,
+            s.id,
+            Some(p.eleve_id),
+            json!({ "seance_id": s.id, "procedure_id": p.id, "avec_sanction": vote_id.is_some() }),
+            acteur,
+        )
+        .await?;
+        let vue = dernier_avis(&mut tx, etab, p.id)
+            .await?
+            .ok_or(refus(Refus::AvisManquant))?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
 
     /// Avis rendu sur une procédure (dernière séance qui l'a examinée).
-    pub async fn discipline_avis_procedure_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, procedure_id: Uuid)
-        -> Result<AvisVue, EntDbError> {
+    pub async fn discipline_avis_procedure_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        procedure_id: Uuid,
+    ) -> Result<AvisVue, EntDbError> {
         self.d5_gerer(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         lire_procedure(&mut tx, etab, procedure_id, false).await?;
-        let vue = dernier_avis(&mut tx, etab, procedure_id).await?.ok_or(refus(Refus::AvisManquant))?;
+        let vue = dernier_avis(&mut tx, etab, procedure_id)
+            .await?
+            .ok_or(refus(Refus::AvisManquant))?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -219,25 +261,37 @@ impl PgEnt {
     /// Décision du chef d'établissement après l'avis du conseil (privé, DIS-211) : sanction contrôlée et motivée de
     /// toute l'échelle, ou aucune sanction ; tout écart avec l'avis est motivé et joint à la motivation. Notifiée par
     /// recommandé (et en main propre sur demande) ; la notification vise l'avis et sa date.
-    pub async fn discipline_decider_apres_avis_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, procedure_id: Uuid,
-                                                         cmd: DecisionApresAvis)
-        -> Result<DecisionApresAvisVue, EntDbError> {
+    pub async fn discipline_decider_apres_avis_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        procedure_id: Uuid,
+        cmd: DecisionApresAvis,
+    ) -> Result<DecisionApresAvisVue, EntDbError> {
         self.d5_gerer(etab, acteur, role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         if p.cadre() == CadreProcedure::Eple {
             return Err(refus(Refus::ConseilDecisionnel));
         }
-        let avis = dernier_avis(&mut tx, etab, p.id).await?.ok_or(refus(Refus::AvisManquant))?;
+        let avis = dernier_avis(&mut tx, etab, p.id)
+            .await?
+            .ok_or(refus(Refus::AvisManquant))?;
         if !avis.decision_attendue {
             return Err(refus(Refus::TransitionInterdite));
         }
         let jour = aujourdhui(&mut tx, etab).await?;
         let ecart_avis = ecart(avis.vote.as_ref(), cmd.sanction.as_ref());
         let motif_ecart = if ecart_avis {
-            let m = cmd.motif_ecart.as_deref().map(str::trim).filter(|m| !m.is_empty())
+            let m = cmd
+                .motif_ecart
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
                 .ok_or(refus(Refus::EcartAvisNonMotive))?;
             Some(regles::texte(m, bornes::MOTIF).map_err(refus)?)
         } else {
@@ -251,14 +305,30 @@ impl PgEnt {
                 if let Some(m) = &motif_ecart {
                     motivation = format!("{motivation}\n\nLa présente décision s'écarte de l'avis du conseil de discipline : {m}");
                 }
-                let (sanction, al, autorite) = prononcer_tx(&mut tx, etab, &p, dec, &motivation, Prononce {
-                    instance: "chef_apres_avis",
-                    avis: Some((avis.seance_id, avis.rendu_le, ecart_avis)),
-                    conseil: false,
-                    remise_main_propre: cmd.remise_main_propre,
-                }, &parties, jour, acteur).await?;
-                DecisionConseilVue { procedure_id: p.id, sanction: Some(sanction), alertes: al, exemplaires: Vec::new(),
-                                     autorite_a_informer: autorite }
+                let (sanction, al, autorite) = prononcer_tx(
+                    &mut tx,
+                    etab,
+                    &p,
+                    dec,
+                    &motivation,
+                    Prononce {
+                        instance: "chef_apres_avis",
+                        avis: Some((avis.seance_id, avis.rendu_le, ecart_avis)),
+                        conseil: false,
+                        remise_main_propre: cmd.remise_main_propre,
+                    },
+                    &parties,
+                    jour,
+                    acteur,
+                )
+                .await?;
+                DecisionConseilVue {
+                    procedure_id: p.id,
+                    sanction: Some(sanction),
+                    alertes: al,
+                    exemplaires: Vec::new(),
+                    autorite_a_informer: autorite,
+                }
             }
             (None, Some(m)) => {
                 let mut motif = regles::texte(m, bornes::MOTIF).map_err(refus)?;
@@ -266,25 +336,46 @@ impl PgEnt {
                     motif = format!("{motif} — Écart avec l'avis du conseil : {e}");
                 }
                 classer_tx(&mut tx, etab, &p, &motif, &parties, acteur).await?;
-                DecisionConseilVue { procedure_id: p.id, sanction: None, alertes: Vec::new(), exemplaires: Vec::new(),
-                                     autorite_a_informer: false }
+                DecisionConseilVue {
+                    procedure_id: p.id,
+                    sanction: None,
+                    alertes: Vec::new(),
+                    exemplaires: Vec::new(),
+                    autorite_a_informer: false,
+                }
             }
             (None, None) => return Err(refus(Refus::MotifObligatoire)),
         };
-        journaliser(&mut tx, etab, "procedure", p.id, "decision_apres_avis", Some(acteur), Origine::Ecran,
-                    Some(if ecart_avis { "ecart" } else { "conforme" })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            "decision_apres_avis",
+            Some(acteur),
+            Origine::Ecran,
+            Some(if ecart_avis { "ecart" } else { "conforme" }),
+        )
+        .await?;
         let sanction_id = vue.sanction.as_ref().map(|x: &SanctionVue| x.id);
         publier(&mut tx, etab, ev::CONSEIL_DECIDE, avis.seance_id, Some(p.eleve_id),
                 json!({ "seance_id": avis.seance_id, "procedure_id": p.id, "sanction_id": sanction_id,
                         "apres_avis": true, "ecart_avis": ecart_avis, "autorite_a_informer": false }), acteur).await?;
         let exemplaires = exemplaires_decision(&mut tx, etab, p.id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(DecisionApresAvisVue { decision: DecisionConseilVue { exemplaires, ..vue }, ecart_avis })
+        Ok(DecisionApresAvisVue {
+            decision: DecisionConseilVue { exemplaires, ..vue },
+            ecart_avis,
+        })
     }
 
     /// Procédures dont le conseil a rendu son avis et qui attendent la décision du chef.
-    pub async fn discipline_decisions_apres_avis_dues_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<AvisVue>, EntDbError> {
+    pub async fn discipline_decisions_apres_avis_dues_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<AvisVue>, EntDbError> {
         self.d5_gerer(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
@@ -314,25 +405,76 @@ mod tests {
     use ent_discipline::CategorieSanction;
 
     fn vote(cat: &str, duree: Option<i16>, sursis: bool) -> VoteVue {
-        VoteVue { id: Uuid::nil(), procedure_id: Uuid::nil(), tour: 1, categorie: cat.into(), duree_jours: duree,
-                  avec_sursis: sursis, proposition: String::new(), pour: 3, contre: 0, blancs_nuls: 0,
-                  preponderante: false, adoptee: true }
+        VoteVue {
+            id: Uuid::nil(),
+            procedure_id: Uuid::nil(),
+            tour: 1,
+            categorie: cat.into(),
+            duree_jours: duree,
+            avec_sursis: sursis,
+            proposition: String::new(),
+            pour: 3,
+            contre: 0,
+            blancs_nuls: 0,
+            preponderante: false,
+            adoptee: true,
+        }
     }
 
     fn dec(cat: CategorieSanction, duree: Option<i16>, sursis: Sursis) -> Decision {
-        Decision { categorie: cat, service: None, duree_jours: duree, debut: None, heures: None, sursis,
-                   sursis_jours: None, revocable_jusqu_au: None, alternative_proposee: false, motivation: String::new() }
+        Decision {
+            categorie: cat,
+            service: None,
+            duree_jours: duree,
+            debut: None,
+            heures: None,
+            sursis,
+            sursis_jours: None,
+            revocable_jusqu_au: None,
+            alternative_proposee: false,
+            motivation: String::new(),
+        }
     }
 
     #[test]
     fn ecart_avec_l_avis() {
         let v = vote("exclusion_etablissement", Some(3), false);
-        assert!(!ecart(Some(&v), Some(&dec(CategorieSanction::ExclusionEtablissement, Some(3), Sursis::Aucun))));
-        assert!(ecart(Some(&v), Some(&dec(CategorieSanction::ExclusionEtablissement, Some(4), Sursis::Aucun))));
-        assert!(ecart(Some(&v), Some(&dec(CategorieSanction::ExclusionEtablissement, Some(3), Sursis::Total))));
-        assert!(ecart(Some(&v), Some(&dec(CategorieSanction::Blame, None, Sursis::Aucun))), "plus clément aussi");
+        assert!(!ecart(
+            Some(&v),
+            Some(&dec(
+                CategorieSanction::ExclusionEtablissement,
+                Some(3),
+                Sursis::Aucun
+            ))
+        ));
+        assert!(ecart(
+            Some(&v),
+            Some(&dec(
+                CategorieSanction::ExclusionEtablissement,
+                Some(4),
+                Sursis::Aucun
+            ))
+        ));
+        assert!(ecart(
+            Some(&v),
+            Some(&dec(
+                CategorieSanction::ExclusionEtablissement,
+                Some(3),
+                Sursis::Total
+            ))
+        ));
+        assert!(
+            ecart(
+                Some(&v),
+                Some(&dec(CategorieSanction::Blame, None, Sursis::Aucun))
+            ),
+            "plus clément aussi"
+        );
         assert!(ecart(Some(&v), None));
-        assert!(ecart(None, Some(&dec(CategorieSanction::Avertissement, None, Sursis::Aucun))));
+        assert!(ecart(
+            None,
+            Some(&dec(CategorieSanction::Avertissement, None, Sursis::Aucun))
+        ));
         assert!(!ecart(None, None));
     }
 }

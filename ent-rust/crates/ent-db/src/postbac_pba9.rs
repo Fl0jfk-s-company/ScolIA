@@ -58,7 +58,8 @@ pub struct LigneLivret {
     pub cree_le: DateTime<Utc>,
 }
 
-const COLS_LIVRET: &str = "id, element_code, element_libelle, observe_le, role, appreciation, niveau, cree_le";
+const COLS_LIVRET: &str =
+    "id, element_code, element_libelle, observe_le, role, appreciation, niveau, cree_le";
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Entretien {
@@ -74,7 +75,10 @@ pub struct Entretien {
 impl Entretien {
     /// « signe » seulement avec les trois signatures ; sinon « brouillon ».
     pub fn etat(&self) -> &'static str {
-        if self.signe_apprenti_le.is_some() && self.signe_maitre_le.is_some() && self.signe_formateur_le.is_some() {
+        if self.signe_apprenti_le.is_some()
+            && self.signe_maitre_le.is_some()
+            && self.signe_formateur_le.is_some()
+        {
             "signe"
         } else {
             "brouillon"
@@ -82,7 +86,8 @@ impl Entretien {
     }
 }
 
-const COLS_ENTRETIEN: &str = "id, contrat_id, tenu_le, compte_rendu, signe_apprenti_le, signe_maitre_le, signe_formateur_le";
+const COLS_ENTRETIEN: &str =
+    "id, contrat_id, tenu_le, compte_rendu, signe_apprenti_le, signe_maitre_le, signe_formateur_le";
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Alerte {
@@ -165,7 +170,10 @@ pub(crate) struct LienResolu {
 
 impl PgEnt {
     async fn livret_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageLivret).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ApprentissageLivret)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -173,13 +181,19 @@ impl PgEnt {
     }
 
     /// Le contrat existe dans l'établissement et n'est pas clos (on ne suit pas un contrat rompu ou terminé).
-    async fn contrat_ouvert(conn: &mut sqlx::PgConnection, etab: Uuid, contrat: Uuid) -> Result<(), EntDbError> {
-        let r: Option<(String,)> = sqlx::query_as("SELECT etat FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(contrat)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?;
+    async fn contrat_ouvert(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        contrat: Uuid,
+    ) -> Result<(), EntDbError> {
+        let r: Option<(String,)> = sqlx::query_as(
+            "SELECT etat FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
         let (etat,) = r.ok_or_else(introuvable)?;
         if !ETATS_OUVERTS.contains(&etat.as_str()) {
             return Err(conflit("le contrat est clos : plus de suivi possible"));
@@ -188,7 +202,12 @@ impl PgEnt {
     }
 
     /// Contrats suivis (non clos), avec le nom de l'apprenti, pour choisir celui sur lequel on agit.
-    pub async fn contrats_suivis(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ContratSuivi>, EntDbError> {
+    pub async fn contrats_suivis(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ContratSuivi>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut v: Vec<ContratSuivi> = sqlx::query_as(
@@ -202,7 +221,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drop(tx);
-        self.retirer_eleves_caches(etab, acteur, role, &mut v, |c| c.eleve_id).await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |c| c.eleve_id)
+            .await?;
         Ok(v)
     }
 
@@ -220,9 +240,12 @@ impl PgEnt {
         formateur: Uuid,
     ) -> Result<Uuid, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
-        let lieu = lieu.map(|l| texte(l, 200, "lieu de la visite : 200 caractères au plus")).transpose()?;
+        let lieu = lieu
+            .map(|l| texte(l, 200, "lieu de la visite : 200 caractères au plus"))
+            .transpose()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -256,9 +279,21 @@ impl PgEnt {
         assiste_ia: bool,
     ) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
-        let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
+        let cr = texte(
+            compte_rendu,
+            4000,
+            "compte rendu requis (4000 caractères au plus)",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_visite", visite).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_visite",
+            visite,
+        )
+        .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_visite SET etat = 'realisee', realisee_le = $3, compte_rendu = $4, compte_rendu_propose_ia = $5 \
               WHERE etablissement_id = $1 AND id = $2 AND etat IN ('planifiee', 'confirmee')",
@@ -274,15 +309,36 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("visite introuvable ou déjà close"));
         }
-        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.visite_realisee", visite, Some(acteur)).await?;
+        crate::postbac_pba8::evenement_apprentissage(
+            &mut tx,
+            etab,
+            "apprentissage.visite_realisee",
+            visite,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn visite_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, visite: Uuid) -> Result<(), EntDbError> {
+    pub async fn visite_annuler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        visite: Uuid,
+    ) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_visite", visite).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_visite",
+            visite,
+        )
+        .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_visite SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2 AND etat IN ('planifiee', 'confirmee')",
         )
@@ -298,10 +354,17 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn visites_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Visite>, EntDbError> {
+    pub async fn visites_du_contrat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+    ) -> Result<Vec<Visite>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_VISITE} FROM ent_apprentissage_visite WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY prevue_le, id"
         ))
@@ -328,9 +391,21 @@ impl PgEnt {
         appreciation: &str,
         niveau: Option<i16>,
     ) -> Result<Uuid, EntDbError> {
-        let code = texte(element_code, 40, "code de l'élément de compétence requis (40 caractères au plus)")?;
-        let libelle = texte(element_libelle, 200, "libellé de l'élément requis (200 caractères au plus)")?;
-        let app = texte(appreciation, 2000, "appréciation requise (2000 caractères au plus)")?;
+        let code = texte(
+            element_code,
+            40,
+            "code de l'élément de compétence requis (40 caractères au plus)",
+        )?;
+        let libelle = texte(
+            element_libelle,
+            200,
+            "libellé de l'élément requis (200 caractères au plus)",
+        )?;
+        let app = texte(
+            appreciation,
+            2000,
+            "appréciation requise (2000 caractères au plus)",
+        )?;
         controler_niveau(niveau)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
@@ -373,10 +448,22 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         drop(tx);
-        self.livret_ecrire(etab, contrat, RoleLivret::Formateur.code(), Some(acteur), None, element_code, element_libelle, observe_le, appreciation, niveau)
-            .await
+        self.livret_ecrire(
+            etab,
+            contrat,
+            RoleLivret::Formateur.code(),
+            Some(acteur),
+            None,
+            element_code,
+            element_libelle,
+            observe_le,
+            appreciation,
+            niveau,
+        )
+        .await
     }
 
     /// PBA-224 (apprenti) : l'apprenti n'écrit que dans **son** livret (son compte est celui de l'élève du contrat).
@@ -393,12 +480,28 @@ impl PgEnt {
         niveau: Option<i16>,
     ) -> Result<Uuid, EntDbError> {
         self.contrat_de_l_apprenti(etab, user, contrat).await?;
-        self.livret_ecrire(etab, contrat, RoleLivret::Apprenti.code(), Some(user), None, element_code, element_libelle, observe_le, appreciation, niveau)
-            .await
+        self.livret_ecrire(
+            etab,
+            contrat,
+            RoleLivret::Apprenti.code(),
+            Some(user),
+            None,
+            element_code,
+            element_libelle,
+            observe_le,
+            appreciation,
+            niveau,
+        )
+        .await
     }
 
     /// Le compte `user` est celui de l'élève du contrat. Tout autre cas est un « introuvable » (pas de fuite d'existence).
-    async fn contrat_de_l_apprenti(&self, etab: Uuid, user: Uuid, contrat: Uuid) -> Result<(), EntDbError> {
+    async fn contrat_de_l_apprenti(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        contrat: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_apprentissage_contrat c JOIN ent_eleve_compte ec \
@@ -420,7 +523,11 @@ impl PgEnt {
 
     /// Les contrats de l'apprenti connecté (compte rattaché à l'élève), avec visites et entretiens. Un compte sans contrat obtient
     /// une liste vide. Aucun droit de catalogue : seul le lien compte-élève ouvre la lecture.
-    pub async fn mes_contrats_apprenti(&self, etab: Uuid, user: Uuid) -> Result<Vec<MonContrat>, EntDbError> {
+    pub async fn mes_contrats_apprenti(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<MonContrat>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let contrats: Vec<(Uuid, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT c.id, c.diplome_code, c.debut, c.fin, c.etat FROM ent_apprentissage_contrat c JOIN ent_eleve_compte ec \
@@ -458,12 +565,25 @@ impl PgEnt {
                     (e, moi)
                 })
                 .collect();
-            v.push(MonContrat { id, diplome_code, debut, fin, etat, visites, entretiens });
+            v.push(MonContrat {
+                id,
+                diplome_code,
+                debut,
+                fin,
+                etat,
+                visites,
+                entretiens,
+            });
         }
         Ok(v)
     }
 
-    async fn livret_lire(&self, etab: Uuid, contrat: Uuid, historique: bool) -> Result<Vec<LigneLivret>, EntDbError> {
+    async fn livret_lire(
+        &self,
+        etab: Uuid,
+        contrat: Uuid,
+        historique: bool,
+    ) -> Result<Vec<LigneLivret>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = if historique {
             format!("SELECT {COLS_LIVRET} FROM ent_apprentissage_livret_ligne WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY element_code, role, cree_le, id")
@@ -473,31 +593,62 @@ impl PgEnt {
                    WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY element_code, role, cree_le DESC, id DESC) d ORDER BY element_code, role"
             )
         };
-        sqlx::query_as(&sql).bind(etab).bind(contrat).fetch_all(&mut *tx).await.map_err(db)
+        sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(contrat)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)
     }
 
     /// Livret courant (dernière version par élément et par rôle) ou historique complet, pour le coordinateur et le formateur.
-    pub async fn livret_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, historique: bool) -> Result<Vec<LigneLivret>, EntDbError> {
+    pub async fn livret_du_contrat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+        historique: bool,
+    ) -> Result<Vec<LigneLivret>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         drop(tx);
         self.livret_lire(etab, contrat, historique).await
     }
 
     /// L'apprenti lit son propre livret.
-    pub async fn livret_de_l_apprenti(&self, etab: Uuid, user: Uuid, contrat: Uuid) -> Result<Vec<LigneLivret>, EntDbError> {
+    pub async fn livret_de_l_apprenti(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        contrat: Uuid,
+    ) -> Result<Vec<LigneLivret>, EntDbError> {
         self.contrat_de_l_apprenti(etab, user, contrat).await?;
         self.livret_lire(etab, contrat, false).await
     }
 
     // ───────────────────────── Entretiens tripartites (PBA-225) ─────────────────────────
 
-    pub async fn entretien_creer(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, tenu_le: NaiveDate, compte_rendu: &str) -> Result<Uuid, EntDbError> {
+    pub async fn entretien_creer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+        tenu_le: NaiveDate,
+        compte_rendu: &str,
+    ) -> Result<Uuid, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
-        let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
+        let cr = texte(
+            compte_rendu,
+            4000,
+            "compte rendu requis (4000 caractères au plus)",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -517,11 +668,30 @@ impl PgEnt {
     }
 
     /// Corrige le compte rendu d'un brouillon (refusé dès la première signature).
-    pub async fn entretien_corriger(&self, etab: Uuid, acteur: Uuid, role: &str, entretien: Uuid, compte_rendu: &str) -> Result<(), EntDbError> {
+    pub async fn entretien_corriger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        entretien: Uuid,
+        compte_rendu: &str,
+    ) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
-        let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
+        let cr = texte(
+            compte_rendu,
+            4000,
+            "compte rendu requis (4000 caractères au plus)",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_entretien", entretien).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_entretien",
+            entretien,
+        )
+        .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien SET compte_rendu = $3 WHERE etablissement_id = $1 AND id = $2 \
                 AND signe_apprenti_le IS NULL AND signe_maitre_le IS NULL AND signe_formateur_le IS NULL",
@@ -533,16 +703,32 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(conflit("entretien introuvable ou déjà signé : le compte rendu est figé"));
+            return Err(conflit(
+                "entretien introuvable ou déjà signé : le compte rendu est figé",
+            ));
         }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn entretien_signer_formateur(&self, etab: Uuid, acteur: Uuid, role: &str, entretien: Uuid) -> Result<(), EntDbError> {
+    pub async fn entretien_signer_formateur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        entretien: Uuid,
+    ) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_entretien", entretien).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_entretien",
+            entretien,
+        )
+        .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien SET signe_formateur_le = now(), signe_formateur_user_id = $3 \
               WHERE etablissement_id = $1 AND id = $2 AND signe_formateur_le IS NULL",
@@ -554,15 +740,29 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(conflit("entretien introuvable ou déjà signé par le formateur"));
+            return Err(conflit(
+                "entretien introuvable ou déjà signé par le formateur",
+            ));
         }
-        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.entretien_signe", entretien, Some(acteur)).await?;
+        crate::postbac_pba8::evenement_apprentissage(
+            &mut tx,
+            etab,
+            "apprentissage.entretien_signe",
+            entretien,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// L'apprenti signe l'entretien de **son** contrat.
-    pub async fn entretien_signer_apprenti(&self, etab: Uuid, user: Uuid, entretien: Uuid) -> Result<(), EntDbError> {
+    pub async fn entretien_signer_apprenti(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        entretien: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien e SET signe_apprenti_le = now(), signe_apprenti_user_id = $3 \
@@ -580,15 +780,29 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
-        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.entretien_signe", entretien, Some(user)).await?;
+        crate::postbac_pba8::evenement_apprentissage(
+            &mut tx,
+            etab,
+            "apprentissage.entretien_signe",
+            entretien,
+            Some(user),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn entretiens_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Entretien>, EntDbError> {
+    pub async fn entretiens_du_contrat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+    ) -> Result<Vec<Entretien>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_ENTRETIEN} FROM ent_apprentissage_entretien WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY tenu_le, id"
         ))
@@ -602,14 +816,27 @@ impl PgEnt {
     // ───────────────────────── Alertes (PBA-226) ─────────────────────────
 
     /// Signale un risque de rupture ou une difficulté (tâche du coordinateur ; jamais visible de l'employeur).
-    pub async fn alerte_signaler(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, nature: &str, description: &str) -> Result<Uuid, EntDbError> {
+    pub async fn alerte_signaler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+        nature: &str,
+        description: &str,
+    ) -> Result<Uuid, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         if !["risque_rupture", "difficulte", "autre"].contains(&nature) {
             return Err(refus("nature d'alerte inconnue"));
         }
-        let d = texte(description, 1000, "description requise (1000 caractères au plus)")?;
+        let d = texte(
+            description,
+            1000,
+            "description requise (1000 caractères au plus)",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -624,16 +851,42 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.alerte_signalee", id, Some(acteur)).await?;
+        crate::postbac_pba8::evenement_apprentissage(
+            &mut tx,
+            etab,
+            "apprentissage.alerte_signalee",
+            id,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn alerte_traiter(&self, etab: Uuid, acteur: Uuid, role: &str, alerte: Uuid, traitement: &str) -> Result<(), EntDbError> {
+    pub async fn alerte_traiter(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        alerte: Uuid,
+        traitement: &str,
+    ) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
-        let t = texte(traitement, 1000, "traitement requis (1000 caractères au plus)")?;
+        let t = texte(
+            traitement,
+            1000,
+            "traitement requis (1000 caractères au plus)",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_alerte", alerte).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_alerte",
+            alerte,
+        )
+        .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_alerte SET traitee_le = now(), traitee_par_user_id = $3, traitement = $4 \
               WHERE etablissement_id = $1 AND id = $2 AND traitee_le IS NULL",
@@ -653,7 +906,12 @@ impl PgEnt {
     }
 
     /// Alertes non traitées de l'établissement (les plus anciennes d'abord).
-    pub async fn alertes_ouvertes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Alerte>, EntDbError> {
+    pub async fn alertes_ouvertes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Alerte>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut v: Vec<Alerte> = sqlx::query_as(&format!("SELECT {COLS_ALERTE} FROM ent_apprentissage_alerte WHERE etablissement_id = $1 AND traitee_le IS NULL ORDER BY a, id"))
@@ -670,8 +928,14 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.1).collect();
-        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
-        v.retain(|a| !eleves.iter().any(|(c, e)| *c == a.contrat_id && caches.contains(e)));
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
+        v.retain(|a| {
+            !eleves
+                .iter()
+                .any(|(c, e)| *c == a.contrat_id && caches.contains(e))
+        });
         Ok(v)
     }
 
@@ -679,7 +943,13 @@ impl PgEnt {
 
     /// Résout le jeton : lien non révoqué, non expiré, maître en fonction, contrat non clos. Tout échec est le même « introuvable »
     /// (R-PBA16) ; chaque consultation réussie est journalisée par `objet`.
-    pub(crate) async fn lien_resoudre(&self, tx: &mut sqlx::PgConnection, etab: Uuid, secret: &str, objet: &str) -> Result<LienResolu, EntDbError> {
+    pub(crate) async fn lien_resoudre(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        etab: Uuid,
+        secret: &str,
+        objet: &str,
+    ) -> Result<LienResolu, EntDbError> {
         let ligne: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT l.id, l.contrat_id, l.personne_id FROM ent_apprentissage_lien l \
               WHERE l.etablissement_id = $1 AND l.empreinte_jeton = $2 AND l.revoque_le IS NULL AND l.expire_le > now()",
@@ -715,7 +985,11 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        Ok(LienResolu { etab, lien, contrat })
+        Ok(LienResolu {
+            etab,
+            lien,
+            contrat,
+        })
     }
 
     /// Livret courant de son apprenti (R-PBA17 : la seule évaluation visible de l'employeur).
@@ -750,7 +1024,19 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = self.lien_resoudre(&mut tx, etab, secret, "livret").await?;
         tx.commit().await.map_err(db)?;
-        self.livret_ecrire(l.etab, l.contrat, "maitre", None, Some(l.lien), element_code, element_libelle, observe_le, appreciation, niveau).await
+        self.livret_ecrire(
+            l.etab,
+            l.contrat,
+            "maitre",
+            None,
+            Some(l.lien),
+            element_code,
+            element_libelle,
+            observe_le,
+            appreciation,
+            niveau,
+        )
+        .await
     }
 
     /// Ses visites (sans compte rendu du formateur).
@@ -798,7 +1084,9 @@ impl PgEnt {
     pub async fn lien_entretiens(&self, jeton: &str) -> Result<Vec<Entretien>, EntDbError> {
         let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l = self.lien_resoudre(&mut tx, etab, secret, "entretiens").await?;
+        let l = self
+            .lien_resoudre(&mut tx, etab, secret, "entretiens")
+            .await?;
         let v = sqlx::query_as(&format!(
             "SELECT {COLS_ENTRETIEN} FROM ent_apprentissage_entretien WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY tenu_le, id"
         ))
@@ -812,10 +1100,16 @@ impl PgEnt {
     }
 
     /// Le maître d'apprentissage signe un entretien de son contrat.
-    pub async fn lien_entretien_signer(&self, jeton: &str, entretien: Uuid) -> Result<(), EntDbError> {
+    pub async fn lien_entretien_signer(
+        &self,
+        jeton: &str,
+        entretien: Uuid,
+    ) -> Result<(), EntDbError> {
         let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l = self.lien_resoudre(&mut tx, etab, secret, "entretiens").await?;
+        let l = self
+            .lien_resoudre(&mut tx, etab, secret, "entretiens")
+            .await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien SET signe_maitre_le = now(), signe_maitre_lien_id = $4 \
               WHERE etablissement_id = $1 AND contrat_id = $2 AND id = $3 AND signe_maitre_le IS NULL",

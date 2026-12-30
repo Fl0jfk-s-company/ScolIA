@@ -27,7 +27,10 @@ fn lire_jeton(jeton: &str) -> Result<(Uuid, String), EntDbError> {
     if secret.len() != 64 || !secret.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(invalide());
     }
-    let empreinte = Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let empreinte = Sha256::digest(secret.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     Ok((etab, empreinte))
 }
 
@@ -36,7 +39,9 @@ fn champ(v: &Option<String>, max: usize) -> Result<Option<String>, EntDbError> {
         return Ok(None);
     };
     if t.chars().count() > max || t.chars().any(|c| c.is_control() && c != '\n') {
-        return Err(refus("un champ est trop long ou contient des caractères interdits"));
+        return Err(refus(
+            "un champ est trop long ou contient des caractères interdits",
+        ));
     }
     Ok(Some(t.to_string()))
 }
@@ -65,8 +70,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        r.map(|(etablissement, prenom, expire_le)| EmbaucheAccueilDto { etablissement, prenom, expire_le })
-            .ok_or_else(invalide)
+        r.map(|(etablissement, prenom, expire_le)| EmbaucheAccueilDto {
+            etablissement,
+            prenom,
+            expire_le,
+        })
+        .ok_or_else(invalide)
     }
 
     /// Enregistre la réponse et **consomme** le lien, dans une seule transaction.
@@ -116,8 +125,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Le candidat n'a pas de compte : journalisé au nom de l'émetteur du lien.
-        journaliser_detail(&mut tx, etab, emetteur, "lien_embauche_utilise", Some(salarie), Some(lien), None, maintenant).await?;
-        journaliser_detail(&mut tx, etab, emetteur, "embauche_reponse_recue", Some(salarie), Some(id), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            emetteur,
+            "lien_embauche_utilise",
+            Some(salarie),
+            Some(lien),
+            None,
+            maintenant,
+        )
+        .await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            emetteur,
+            "embauche_reponse_recue",
+            Some(salarie),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -131,10 +160,22 @@ impl PgEnt {
         salarie: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<EmbaucheReponseDto>, EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await.is_err() {
-            self.fin_exiger(etab, actor, role, Action::RhDossierLire).await?;
+        if self
+            .fin_exiger(etab, actor, role, Action::RhDossierGerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
+                .await?;
         }
-        type Ligne = (DateTime<Utc>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
+        type Ligne = (
+            DateTime<Utc>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Ligne> = sqlx::query_as(
             "SELECT recu_le, telephone, courriel, adresse, urgence_nom, urgence_telephone FROM ent_rh_embauche_reponse \
@@ -146,18 +187,32 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !l.is_empty() {
-            journaliser_detail(&mut tx, etab, actor, "embauche_reponses_lues", Some(salarie), None, None, maintenant).await?;
+            journaliser_detail(
+                &mut tx,
+                etab,
+                actor,
+                "embauche_reponses_lues",
+                Some(salarie),
+                None,
+                None,
+                maintenant,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(recu_le, telephone, courriel, adresse, urgence_nom, urgence_telephone)| EmbaucheReponseDto {
-                recu_le,
-                telephone,
-                courriel,
-                adresse,
-                urgence_nom,
-                urgence_telephone,
-            })
+            .map(
+                |(recu_le, telephone, courriel, adresse, urgence_nom, urgence_telephone)| {
+                    EmbaucheReponseDto {
+                        recu_le,
+                        telephone,
+                        courriel,
+                        adresse,
+                        urgence_nom,
+                        urgence_telephone,
+                    }
+                },
+            )
             .collect())
     }
 }

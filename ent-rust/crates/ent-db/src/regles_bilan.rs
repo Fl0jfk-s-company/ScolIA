@@ -28,7 +28,11 @@ fn derniers_mois(jour: NaiveDate, n: u32) -> Vec<NaiveDate> {
         .collect()
 }
 
-async fn calculer(conn: &mut PgConnection, etab: Uuid, depuis: NaiveDate) -> Result<(), EntDbError> {
+async fn calculer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    depuis: NaiveDate,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_auto_regle_bilan (etablissement_id, regle_id, mois, effets, faites, non_pertinentes, revisions, calcule_le)
          SELECT x.etablissement_id, v.regle_id, date_trunc('month', ent_aujourdhui_etab(x.etablissement_id, x.cree_le))::date AS mois,
@@ -59,8 +63,14 @@ async fn calculer(conn: &mut PgConnection, etab: Uuid, depuis: NaiveDate) -> Res
 
 impl PgEnt {
     /// Douze mois de bilan par règle (AUT-109, AUT-159, AUT-243) : des comptes, sans nom.
-    pub async fn regles_bilan(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<BilanReglesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, ent_auth::Action::AutomatismesLire).await?;
+    pub async fn regles_bilan(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<BilanReglesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, ent_auth::Action::AutomatismesLire)
+            .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mois = derniers_mois(jour, MOIS_RECALCULES);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -82,16 +92,29 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let vide: Vec<BilanMoisDto> = mois
             .iter()
-            .map(|m| BilanMoisDto { mois: m.format("%Y-%m").to_string(), ..Default::default() })
+            .map(|m| BilanMoisDto {
+                mois: m.format("%Y-%m").to_string(),
+                ..Default::default()
+            })
             .collect();
         let mut regles: Vec<BilanRegleDto> = Vec::new();
         for l in lignes {
             let id: Uuid = l.get("id");
             if regles.last().is_none_or(|r| r.regle_id != id) {
-                regles.push(BilanRegleDto { regle_id: id, titre: l.get("titre"), archivee: l.get("archivee"), mois: vide.clone(), a_revoir: false });
+                regles.push(BilanRegleDto {
+                    regle_id: id,
+                    titre: l.get("titre"),
+                    archivee: l.get("archivee"),
+                    mois: vide.clone(),
+                    a_revoir: false,
+                });
             }
-            let Some(m) = l.get::<Option<NaiveDate>, _>("mois") else { continue };
-            let Some(i) = mois.iter().position(|x| *x == m) else { continue };
+            let Some(m) = l.get::<Option<NaiveDate>, _>("mois") else {
+                continue;
+            };
+            let Some(i) = mois.iter().position(|x| *x == m) else {
+                continue;
+            };
             if let Some(r) = regles.last_mut() {
                 let c = &mut r.mois[i];
                 c.effets = i64::from(l.get::<i32, _>("effets"));
@@ -107,19 +130,42 @@ impl PgEnt {
             let faites: i64 = r.mois.iter().map(|m| m.faites).sum();
             r.a_revoir = !r.archivee && effets >= 10 && faites * 10 < effets;
         }
-        Ok(BilanReglesDto { regles, journal_jours: JOURNAL_JOURS })
+        Ok(BilanReglesDto {
+            regles,
+            journal_jours: JOURNAL_JOURS,
+        })
     }
 
     /// Retour du destinataire d'une tâche issue d'une règle (AUT-167, AUT-168). `non_pertinente` retire la tâche ;
     /// `revision` la laisse et prévient la personne propriétaire de la règle. Rejouable sans doublon.
-    pub async fn regle_retour(&self, etab: Uuid, actor: Uuid, role: &str, afaire: Uuid, b: &RetourRegleBody) -> Result<(), EntDbError> {
+    pub async fn regle_retour(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        afaire: Uuid,
+        b: &RetourRegleBody,
+    ) -> Result<(), EntDbError> {
         if !["non_pertinente", "revision"].contains(&b.nature.as_str()) {
             return Err(invalide("retour inconnu"));
         }
-        if !["deja_traite", "donnee_fausse", "pas_concerne", "trop_frequent", "autre"].contains(&b.motif.as_str()) {
+        if ![
+            "deja_traite",
+            "donnee_fausse",
+            "pas_concerne",
+            "trop_frequent",
+            "autre",
+        ]
+        .contains(&b.motif.as_str())
+        {
             return Err(invalide("motif inconnu"));
         }
-        let files: Vec<String> = self.acces_files(etab, actor, role).await?.iter().map(|a| a.file.code.to_string()).collect();
+        let files: Vec<String> = self
+            .acces_files(etab, actor, role)
+            .await?
+            .iter()
+            .map(|a| a.file.code.to_string())
+            .collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // La tâche n'est trouvée que par un de ses destinataires (elle-même ou sa file) : sinon elle n'existe pas pour lui.
         let exec: Option<Uuid> = sqlx::query_scalar(
@@ -210,8 +256,14 @@ impl PgEnt {
     /// Purge du journal nominatif arrivé à échéance (AUT-217) : les comptes du mois sont conservés.
     pub async fn regles_journal_purger_partout(&self) -> Result<u64, EntDbError> {
         let mut n = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("regles_balayage")).await? {
-            match self.regles_journal_purger(etab, self.aujourdhui_etablissement(etab).await?).await {
+        for etab in
+            etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("regles_balayage"))
+                .await?
+        {
+            match self
+                .regles_journal_purger(etab, self.aujourdhui_etablissement(etab).await?)
+                .await
+            {
                 Ok(k) => n += k,
                 Err(e) => tracing::warn!(error = %e, "règles : purge du journal non faite"),
             }
@@ -219,11 +271,18 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub(crate) async fn regles_journal_purger(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
+    pub(crate) async fn regles_journal_purger(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<u64, EntDbError> {
         let limite = jour - chrono::Duration::days(JOURNAL_JOURS);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         calculer(&mut tx, etab, derniers_mois(jour, MOIS_RECALCULES)[0]).await?;
-        sqlx::query("SELECT set_config('ent.auto_journal_purge', 'on', true)").execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT set_config('ent.auto_journal_purge', 'on', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         for sql in [
             "DELETE FROM ent_auto_regle_retour WHERE etablissement_id = $1 AND execution_id IN
                 (SELECT id FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date)",

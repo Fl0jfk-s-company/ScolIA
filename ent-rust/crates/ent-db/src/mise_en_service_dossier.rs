@@ -19,7 +19,11 @@ fn etat(p: &PrerequisVue) -> &'static str {
 }
 
 fn etapes_restantes(l: &[EtapeVue]) -> String {
-    let r: Vec<&str> = l.iter().filter(|e| !e.faite).map(|e| e.titre.as_str()).collect();
+    let r: Vec<&str> = l
+        .iter()
+        .filter(|e| !e.faite)
+        .map(|e| e.titre.as_str())
+        .collect();
     if r.is_empty() {
         "Toutes les étapes du paramétrage sont faites.".into()
     } else {
@@ -28,7 +32,12 @@ fn etapes_restantes(l: &[EtapeVue]) -> String {
 }
 
 impl PgEnt {
-    pub async fn mise_en_service_dossier_pdf(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+    pub async fn mise_en_service_dossier_pdf(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
         // Les deux lectures vérifient le droit de l'acteur.
         let vue = self.mise_en_service(etab, acteur, role).await?;
         let journal = self.mise_en_service_journal(etab, acteur, role).await?;
@@ -42,21 +51,30 @@ impl PgEnt {
         // Les dates du journal se lisent à l'heure de l'établissement.
         let mut lignes = Vec::with_capacity(journal.len());
         for l in &journal {
-            let j: String = sqlx::query_scalar("SELECT to_char(ent_aujourdhui_etab($1, $2), 'DD/MM/YYYY')")
-                .bind(etab)
-                .bind(l.le)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let j: String =
+                sqlx::query_scalar("SELECT to_char(ent_aujourdhui_etab($1, $2), 'DD/MM/YYYY')")
+                    .bind(etab)
+                    .bind(l.le)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
             lignes.push(Ligne::new(vec![j, l.par.clone(), l.resume.clone()]));
         }
-        let mut d = Document::new(Meta { titre: "Dossier de mise en service".into(), auteur: nom.clone(), creation: None })
-            .avec_pied(&format!("{nom}, mise en service, état au {jour}"));
+        let mut d = Document::new(Meta {
+            titre: "Dossier de mise en service".into(),
+            auteur: nom.clone(),
+            creation: None,
+        })
+        .avec_pied(&format!("{nom}, mise en service, état au {jour}"));
         d.titre("Dossier de mise en service");
         d.paragraphe(&format!("{nom}. État au {jour}."));
         for p in &vue.portes {
             d.espace(8.0);
-            d.sous_titre(&format!("{} : {}", p.titre, if p.ouverte { "ouverte" } else { "fermée" }));
+            d.sous_titre(&format!(
+                "{} : {}",
+                p.titre,
+                if p.ouverte { "ouverte" } else { "fermée" }
+            ));
             if let Some(v) = p.prevue_le {
                 d.paragraphe(&format!("Date visée : {}.", v.format("%d/%m/%Y")));
             }
@@ -66,8 +84,16 @@ impl PgEnt {
                 Colonne::new("Preuve ou constat", 3.4, Align::Gauche),
             ]);
             for x in &p.prerequis {
-                let preuve = [x.detail.clone(), x.par.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ");
-                t.lignes.push(Ligne::new(vec![x.libelle.clone(), etat(x).to_string(), preuve]));
+                let preuve = [x.detail.clone(), x.par.clone()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                t.lignes.push(Ligne::new(vec![
+                    x.libelle.clone(),
+                    etat(x).to_string(),
+                    preuve,
+                ]));
             }
             d.tableau(&t);
         }

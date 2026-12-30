@@ -67,7 +67,8 @@ pub const LIGNES_MAX: usize = 5000;
 pub const VALEUR_MAX: usize = 4000;
 
 /// Ne nomme ni la personne ni la mesure : la direction seule vérifie.
-const ALERTE_RESPONSABLE_PROTEGE: &str = "à vérifier avec la direction avant de valider : un responsable \
+const ALERTE_RESPONSABLE_PROTEGE: &str =
+    "à vérifier avec la direction avant de valider : un responsable \
 de cette ligne existe peut-être déjà ; il serait créé en double, sans les précautions de sa fiche";
 
 /// SQL d'écriture d'une ligne dans les colonnes typées de `ent_import_ligne` (D-036) : la ligne
@@ -870,7 +871,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub(crate) async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_import(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, actor, role, Action::ImportsAppliquer)
             .await?
@@ -1603,7 +1609,11 @@ impl PgEnt {
         let applique_le = match lot {
             None => return Err(EntDbError::Domain(DomainError::NotFound)),
             Some((s, Some(le))) if s == "applique" => le,
-            Some(_) => return Err(EntDbError::ConflitDossier("seul un lot appliqué se défait ainsi")),
+            Some(_) => {
+                return Err(EntDbError::ConflitDossier(
+                    "seul un lot appliqué se défait ainsi",
+                ))
+            }
         };
         let crees: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom FROM ent_import_ligne l JOIN ent_eleve e \
@@ -1616,8 +1626,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ids: Vec<Uuid> = crees.iter().map(|c| c.0).collect();
-        let gardes = eleve_ports::eleves_avec_donnees_depuis_import_tx(&mut tx, etab, &ids, lot_id, applique_le).await?;
-        let mut bilan = AnnulationImportDto { annules: 0, gardes: Vec::new() };
+        let gardes = eleve_ports::eleves_avec_donnees_depuis_import_tx(
+            &mut tx,
+            etab,
+            &ids,
+            lot_id,
+            applique_le,
+        )
+        .await?;
+        let mut bilan = AnnulationImportDto {
+            annules: 0,
+            gardes: Vec::new(),
+        };
         for (id, nom, prenom) in crees {
             if gardes.contains(&id) {
                 bilan.gardes.push(format!("{nom} {prenom}"));
@@ -1649,7 +1669,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        crate::echanges_moteur::clore_tx(&mut tx, etab, actor, lot_id, "annule").await?;
+            crate::echanges_moteur::clore_tx(&mut tx, etab, actor, lot_id, "annule").await?;
         }
         tx.publier(MetierEventDraft {
             etablissement_id: etab,

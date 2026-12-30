@@ -45,7 +45,11 @@ pub struct PiecesJointes {
     pub peut_gerer: bool,
 }
 
-async fn pieces_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<PieceJointeVue>, EntDbError> {
+async fn pieces_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<PieceJointeVue>, EntDbError> {
     sqlx::query_as(
         "SELECT id, categorie, nom, taille, ajoute_le FROM ent_sortie_piece_jointe
           WHERE etablissement_id = $1 AND sortie_id = $2 AND retire_le IS NULL ORDER BY categorie, ajoute_le, id",
@@ -60,7 +64,10 @@ async fn pieces_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
 const TAILLE_DOSSIER_MAX: usize = 200 * 1024 * 1024;
 
 fn trop_gros() -> EntDbError {
-    refus(RefusMetier::Conflit, "Le dossier dépasse 200 Mo : téléchargez les fichiers un par un.")
+    refus(
+        RefusMetier::Conflit,
+        "Le dossier dépasse 200 Mo : téléchargez les fichiers un par un.",
+    )
 }
 
 /// Range un fichier dans l'archive sous un nom sûr et unique.
@@ -74,7 +81,16 @@ fn ajouter_entree(
     if total > TAILLE_DOSSIER_MAX {
         return Err(trop_gros());
     }
-    let propre: String = nom.chars().map(|c| if c.is_control() || "/\\:".contains(c) { '_' } else { c }).collect();
+    let propre: String = nom
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let mut chemin = format!("{dossier}/{propre}");
     if entrees.iter().any(|(n, _)| *n == chemin) {
         chemin = format!("{dossier}/{}-{propre}", entrees.len() + 1);
@@ -94,25 +110,38 @@ fn garde_lecture(acces: &Acces) -> Result<(), EntDbError> {
 fn garde_ecriture(acces: &Acces, etat: &str) -> Result<(), EntDbError> {
     if !acces.gere(Action::VoyagesModifier) {
         return Err(if acces.detail() {
-            refus(RefusMetier::Interdit, "Seul l'organisateur ou le secrétariat gère les fichiers du dossier.")
+            refus(
+                RefusMetier::Interdit,
+                "Seul l'organisateur ou le secrétariat gère les fichiers du dossier.",
+            )
         } else {
             introuvable()
         });
     }
     if est_terminal(etat) {
-        return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "Ce dossier n'est plus modifiable.",
+        ));
     }
     Ok(())
 }
 
 impl PgEnt {
-    pub async fn voyage_pieces_jointes(&self, a: &Acteur<'_>, id: Uuid) -> Result<PiecesJointes, EntDbError> {
+    pub async fn voyage_pieces_jointes(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<PiecesJointes, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_lecture(&acces)?;
         let pieces = pieces_de(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
-        Ok(PiecesJointes { pieces, peut_gerer: acces.gere(Action::VoyagesModifier) && !est_terminal(&s.etat) })
+        Ok(PiecesJointes {
+            pieces,
+            peut_gerer: acces.gere(Action::VoyagesModifier) && !est_terminal(&s.etat),
+        })
     }
 
     pub async fn voyage_piece_jointe_ajouter(
@@ -125,7 +154,10 @@ impl PgEnt {
         contenu: &[u8],
     ) -> Result<PiecesJointes, EntDbError> {
         if !CATEGORIES_PIECE.contains(&categorie) {
-            return Err(refus(RefusMetier::Invalide, "Catégorie de fichier inconnue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Catégorie de fichier inconnue.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -133,7 +165,12 @@ impl PgEnt {
         let v = self
             .politique_fichiers()
             .valider(UsageFichier::Document, nom, mime, contenu)
-            .map_err(|_| refus(RefusMetier::Invalide, "Fichier refusé : type non autorisé, contenu illisible ou taille dépassée."))?;
+            .map_err(|_| {
+                refus(
+                    RefusMetier::Invalide,
+                    "Fichier refusé : type non autorisé, contenu illisible ou taille dépassée.",
+                )
+            })?;
         let deja: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_sortie_piece_jointe WHERE etablissement_id = $1 AND sortie_id = $2 AND retire_le IS NULL",
         )
@@ -143,7 +180,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja >= PIECES_JOINTES_MAX {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier porte déjà 30 fichiers : retirez-en avant d'en ajouter."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier porte déjà 30 fichiers : retirez-en avant d'en ajouter.",
+            ));
         }
         let piece = Uuid::new_v4();
         let cle = ObjectStore::key_for(a.etablissement_id, "voyages_pieces", piece, v.extension);
@@ -168,16 +208,40 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { champ: Some(categorie), apres: Some(nom_retenu), ..Fait::simple("piece_ajoutee") })
-            .await?;
-        let ev = publier(&mut t, a, "voyages.piece_ajoutee", id, json!({ "categorie": categorie })).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some(categorie),
+                apres: Some(nom_retenu),
+                ..Fait::simple("piece_ajoutee")
+            },
+        )
+        .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.piece_ajoutee",
+            id,
+            json!({ "categorie": categorie }),
+        )
+        .await?;
         let pieces = pieces_de(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        Ok(PiecesJointes { pieces, peut_gerer: true })
+        Ok(PiecesJointes {
+            pieces,
+            peut_gerer: true,
+        })
     }
 
-    pub async fn voyage_piece_jointe_retirer(&self, a: &Acteur<'_>, id: Uuid, piece: Uuid) -> Result<PiecesJointes, EntDbError> {
+    pub async fn voyage_piece_jointe_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<PiecesJointes, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_ecriture(&acces, &s.etat)?;
@@ -193,16 +257,33 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let nom = nom.ok_or_else(introuvable)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(nom), ..Fait::simple("piece_retiree") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(nom),
+                ..Fait::simple("piece_retiree")
+            },
+        )
+        .await?;
         let ev = publier(&mut t, a, "voyages.piece_retiree", id, json!({})).await?;
         let pieces = pieces_de(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        Ok(PiecesJointes { pieces, peut_gerer: true })
+        Ok(PiecesJointes {
+            pieces,
+            peut_gerer: true,
+        })
     }
 
     /// Nom et contenu d'un fichier joint : droit contrôlé, empreinte vérifiée.
-    pub async fn voyage_piece_jointe_lire(&self, a: &Acteur<'_>, id: Uuid, piece: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_piece_jointe_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_lecture(&acces)?;
@@ -218,16 +299,27 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         let (cle, nom, sha) = r.ok_or_else(introuvable)?;
-        Ok((nom, self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?))
+        Ok((
+            nom,
+            self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+                .await?,
+        ))
     }
 
     /// Dossier complet en une archive : documents émis que la personne a le droit de voir et fichiers joints.
     /// Aucun droit nouveau (chaque fichier se télécharge déjà seul) ; l'export est **journalisé**.
-    pub async fn voyage_dossier_zip(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_dossier_zip(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let documents = self.voyage_documents(a, id).await?;
         let jointes = self.voyage_pieces_jointes(a, id).await?.pieces;
         if documents.is_empty() && jointes.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier ne contient encore aucun fichier."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier ne contient encore aucun fichier.",
+            ));
         }
         let mut entrees: Vec<(String, Vec<u8>)> = Vec::new();
         let mut total = 0usize;
@@ -239,33 +331,62 @@ impl PgEnt {
         for f in jointes {
             let (nom, octets) = self.voyage_piece_jointe_lire(a, id, f.id).await?;
             total += octets.len();
-            ajouter_entree(&mut entrees, &format!("fichiers-{}", f.categorie), &nom, octets, total)?;
+            ajouter_entree(
+                &mut entrees,
+                &format!("fichiers-{}", f.categorie),
+                &nom,
+                octets,
+                total,
+            )?;
         }
         let nombre = entrees.len();
         let archive = ent_object::zip::ecrire(&entrees).ok_or_else(trop_gros)?;
         let mut t = tx(self, a).await?;
-        journaliser(&mut t, a, id, Fait { apres: Some(format!("{nombre} fichier(s)")), ..Fait::simple("dossier_exporte") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(format!("{nombre} fichier(s)")),
+                ..Fait::simple("dossier_exporte")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
-        Ok((format!("dossier-sortie-{}.zip", &id.to_string()[..8]), archive))
+        Ok((
+            format!("dossier-sortie-{}.zip", &id.to_string()[..8]),
+            archive,
+        ))
     }
 
     /// Carte d'assistance de l'établissement, si elle a été déposée (`None` sinon).
-    pub async fn voyage_carte_assistance(&self, a: &Acteur<'_>, id: Uuid) -> Result<CarteAssistance, EntDbError> {
+    pub async fn voyage_carte_assistance(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<CarteAssistance, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_lecture(&acces)?;
-        let nom: Option<String> =
-            sqlx::query_scalar("SELECT nom FROM ent_sortie_carte_assistance WHERE etablissement_id = $1")
-                .bind(a.etablissement_id)
-                .fetch_optional(&mut *t)
-                .await
-                .map_err(db)?;
+        let nom: Option<String> = sqlx::query_scalar(
+            "SELECT nom FROM ent_sortie_carte_assistance WHERE etablissement_id = $1",
+        )
+        .bind(a.etablissement_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(CarteAssistance { nom, peut_deposer: acces.a(Action::VoyagesValider) })
+        Ok(CarteAssistance {
+            nom,
+            peut_deposer: acces.a(Action::VoyagesValider),
+        })
     }
 
-    pub async fn voyage_carte_assistance_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_carte_assistance_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_lecture(&acces)?;
@@ -278,7 +399,11 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         let (cle, nom, sha) = r.ok_or_else(introuvable)?;
-        Ok((nom, self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?))
+        Ok((
+            nom,
+            self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+                .await?,
+        ))
     }
 
     /// Dépose ou remplace la carte (direction). Une seule par établissement.
@@ -293,13 +418,26 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.a(Action::VoyagesValider) {
-            return Err(refus(RefusMetier::Interdit, "Seule la direction dépose la carte d'assistance."));
+            return Err(refus(
+                RefusMetier::Interdit,
+                "Seule la direction dépose la carte d'assistance.",
+            ));
         }
         let v = self
             .politique_fichiers()
             .valider(UsageFichier::Document, nom, mime, contenu)
-            .map_err(|_| refus(RefusMetier::Invalide, "Fichier refusé : type non autorisé, contenu illisible ou taille dépassée."))?;
-        let cle = ObjectStore::key_for(a.etablissement_id, "voyages_pieces", Uuid::new_v4(), v.extension);
+            .map_err(|_| {
+                refus(
+                    RefusMetier::Invalide,
+                    "Fichier refusé : type non autorisé, contenu illisible ou taille dépassée.",
+                )
+            })?;
+        let cle = ObjectStore::key_for(
+            a.etablissement_id,
+            "voyages_pieces",
+            Uuid::new_v4(),
+            v.extension,
+        );
         let info = self.objet_put(&cle, contenu).await?;
         crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(v.mime)).await?;
         let nom_retenu = ligne_propre(&v.nom, 200);
@@ -319,15 +457,30 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(nom_retenu.clone()), ..Fait::simple("carte_assistance_deposee") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(nom_retenu.clone()),
+                ..Fait::simple("carte_assistance_deposee")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
-        Ok(CarteAssistance { nom: Some(nom_retenu), peut_deposer: true })
+        Ok(CarteAssistance {
+            nom: Some(nom_retenu),
+            peut_deposer: true,
+        })
     }
 
     /// Export CSV du suivi des signatures (« qui manque quoi ») : mêmes droits et mêmes colonnes que la
     /// matrice (le désaccord reste réservé à la direction), formules neutralisées, **export journalisé**.
-    pub async fn voyage_suivi_signatures_csv(&self, a: &Acteur<'_>, id: Uuid) -> Result<String, EntDbError> {
+    pub async fn voyage_suivi_signatures_csv(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<String, EntDbError> {
         let m = self.voyage_exigences_matrice(a, id).await?;
         let mut out = String::from("\u{feff}Nom;Prénom;Classe;Élève;Incomplet");
         for c in &m.codes {
@@ -344,7 +497,12 @@ impl PgEnt {
                 if l.manque { "oui" } else { "non" }
             ));
             for c in &m.codes {
-                let etat = l.cellules.iter().find(|x| &x.code == c).map(|x| libelle_etat_exigence(&x.etat)).unwrap_or("");
+                let etat = l
+                    .cellules
+                    .iter()
+                    .find(|x| &x.code == c)
+                    .map(|x| libelle_etat_exigence(&x.etat))
+                    .unwrap_or("");
                 out.push_str(&format!(";{}", champ_csv(etat)));
             }
             out.push_str("\r\n");
@@ -354,10 +512,20 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { apres: Some(format!("{} ligne(s), suivi des signatures", m.lignes.len())), ..Fait::simple("liste_exportee") },
+            Fait {
+                apres: Some(format!("{} ligne(s), suivi des signatures", m.lignes.len())),
+                ..Fait::simple("liste_exportee")
+            },
         )
         .await?;
-        let ev = publier(&mut t, a, "voyages.liste_exportee", id, json!({ "lignes": m.lignes.len() })).await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.liste_exportee",
+            id,
+            json!({ "lignes": m.lignes.len() }),
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(out)

@@ -29,10 +29,28 @@ pub mod types {
     pub const DELIBERATION_TRANSMISE: &str = "instances.deliberation_transmise";
 }
 
-pub const NATURES: [&str; 5] = ["information", "debat", "vote", "approbation_pv", "question_diverse"];
+pub const NATURES: [&str; 5] = [
+    "information",
+    "debat",
+    "vote",
+    "approbation_pv",
+    "question_diverse",
+];
 pub const OBJETS: [&str; 14] = [
-    "sortie", "tarif", "bareme", "budget", "dbm", "compte_financier", "reglement_interieur", "convention", "contrat", "structure",
-    "politique_documentaire", "projet_etablissement", "projet_cvl", "libre",
+    "sortie",
+    "tarif",
+    "bareme",
+    "budget",
+    "dbm",
+    "compte_financier",
+    "reglement_interieur",
+    "convention",
+    "contrat",
+    "structure",
+    "politique_documentaire",
+    "projet_etablissement",
+    "projet_cvl",
+    "libre",
 ];
 
 /// Délai par défaut (jours) entre transmission et caractère exécutoire (R421-54 : 15 jours ; budget : 30 jours).
@@ -195,18 +213,42 @@ pub struct DelaiActe {
 }
 
 impl PgEnt {
-    pub(crate) async fn sea_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    pub(crate) async fn sea_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    pub async fn seance_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerSeance) -> Result<SeanceVue, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
-        if cmd.urgence && cmd.motif_urgence.as_ref().is_none_or(|m| m.trim().is_empty()) {
-            return Err(refus(RefusMetier::Invalide, "une convocation en urgence est motivée"));
+    pub async fn seance_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: CreerSeance,
+    ) -> Result<SeanceVue, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
+        if cmd.urgence
+            && cmd
+                .motif_urgence
+                .as_ref()
+                .is_none_or(|m| m.trim().is_empty())
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "une convocation en urgence est motivée",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         instance_ouverte(&mut tx, etab, cmd.instance_id).await?;
@@ -262,19 +304,45 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn seance_point_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid, cmd: AjouterPoint) -> Result<(), EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_point_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+        cmd: AjouterPoint,
+    ) -> Result<(), EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         if !texte_ligne(&cmd.intitule, 1, 300) {
-            return Err(refus(RefusMetier::Invalide, "intitulé : 1 à 300 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "intitulé : 1 à 300 caractères, sur une ligne",
+            ));
         }
         if !NATURES.contains(&cmd.nature.as_str()) || cmd.nature == "approbation_pv" {
             return Err(refus(RefusMetier::Invalide, "nature de point inconnue"));
         }
-        if (cmd.nature == "vote") != cmd.objet_type.as_deref().is_some_and(|o| OBJETS.contains(&o)) {
-            return Err(refus(RefusMetier::Invalide, "un point soumis au vote a un objet, les autres n'en ont pas"));
+        if (cmd.nature == "vote")
+            != cmd
+                .objet_type
+                .as_deref()
+                .is_some_and(|o| OBJETS.contains(&o))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "un point soumis au vote a un objet, les autres n'en ont pas",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        exiger_etat(
+            &mut tx,
+            etab,
+            seance_id,
+            &["preparation", "convoquee"],
+            "l'ordre du jour ne change plus",
+        )
+        .await?;
         sqlx::query(
             "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_type, objet_id, projet_texte)
              SELECT $1, $2, $3, COALESCE(max(ordre), 0) + 1, $4, $5, $6, $7, $8 FROM ent_seance_point WHERE etablissement_id = $2 AND seance_id = $3",
@@ -294,17 +362,33 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn seance_point_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid) -> Result<(), EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_point_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        point_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (seance,): (Uuid,) = sqlx::query_as("SELECT seance_id FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(point_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
-        exiger_etat(&mut tx, etab, seance, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        let (seance,): (Uuid,) = sqlx::query_as(
+            "SELECT seance_id FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(point_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        exiger_etat(
+            &mut tx,
+            etab,
+            seance,
+            &["preparation", "convoquee"],
+            "l'ordre du jour ne change plus",
+        )
+        .await?;
         sqlx::query("DELETE FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(point_id)
@@ -317,23 +401,46 @@ impl PgEnt {
 
     /// Convoque les membres : le délai du type d'instance est exigé (délai d'urgence si la séance est urgente), puis les
     /// membres qui ont un compte sont prévenus. Rend le nombre de membres prévenus.
-    pub async fn seance_convoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid) -> Result<u32, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_convoquer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<u32, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = exiger_etat(&mut tx, etab, seance_id, &["preparation"], "séance déjà convoquée").await?;
+        let s = exiger_etat(
+            &mut tx,
+            etab,
+            seance_id,
+            &["preparation"],
+            "séance déjà convoquée",
+        )
+        .await?;
         // Un procès-verbal rédigé depuis la création de la séance entre aussi à l'ordre du jour.
         points_approbation(&mut tx, etab, s.instance_id, seance_id).await?;
-        let (points,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2")
-            .bind(etab)
-            .bind(seance_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (points,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2",
+        )
+        .bind(etab)
+        .bind(seance_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if points == 0 {
             return Err(refus(RefusMetier::Conflit, "l'ordre du jour est vide"));
         }
-        if pieces_de_seance(&mut tx, etab, seance_id).await?.iter().any(|p| !p.fournie) {
-            return Err(refus(RefusMetier::Conflit, "une pièce annoncée manque : déposez-la ou retirez-la avant de convoquer"));
+        if pieces_de_seance(&mut tx, etab, seance_id)
+            .await?
+            .iter()
+            .any(|p| !p.fournie)
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "une pièce annoncée manque : déposez-la ou retirez-la avant de convoquer",
+            ));
         }
         let regle: Option<(Option<i32>, Option<i32>, Option<i32>, Option<i32>)> = sqlx::query_as(
             "SELECT r.delai_convocation_jours, r.delai_urgence_jours, r.seconde_conv_min_jours, r.seconde_conv_max_jours
@@ -349,12 +456,14 @@ impl PgEnt {
         let jour = domain_eleve::horloge::jour_paris();
         if let (Some(origine), Some(min)) = (s.sans_quorum_de, min) {
             // Seconde convocation (R421-25) : son délai court depuis la séance qui n'a pas réuni le quorum.
-            let (premiere,): (NaiveDate,) = sqlx::query_as("SELECT date_seance FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(origine)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let (premiere,): (NaiveDate,) = sqlx::query_as(
+                "SELECT date_seance FROM ent_seance WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(origine)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             let ecart = (s.date_seance - premiere).num_days();
             if ecart < i64::from(min) || max.is_some_and(|m| ecart > i64::from(m)) {
                 return Err(refus(RefusMetier::Conflit, "la seconde réunion n'est pas dans le délai prévu après la séance sans quorum (CA : 5 à 8 jours)"));
@@ -365,7 +474,10 @@ impl PgEnt {
             }
         }
         if jour > s.date_seance {
-            return Err(refus(RefusMetier::Conflit, "la date de la séance est passée"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "la date de la séance est passée",
+            ));
         }
         sqlx::query("UPDATE ent_seance SET etat = 'convoquee', convoquee_le = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -375,7 +487,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let ids = comptes_des_membres(&mut tx, etab, &s).await?;
-        let corps = format!("Séance du {} à {}. L'ordre du jour est dans « Mes instances ».", s.date_seance.format("%d/%m/%Y"), s.heure.format("%H:%M"));
+        let corps = format!(
+            "Séance du {} à {}. L'ordre du jour est dans « Mes instances ».",
+            s.date_seance.format("%d/%m/%Y"),
+            s.heure.format("%H:%M")
+        );
         notifier_comptes(
             &mut tx,
             &Avis {
@@ -390,15 +506,37 @@ impl PgEnt {
             &ids,
         )
         .await?;
-        evenement(&mut tx, etab, types::SEANCE_CONVOQUEE, s.instance_id, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::SEANCE_CONVOQUEE,
+            s.instance_id,
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ids.len() as u32)
     }
 
-    pub async fn seance_presences_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid, presences: Vec<Presence>) -> Result<(), EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_presences_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+        presences: Vec<Presence>,
+    ) -> Result<(), EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = exiger_etat(&mut tx, etab, seance_id, &["convoquee", "ouverte"], "les présences se notent pour une séance convoquée").await?;
+        let s = exiger_etat(
+            &mut tx,
+            etab,
+            seance_id,
+            &["convoquee", "ouverte"],
+            "les présences se notent pour une séance convoquée",
+        )
+        .await?;
         let max_proc: Option<(Option<i32>,)> = sqlx::query_as(
             "SELECT r.procurations_max FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2",
         )
@@ -409,11 +547,19 @@ impl PgEnt {
         .map_err(db)?;
         let max_proc = max_proc.and_then(|(m,)| m).unwrap_or(0);
         for p in &presences {
-            if !["present", "excuse", "absent", "represente"].contains(&p.statut.as_str()) || (p.statut == "represente") != p.represente_par.is_some() {
-                return Err(refus(RefusMetier::Invalide, "statut de présence incohérent"));
+            if !["present", "excuse", "absent", "represente"].contains(&p.statut.as_str())
+                || (p.statut == "represente") != p.represente_par.is_some()
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "statut de présence incohérent",
+                ));
             }
             if p.statut == "represente" && max_proc == 0 {
-                return Err(refus(RefusMetier::Conflit, "cette instance n'admet pas les procurations"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "cette instance n'admet pas les procurations",
+                ));
             }
             let n = sqlx::query(
                 "INSERT INTO ent_seance_presence (etablissement_id, seance_id, mandat_id, statut, represente_par, saisi_par)
@@ -451,7 +597,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if sans_porteur {
-                return Err(refus(RefusMetier::Conflit, "un membre représenté l'est par un membre présent"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "un membre représenté l'est par un membre présent",
+                ));
             }
             let (trop,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_seance_presence WHERE etablissement_id = $1 AND seance_id = $2 AND represente_par IS NOT NULL
@@ -464,7 +613,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if trop {
-                return Err(refus(RefusMetier::Conflit, "un membre porte trop de procurations"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "un membre porte trop de procurations",
+                ));
             }
         }
         tx.commit().await.map_err(db)?;
@@ -472,15 +624,32 @@ impl PgEnt {
     }
 
     /// Ouvre la séance si le quorum est réuni (ou si elle est une seconde convocation).
-    pub async fn seance_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid) -> Result<SeanceVue, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<SeanceVue, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = exiger_etat(&mut tx, etab, seance_id, &["convoquee"], "la séance doit être convoquée").await?;
+        let s = exiger_etat(
+            &mut tx,
+            etab,
+            seance_id,
+            &["convoquee"],
+            "la séance doit être convoquée",
+        )
+        .await?;
         let requis = quorum_de(&mut tx, etab, &s).await?;
         let (presents, representes) = comptes(&mut tx, etab, &s, None).await?;
         if let Some(q) = requis {
             if presents + representes < q {
-                return Err(refus(RefusMetier::Conflit, "quorum non atteint : ajourner et convoquer à nouveau"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "quorum non atteint : ajourner et convoquer à nouveau",
+                ));
             }
         }
         sqlx::query("UPDATE ent_seance SET etat = 'ouverte', ouverte_le = now(), quorum_requis = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -496,8 +665,16 @@ impl PgEnt {
     }
 
     /// `ajourner` (faute de quorum, avant ouverture), `cloturer` (séance ouverte).
-    pub async fn seance_fin_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid, ajourner: bool) -> Result<SeanceVue, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_fin_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+        ajourner: bool,
+    ) -> Result<SeanceVue, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if ajourner {
             let s = exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "une séance ouverte se clôt").await?;
@@ -544,10 +721,22 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn seance_deport_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid, mandat_id: Uuid, motif: &str) -> Result<(), EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_deport_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        point_id: Uuid,
+        mandat_id: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         if motif.trim().is_empty() || motif.chars().count() > 300 {
-            return Err(refus(RefusMetier::Invalide, "le déport est motivé (300 caractères au plus)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "le déport est motivé (300 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -575,8 +764,16 @@ impl PgEnt {
 
     /// Enregistre le résultat d'un vote (totaux seulement, jamais qui a voté quoi) ; adopté, l'objet devient une
     /// délibération numérotée. L'approbation d'un procès-verbal adoptée approuve le PV.
-    pub async fn seance_voter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid, cmd: Voter) -> Result<Option<DeliberationVue>, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn seance_voter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        point_id: Uuid,
+        cmd: Voter,
+    ) -> Result<Option<DeliberationVue>, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = enregistrer_vote(&mut tx, etab, acteur, point_id, cmd).await?;
         tx.commit().await.map_err(db)?;
@@ -584,14 +781,30 @@ impl PgEnt {
     }
 
     /// Procès-verbal : sans `texte`, une trame est préparée à partir de la séance ; le secrétaire la complète.
-    pub async fn seance_pv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid, texte: Option<String>) -> Result<String, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
-        let d = self.seance_detail_for_actor(etab, acteur, role, seance_id).await?;
+    pub async fn seance_pv_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+        texte: Option<String>,
+    ) -> Result<String, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
+        let d = self
+            .seance_detail_for_actor(etab, acteur, role, seance_id)
+            .await?;
         if d.seance.etat != "close" {
-            return Err(refus(RefusMetier::Conflit, "le procès-verbal se rédige après la clôture"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le procès-verbal se rédige après la clôture",
+            ));
         }
         if d.seance.pv_etat == "approuve" {
-            return Err(refus(RefusMetier::Conflit, "procès-verbal approuvé : il ne change plus"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "procès-verbal approuvé : il ne change plus",
+            ));
         }
         let texte = match texte.filter(|t| !t.trim().is_empty()) {
             Some(t) => t,
@@ -612,8 +825,15 @@ impl PgEnt {
         Ok(texte)
     }
 
-    pub async fn seances_liste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, instance_id: Option<Uuid>) -> Result<Vec<SeanceVue>, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesLire).await?;
+    pub async fn seances_liste_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        instance_id: Option<Uuid>,
+    ) -> Result<Vec<SeanceVue>, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_seance WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR instance_id = $2) ORDER BY date_seance DESC, numero DESC")
             .bind(etab)
@@ -628,15 +848,26 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn seance_detail_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid) -> Result<SeanceDetail, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesLire).await?;
+    pub async fn seance_detail_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<SeanceDetail, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         detail(&mut tx, etab, seance_id).await
     }
 
     /// Pour un membre : les séances convoquées, ouvertes ou closes de ses instances. Le projet de PV n'est lu que par
     /// les membres ; les présences et les votes par personne ne sont pas exposés.
-    pub async fn mes_seances_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<SeanceDetail>, EntDbError> {
+    pub async fn mes_seances_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+    ) -> Result<Vec<SeanceDetail>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT s.id FROM ent_seance s
@@ -671,28 +902,53 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn deliberations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, instance_id: Option<Uuid>) -> Result<Vec<DeliberationVue>, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesLire).await?;
+    pub async fn deliberations_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        instance_id: Option<Uuid>,
+    ) -> Result<Vec<DeliberationVue>, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         registre_tx(&mut tx, etab, instance_id, false).await
     }
 
     /// Registre public : actes publiés, non nominatifs (R-IVD22). Lisible par tout compte de l'établissement.
-    pub async fn deliberations_publiees(&self, etab: Uuid) -> Result<Vec<DeliberationVue>, EntDbError> {
+    pub async fn deliberations_publiees(
+        &self,
+        etab: Uuid,
+    ) -> Result<Vec<DeliberationVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         registre_tx(&mut tx, etab, None, true).await
     }
 
     /// Dépôt déclaré au contrôle de légalité : calcule la date exécutoire d'après le réglage de l'établissement.
-    pub async fn deliberation_transmettre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, transmise_le: NaiveDate, accuse_ref: Option<String>) -> Result<DeliberationVue, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn deliberation_transmettre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        transmise_le: NaiveDate,
+        accuse_ref: Option<String>,
+    ) -> Result<DeliberationVue, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = deliberation(&mut tx, etab, id).await?;
         if d.etat != "adoptee" || d.executoire_le.is_some() {
-            return Err(refus(RefusMetier::Conflit, "seule une délibération adoptée, non encore transmise, se transmet"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "seule une délibération adoptée, non encore transmise, se transmet",
+            ));
         }
         if transmise_le > domain_eleve::horloge::jour_paris() {
-            return Err(refus(RefusMetier::Invalide, "la date de transmission n'est pas dans l'avenir"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la date de transmission n'est pas dans l'avenir",
+            ));
         }
         // Une date antérieure au vote rendrait l'acte exécutoire trop tôt.
         let (adoptee_le,): (NaiveDate,) = sqlx::query_as(
@@ -708,7 +964,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if transmise_le < adoptee_le {
-            return Err(refus(RefusMetier::Invalide, "la transmission ne précède pas la séance"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la transmission ne précède pas la séance",
+            ));
         }
         let delai: Option<(i16,)> = sqlx::query_as("SELECT delai_jours FROM ent_acte_delai WHERE etablissement_id = $1 AND objet_type = $2")
             .bind(etab)
@@ -726,25 +985,51 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        evenement(&mut tx, etab, types::DELIBERATION_TRANSMISE, d.instance_id, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::DELIBERATION_TRANSMISE,
+            d.instance_id,
+            acteur,
+        )
+        .await?;
         let v = deliberation(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Contrôle : `retiree`, `annulee` ou observation reçue (`etat` absent) ; `publier` inscrit l'acte au registre public.
-    pub async fn deliberation_suivre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, etat: Option<String>, observation: Option<String>, publier: bool) -> Result<DeliberationVue, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
-        if etat.as_deref().is_some_and(|e| !["retiree", "annulee"].contains(&e)) {
+    pub async fn deliberation_suivre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        etat: Option<String>,
+        observation: Option<String>,
+        publier: bool,
+    ) -> Result<DeliberationVue, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
+        if etat
+            .as_deref()
+            .is_some_and(|e| !["retiree", "annulee"].contains(&e))
+        {
             return Err(refus(RefusMetier::Invalide, "suite inconnue"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = deliberation(&mut tx, etab, id).await?;
         if ["rejetee", "retiree", "annulee"].contains(&d.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "cette délibération n'a plus de suite"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette délibération n'a plus de suite",
+            ));
         }
         if publier && (d.nominative || !d.applicable) {
-            return Err(refus(RefusMetier::Conflit, "seul un acte exécutoire et non nominatif se publie"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "seul un acte exécutoire et non nominatif se publie",
+            ));
         }
         sqlx::query(
             "UPDATE ent_deliberation SET etat = COALESCE($3, etat), observation = COALESCE($4, observation),
@@ -765,27 +1050,50 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn actes_delais_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DelaiActe>, EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesLire).await?;
+    pub async fn actes_delais_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DelaiActe>, EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<(String, i16)> = sqlx::query_as("SELECT objet_type, delai_jours FROM ent_acte_delai WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<(String, i16)> = sqlx::query_as(
+            "SELECT objet_type, delai_jours FROM ent_acte_delai WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(OBJETS
             .iter()
             .map(|o| {
                 let r = rows.iter().find(|(t, _)| t == o);
-                DelaiActe { objet_type: (*o).into(), delai_jours: r.map_or_else(|| delai_par_defaut(o), |(_, j)| i64::from(*j)), regle_par_etablissement: r.is_some() }
+                DelaiActe {
+                    objet_type: (*o).into(),
+                    delai_jours: r.map_or_else(|| delai_par_defaut(o), |(_, j)| i64::from(*j)),
+                    regle_par_etablissement: r.is_some(),
+                }
             })
             .collect())
     }
 
-    pub async fn actes_delai_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, objet_type: &str, delai_jours: i64) -> Result<(), EntDbError> {
-        self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
+    pub async fn actes_delai_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        objet_type: &str,
+        delai_jours: i64,
+    ) -> Result<(), EntDbError> {
+        self.sea_exiger(etab, acteur, role, Action::InstancesGerer)
+            .await?;
         if !OBJETS.contains(&objet_type) || !(0..=90).contains(&delai_jours) {
-            return Err(refus(RefusMetier::Invalide, "objet inconnu ou délai hors de 0 à 90 jours"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "objet inconnu ou délai hors de 0 à 90 jours",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -805,7 +1113,12 @@ impl PgEnt {
 
     /// Port des autres domaines : date à partir de laquelle la délibération adoptée sur cet objet s'applique.
     /// Un simple avis n'autorise rien. `None` : aucune, rejetée, retirée, annulée ou pas encore transmise (R-IVD20).
-    pub async fn deliberation_executoire(&self, etab: Uuid, objet_type: &str, objet_id: Uuid) -> Result<Option<NaiveDate>, EntDbError> {
+    pub async fn deliberation_executoire(
+        &self,
+        etab: Uuid,
+        objet_type: &str,
+        objet_id: Uuid,
+    ) -> Result<Option<NaiveDate>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Option<NaiveDate>,) = sqlx::query_as(
             "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL AND portee = 'decision'",
@@ -836,7 +1149,13 @@ pub(crate) struct Seance {
 
 /// Écrit un résultat de vote dans la transaction de l'appelant : saisie à la main, ou clôture d'un vote sur tablette.
 /// Les droits sont vérifiés avant.
-pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: Uuid, point_id: Uuid, cmd: Voter) -> Result<Option<DeliberationVue>, EntDbError> {
+pub(crate) async fn enregistrer_vote(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    point_id: Uuid,
+    cmd: Voter,
+) -> Result<Option<DeliberationVue>, EntDbError> {
     let p = sqlx::query("SELECT seance_id, intitule, nature, objet_type, objet_id, COALESCE(texte_amende, projet_texte) AS projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(point_id)
@@ -846,9 +1165,19 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
         .ok_or_else(introuvable)?;
     let nature: String = p.get("nature");
     if !["vote", "approbation_pv"].contains(&nature.as_str()) {
-        return Err(refus(RefusMetier::Conflit, "ce point n'est pas soumis au vote"));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "ce point n'est pas soumis au vote",
+        ));
     }
-    let s = exiger_etat(tx, etab, p.get("seance_id"), &["ouverte"], "on ne vote qu'en séance ouverte").await?;
+    let s = exiger_etat(
+        tx,
+        etab,
+        p.get("seance_id"),
+        &["ouverte"],
+        "on ne vote qu'en séance ouverte",
+    )
+    .await?;
     let (tablette,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_seance_scrutin WHERE etablissement_id = $1 AND point_id = $2 AND etat = 'ouvert')")
         .bind(etab)
         .bind(point_id)
@@ -856,16 +1185,30 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
         .await
         .map_err(db)?;
     if tablette {
-        return Err(refus(RefusMetier::Conflit, "un vote sur tablette est ouvert pour ce point : closez-le ou annulez-le"));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "un vote sur tablette est ouvert pour ce point : closez-le ou annulez-le",
+        ));
     }
     let (presents, representes) = comptes(tx, etab, &s, Some(point_id)).await?;
     if let Some(q) = s.quorum {
         if presents + representes < q {
-            return Err(refus(RefusMetier::Conflit, "quorum non atteint au moment du vote"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "quorum non atteint au moment du vote",
+            ));
         }
     }
-    if [cmd.pour, cmd.contre, cmd.abstentions, cmd.refus].iter().map(|v| u64::from(*v)).sum::<u64>() > u64::from(presents + representes) {
-        return Err(refus(RefusMetier::Invalide, "plus de voix que de membres présents ou représentés"));
+    if [cmd.pour, cmd.contre, cmd.abstentions, cmd.refus]
+        .iter()
+        .map(|v| u64::from(*v))
+        .sum::<u64>()
+        > u64::from(presents + representes)
+    {
+        return Err(refus(
+            RefusMetier::Invalide,
+            "plus de voix que de membres présents ou représentés",
+        ));
     }
     let preponderante = cmd.preponderante_pour && cmd.pour == cmd.contre;
     if preponderante {
@@ -878,7 +1221,10 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
         .await
         .map_err(db)?;
         if autorisee.and_then(|(a,)| a) != Some(true) {
-            return Err(refus(RefusMetier::Conflit, "aucune voix prépondérante prévue pour cette instance"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucune voix prépondérante prévue pour cette instance",
+            ));
         }
     }
     let adopte = cmd.pour > cmd.contre || preponderante;
@@ -918,7 +1264,11 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
                 .map_err(db)?;
         }
     } else {
-        let texte = cmd.texte.filter(|t| !t.trim().is_empty()).or_else(|| p.get("projet_texte")).unwrap_or_else(|| p.get("intitule"));
+        let texte = cmd
+            .texte
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| p.get("projet_texte"))
+            .unwrap_or_else(|| p.get("intitule"));
         let portee = cmd.portee.as_deref().unwrap_or("decision");
         if !["decision", "avis"].contains(&portee) {
             return Err(refus(RefusMetier::Invalide, "portée inconnue"));
@@ -978,7 +1328,13 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
     Ok(v)
 }
 
-pub(crate) async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&str], message: &'static str) -> Result<Seance, EntDbError> {
+pub(crate) async fn exiger_etat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    etats: &[&str],
+    message: &'static str,
+) -> Result<Seance, EntDbError> {
     let r = sqlx::query("SELECT id, instance_id, date_seance, heure, urgence, etat, quorum_requis, sans_quorum_de FROM ent_seance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
         .bind(etab)
         .bind(id)
@@ -1003,7 +1359,11 @@ pub(crate) async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, e
 }
 
 /// Comptes des membres en exercice le jour de la séance.
-pub(crate) async fn comptes_des_membres(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn comptes_des_membres(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &Seance,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT COALESCE(p.user_id, ec.user_id) FROM ent_mandat m
            JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
@@ -1021,7 +1381,12 @@ pub(crate) async fn comptes_des_membres(conn: &mut PgConnection, etab: Uuid, s: 
 
 /// Met à l'ordre du jour l'approbation de chaque procès-verbal en projet de l'instance qui n'attend pas déjà la sienne
 /// dans une séance à venir ou en cours.
-async fn points_approbation(conn: &mut PgConnection, etab: Uuid, instance: Uuid, seance: Uuid) -> Result<(), EntDbError> {
+async fn points_approbation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instance: Uuid,
+    seance: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_id)
          SELECT gen_random_uuid(), $1, $3,
@@ -1044,7 +1409,12 @@ async fn points_approbation(conn: &mut PgConnection, etab: Uuid, instance: Uuid,
 
 /// Voix délibératives présentes et représentées, hors déportés du point. Un suppléant ne compte que si son titulaire
 /// n'est ni présent ni représenté ; une procuration ne compte que si son porteur est présent.
-async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<Uuid>) -> Result<(u32, u32), EntDbError> {
+async fn comptes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &Seance,
+    point: Option<Uuid>,
+) -> Result<(u32, u32), EntDbError> {
     let (p, r): (i64, i64) = sqlx::query_as(
         "WITH pres AS (
             SELECT pr.mandat_id, CASE WHEN pr.parti_a IS NULL THEN pr.statut ELSE 'absent' END AS statut, pr.represente_par, g.id AS siege, g.titulaire_siege_id AS titulaire
@@ -1070,7 +1440,11 @@ async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<
 }
 
 /// Quorum requis d'après la règle du type ; `None` si elle n'est pas définie (rien n'est inventé).
-async fn quorum_de(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Option<u32>, EntDbError> {
+async fn quorum_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &Seance,
+) -> Result<Option<u32>, EntDbError> {
     if s.sans_quorum_de.is_some() {
         return Ok(Some(0));
     }
@@ -1097,7 +1471,11 @@ async fn quorum_de(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Op
     })
 }
 
-async fn seance_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceVue, EntDbError> {
+async fn seance_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<SeanceVue, EntDbError> {
     let r = sqlx::query(
         "SELECT s.*, i.libelle AS instance_libelle FROM ent_seance s JOIN ent_instance i ON i.etablissement_id = s.etablissement_id AND i.id = s.instance_id
           WHERE s.etablissement_id = $1 AND s.id = $2",
@@ -1223,7 +1601,11 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
                         voix_preponderante: r.get("voix_preponderante"),
                         adopte: r.get("adopte"),
                     }),
-                    deports: deports.iter().filter(|(p, _)| *p == pid).map(|(_, m)| *m).collect(),
+                    deports: deports
+                        .iter()
+                        .filter(|(p, _)| *p == pid)
+                        .map(|(_, m)| *m)
+                        .collect(),
                 }
             })
             .collect(),
@@ -1238,7 +1620,11 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
     })
 }
 
-async fn deliberation(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DeliberationVue, EntDbError> {
+async fn deliberation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<DeliberationVue, EntDbError> {
     let r = sqlx::query(
         "SELECT d.*, i.libelle AS instance_libelle FROM ent_deliberation d JOIN ent_instance i ON i.etablissement_id = d.etablissement_id AND i.id = d.instance_id
           WHERE d.etablissement_id = $1 AND d.id = $2 FOR UPDATE OF d",
@@ -1259,13 +1645,18 @@ fn deliberation_de(r: &sqlx::postgres::PgRow) -> DeliberationVue {
         id: r.get("id"),
         instance_id: r.get("instance_id"),
         instance_libelle: r.get("instance_libelle"),
-        reference: format!("{}/{}", r.get::<i32, _>("numero"), r.get::<i32, _>("exercice")),
+        reference: format!(
+            "{}/{}",
+            r.get::<i32, _>("numero"),
+            r.get::<i32, _>("exercice")
+        ),
         intitule: r.get("intitule"),
         texte: r.get("texte"),
         objet_type: r.get("objet_type"),
         portee: r.get("portee"),
         nominative: r.get("nominative"),
-        applicable: etat == "transmise" && executoire.is_some_and(|d| d <= domain_eleve::horloge::jour_paris()),
+        applicable: etat == "transmise"
+            && executoire.is_some_and(|d| d <= domain_eleve::horloge::jour_paris()),
         adoptee: r.get("adoptee"),
         transmise_le: r.get("transmise_le"),
         accuse_ref: r.get("accuse_ref"),
@@ -1276,7 +1667,12 @@ fn deliberation_de(r: &sqlx::postgres::PgRow) -> DeliberationVue {
     }
 }
 
-async fn registre_tx(conn: &mut PgConnection, etab: Uuid, instance: Option<Uuid>, publics: bool) -> Result<Vec<DeliberationVue>, EntDbError> {
+async fn registre_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instance: Option<Uuid>,
+    publics: bool,
+) -> Result<Vec<DeliberationVue>, EntDbError> {
     let rows = sqlx::query(
         "SELECT d.*, i.libelle AS instance_libelle FROM ent_deliberation d JOIN ent_instance i ON i.etablissement_id = d.etablissement_id AND i.id = d.instance_id
           WHERE d.etablissement_id = $1 AND ($2::uuid IS NULL OR d.instance_id = $2) AND (NOT $3 OR (d.publiee_le IS NOT NULL AND NOT d.nominative))
@@ -1294,20 +1690,46 @@ async fn registre_tx(conn: &mut PgConnection, etab: Uuid, instance: Option<Uuid>
 fn trame_pv(d: &SeanceDetail) -> String {
     let s = &d.seance;
     let mut t = vec![
-        format!("Procès-verbal de la séance n° {} : {}", s.numero, s.instance_libelle),
-        format!("Séance du {} à {}{}.", s.date_seance.format("%d/%m/%Y"), s.heure, s.lieu.as_deref().map_or_else(String::new, |l| format!(", {l}"))),
+        format!(
+            "Procès-verbal de la séance n° {} : {}",
+            s.numero, s.instance_libelle
+        ),
+        format!(
+            "Séance du {} à {}{}.",
+            s.date_seance.format("%d/%m/%Y"),
+            s.heure,
+            s.lieu
+                .as_deref()
+                .map_or_else(String::new, |l| format!(", {l}"))
+        ),
     ];
-    for (titre, statut) in [("Présents", "present"), ("Représentés", "represente"), ("Excusés", "excuse"), ("Absents", "absent")] {
-        let noms: Vec<&str> = d.membres.iter().filter(|m| m.statut.as_deref() == Some(statut)).map(|m| m.nom.as_str()).collect();
+    for (titre, statut) in [
+        ("Présents", "present"),
+        ("Représentés", "represente"),
+        ("Excusés", "excuse"),
+        ("Absents", "absent"),
+    ] {
+        let noms: Vec<&str> = d
+            .membres
+            .iter()
+            .filter(|m| m.statut.as_deref() == Some(statut))
+            .map(|m| m.nom.as_str())
+            .collect();
         if !noms.is_empty() {
             t.push(format!("{titre} : {}.", noms.join(", ")));
         }
     }
     match s.quorum_requis {
-        Some(q) => t.push(format!("Quorum requis : {q}. Membres comptés : {}.", d.comptes)),
+        Some(q) => t.push(format!(
+            "Quorum requis : {q}. Membres comptés : {}.",
+            d.comptes
+        )),
         None => t.push("Quorum : règle non définie pour ce type d'instance.".to_string()),
     }
-    if let Some(sec) = d.secretaire_mandat_id.and_then(|i| d.membres.iter().find(|m| m.mandat_id == i)) {
+    if let Some(sec) = d
+        .secretaire_mandat_id
+        .and_then(|i| d.membres.iter().find(|m| m.mandat_id == i))
+    {
         t.push(format!("Secrétaire de séance : {}.", sec.nom));
     }
     for m in &d.membres {
@@ -1323,7 +1745,11 @@ fn trame_pv(d: &SeanceDetail) -> String {
         if let Some(v) = &p.vote {
             t.push(format!(
                 "Vote ({}) : pour {}, contre {}, abstentions {}, refus de vote {} : {}.",
-                if v.mode == "secret" { "à bulletin secret" } else { "à main levée" },
+                if v.mode == "secret" {
+                    "à bulletin secret"
+                } else {
+                    "à main levée"
+                },
                 v.pour,
                 v.contre,
                 v.abstentions,

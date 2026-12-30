@@ -607,7 +607,10 @@ impl PgEnt {
                 "aucune prise de connaissance n'était demandée : pas de suivi nominatif",
             ));
         }
-        if matches!(vue.statut.as_str(), "brouillon" | "renvoyee" | "soumise" | "validee" | "programmee") {
+        if matches!(
+            vue.statut.as_str(),
+            "brouillon" | "renvoyee" | "soumise" | "validee" | "programmee"
+        ) {
             return Err(EntDbError::ConflitDossier(
                 "la publication n'est pas encore publiée : pas de preuve de diffusion",
             ));

@@ -53,7 +53,11 @@ fn introuvable() -> EntDbError {
 
 /// Premier jour du mois suivant.
 pub fn mois_suivant(m: NaiveDate) -> NaiveDate {
-    let (a, mo) = if m.month() == 12 { (m.year() + 1, 1) } else { (m.year(), m.month() + 1) };
+    let (a, mo) = if m.month() == 12 {
+        (m.year() + 1, 1)
+    } else {
+        (m.year(), m.month() + 1)
+    };
     NaiveDate::from_ymd_opt(a, mo, 1).expect("mois valide")
 }
 
@@ -64,7 +68,12 @@ pub fn date_limite(mois: NaiveDate, jour_limite: i16) -> NaiveDate {
 }
 
 /// Empreinte du contenu arrêté : SHA-256 (hex) des lignes triées, du payeur, du mois et du rang.
-pub fn empreinte_contenu(payeur: Uuid, mois: NaiveDate, rang: i32, lignes: &[EtatPayeurLigneDto]) -> String {
+pub fn empreinte_contenu(
+    payeur: Uuid,
+    mois: NaiveDate,
+    rang: i32,
+    lignes: &[EtatPayeurLigneDto],
+) -> String {
     let mut l: Vec<String> = lignes
         .iter()
         .map(|x| {
@@ -74,7 +83,8 @@ pub fn empreinte_contenu(payeur: Uuid, mois: NaiveDate, rang: i32, lignes: &[Eta
                 x.nature_code,
                 x.du,
                 x.au,
-                x.heures_centiemes.map_or(String::from("-"), |h| h.to_string()),
+                x.heures_centiemes
+                    .map_or(String::from("-"), |h| h.to_string()),
                 x.quantite.map_or(String::from("-"), |q| q.to_string()),
             )
         })
@@ -121,7 +131,11 @@ const SELECT_ETAT: &str = "SELECT s.id, s.payeur_id, s.mois, s.rang, s.rectifie_
     p.jour_limite FROM ent_rh_etat_payeur s \
     JOIN ent_rh_payeur_externe p ON p.etablissement_id = s.etablissement_id AND p.id = s.payeur_id";
 
-async fn lignes_de(conn: &mut PgConnection, etab: Uuid, etat: Uuid) -> Result<Vec<EtatPayeurLigneDto>, EntDbError> {
+async fn lignes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    etat: Uuid,
+) -> Result<Vec<EtatPayeurLigneDto>, EntDbError> {
     let l: Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate, Option<i64>, Option<i64>, String)> = sqlx::query_as(
         "SELECT id, engagement_id, nature_code, du, au, heures_centiemes, quantite, origine FROM ent_rh_etat_payeur_ligne \
           WHERE etablissement_id = $1 AND etat_id = $2 ORDER BY engagement_id, du, nature_code, id",
@@ -132,20 +146,29 @@ async fn lignes_de(conn: &mut PgConnection, etab: Uuid, etat: Uuid) -> Result<Ve
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|(id, engagement_id, nature_code, du, au, heures_centiemes, quantite, origine)| EtatPayeurLigneDto {
-            id,
-            engagement_id,
-            nature_code,
-            du,
-            au,
-            heures_centiemes,
-            quantite,
-            origine,
-        })
+        .map(
+            |(id, engagement_id, nature_code, du, au, heures_centiemes, quantite, origine)| {
+                EtatPayeurLigneDto {
+                    id,
+                    engagement_id,
+                    nature_code,
+                    du,
+                    au,
+                    heures_centiemes,
+                    quantite,
+                    origine,
+                }
+            },
+        )
         .collect())
 }
 
-async fn dto_etat(conn: &mut PgConnection, etab: Uuid, l: LigneEtat, maintenant: DateTime<Utc>) -> Result<EtatPayeurDto, EntDbError> {
+async fn dto_etat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: LigneEtat,
+    maintenant: DateTime<Utc>,
+) -> Result<EtatPayeurDto, EntDbError> {
     let lignes = lignes_de(conn, etab, l.id).await?;
     let en_retard = matches!(l.etat.as_str(), "prepare" | "controle" | "arrete")
         && domain_eleve::horloge::date_paris(maintenant) > date_limite(l.mois, l.jour_limite);
@@ -164,7 +187,12 @@ async fn dto_etat(conn: &mut PgConnection, etab: Uuid, l: LigneEtat, maintenant:
     })
 }
 
-async fn charger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<LigneEtat, EntDbError> {
+async fn charger_etat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<LigneEtat, EntDbError> {
     let q = format!(
         "{SELECT_ETAT} WHERE s.etablissement_id = $1 AND s.id = $2{}",
         if verrou { " FOR UPDATE OF s" } else { "" }
@@ -180,8 +208,13 @@ async fn charger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: boo
 
 impl PgEnt {
     async fn rh_etat_lire(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await.is_err() {
-            self.fin_exiger(etab, actor, role, Action::RhEtatArreter).await?;
+        if self
+            .fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhEtatArreter)
+                .await?;
         }
         Ok(())
     }
@@ -195,9 +228,13 @@ impl PgEnt {
         s: &DeclarerPayeurBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PayeurExterneDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhPayeurParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::RhPayeurParametrer)
+            .await?;
         let libelle = s.libelle.trim();
-        if libelle.is_empty() || libelle.chars().count() > 120 || libelle.chars().any(char::is_control) {
+        if libelle.is_empty()
+            || libelle.chars().count() > 120
+            || libelle.chars().any(char::is_control)
+        {
             return Err(refus("libellé obligatoire (120 caractères au plus)"));
         }
         if !NATURES_PAYEUR.contains(&s.nature.as_str()) {
@@ -230,7 +267,17 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23505") => conflit("ce payeur est déjà déclaré"),
             e => db(e),
         })?;
-        journaliser_detail(&mut tx, etab, actor, "payeur_declare", None, Some(id), Some(&s.nature), maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "payeur_declare",
+            None,
+            Some(id),
+            Some(&s.nature),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(PayeurExterneDto {
             id,
@@ -243,8 +290,17 @@ impl PgEnt {
     }
 
     /// Payeurs de l'établissement (`rh.payeur.parametrer`, `rh.etats.exporter` ou `rh.etat.arreter`).
-    pub async fn rh_payeurs_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<PayeurExterneDto>, EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::RhPayeurParametrer).await.is_err() {
+    pub async fn rh_payeurs_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<PayeurExterneDto>, EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::RhPayeurParametrer)
+            .await
+            .is_err()
+        {
             self.rh_etat_lire(etab, actor, role).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -257,7 +313,16 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, libelle, nature, format, jour_limite, actif)| PayeurExterneDto { id, libelle, nature, format, jour_limite, actif })
+            .map(
+                |(id, libelle, nature, format, jour_limite, actif)| PayeurExterneDto {
+                    id,
+                    libelle,
+                    nature,
+                    format,
+                    jour_limite,
+                    actif,
+                },
+            )
             .collect())
     }
 
@@ -271,7 +336,8 @@ impl PgEnt {
         s: &PreparerEtatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         verifier_mois(s.mois)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nature: Option<(String, bool)> = sqlx::query_as(
@@ -335,7 +401,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "etat_prepare", None, Some(id), Some(&nature), maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_prepare",
+            None,
+            Some(id),
+            Some(&nature),
+            maintenant,
+        )
+        .await?;
         let l = charger_etat(&mut tx, etab, id, false).await?;
         let dto = dto_etat(&mut tx, etab, l, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -352,20 +428,28 @@ impl PgEnt {
         s: &SaisirLigneEtatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurLigneDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         if !NATURES_LIGNE.contains(&s.nature_code.as_str()) {
-            return Err(refus("nature de ligne inconnue (catégories non médicales seulement)"));
+            return Err(refus(
+                "nature de ligne inconnue (catégories non médicales seulement)",
+            ));
         }
         if s.au < s.du {
             return Err(refus("la fin précède le début"));
         }
-        if s.heures_centiemes.is_some_and(|h| !(0..=74_400).contains(&h)) || s.quantite.is_some_and(|q| !(0..=1_000_000).contains(&q)) {
+        if s.heures_centiemes
+            .is_some_and(|h| !(0..=74_400).contains(&h))
+            || s.quantite.is_some_and(|q| !(0..=1_000_000).contains(&q))
+        {
             return Err(refus("heures ou quantité hors limites"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if matches!(e.etat.as_str(), "arrete" | "remis" | "accuse") {
-            return Err(conflit("cet état est arrêté : on le rectifie par un état rectificatif"));
+            return Err(conflit(
+                "cet état est arrêté : on le rectifie par un état rectificatif",
+            ));
         }
         let fin_mois = mois_suivant(e.mois).pred_opt().expect("jour précédent");
         if s.du < e.mois || s.au > fin_mois {
@@ -386,7 +470,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ok.is_none() {
-            return Err(refus("cet engagement n'a pas de régime confirmé « suivi + état » chez ce payeur"));
+            return Err(refus(
+                "cet engagement n'a pas de régime confirmé « suivi + état » chez ce payeur",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -415,7 +501,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        journaliser_detail(&mut tx, etab, actor, "etat_ligne_saisie", None, Some(id), Some(&s.nature_code), maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_ligne_saisie",
+            None,
+            Some(id),
+            Some(&s.nature_code),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(EtatPayeurLigneDto {
             id,
@@ -437,7 +533,8 @@ impl PgEnt {
         role: &str,
         etat: Uuid,
     ) -> Result<Vec<ControleEtatDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if matches!(e.etat.as_str(), "arrete" | "remis" | "accuse") {
@@ -465,7 +562,8 @@ impl PgEnt {
         etat: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatArreter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatArreter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if e.etat != "controle" {
@@ -489,7 +587,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "etat_arrete", None, Some(etat), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_arrete",
+            None,
+            Some(etat),
+            None,
+            maintenant,
+        )
+        .await?;
         let l = charger_etat(&mut tx, etab, etat, false).await?;
         let dto = dto_etat(&mut tx, etab, l, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -506,7 +614,8 @@ impl PgEnt {
         s: &RemettreEtatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if e.etat != "arrete" {
@@ -522,7 +631,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "etat_remis", None, Some(etat), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_remis",
+            None,
+            Some(etat),
+            None,
+            maintenant,
+        )
+        .await?;
         if let Some(r) = s.accuse_ref.as_deref() {
             accuser(&mut tx, etab, actor, etat, r, maintenant).await?;
         }
@@ -542,7 +661,8 @@ impl PgEnt {
         s: &AccuserEtatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if e.etat != "remis" {
@@ -564,11 +684,14 @@ impl PgEnt {
         etat: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<EtatPayeurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, true).await?;
         if !matches!(e.etat.as_str(), "arrete" | "remis" | "accuse") {
-            return Err(conflit("seul un état arrêté se rectifie : modifier directement un état en préparation"));
+            return Err(conflit(
+                "seul un état arrêté se rectifie : modifier directement un état en préparation",
+            ));
         }
         let dernier: i32 = sqlx::query_scalar(
             "SELECT max(rang) FROM ent_rh_etat_payeur WHERE etablissement_id = $1 AND payeur_id = $2 AND mois = $3",
@@ -580,7 +703,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if e.rang != dernier {
-            return Err(conflit("un état rectificatif plus récent existe déjà pour ce mois"));
+            return Err(conflit(
+                "un état rectificatif plus récent existe déjà pour ce mois",
+            ));
         }
         if dernier >= 20 {
             return Err(refus("trop de rectificatifs pour ce mois"));
@@ -614,7 +739,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "etat_rectifie", None, Some(id), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_rectifie",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let l = charger_etat(&mut tx, etab, id, false).await?;
         let dto = dto_etat(&mut tx, etab, l, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -629,7 +764,8 @@ impl PgEnt {
         role: &str,
         ligne: Uuid,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_rh_etat_payeur_ligne WHERE etablissement_id = $1 AND id = $2 AND NOT EXISTS (SELECT 1 FROM ent_rh_etat_contestation c WHERE c.etablissement_id = $1 AND c.ligne_id = $2)")
             .bind(etab)
@@ -709,7 +845,11 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let jour = domain_eleve::horloge::date_paris(maintenant);
-        Ok(ls.into_iter().filter(|l| jour > date_limite(l.mois, l.jour_limite)).map(|l| l.id).collect())
+        Ok(ls
+            .into_iter()
+            .filter(|l| jour > date_limite(l.mois, l.jour_limite))
+            .map(|l| l.id)
+            .collect())
     }
 
     /// Utilisateurs des agents concernés par un état en retard (RHP-366) : l'appelant les prévient. Réservé à la gestion.
@@ -721,10 +861,13 @@ impl PgEnt {
         etat: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_etat(&mut tx, etab, etat, false).await?;
-        if !matches!(e.etat.as_str(), "prepare" | "controle" | "arrete") || domain_eleve::horloge::date_paris(maintenant) <= date_limite(e.mois, e.jour_limite) {
+        if !matches!(e.etat.as_str(), "prepare" | "controle" | "arrete")
+            || domain_eleve::horloge::date_paris(maintenant) <= date_limite(e.mois, e.jour_limite)
+        {
             tx.commit().await.map_err(db)?;
             return Ok(Vec::new());
         }
@@ -791,16 +934,27 @@ impl PgEnt {
                 etat,
                 lignes: l
                     .into_iter()
-                    .map(|(id, engagement_id, nature_code, du, au, heures_centiemes, quantite, origine)| EtatPayeurLigneDto {
-                        id,
-                        engagement_id,
-                        nature_code,
-                        du,
-                        au,
-                        heures_centiemes,
-                        quantite,
-                        origine,
-                    })
+                    .map(
+                        |(
+                            id,
+                            engagement_id,
+                            nature_code,
+                            du,
+                            au,
+                            heures_centiemes,
+                            quantite,
+                            origine,
+                        )| EtatPayeurLigneDto {
+                            id,
+                            engagement_id,
+                            nature_code,
+                            du,
+                            au,
+                            heures_centiemes,
+                            quantite,
+                            origine,
+                        },
+                    )
                     .collect(),
             });
         }
@@ -821,7 +975,10 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<ContestationEtatDto, EntDbError> {
         let objet = s.objet.trim();
-        if objet.chars().count() < 3 || objet.chars().count() > 300 || objet.chars().any(char::is_control) {
+        if objet.chars().count() < 3
+            || objet.chars().count() > 300
+            || objet.chars().any(char::is_control)
+        {
             return Err(refus("objet de la contestation de 3 à 300 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -845,7 +1002,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if matches!(e.etat.as_str(), "arrete" | "remis" | "accuse") {
-            return Err(conflit("l'état est arrêté : demander un état rectificatif à la gestion"));
+            return Err(conflit(
+                "l'état est arrêté : demander un état rectificatif à la gestion",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -862,9 +1021,26 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "etat_conteste", None, Some(id), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_conteste",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ContestationEtatDto { id, etat_id: etat, ligne_id: s.ligne_id, objet: objet.to_string(), traitee: false, reponse: None })
+        Ok(ContestationEtatDto {
+            id,
+            etat_id: etat,
+            ligne_id: s.ligne_id,
+            objet: objet.to_string(),
+            traitee: false,
+            reponse: None,
+        })
     }
 
     /// Contestations non traitées d'un état (`rh.etats.exporter`).
@@ -888,7 +1064,16 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, ligne_id, objet, traitee, reponse)| ContestationEtatDto { id, etat_id: etat, ligne_id, objet, traitee, reponse })
+            .map(
+                |(id, ligne_id, objet, traitee, reponse)| ContestationEtatDto {
+                    id,
+                    etat_id: etat,
+                    ligne_id,
+                    objet,
+                    traitee,
+                    reponse,
+                },
+            )
             .collect())
     }
 
@@ -902,9 +1087,13 @@ impl PgEnt {
         s: &TraiterContestationBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::RhEtatsExporter)
+            .await?;
         let reponse = s.reponse.trim();
-        if reponse.chars().count() < 3 || reponse.chars().count() > 300 || reponse.chars().any(char::is_control) {
+        if reponse.chars().count() < 3
+            || reponse.chars().count() > 300
+            || reponse.chars().any(char::is_control)
+        {
             return Err(refus("réponse de 3 à 300 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -924,7 +1113,17 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("contestation introuvable ou déjà traitée"));
         }
-        journaliser_detail(&mut tx, etab, actor, "etat_conteste_traite", None, Some(contestation), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "etat_conteste_traite",
+            None,
+            Some(contestation),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -950,13 +1149,27 @@ async fn accuser(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-    journaliser_detail(conn, etab, actor, "etat_accuse", None, Some(etat), None, maintenant).await
+    journaliser_detail(
+        conn,
+        etab,
+        actor,
+        "etat_accuse",
+        None,
+        Some(etat),
+        None,
+        maintenant,
+    )
+    .await
 }
 
 /// Anomalies d'un état (RHP-345) : `etat_vide`, `engagement_sans_regime` (régime « suivi + état » confirmé absent à la date de
 /// la ligne), `contrat_echu` (engagement terminé avant le mois), `ecart_mois_precedent` (engagement avec du service fait le mois
 /// précédent chez ce payeur et plus rien ce mois-ci).
-async fn anomalies_etat(conn: &mut PgConnection, etab: Uuid, e: &LigneEtat) -> Result<Vec<ControleEtatDto>, EntDbError> {
+async fn anomalies_etat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    e: &LigneEtat,
+) -> Result<Vec<ControleEtatDto>, EntDbError> {
     let mut r = Vec::new();
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_rh_etat_payeur_ligne WHERE etablissement_id = $1 AND etat_id = $2")
         .bind(etab)
@@ -965,7 +1178,10 @@ async fn anomalies_etat(conn: &mut PgConnection, etab: Uuid, e: &LigneEtat) -> R
         .await
         .map_err(db)?;
     if n == 0 {
-        r.push(ControleEtatDto { code: "etat_vide".into(), engagement_id: None });
+        r.push(ControleEtatDto {
+            code: "etat_vide".into(),
+            engagement_id: None,
+        });
     }
     let sans_regime: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT l.engagement_id FROM ent_rh_etat_payeur_ligne l \
@@ -982,7 +1198,10 @@ async fn anomalies_etat(conn: &mut PgConnection, etab: Uuid, e: &LigneEtat) -> R
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    r.extend(sans_regime.into_iter().map(|g| ControleEtatDto { code: "engagement_sans_regime".into(), engagement_id: Some(g) }));
+    r.extend(sans_regime.into_iter().map(|g| ControleEtatDto {
+        code: "engagement_sans_regime".into(),
+        engagement_id: Some(g),
+    }));
     let echus: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT l.engagement_id FROM ent_rh_etat_payeur_ligne l \
            JOIN ent_agent_engagement en ON en.etablissement_id = l.etablissement_id AND en.id = l.engagement_id \
@@ -994,7 +1213,10 @@ async fn anomalies_etat(conn: &mut PgConnection, etab: Uuid, e: &LigneEtat) -> R
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    r.extend(echus.into_iter().map(|g| ControleEtatDto { code: "contrat_echu".into(), engagement_id: Some(g) }));
+    r.extend(echus.into_iter().map(|g| ControleEtatDto {
+        code: "contrat_echu".into(),
+        engagement_id: Some(g),
+    }));
     let disparus: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT pl.engagement_id FROM ent_rh_etat_payeur ps \
            JOIN ent_rh_etat_payeur_ligne pl ON pl.etablissement_id = ps.etablissement_id AND pl.etat_id = ps.id \
@@ -1014,7 +1236,10 @@ async fn anomalies_etat(conn: &mut PgConnection, etab: Uuid, e: &LigneEtat) -> R
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    r.extend(disparus.into_iter().map(|g| ControleEtatDto { code: "ecart_mois_precedent".into(), engagement_id: Some(g) }));
+    r.extend(disparus.into_iter().map(|g| ControleEtatDto {
+        code: "ecart_mois_precedent".into(),
+        engagement_id: Some(g),
+    }));
     Ok(r)
 }
 
@@ -1038,8 +1263,14 @@ mod tests {
     #[test]
     fn date_limite_est_dans_le_mois_suivant() {
         let m = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
-        assert_eq!(date_limite(m, 5), NaiveDate::from_ymd_opt(2027, 1, 5).unwrap());
-        assert_eq!(mois_suivant(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()), NaiveDate::from_ymd_opt(2026, 10, 1).unwrap());
+        assert_eq!(
+            date_limite(m, 5),
+            NaiveDate::from_ymd_opt(2027, 1, 5).unwrap()
+        );
+        assert_eq!(
+            mois_suivant(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()),
+            NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()
+        );
     }
 
     #[test]
@@ -1053,13 +1284,22 @@ mod tests {
         assert_eq!(e1, empreinte_contenu(p, m, 0, &[b.clone(), a.clone()]));
         assert_eq!(e1.len(), 64);
         assert_ne!(e1, empreinte_contenu(p, m, 1, &[a.clone(), b.clone()]));
-        assert_ne!(e1, empreinte_contenu(p, m, 0, &[a, ligne("absence", Some(1))]));
+        assert_ne!(
+            e1,
+            empreinte_contenu(p, m, 0, &[a, ligne("absence", Some(1))])
+        );
     }
 
     #[test]
     fn aucune_nature_medicale() {
         for n in NATURES_LIGNE {
-            assert!(!n.contains("maladie") && !n.contains("sante") && !n.contains("arret") && !n.contains("maternite"), "{n}");
+            assert!(
+                !n.contains("maladie")
+                    && !n.contains("sante")
+                    && !n.contains("arret")
+                    && !n.contains("maternite"),
+                "{n}"
+            );
         }
     }
 }

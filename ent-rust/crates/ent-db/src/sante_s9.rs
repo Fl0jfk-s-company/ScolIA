@@ -38,7 +38,13 @@ pub const CONFIRMATION: &str = "DETRUIRE";
 pub const LIGNES_MAX: usize = 500;
 /// Titulaires du cercle : la remplaçante ne détruit pas.
 const TITULAIRES: [&str; 2] = ["infirmier", "medecin"];
-pub const MOTIFS_GEL: [&str; 5] = ["contentieux", "enquete", "deces", "demande_famille", "autre"];
+pub const MOTIFS_GEL: [&str; 5] = [
+    "contentieux",
+    "enquete",
+    "deces",
+    "demande_famille",
+    "autre",
+];
 
 pub struct Categorie {
     pub code: &'static str,
@@ -50,21 +56,66 @@ pub struct Categorie {
 }
 
 pub const CATEGORIES: [Categorie; 10] = [
-    Categorie { code: "mouvements", libelle: "Passages et mouvements à l'infirmerie", defaut: Some(12),
-        depart: "fin de l'année scolaire du passage" },
-    Categorie { code: "urgences", libelle: "Passages avec appel des secours", defaut: Some(120), depart: "date des faits" },
-    Categorie { code: "accidents", libelle: "Registre des accidents", defaut: Some(120), depart: "date de l'accident" },
-    Categorie { code: "pai", libelle: "PAI (versions et signatures)", defaut: Some(12), depart: "fin ou retrait du PAI" },
-    Categorie { code: "consignes", libelle: "Consignes de santé", defaut: Some(12), depart: "fin de validité ou retrait" },
-    Categorie { code: "inaptitudes", libelle: "Inaptitudes à l'EPS", defaut: Some(12),
-        depart: "fin de l'année scolaire de l'inaptitude" },
-    Categorie { code: "vaccination", libelle: "Statut vaccinal d'admission", defaut: Some(0),
-        depart: "sortie de l'établissement" },
-    Categorie { code: "dossier", libelle: "Fiche santé, PAI et passages de l'ancien module", defaut: Some(12),
-        depart: "sortie de l'établissement" },
-    Categorie { code: "crises", libelle: "Cas de crise et évictions", defaut: None,
-        depart: "clôture de la situation ou retour de l'élève" },
-    Categorie { code: "acces", libelle: "Journal des accès santé", defaut: Some(36), depart: "date de l'accès" },
+    Categorie {
+        code: "mouvements",
+        libelle: "Passages et mouvements à l'infirmerie",
+        defaut: Some(12),
+        depart: "fin de l'année scolaire du passage",
+    },
+    Categorie {
+        code: "urgences",
+        libelle: "Passages avec appel des secours",
+        defaut: Some(120),
+        depart: "date des faits",
+    },
+    Categorie {
+        code: "accidents",
+        libelle: "Registre des accidents",
+        defaut: Some(120),
+        depart: "date de l'accident",
+    },
+    Categorie {
+        code: "pai",
+        libelle: "PAI (versions et signatures)",
+        defaut: Some(12),
+        depart: "fin ou retrait du PAI",
+    },
+    Categorie {
+        code: "consignes",
+        libelle: "Consignes de santé",
+        defaut: Some(12),
+        depart: "fin de validité ou retrait",
+    },
+    Categorie {
+        code: "inaptitudes",
+        libelle: "Inaptitudes à l'EPS",
+        defaut: Some(12),
+        depart: "fin de l'année scolaire de l'inaptitude",
+    },
+    Categorie {
+        code: "vaccination",
+        libelle: "Statut vaccinal d'admission",
+        defaut: Some(0),
+        depart: "sortie de l'établissement",
+    },
+    Categorie {
+        code: "dossier",
+        libelle: "Fiche santé, PAI et passages de l'ancien module",
+        defaut: Some(12),
+        depart: "sortie de l'établissement",
+    },
+    Categorie {
+        code: "crises",
+        libelle: "Cas de crise et évictions",
+        defaut: None,
+        depart: "clôture de la situation ou retour de l'élève",
+    },
+    Categorie {
+        code: "acces",
+        libelle: "Journal des accès santé",
+        defaut: Some(36),
+        depart: "date de l'accès",
+    },
 ];
 
 pub mod regles_conservation {
@@ -317,7 +368,13 @@ pub struct DossierLiaison {
 
 impl PgEnt {
     /// Infirmière ou médecin titulaire du cercle : revue, destruction. N-1 exigé.
-    async fn s9_titulaire(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn s9_titulaire(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -330,8 +387,15 @@ impl PgEnt {
 
     /// Cercle (`cercle`), direction (`gerer`) ou DPO (`attester`).
     #[allow(clippy::too_many_arguments)]
-    async fn s9_un_de(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, cercle: &[&str],
-                      actions: &[Action]) -> Result<(), EntDbError> {
+    async fn s9_un_de(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cercle: &[&str],
+        actions: &[Action],
+    ) -> Result<(), EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -340,7 +404,10 @@ impl PgEnt {
             return Ok(());
         }
         for a in actions {
-            if self.a_action_etablissement_conn(conn, etab, acteur, role, *a).await? {
+            if self
+                .a_action_etablissement_conn(conn, etab, acteur, role, *a)
+                .await?
+            {
                 return Ok(());
             }
         }
@@ -350,11 +417,12 @@ impl PgEnt {
     async fn s9_reglages(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<DureeVue>, EntDbError> {
         let fixees: Vec<(String, Option<i32>, DateTime<Utc>)> = sqlx::query_as(
             "SELECT DISTINCT ON (categorie) categorie, mois, cree_le FROM ent_san_conservation
-              WHERE etablissement_id = $1 ORDER BY categorie, cree_le DESC, id")
-            .bind(etab)
-            .fetch_all(conn)
-            .await
-            .map_err(db)?;
+              WHERE etablissement_id = $1 ORDER BY categorie, cree_le DESC, id",
+        )
+        .bind(etab)
+        .fetch_all(conn)
+        .await
+        .map_err(db)?;
         Ok(CATEGORIES
             .iter()
             .map(|c| {
@@ -373,45 +441,83 @@ impl PgEnt {
     }
 
     /// Durées de conservation appliquées.
-    pub async fn sante_conservation_durees_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<DureeVue>, EntDbError> {
+    pub async fn sante_conservation_durees_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DureeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[Action::SanteModuleGerer, Action::SanteModuleAttester])
-            .await?;
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &SOIGNANTS,
+            &[Action::SanteModuleGerer, Action::SanteModuleAttester],
+        )
+        .await?;
         let v = Self::s9_reglages(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Fixer une durée (direction ou DPO) : une nouvelle ligne, l'ancienne reste en historique.
-    pub async fn sante_conservation_fixer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, f: FixerDuree)
-        -> Result<Vec<DureeVue>, EntDbError> {
+    pub async fn sante_conservation_fixer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        f: FixerDuree,
+    ) -> Result<Vec<DureeVue>, EntDbError> {
         if regles_conservation::categorie(&f.categorie).is_none() {
-            return Err(refus(RefusMetier::Invalide, "Catégorie de données inconnue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Catégorie de données inconnue.",
+            ));
         }
         if !regles_conservation::duree_valide(f.mois) {
-            return Err(refus(RefusMetier::Invalide, "Durée : 0 à 600 mois, ou aucune."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Durée : 0 à 600 mois, ou aucune.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &[], &[Action::SanteModuleGerer, Action::SanteModuleAttester]).await?;
-        sqlx::query("INSERT INTO ent_san_conservation (id, etablissement_id, categorie, mois, fixe_par)
-                     VALUES ($1, $2, $3, $4, $5)")
-            .bind(Uuid::new_v4())
-            .bind(etab)
-            .bind(&f.categorie)
-            .bind(f.mois)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &[],
+            &[Action::SanteModuleGerer, Action::SanteModuleAttester],
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO ent_san_conservation (id, etablissement_id, categorie, mois, fixe_par)
+                     VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(&f.categorie)
+        .bind(f.mois)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let v = Self::s9_reglages(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Lignes échues d'une catégorie : (id, élève, ancre). `un` : restreindre à un élève (ou aux lignes sans élève).
-    async fn s9_echues(conn: &mut PgConnection, etab: Uuid, code: &str, mois: i32, jour: NaiveDate,
-                       un: Option<Option<Uuid>>) -> Result<Vec<(Uuid, Option<Uuid>, NaiveDate)>, EntDbError> {
+    async fn s9_echues(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        code: &str,
+        mois: i32,
+        jour: NaiveDate,
+        un: Option<Option<Uuid>>,
+    ) -> Result<Vec<(Uuid, Option<Uuid>, NaiveDate)>, EntDbError> {
         let src = source(code).ok_or_else(introuvable)?;
         let sql = format!(
             "WITH RECURSIVE r(id, racine) AS (
@@ -458,7 +564,12 @@ impl PgEnt {
     }
 
     /// Les données arrivées à échéance, par catégorie et par élève (à revoir avant destruction). Tracé.
-    pub async fn sante_conservation_echus_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Echus, EntDbError> {
+    pub async fn sante_conservation_echus_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Echus, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s9_titulaire(&mut tx, etab, acteur, role).await?;
         let jour = s2c::jour_etab(&mut tx, etab).await?;
@@ -467,34 +578,41 @@ impl PgEnt {
         for d in &reglages {
             let Some(mois) = d.mois else { continue };
             let mut groupes: BTreeMap<Option<Uuid>, (i64, NaiveDate)> = BTreeMap::new();
-            for (_, eleve, ancre) in Self::s9_echues(&mut tx, etab, d.categorie, mois, jour, None).await? {
+            for (_, eleve, ancre) in
+                Self::s9_echues(&mut tx, etab, d.categorie, mois, jour, None).await?
+            {
                 let g = groupes.entry(eleve).or_insert((0, ancre));
                 g.0 += 1;
                 g.1 = g.1.max(ancre);
             }
-            lignes.extend(groupes.into_iter().map(|(eleve_id, (nb, reference_max))| LigneEchue {
-                categorie: d.categorie,
-                libelle: d.libelle,
-                eleve_id,
-                nom: String::new(),
-                prenom: String::new(),
-                nb,
-                reference_max,
-            }));
+            lignes.extend(
+                groupes
+                    .into_iter()
+                    .map(|(eleve_id, (nb, reference_max))| LigneEchue {
+                        categorie: d.categorie,
+                        libelle: d.libelle,
+                        eleve_id,
+                        nom: String::new(),
+                        prenom: String::new(),
+                        nb,
+                        reference_max,
+                    }),
+            );
         }
         let autres = lignes.len().saturating_sub(LIGNES_MAX);
         lignes.truncate(LIGNES_MAX);
         let ids: Vec<Uuid> = lignes.iter().filter_map(|l| l.eleve_id).collect();
         let noms: HashMap<Uuid, (String, String)> = sqlx::query_as::<_, (Uuid, String, String)>(
-            "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY ($2)")
-            .bind(etab)
-            .bind(&ids)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?
-            .into_iter()
-            .map(|(id, n, p)| (id, (n, p)))
-            .collect();
+            "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY ($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .map(|(id, n, p)| (id, (n, p)))
+        .collect();
         for l in &mut lignes {
             if let Some((n, p)) = l.eleve_id.and_then(|i| noms.get(&i)) {
                 l.nom = n.clone();
@@ -503,18 +621,39 @@ impl PgEnt {
         }
         let objets_en_attente = Self::s9_objets_en_attente(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "conservation").await?;
-        Ok(Echus { lignes, autres, objets_en_attente })
+        self.tracer_acces_sante(etab, acteur, role, None, "conservation")
+            .await?;
+        Ok(Echus {
+            lignes,
+            autres,
+            objets_en_attente,
+        })
     }
 
-    async fn s9_executer(conn: &mut PgConnection, etab: Uuid, sql: &str, ids: &[Uuid]) -> Result<(), EntDbError> {
-        sqlx::query(sql).bind(etab).bind(ids).execute(conn).await.map_err(db)?;
+    async fn s9_executer(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sql: &str,
+        ids: &[Uuid],
+    ) -> Result<(), EntDbError> {
+        sqlx::query(sql)
+            .bind(etab)
+            .bind(ids)
+            .execute(conn)
+            .await
+            .map_err(db)?;
         Ok(())
     }
 
     /// Inscrit les lignes visées : les lignes échues, les versions des PAI, les instantanés de l'ancien module.
-    async fn s9_designer(conn: &mut PgConnection, etab: Uuid, destruction: Uuid, code: &str, eleve: Option<Uuid>,
-                         ids: &[Uuid]) -> Result<(), EntDbError> {
+    async fn s9_designer(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        destruction: Uuid,
+        code: &str,
+        eleve: Option<Uuid>,
+        ids: &[Uuid],
+    ) -> Result<(), EntDbError> {
         sqlx::query(
             "INSERT INTO ent_san_destruction_cible (destruction_id, etablissement_id, cible_id)
              SELECT $2, $1, c.id FROM (
@@ -536,8 +675,14 @@ impl PgEnt {
     }
 
     /// Supprime les lignes échues d'une catégorie ; les enfants d'abord.
-    async fn s9_supprimer(conn: &mut PgConnection, etab: Uuid, lot: Uuid, code: &str, eleve: Option<Uuid>,
-                          ids: &[Uuid]) -> Result<(), EntDbError> {
+    async fn s9_supprimer(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot: Uuid,
+        code: &str,
+        eleve: Option<Uuid>,
+        ids: &[Uuid],
+    ) -> Result<(), EntDbError> {
         let requetes: &[&str] = match code {
             "mouvements" | "urgences" => &[
                 "DELETE FROM ent_san_appel_famille WHERE etablissement_id = $1 AND mouvement_id = ANY ($2)",
@@ -587,13 +732,20 @@ impl PgEnt {
 
     /// Ancien module (fiche santé, PAI, pièces, passages) d'un élève sorti ; les clés des pièces sont mises en attente
     /// d'effacement au magasin.
-    async fn s9_supprimer_dossier(conn: &mut PgConnection, etab: Uuid, lot: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-        let pais: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_pai WHERE etablissement_id = $1 AND eleve_id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(db)?;
+    async fn s9_supprimer_dossier(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        let pais: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_pai WHERE etablissement_id = $1 AND eleve_id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
         let cles: Vec<Option<String>> = sqlx::query_scalar(
             "DELETE FROM ent_pai_piece WHERE etablissement_id = $1 AND (eleve_id = $2 OR pai_id = ANY ($3))
              RETURNING storage_key")
@@ -630,51 +782,93 @@ impl PgEnt {
     }
 
     /// Détruire les données revues et confirmées (SAN-291). Tout ou rien.
-    pub async fn sante_conservation_detruire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: Detruire)
-        -> Result<Detruit, EntDbError> {
+    pub async fn sante_conservation_detruire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: Detruire,
+    ) -> Result<Detruit, EntDbError> {
         if d.confirmation != CONFIRMATION {
-            return Err(refus(RefusMetier::Invalide, "Destruction non confirmée : saisissez DETRUIRE."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Destruction non confirmée : saisissez DETRUIRE.",
+            ));
         }
         if d.lignes.is_empty() || d.lignes.len() > LIGNES_MAX {
-            return Err(refus(RefusMetier::Invalide, "Choisissez de 1 à 500 lignes."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Choisissez de 1 à 500 lignes.",
+            ));
         }
         let mut vues = HashSet::new();
-        if !d.lignes.iter().all(|l| vues.insert((l.categorie.clone(), l.eleve_id))) {
+        if !d
+            .lignes
+            .iter()
+            .all(|l| vues.insert((l.categorie.clone(), l.eleve_id)))
+        {
             return Err(refus(RefusMetier::Invalide, "Une ligne est en double."));
         }
-        if d.lignes.iter().any(|l| l.eleve_id.is_none() && l.categorie != "acces") {
+        if d.lignes
+            .iter()
+            .any(|l| l.eleve_id.is_none() && l.categorie != "acces")
+        {
             return Err(refus(RefusMetier::Invalide, "Élève manquant."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s9_titulaire(&mut tx, etab, acteur, role).await?;
         // Une destruction (ou un gel) à la fois par établissement.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_san_destruction:' || $1::text, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_san_destruction:' || $1::text, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let reglages = Self::s9_reglages(&mut tx, etab).await?;
         let lot = Uuid::new_v4();
         let mut total = 0i64;
         // Ordre des catégories : le PAI du registre avant l'ancien dossier qu'il désigne.
         let mut lignes = d.lignes.clone();
-        lignes.sort_by_key(|l| CATEGORIES.iter().position(|c| c.code == l.categorie).unwrap_or(usize::MAX));
+        lignes.sort_by_key(|l| {
+            CATEGORIES
+                .iter()
+                .position(|c| c.code == l.categorie)
+                .unwrap_or(usize::MAX)
+        });
         for l in &lignes {
             let reglage = reglages
                 .iter()
                 .find(|r| r.categorie == l.categorie)
                 .ok_or_else(|| refus(RefusMetier::Invalide, "Catégorie de données inconnue."))?;
             let Some(mois) = reglage.mois else {
-                return Err(refus(RefusMetier::Conflit, "Aucune durée n'est fixée pour cette catégorie."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Aucune durée n'est fixée pour cette catégorie.",
+                ));
             };
-            let cibles = Self::s9_echues(&mut tx, etab, reglage.categorie, mois, jour, Some(l.eleve_id)).await?;
+            let cibles = Self::s9_echues(
+                &mut tx,
+                etab,
+                reglage.categorie,
+                mois,
+                jour,
+                Some(l.eleve_id),
+            )
+            .await?;
             let nb = cibles.len() as i64;
             let Some(reference_max) = cibles.iter().map(|c| c.2).max() else {
-                return Err(refus(RefusMetier::Conflit, "Ces données ne sont plus à détruire : revoyez la liste."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Ces données ne sont plus à détruire : revoyez la liste.",
+                ));
             };
             if nb != l.nb {
-                return Err(refus(RefusMetier::Conflit, "La liste a changé depuis la revue : revoyez-la."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "La liste a changé depuis la revue : revoyez-la.",
+                ));
             }
             // La ligne du journal et ses cibles d'abord : elles seules autorisent la suppression en base.
             let destruction = Uuid::new_v4();
@@ -694,26 +888,48 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             let ids: Vec<Uuid> = cibles.iter().map(|c| c.0).collect();
-            Self::s9_designer(&mut tx, etab, destruction, reglage.categorie, l.eleve_id, &ids).await?;
+            Self::s9_designer(
+                &mut tx,
+                etab,
+                destruction,
+                reglage.categorie,
+                l.eleve_id,
+                &ids,
+            )
+            .await?;
             Self::s9_supprimer(&mut tx, etab, lot, reglage.categorie, l.eleve_id, &ids).await?;
             total += nb;
         }
-        s2c::evenement(&mut tx, etab, types::DONNEES_DETRUITES, lot, None, Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::DONNEES_DETRUITES,
+            lot,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         // Les pièces s'effacent au magasin après la validation ; un échec reste en attente et se rejoue.
         let objets_en_attente = self.s9_effacer_objets(etab).await?;
-        Ok(Detruit { lot_id: lot, lignes: lignes.len(), enregistrements: total, objets_en_attente })
+        Ok(Detruit {
+            lot_id: lot,
+            lignes: lignes.len(),
+            enregistrements: total,
+            objets_en_attente,
+        })
     }
 
     async fn s9_effacer_objets(&self, etab: Uuid) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let attente: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, cle_objet FROM ent_san_destruction_objet
-              WHERE etablissement_id = $1 AND supprime_le IS NULL ORDER BY cree_le, id LIMIT 500")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+              WHERE etablissement_id = $1 AND supprime_le IS NULL ORDER BY cree_le, id LIMIT 500",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         for (id, cle) in attente {
             if let Err(e) = self.objet_supprimer(&cle).await {
@@ -737,8 +953,12 @@ impl PgEnt {
     }
 
     /// Rejouer l'effacement des pièces restées au magasin. Rend le nombre encore en attente.
-    pub async fn sante_conservation_effacer_objets_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<i64, EntDbError> {
+    pub async fn sante_conservation_effacer_objets_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s9_titulaire(&mut tx, etab, acteur, role).await?;
         tx.commit().await.map_err(db)?;
@@ -746,10 +966,22 @@ impl PgEnt {
     }
 
     /// Journal des destructions (cercle et DPO) : identifiants opaques, aucun contenu.
-    pub async fn sante_destructions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<DestructionVue>, EntDbError> {
+    pub async fn sante_destructions_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DestructionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[Action::SanteModuleAttester]).await?;
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &SOIGNANTS,
+            &[Action::SanteModuleAttester],
+        )
+        .await?;
         let v = sqlx::query_as(
             "SELECT id, lot_id, categorie, eleve_id, nb_lignes, reference_max, duree_mois, confirme_par, cree_le
                FROM ent_san_destruction WHERE etablissement_id = $1 ORDER BY cree_le DESC, id LIMIT 500")
@@ -767,40 +999,71 @@ impl PgEnt {
         sqlx::query_as(
             "SELECT g.id, g.eleve_id, e.nom, e.prenom, g.motif, g.cree_le FROM ent_san_gel g
                JOIN ent_eleve e ON e.etablissement_id = g.etablissement_id AND e.id = g.eleve_id
-              WHERE g.etablissement_id = $1 AND g.leve_le IS NULL ORDER BY e.nom, e.prenom")
-            .bind(etab)
-            .fetch_all(conn)
-            .await
-            .map_err(db)
+              WHERE g.etablissement_id = $1 AND g.leve_le IS NULL ORDER BY e.nom, e.prenom",
+        )
+        .bind(etab)
+        .fetch_all(conn)
+        .await
+        .map_err(db)
     }
 
-    pub async fn sante_gels_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<GelVue>, EntDbError> {
+    pub async fn sante_gels_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<GelVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &TITULAIRES, &[Action::SanteModuleGerer]).await?;
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &TITULAIRES,
+            &[Action::SanteModuleGerer],
+        )
+        .await?;
         let v = Self::s9_gels(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Geler un dossier : plus rien de cet élève n'est proposé ni détruit.
-    pub async fn sante_gel_poser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, g: PoserGel)
-        -> Result<Vec<GelVue>, EntDbError> {
+    pub async fn sante_gel_poser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        g: PoserGel,
+    ) -> Result<Vec<GelVue>, EntDbError> {
         if !MOTIFS_GEL.contains(&g.motif.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Motif de gel inconnu."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &TITULAIRES, &[Action::SanteModuleGerer]).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_san_destruction:' || $1::text, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(g.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &TITULAIRES,
+            &[Action::SanteModuleGerer],
+        )
+        .await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_san_destruction:' || $1::text, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(g.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -813,7 +1076,9 @@ impl PgEnt {
             .execute(&mut *tx)
             .await;
         if let Err(e) = r {
-            if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+            if e.as_database_error()
+                .is_some_and(|d| d.is_unique_violation())
+            {
                 return Err(refus(RefusMetier::Conflit, "Ce dossier est déjà gelé."));
             }
             return Err(db(e));
@@ -823,19 +1088,34 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn sante_gel_lever_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<Vec<GelVue>, EntDbError> {
+    pub async fn sante_gel_lever_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<GelVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &TITULAIRES, &[Action::SanteModuleGerer]).await?;
-        let n = sqlx::query("UPDATE ent_san_gel SET leve_le = now(), leve_par = $3
-                              WHERE etablissement_id = $1 AND id = $2 AND leve_le IS NULL")
-            .bind(etab)
-            .bind(id)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        self.s9_un_de(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            &TITULAIRES,
+            &[Action::SanteModuleGerer],
+        )
+        .await?;
+        let n = sqlx::query(
+            "UPDATE ent_san_gel SET leve_le = now(), leve_par = $3
+                              WHERE etablissement_id = $1 AND id = $2 AND leve_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
@@ -846,28 +1126,37 @@ impl PgEnt {
 
     // ── Dossier de liaison ──────────────────────────────────────────────────────────────────────────────────
 
-    async fn s9_majeur_et_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid)
-        -> Result<(bool, String, String, Option<NaiveDate>), EntDbError> {
+    async fn s9_majeur_et_eleve(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<(bool, String, String, Option<NaiveDate>), EntDbError> {
         let (nom, prenom, naissance): (String, String, Option<NaiveDate>) = sqlx::query_as(
             "SELECT nom, prenom, date_naissance FROM ent_eleve
-              WHERE etablissement_id = $1 AND id = $2 AND fusionne_dans IS NULL")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
-        let majeur: bool = sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_one(conn)
-            .await
-            .map_err(db)?;
+              WHERE etablissement_id = $1 AND id = $2 AND fusionne_dans IS NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let majeur: bool =
+            sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))")
+                .bind(etab)
+                .bind(eleve)
+                .fetch_one(conn)
+                .await
+                .map_err(db)?;
         Ok((majeur, nom, prenom, naissance))
     }
 
     /// Qui peut donner l'accord : l'élève majeur, sinon un titulaire de l'autorité parentale sans interdiction.
-    async fn s9_titulaires(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<TitulaireVue>, EntDbError> {
+    async fn s9_titulaires(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<Vec<TitulaireVue>, EntDbError> {
         sqlx::query_as(
             "SELECT DISTINCT p.id AS personne_id, p.nom, COALESCE(p.prenom, '') AS prenom FROM ent_eleve_lien_actif l
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
@@ -883,40 +1172,70 @@ impl PgEnt {
     }
 
     /// Accords possibles et liaisons déjà préparées pour un élève.
-    pub async fn sante_liaison_accords_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<AccordsLiaison, EntDbError> {
+    pub async fn sante_liaison_accords_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<AccordsLiaison, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[]).await?;
+        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[])
+            .await?;
         let (majeur, ..) = Self::s9_majeur_et_eleve(&mut tx, etab, eleve_id).await?;
-        let titulaires = if majeur { vec![] } else { Self::s9_titulaires(&mut tx, etab, eleve_id).await? };
+        let titulaires = if majeur {
+            vec![]
+        } else {
+            Self::s9_titulaires(&mut tx, etab, eleve_id).await?
+        };
         let historique = sqlx::query_as(
             "SELECT accord_de, accord_le, destinataire, cree_le FROM ent_san_liaison
-              WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC")
-            .bind(etab)
-            .bind(eleve_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+              WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "liaison").await?;
-        Ok(AccordsLiaison { majeur, titulaires, historique })
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "liaison")
+            .await?;
+        Ok(AccordsLiaison {
+            majeur,
+            titulaires,
+            historique,
+        })
     }
 
     /// Préparer le dossier de liaison (SAN-290), avec accord : la trace reste, le contenu n'est pas conservé.
-    pub async fn sante_liaison_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                  p: PreparerLiaison) -> Result<DossierLiaison, EntDbError> {
+    pub async fn sante_liaison_preparer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        p: PreparerLiaison,
+    ) -> Result<DossierLiaison, EntDbError> {
         if !["famille", "infirmiere"].contains(&p.destinataire.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Destinataire : la famille ou l'infirmière du nouvel établissement."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Destinataire : la famille ou l'infirmière du nouvel établissement.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[]).await?;
-        let (majeur, nom, prenom, date_naissance) = Self::s9_majeur_et_eleve(&mut tx, etab, eleve_id).await?;
+        self.s9_un_de(&mut tx, etab, acteur, role, &SOIGNANTS, &[])
+            .await?;
+        let (majeur, nom, prenom, date_naissance) =
+            Self::s9_majeur_et_eleve(&mut tx, etab, eleve_id).await?;
         let accord_ok = if majeur {
             p.accord_de == "eleve_majeur" && p.personne_id.is_none()
         } else {
             p.accord_de == "titulaire"
                 && match p.personne_id {
-                    Some(x) => Self::s9_titulaires(&mut tx, etab, eleve_id).await?.iter().any(|t| t.personne_id == x),
+                    Some(x) => Self::s9_titulaires(&mut tx, etab, eleve_id)
+                        .await?
+                        .iter()
+                        .any(|t| t.personne_id == x),
                     None => false,
                 }
         };
@@ -927,7 +1246,10 @@ impl PgEnt {
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let accord_le = p.accord_le.unwrap_or(jour);
         if accord_le > jour {
-            return Err(refus(RefusMetier::Invalide, "L'accord n'est pas daté dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'accord n'est pas daté dans le futur.",
+            ));
         }
         let dossiers = s2c::dossiers_de(&mut tx, etab, eleve_id).await?;
         let pai: Vec<LiaisonPai> = sqlx::query_as(
@@ -944,13 +1266,15 @@ impl PgEnt {
             .map_err(db)?;
         let consignes: Vec<(String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(&format!(
             "SELECT c.code, c.du, c.au FROM ent_san_consigne c
-              WHERE c.etablissement_id = $1 AND c.eleve_id = ANY ($2) AND {} ORDER BY c.code", s2c::en_vigueur("$3")))
-            .bind(etab)
-            .bind(&dossiers)
-            .bind(jour)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+              WHERE c.etablissement_id = $1 AND c.eleve_id = ANY ($2) AND {} ORDER BY c.code",
+            s2c::en_vigueur("$3")
+        ))
+        .bind(etab)
+        .bind(&dossiers)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let vaccination: Option<LiaisonVaccination> = sqlx::query_as(
             "SELECT statut, echeance FROM ent_san_vaccination_admission
               WHERE etablissement_id = $1 AND eleve_id = ANY ($2) ORDER BY saisi_le DESC, id LIMIT 1")
@@ -986,10 +1310,19 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::LIAISON_PREPAREE, eleve_id, Some(eleve_id), Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::LIAISON_PREPAREE,
+            eleve_id,
+            Some(eleve_id),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         // Fail-closed : tracé avant d'être servi.
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "liaison").await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "liaison")
+            .await?;
         Ok(DossierLiaison {
             eleve_id,
             nom,
@@ -1001,7 +1334,10 @@ impl PgEnt {
             consignes: consignes
                 .into_iter()
                 .map(|(code, du, au)| LiaisonConsigne {
-                    libelle: du_catalogue(&code).map(|c| c.libelle).unwrap_or("Consigne").to_string(),
+                    libelle: du_catalogue(&code)
+                        .map(|c| c.libelle)
+                        .unwrap_or("Consigne")
+                        .to_string(),
                     du,
                     au,
                 })
@@ -1021,9 +1357,17 @@ mod tests {
         assert!(CATEGORIES.iter().all(|c| source(c.code).is_some()));
         assert!(source("inconnue").is_none());
         let d = |c: &str| regles_conservation::categorie(c).unwrap().defaut;
-        assert_eq!((d("mouvements"), d("urgences"), d("acces"), d("crises")), (Some(12), Some(120), Some(36), None));
-        assert!(regles_conservation::duree_valide(None) && regles_conservation::duree_valide(Some(0)));
-        assert!(!regles_conservation::duree_valide(Some(-1)) && !regles_conservation::duree_valide(Some(601)));
+        assert_eq!(
+            (d("mouvements"), d("urgences"), d("acces"), d("crises")),
+            (Some(12), Some(120), Some(36), None)
+        );
+        assert!(
+            regles_conservation::duree_valide(None) && regles_conservation::duree_valide(Some(0))
+        );
+        assert!(
+            !regles_conservation::duree_valide(Some(-1))
+                && !regles_conservation::duree_valide(Some(601))
+        );
     }
 
     #[test]

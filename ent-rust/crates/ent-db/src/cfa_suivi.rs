@@ -187,9 +187,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         match contrat {
-            Some(c) => {
-                self.cfa_contrat_visible(conn, etab, acteur, role, c).await
-            }
+            Some(c) => self.cfa_contrat_visible(conn, etab, acteur, role, c).await,
             None => Ok(()),
         }
     }
@@ -344,7 +342,15 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.cfa_suivi_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_recap", recap).await?;
+        self.cfa_piece_visible(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "ent_apprentissage_recap",
+            recap,
+        )
+        .await?;
         let l: Option<(bool, bool, bool)> = sqlx::query_as(
             "SELECT valide_le IS NOT NULL, signale_le IS NOT NULL, \
                     now() >= prepare_le + make_interval(hours => COALESCE((SELECT delai_recap_heures FROM ent_opco_reglage g WHERE g.etablissement_id = $1), 24)) \

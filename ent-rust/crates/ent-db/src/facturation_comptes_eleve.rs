@@ -67,9 +67,9 @@ fn manques(l: &Ligne) -> Vec<String> {
 
 fn annee_valide(annee: &str) -> Result<(), EntDbError> {
     let ok = annee.len() == 9
-        && annee.split_once('-').is_some_and(|(a, b)| {
-            matches!((a.parse::<u16>(), b.parse::<u16>()), (Ok(a), Ok(b)) if b == a + 1)
-        });
+        && annee.split_once('-').is_some_and(
+            |(a, b)| matches!((a.parse::<u16>(), b.parse::<u16>()), (Ok(a), Ok(b)) if b == a + 1),
+        );
     ok.then_some(())
         .ok_or_else(|| refus("année scolaire attendue sous la forme 2026-2027"))
 }
@@ -174,7 +174,11 @@ impl PgEnt {
                 .map_err(db)?;
         existe.ok_or_else(introuvable)?;
         let lignes = lignes(&mut tx, etab, annee, Some(eleve)).await?;
-        let foyers: Vec<Uuid> = lignes.iter().filter(|l| l.mandats > 1).map(|l| l.foyer_id).collect();
+        let foyers: Vec<Uuid> = lignes
+            .iter()
+            .filter(|l| l.mandats > 1)
+            .map(|l| l.foyer_id)
+            .collect();
         let mut choix = choix_de_mandats(&mut tx, etab, &foyers).await?;
         tx.commit().await.map_err(db)?;
         Ok(lignes
@@ -314,8 +318,19 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "fratrie.regle", "parametres")
-                .detail(if par_foyer_de_vie { "foyer de vie" } else { "compte payeur" }),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "fratrie.regle",
+                "parametres",
+            )
+            .detail(if par_foyer_de_vie {
+                "foyer de vie"
+            } else {
+                "compte payeur"
+            }),
         )
         .await?;
         tx.commit().await.map_err(db)
@@ -340,7 +355,9 @@ impl PgEnt {
         if !(0..=100_000_000).contains(&b.quotient_centimes) {
             return Err(refus("quotient hors limites"));
         }
-        let direction = self.a_action_etablissement(etab, actor, role, Action::FacturationVoter).await?;
+        let direction = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         verrou_compte(&mut tx, etab, foyer).await?;
         retirer(&mut tx, etab, actor, foyer, &b.annee_scolaire).await?;
@@ -348,7 +365,8 @@ impl PgEnt {
         let reference = if direction {
             None
         } else {
-            crate::finances_ajustements::annee_du_foyer(&mut tx, etab, &b.annee_scolaire, foyer).await?
+            crate::finances_ajustements::annee_du_foyer(&mut tx, etab, &b.annee_scolaire, foyer)
+                .await?
         };
         let id = Uuid::new_v4();
         sqlx::query(
@@ -366,7 +384,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !direction {
-            let apres = crate::finances_ajustements::annee_du_foyer(&mut tx, etab, &b.annee_scolaire, foyer).await?;
+            let apres = crate::finances_ajustements::annee_du_foyer(
+                &mut tx,
+                etab,
+                &b.annee_scolaire,
+                foyer,
+            )
+            .await?;
             let baisse = reference.zip(apres).map(|(r, a)| r - a);
             crate::finances_ajustements::exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
         }

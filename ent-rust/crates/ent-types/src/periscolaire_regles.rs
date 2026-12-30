@@ -49,6 +49,12 @@ pub struct ReglesActiviteBody {
     pub attribution: Option<String>,
     #[serde(default)]
     pub criteres: Vec<CritereDto>,
+    /// Capacité de sécurité : élèves par encadrant (absent : pas de limite).
+    #[serde(default)]
+    pub eleves_par_encadrant: Option<i16>,
+    /// `acm` ou `acm_pedt` : accueil collectif de mineurs, taux de CASF R227-16.
+    #[serde(default)]
+    pub accueil_mineurs: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

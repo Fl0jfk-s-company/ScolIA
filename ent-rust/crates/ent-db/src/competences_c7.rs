@@ -37,11 +37,22 @@ pub struct EchelleElement {
 
 impl PgEnt {
     /// Impose (ou retire, avec `None`) l'échelle d'un élément d'une version en **brouillon**. Droit : gestion des référentiels.
-    pub async fn competences_element_echelle_definir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, element_id: Uuid, echelle: Option<String>) -> Result<EchelleElement, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_element_echelle_definir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        element_id: Uuid,
+        echelle: Option<String>,
+    ) -> Result<EchelleElement, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         if let Some(e) = echelle.as_deref() {
             if !ECHELLES_ELEMENT.contains(&e) {
-                return Err(refus(RefusMetier::Invalide, "échelle inconnue (cecrl, lsl ou acquis)"));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "échelle inconnue (cecrl, lsl ou acquis)",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -54,7 +65,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if nature == "bloc" || retire {
-            return Err(refus(RefusMetier::Invalide, "seul un élément positionnable et non retiré a une échelle propre"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "seul un élément positionnable et non retiré a une échelle propre",
+            ));
         }
         match echelle.as_deref() {
             Some(e) => {
@@ -81,25 +95,45 @@ impl PgEnt {
         }
         evenement(&mut tx, etab, element_id, acteur).await?;
         tx.commit().await.map_err(db)?;
-        Ok(EchelleElement { element_id, echelle })
+        Ok(EchelleElement {
+            element_id,
+            echelle,
+        })
     }
 
     /// Échelle propre d'un élément, pour qui peut lire les référentiels.
-    pub async fn competences_element_echelle_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, element_id: Uuid) -> Result<EchelleElement, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_element_echelle_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        element_id: Uuid,
+    ) -> Result<EchelleElement, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        c1_version_de_element(&mut tx, etab, element_id).await.map_err(|_| introuvable())?;
+        c1_version_de_element(&mut tx, etab, element_id)
+            .await
+            .map_err(|_| introuvable())?;
         let echelle: Option<String> = sqlx::query_scalar("SELECT echelle_code FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = $2")
             .bind(etab)
             .bind(element_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        Ok(EchelleElement { element_id, echelle })
+        Ok(EchelleElement {
+            element_id,
+            echelle,
+        })
     }
 }
 
-async fn evenement(conn: &mut PgConnection, etab: Uuid, element_id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    element_id: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: types::ECHELLE_ELEMENT_DEFINIE.to_string(),

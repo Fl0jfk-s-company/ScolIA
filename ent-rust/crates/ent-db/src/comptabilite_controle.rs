@@ -4,8 +4,8 @@
 //!
 //! Hors de ce lot : lettrage manuel et automatique (CGA-229), rapprochement avec la balance du cabinet (CGA-235), dossier de révision.
 
-use crate::comptabilite_cloture::DATE_COMPTABLE;
 use crate::comptabilite::entite_id;
+use crate::comptabilite_cloture::DATE_COMPTABLE;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;

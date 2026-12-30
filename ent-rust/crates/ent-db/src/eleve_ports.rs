@@ -145,12 +145,12 @@ pub async fn creer_eleve_tx(
         "SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true),
                 set_config('ent.identite_naissance_commune', $3, true)",
     )
-        .bind(actor.to_string())
-        .bind(origine.source.code_identite())
-        .bind(e.naissance_commune.unwrap_or_default())
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    .bind(actor.to_string())
+    .bind(origine.source.code_identite())
+    .bind(e.naissance_commune.unwrap_or_default())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
     let eleve_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, ine, status, regime, sexe,
@@ -294,7 +294,16 @@ pub async fn enregistrer_inscription_annuelle_tx(
     }
     // RP2-10 : la scolarisation à la date de rentrée existe avant l'inscription annuelle, pour
     // que le pont vers `ent_eleve_inscription` (modèle du socle 2, E4) puisse écrire la prévue.
-    assurer_scolarisation_prevue_tx(conn, etab, i.eleve_id, &annee, i.source, i.source_ref, actor).await?;
+    assurer_scolarisation_prevue_tx(
+        conn,
+        etab,
+        i.eleve_id,
+        &annee,
+        i.source,
+        i.source_ref,
+        actor,
+    )
+    .await?;
     let existante: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, statut FROM ent_eleve_scolarite_annee
           WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3 FOR UPDATE",
@@ -431,7 +440,11 @@ async fn assurer_scolarisation_prevue_tx(
         .await
         .map_err(db)?;
     let id = Uuid::new_v4();
-    let motif = if anterieure { "retour" } else { "premiere_inscription" };
+    let motif = if anterieure {
+        "retour"
+    } else {
+        "premiere_inscription"
+    };
     sqlx::query(
         "INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree,
                                               source, source_ref, decide_par)
@@ -712,8 +725,16 @@ pub(crate) async fn eleves_avec_donnees_depuis_import_tx(
         if TABLES_DE_L_IMPORT.contains(&table.as_str()) {
             continue;
         }
-        let colonne = if type_colonne == "uuid" { format!("\"{nom_colonne}\"::text") } else { format!("\"{nom_colonne}\"") };
-        let filtre = if a_etab { "etablissement_id = $1" } else { "$1::uuid IS NOT NULL" };
+        let colonne = if type_colonne == "uuid" {
+            format!("\"{nom_colonne}\"::text")
+        } else {
+            format!("\"{nom_colonne}\"")
+        };
+        let filtre = if a_etab {
+            "etablissement_id = $1"
+        } else {
+            "$1::uuid IS NOT NULL"
+        };
         let trouves: Vec<String> = sqlx::query_scalar(&format!(
             "SELECT DISTINCT {colonne} FROM \"{table}\" WHERE {filtre} AND {colonne} = ANY($2)"
         ))

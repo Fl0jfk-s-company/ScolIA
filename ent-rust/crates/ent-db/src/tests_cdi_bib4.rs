@@ -102,7 +102,8 @@ async fn fonds(ent: &PgEnt, etab: Uuid, dir: Uuid, n: i32, nature: &str) -> Vec<
 
 fn pret(jeton: &str, code: &str, motif: Option<&str>) -> OuvrirPret {
     OuvrirPret {
-        jeton: jeton.into(), personne_id: None,
+        jeton: jeton.into(),
+        personne_id: None,
         code_barres: code.into(),
         derogation_motif: motif.map(str::to_string),
     }
@@ -169,69 +170,190 @@ async fn serie_preter_attribuer_et_rendre() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, adm, dir, prof) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.prof.user_id);
+    let (etab, adm, dir, prof) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+    );
     ouvrir_cdi(&ent, etab, dir).await;
     let codes = fonds(&ent, etab, dir, 3, "livre").await;
     let autre = fonds(&ent, etab, dir, 1, "livre").await;
     let p_prof = personne_de_user(&ent, etab, prof).await;
-    let carte = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel").await.unwrap();
-    let serie_de = |jeton: &str, c: Vec<String>| PreterSerie { jeton: jeton.into(), codes_barres: c, derogation_motif: None };
+    let carte = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel")
+        .await
+        .unwrap();
+    let serie_de = |jeton: &str, c: Vec<String>| PreterSerie {
+        jeton: jeton.into(),
+        codes_barres: c,
+        derogation_motif: None,
+    };
 
     // Un prêt de série se fait au comptoir, sur une seule notice, avec au moins un exemplaire.
-    assert!(matches!(ent.cdi_serie_preter_for_actor(etab, prof, "prof", serie_de(&carte.jeton, codes.clone())).await, Err(EntDbError::Forbidden)));
-    assert!(est_refus(&ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, vec![])).await, RefusMetier::Invalide));
+    assert!(matches!(
+        ent.cdi_serie_preter_for_actor(etab, prof, "prof", serie_de(&carte.jeton, codes.clone()))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(est_refus(
+        &ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, vec![]))
+            .await,
+        RefusMetier::Invalide
+    ));
     let melange = vec![codes[0].clone(), autre[0].clone()];
-    assert!(est_refus(&ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, melange)).await, RefusMetier::Conflit));
-    assert_eq!(statut_exemplaire(&ent, etab, &codes[0]).await, "disponible", "un refus ne laisse rien derrière lui");
+    assert!(est_refus(
+        &ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, melange))
+            .await,
+        RefusMetier::Conflit
+    ));
+    assert_eq!(
+        statut_exemplaire(&ent, etab, &codes[0]).await,
+        "disponible",
+        "un refus ne laisse rien derrière lui"
+    );
     // Carte d'élève interne : pas une série de classe.
     let p_cpe = personne_de_user(&ent, etab, cast.cpe.user_id).await;
-    let carte_interne = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", p_cpe, "eleve_interne").await.unwrap();
-    assert!(est_refus(&ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte_interne.jeton, codes.clone())).await, RefusMetier::Conflit));
+    let carte_interne = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_cpe, "eleve_interne")
+        .await
+        .unwrap();
+    assert!(est_refus(
+        &ent.cdi_serie_preter_for_actor(
+            etab,
+            adm,
+            "admin",
+            serie_de(&carte_interne.jeton, codes.clone())
+        )
+        .await,
+        RefusMetier::Conflit
+    ));
 
-    let serie = ent.cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, codes.clone())).await.unwrap();
-    assert_eq!((serie.total, serie.rendus, serie.a_rendre, serie.attribues), (3, 0, 3, 0));
+    let serie = ent
+        .cdi_serie_preter_for_actor(etab, adm, "admin", serie_de(&carte.jeton, codes.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        (serie.total, serie.rendus, serie.a_rendre, serie.attribues),
+        (3, 0, 3, 0)
+    );
     for c in &codes {
         assert_eq!(statut_exemplaire(&ent, etab, c).await, "en_pret");
         let (origine, avec_emprunteur, s) = pret_de(&ent, etab, c).await;
-        assert_eq!((origine.as_str(), avec_emprunteur, s), ("serie", true, Some(serie.id)));
+        assert_eq!(
+            (origine.as_str(), avec_emprunteur, s),
+            ("serie", true, Some(serie.id))
+        );
     }
     // Ces trois prêts ne comptent pas dans le maximum personnel du professeur.
-    let moi = ent.cdi_emprunteur_par_carte_for_actor(etab, adm, "admin", &carte.jeton).await.unwrap();
+    let moi = ent
+        .cdi_emprunteur_par_carte_for_actor(etab, adm, "admin", &carte.jeton)
+        .await
+        .unwrap();
     assert_eq!(moi.en_cours, 0);
 
     // Le professeur voit sa série ; le comptoir voit toutes les séries ; la vie scolaire (sans carte de professeur) rien.
-    let mes = ent.cdi_series_pretees_for_actor(etab, prof, "prof").await.unwrap();
+    let mes = ent
+        .cdi_series_pretees_for_actor(etab, prof, "prof")
+        .await
+        .unwrap();
     assert_eq!(mes.iter().filter(|s| s.id == serie.id).count(), 1);
-    assert!(ent.cdi_series_pretees_for_actor(etab, adm, "admin").await.unwrap().iter().any(|s| s.id == serie.id));
-    assert!(matches!(ent.cdi_series_pretees_for_actor(etab, cast.cpe.user_id, "cpe").await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.cdi_serie_bilan_for_actor(etab, prof, "prof", Uuid::new_v4()).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert!(ent
+        .cdi_series_pretees_for_actor(etab, adm, "admin")
+        .await
+        .unwrap()
+        .iter()
+        .any(|s| s.id == serie.id));
+    assert!(matches!(
+        ent.cdi_series_pretees_for_actor(etab, cast.cpe.user_id, "cpe")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.cdi_serie_bilan_for_actor(etab, prof, "prof", Uuid::new_v4())
+            .await,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    ));
 
     // Attribution : un élève inconnu est introuvable ; un exemplaire hors série est refusé.
     let eleve = cast.eleves[0].id;
-    let attr = |c: &str, e: Uuid| AttribuerExemplaire { code_barres: c.into(), eleve_id: e };
-    assert!(matches!(ent.cdi_serie_attribuer_for_actor(etab, prof, "prof", serie.id, attr(&codes[0], Uuid::new_v4())).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
-    assert!(est_refus(&ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&autre[0], eleve)).await, RefusMetier::Conflit));
-    let s = ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve)).await.unwrap();
+    let attr = |c: &str, e: Uuid| AttribuerExemplaire {
+        code_barres: c.into(),
+        eleve_id: e,
+    };
+    assert!(matches!(
+        ent.cdi_serie_attribuer_for_actor(
+            etab,
+            prof,
+            "prof",
+            serie.id,
+            attr(&codes[0], Uuid::new_v4())
+        )
+        .await,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    ));
+    assert!(est_refus(
+        &ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&autre[0], eleve))
+            .await,
+        RefusMetier::Conflit
+    ));
+    let s = ent
+        .cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve))
+        .await
+        .unwrap();
     assert_eq!(s.attribues, 1);
     // Réattribuer le même exemplaire remplace l'attribution : une seule active.
     let eleve2 = cast.eleves[1].id;
-    let s = ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve2)).await.unwrap();
+    let s = ent
+        .cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve2))
+        .await
+        .unwrap();
     assert_eq!(s.attribues, 1);
-    ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[1], eleve)).await.unwrap();
+    ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[1], eleve))
+        .await
+        .unwrap();
 
     // Retour de deux exemplaires sur trois : le bilan montre le manquant et son attributaire.
     for c in [&codes[0], &codes[1]] {
-        ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: c.clone(), etat: None }).await.unwrap();
+        ent.cdi_pret_retour_for_actor(
+            etab,
+            adm,
+            "admin",
+            EnregistrerRetour {
+                code_barres: c.clone(),
+                etat: None,
+            },
+        )
+        .await
+        .unwrap();
     }
-    let bilan = ent.cdi_serie_bilan_for_actor(etab, prof, "prof", serie.id).await.unwrap();
-    assert_eq!((bilan.serie.rendus, bilan.serie.a_rendre, bilan.serie.attribues), (2, 1, 0));
+    let bilan = ent
+        .cdi_serie_bilan_for_actor(etab, prof, "prof", serie.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            bilan.serie.rendus,
+            bilan.serie.a_rendre,
+            bilan.serie.attribues
+        ),
+        (2, 1, 0)
+    );
     assert!(bilan.serie.close_le.is_none());
     assert_eq!(bilan.manquants.len(), 1);
     assert_eq!(bilan.manquants[0].code_barres, codes[2]);
-    assert_eq!(bilan.manquants[0].eleve_id, None, "sans attribution, le manquant reste au professeur");
+    assert_eq!(
+        bilan.manquants[0].eleve_id, None,
+        "sans attribution, le manquant reste au professeur"
+    );
     // CCD-18 : le professeur réattribue le manquant ; l'attribution a disparu des exemplaires rendus.
-    ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[2], eleve)).await.unwrap();
-    let bilan = ent.cdi_serie_bilan_for_actor(etab, adm, "admin", serie.id).await.unwrap();
+    ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[2], eleve))
+        .await
+        .unwrap();
+    let bilan = ent
+        .cdi_serie_bilan_for_actor(etab, adm, "admin", serie.id)
+        .await
+        .unwrap();
     assert_eq!(bilan.manquants[0].eleve_id, Some(eleve));
     let nominatives: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_pret_serie_attribution WHERE etablissement_id = $1 AND serie_id = $2 AND eleve_id IS NOT NULL")
         .bind(etab)
@@ -241,11 +363,28 @@ async fn serie_preter_attribuer_et_rendre() {
         .unwrap();
     assert_eq!(nominatives, 1, "seul le manquant garde un lien nominatif");
     // Un exemplaire rendu ne s'attribue plus.
-    assert!(est_refus(&ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve)).await, RefusMetier::Conflit));
+    assert!(est_refus(
+        &ent.cdi_serie_attribuer_for_actor(etab, adm, "admin", serie.id, attr(&codes[0], eleve))
+            .await,
+        RefusMetier::Conflit
+    ));
 
     // Dernier retour : la série se clôt et plus aucun lien nominatif ne subsiste.
-    ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: codes[2].clone(), etat: None }).await.unwrap();
-    let bilan = ent.cdi_serie_bilan_for_actor(etab, prof, "prof", serie.id).await.unwrap();
+    ent.cdi_pret_retour_for_actor(
+        etab,
+        adm,
+        "admin",
+        EnregistrerRetour {
+            code_barres: codes[2].clone(),
+            etat: None,
+        },
+    )
+    .await
+    .unwrap();
+    let bilan = ent
+        .cdi_serie_bilan_for_actor(etab, prof, "prof", serie.id)
+        .await
+        .unwrap();
     assert!(bilan.serie.close_le.is_some() && bilan.manquants.is_empty());
     assert_eq!((bilan.serie.rendus, bilan.serie.a_rendre), (3, 0));
     let nominatives: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_pret_serie_attribution WHERE etablissement_id = $1 AND serie_id = $2 AND eleve_id IS NOT NULL")
@@ -259,7 +398,11 @@ async fn serie_preter_attribuer_et_rendre() {
         assert_eq!(statut_exemplaire(&ent, etab, c).await, "disponible");
     }
     // Garde en base : une attribution terminée ne change plus, une série ne se supprime pas.
-    let suppr = sqlx::query("DELETE FROM ent_pret_serie WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(serie.id).execute(ent.pool_verif()).await;
+    let suppr = sqlx::query("DELETE FROM ent_pret_serie WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(serie.id)
+        .execute(ent.pool_verif())
+        .await;
     assert!(suppr.is_err());
 }
 
@@ -270,25 +413,68 @@ async fn pret_internat() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, adm, dir) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id);
+    let (etab, adm, dir) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.direction.user_id,
+    );
     ouvrir_cdi(&ent, etab, dir).await;
     let codes = fonds(&ent, etab, dir, 2, "livre").await;
     let p_cpe = personne_de_user(&ent, etab, cast.cpe.user_id).await;
     let p_prof = personne_de_user(&ent, etab, cast.prof.user_id).await;
-    let interne = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", p_cpe, "eleve_interne").await.unwrap();
-    let externe = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel").await.unwrap();
+    let interne = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_cpe, "eleve_interne")
+        .await
+        .unwrap();
+    let externe = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel")
+        .await
+        .unwrap();
 
-    assert!(matches!(ent.cdi_pret_internat_for_actor(etab, dir, "direction", pret(&interne.jeton, &codes[0], None)).await, Err(EntDbError::Forbidden)));
-    assert!(est_refus(&ent.cdi_pret_internat_for_actor(etab, adm, "admin", pret(&externe.jeton, &codes[0], None)).await, RefusMetier::Conflit));
+    assert!(matches!(
+        ent.cdi_pret_internat_for_actor(
+            etab,
+            dir,
+            "direction",
+            pret(&interne.jeton, &codes[0], None)
+        )
+        .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(est_refus(
+        &ent.cdi_pret_internat_for_actor(etab, adm, "admin", pret(&externe.jeton, &codes[0], None))
+            .await,
+        RefusMetier::Conflit
+    ));
     assert_eq!(statut_exemplaire(&ent, etab, &codes[0]).await, "disponible");
-    let p = ent.cdi_pret_internat_for_actor(etab, adm, "admin", pret(&interne.jeton, &codes[0], None)).await.unwrap();
+    let p = ent
+        .cdi_pret_internat_for_actor(etab, adm, "admin", pret(&interne.jeton, &codes[0], None))
+        .await
+        .unwrap();
     assert_eq!(pret_de(&ent, etab, &codes[0]).await.0, "internat");
     assert_eq!(statut_exemplaire(&ent, etab, &codes[0]).await, "en_pret");
     // Même exemplaire : déjà prêté.
-    assert!(est_refus(&ent.cdi_pret_internat_for_actor(etab, adm, "admin", pret(&interne.jeton, &codes[0], None)).await, RefusMetier::Conflit));
+    assert!(est_refus(
+        &ent.cdi_pret_internat_for_actor(etab, adm, "admin", pret(&interne.jeton, &codes[0], None))
+            .await,
+        RefusMetier::Conflit
+    ));
     // Un prêt d'internat se rend et se prolonge comme les autres.
-    ent.cdi_pret_prolonger_for_actor(etab, adm, "admin", p.id).await.unwrap();
-    let r = ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: codes[0].clone(), etat: None }).await.unwrap();
+    ent.cdi_pret_prolonger_for_actor(etab, adm, "admin", p.id)
+        .await
+        .unwrap();
+    let r = ent
+        .cdi_pret_retour_for_actor(
+            etab,
+            adm,
+            "admin",
+            EnregistrerRetour {
+                code_barres: codes[0].clone(),
+                etat: None,
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(r.resultat, "rendu");
 }
 
@@ -477,24 +663,73 @@ async fn informations_bilan_et_conservation() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, adm, dir, prof, parent) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.prof.user_id, cast.parent_lea.user_id);
+    let (etab, adm, dir, prof, parent) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+        cast.parent_lea.user_id,
+    );
     ouvrir_cdi(&ent, etab, dir).await;
     fonds(&ent, etab, dir, 1, "livre").await;
-    let lien = |adresse: &str| ent_types::cdi_vie::NouvelleRessourceCdiDto { titre: "Sitothèque".into(), adresse: adresse.into(), rubrique: String::new() };
-    assert!(matches!(ent.cdi_ressource_ajouter_for_actor(etab, prof, "prof", lien("https://exemple.org")).await, Err(EntDbError::Forbidden)));
-    assert!(est_refus(&ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("javascript:alert(1)")).await, RefusMetier::Invalide));
-    ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("https://exemple.org")).await.unwrap();
-    ent.cdi_reglement_poser_for_actor(etab, adm, "admin", "Silence.").await.unwrap();
+    let lien = |adresse: &str| ent_types::cdi_vie::NouvelleRessourceCdiDto {
+        titre: "Sitothèque".into(),
+        adresse: adresse.into(),
+        rubrique: String::new(),
+    };
+    assert!(matches!(
+        ent.cdi_ressource_ajouter_for_actor(etab, prof, "prof", lien("https://exemple.org"))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(est_refus(
+        &ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("javascript:alert(1)"))
+            .await,
+        RefusMetier::Invalide
+    ));
+    ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("https://exemple.org"))
+        .await
+        .unwrap();
+    ent.cdi_reglement_poser_for_actor(etab, adm, "admin", "Silence.")
+        .await
+        .unwrap();
     let infos = ent.cdi_infos_for_actor(etab, prof, "prof").await.unwrap();
     assert_eq!(infos.reglement, "Silence.");
-    let id = infos.ressources.iter().find(|r| r.titre == "Sitothèque").unwrap().id;
-    ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.unwrap();
-    assert!(ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.is_err());
+    let id = infos
+        .ressources
+        .iter()
+        .find(|r| r.titre == "Sitothèque")
+        .unwrap()
+        .id;
+    ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id)
+        .await
+        .unwrap();
+    assert!(ent
+        .cdi_ressource_retirer_for_actor(etab, adm, "admin", id)
+        .await
+        .is_err());
 
-    assert!(ent.cdi_bilan_annuel_for_actor(etab, adm, "admin").await.unwrap().exemplaires_entres >= 1);
-    assert!(matches!(ent.cdi_bilan_annuel_for_actor(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
-    let c = ent.cdi_controle_conservation_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(
+        ent.cdi_bilan_annuel_for_actor(etab, adm, "admin")
+            .await
+            .unwrap()
+            .exemplaires_entres
+            >= 1
+    );
+    assert!(matches!(
+        ent.cdi_bilan_annuel_for_actor(etab, parent, "parent").await,
+        Err(EntDbError::Forbidden)
+    ));
+    let c = ent
+        .cdi_controle_conservation_for_actor(etab, dir, "direction")
+        .await
+        .unwrap();
     assert_eq!(c.en_retard_de_deliement, 0);
-    assert!(matches!(ent.cdi_appeler_adulte_for_actor(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
-    ent.cdi_appeler_adulte_for_actor(etab, adm, "admin").await.unwrap();
+    assert!(matches!(
+        ent.cdi_appeler_adulte_for_actor(etab, prof, "prof").await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.cdi_appeler_adulte_for_actor(etab, adm, "admin")
+        .await
+        .unwrap();
 }

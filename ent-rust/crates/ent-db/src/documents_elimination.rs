@@ -18,7 +18,8 @@ const OBJET: &str = "document";
 
 /// Seuls les documents de scolarité (certificats, attestations, courriers). Les autres natures (paie, contrats, conventions de
 /// stage, pièces et courriers financiers) ont leurs propres durées légales et ne passent pas par ici.
-const CONCERNES: &str = "d.categorie_conservation = 'scolarite_attestation' AND d.domaine = 'scolarite'";
+const CONCERNES: &str =
+    "d.categorie_conservation = 'scolarite_attestation' AND d.domaine = 'scolarite'";
 
 /// Les fichiers d'un document que nul autre document ne partage : versions, exemplaires, et ce que sa signature a produit
 /// (PDF signé, dossier de preuve, scans et tracés).
@@ -51,7 +52,11 @@ struct ExecuteurDocuments<'a>(&'a PgEnt);
 impl ExecuteurDocuments<'_> {
     /// `Some(raison)` : document laissé intact. Le document reste verrouillé du contrôle à la fin : un gel ou une annulation
     /// posés entre-temps attendent.
-    async fn detruire(&self, etab: Uuid, document: Uuid) -> Result<Option<&'static str>, EntDbError> {
+    async fn detruire(
+        &self,
+        etab: Uuid,
+        document: Uuid,
+    ) -> Result<Option<&'static str>, EntDbError> {
         let mut tx = TenantTx::begin(self.0.pool(), etab).await?;
         let doc: Option<(String, bool, bool)> = sqlx::query_as(&format!(
             "SELECT d.etat, {CONCERNES},
@@ -64,7 +69,10 @@ impl ExecuteurDocuments<'_> {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        match doc.as_ref().map(|(e, concerne, signature)| (e.as_str(), *concerne, *signature)) {
+        match doc
+            .as_ref()
+            .map(|(e, concerne, signature)| (e.as_str(), *concerne, *signature))
+        {
             None => return Ok(Some("document_introuvable")),
             Some(("elimine", ..)) => return Ok(None),
             Some(("gele", ..)) => return Ok(Some("document_gele")),
@@ -73,10 +81,18 @@ impl ExecuteurDocuments<'_> {
             Some(("emis" | "annule", ..)) => {}
             Some(_) => return Ok(Some("etat_non_admis")),
         }
-        let cles: Vec<String> = sqlx::query_scalar(FICHIERS).bind(etab).bind(document).fetch_all(&mut *tx).await.map_err(db)?;
+        let cles: Vec<String> = sqlx::query_scalar(FICHIERS)
+            .bind(etab)
+            .bind(document)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         // La base d'abord, sans valider : une contrainte qui refuse le fait savoir avant tout effacement. Puis les fichiers : un
         // échec annule la base, le document reste entier pour la base et un lot suivant reprend.
-        sqlx::query("SELECT set_config('ent.elimination_documents', 'on', true)").execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT set_config('ent.elimination_documents', 'on', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         for cle in &cles {
             crate::objets::marquer_objet_supprime(&mut *tx, etab, cle).await?;
         }
@@ -100,7 +116,14 @@ impl ExecuteurDocuments<'_> {
 }
 
 impl ExecuteurSortFinal for ExecuteurDocuments<'_> {
-    fn executer(&self, etab: Uuid, _categorie: &str, sort_final: &str, objet_type: &str, objet_id: Uuid) -> PortFuture<'_, Resultat> {
+    fn executer(
+        &self,
+        etab: Uuid,
+        _categorie: &str,
+        sort_final: &str,
+        objet_type: &str,
+        objet_id: Uuid,
+    ) -> PortFuture<'_, Resultat> {
         let admis = objet_type == OBJET && sort_final == "destruction";
         Box::pin(async move {
             if !admis {
@@ -119,7 +142,9 @@ impl ExecuteurSortFinal for ExecuteurDocuments<'_> {
 
     fn subsiste(&self, etab: Uuid, _objet_type: &str, objet_id: Uuid) -> PortFuture<'_, bool> {
         Box::pin(async move {
-            let mut tx = TenantTx::begin(self.0.pool(), etab).await.map_err(|_| "base".to_string())?;
+            let mut tx = TenantTx::begin(self.0.pool(), etab)
+                .await
+                .map_err(|_| "base".to_string())?;
             let cles: Vec<String> = sqlx::query_scalar(FICHIERS)
                 .bind(etab)
                 .bind(objet_id)
@@ -127,7 +152,12 @@ impl ExecuteurSortFinal for ExecuteurDocuments<'_> {
                 .await
                 .map_err(|_| "base".to_string())?;
             for cle in cles {
-                if self.0.objet_existe(&cle).await.map_err(|_| "stockage".to_string())? {
+                if self
+                    .0
+                    .objet_existe(&cle)
+                    .await
+                    .map_err(|_| "stockage".to_string())?
+                {
                     return Ok(true);
                 }
             }
@@ -145,25 +175,39 @@ pub struct BilanElimination {
 
 impl PgEnt {
     /// L'effacement des fichiers est-il allumé ? (Droit `conformite.lire`.)
-    pub async fn documents_elimination_active(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire).await?;
+    pub async fn documents_elimination_active(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire)
+            .await?;
         self.documents_elimination_lire(etab).await
     }
 
     async fn documents_elimination_lire(&self, etab: Uuid) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let actif: Option<bool> =
-            sqlx::query_scalar("SELECT effacement_actif FROM ent_doc_elimination_reglage WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let actif: Option<bool> = sqlx::query_scalar(
+            "SELECT effacement_actif FROM ent_doc_elimination_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(actif.unwrap_or(false))
     }
 
     /// Allume ou éteint l'effacement. Même droit que la validation des règles de conservation ; écrit au journal des documents.
-    pub async fn documents_elimination_regler(&self, etab: Uuid, acteur: Uuid, role: &str, actif: bool) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ConservationReglesValider).await?;
+    pub async fn documents_elimination_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actif: bool,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConservationReglesValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "INSERT INTO ent_doc_elimination_reglage (etablissement_id, effacement_actif, modifie_par_user_id)
@@ -178,10 +222,18 @@ impl PgEnt {
         .map_err(db)?;
         crate::documents_repo::journaliser(
             &mut tx,
-            &crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role },
+            &crate::ref_commun::Acteur {
+                etablissement_id: etab,
+                user_id: acteur,
+                role,
+            },
             None,
             None,
-            if actif { "elimination_allumee" } else { "elimination_eteinte" },
+            if actif {
+                "elimination_allumee"
+            } else {
+                "elimination_eteinte"
+            },
             (None, None),
             None,
             None,
@@ -193,7 +245,11 @@ impl PgEnt {
 
     /// Passage de la tâche de conformité : faits générateurs des documents émis (dès qu'une règle est validée), puis,
     /// **si l'effacement est allumé**, lots exécutables. Un lot en erreur est compté et n'arrête pas les suivants.
-    pub async fn documents_elimination_passer(&self, etab: Uuid, jour: NaiveDate) -> Result<BilanElimination, EntDbError> {
+    pub async fn documents_elimination_passer(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<BilanElimination, EntDbError> {
         let mut bilan = BilanElimination::default();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Fait générateur : la dernière émission (une correction réémise fait repartir la durée tant que rien n'est calculé).
@@ -215,15 +271,26 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await?;
         for (id, le, eleve_id) in nouveaux {
-            let fait = FaitGenerateur { categorie: CATEGORIE.into(), objet_type: OBJET.into(), objet_id: id, le, eleve_id };
-            if self.conservation_enregistrer_fait(etab, fait).await?.is_some() {
+            let fait = FaitGenerateur {
+                categorie: CATEGORIE.into(),
+                objet_type: OBJET.into(),
+                objet_id: id,
+                le,
+                eleve_id,
+            };
+            if self
+                .conservation_enregistrer_fait(etab, fait)
+                .await?
+                .is_some()
+            {
                 bilan.faits += 1;
             }
         }
         if !self.documents_elimination_lire(etab).await? {
             return Ok(bilan);
         }
-        self.conservation_passer_en_intermediaire(etab, jour).await?;
+        self.conservation_passer_en_intermediaire(etab, jour)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let lots: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM cons_lot WHERE etablissement_id = $1 AND categorie_code = $2
@@ -236,7 +303,10 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await?;
         for lot in lots {
-            match self.conservation_executer_lot(etab, lot, &ExecuteurDocuments(self)).await {
+            match self
+                .conservation_executer_lot(etab, lot, &ExecuteurDocuments(self))
+                .await
+            {
                 Ok(cr) => {
                     bilan.detruits += cr.detruits;
                     bilan.refuses += cr.refuses;

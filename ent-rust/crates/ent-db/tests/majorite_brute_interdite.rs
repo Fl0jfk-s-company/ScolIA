@@ -25,5 +25,9 @@ fn aucune_majorite_calculee_en_brut_dans_ent_db() {
             }
         }
     }
-    assert!(fautes.is_empty(), "majorité calculée en brut (utiliser ent_eleve_est_majeur) :\n{}", fautes.join("\n"));
+    assert!(
+        fautes.is_empty(),
+        "majorité calculée en brut (utiliser ent_eleve_est_majeur) :\n{}",
+        fautes.join("\n")
+    );
 }

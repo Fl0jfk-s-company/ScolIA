@@ -19,7 +19,9 @@
 #![allow(clippy::type_complexity)]
 
 use crate::espaces::*;
-use crate::espaces_quota::{quota_confirmer, quota_liberer, quota_rendre, quota_reserver, reservation_ouverte};
+use crate::espaces_quota::{
+    quota_confirmer, quota_liberer, quota_rendre, quota_reserver, reservation_ouverte,
+};
 use crate::espaces_service::*;
 use crate::notifications::db;
 use crate::objets::{enregistrer_objet, hors_runtime};
@@ -73,7 +75,8 @@ impl Acces {
 
     /// Écrire dans un dossier ou déposer une version : contributeur d'espace, ou partage en écriture.
     pub fn ecrit(&self) -> bool {
-        self.role.is_some_and(|r| r.peut_contribuer()) || self.partage == Some(DroitPartage::Ecriture)
+        self.role.is_some_and(|r| r.peut_contribuer())
+            || self.partage == Some(DroitPartage::Ecriture)
     }
 
     pub fn anime(&self) -> bool {
@@ -81,13 +84,23 @@ impl Acces {
     }
 }
 
-pub(crate) async fn dossier_ligne(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<Option<DossierLigne>, EntDbError> {
+pub(crate) async fn dossier_ligne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<Option<DossierLigne>, EntDbError> {
     let sql = format!(
         "SELECT id, espace_id, parent_id, nom, cree_par_personne_id, supprime_le IS NOT NULL, corbeille_lot_id
            FROM ent_espace_dossier WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
     );
-    let r = sqlx::query(&sql).bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?;
+    let r = sqlx::query(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     Ok(r.map(|r| DossierLigne {
         id: r.get(0),
         espace_id: r.get(1),
@@ -99,13 +112,23 @@ pub(crate) async fn dossier_ligne(conn: &mut PgConnection, etab: Uuid, id: Uuid,
     }))
 }
 
-pub(crate) async fn element_ligne(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<Option<ElementLigne>, EntDbError> {
+pub(crate) async fn element_ligne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<Option<ElementLigne>, EntDbError> {
     let sql = format!(
         "SELECT id, espace_id, dossier_id, nom, nature, etat, auteur_personne_id, version_courante_id, corbeille_lot_id
            FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
     );
-    let r = sqlx::query(&sql).bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?;
+    let r = sqlx::query(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     Ok(r.map(|r| ElementLigne {
         id: r.get(0),
         espace_id: r.get(1),
@@ -172,10 +195,22 @@ pub(crate) async fn acces_element(
     verrou: bool,
     inclure_corbeille: bool,
 ) -> Result<(ElementLigne, EspaceLigne, Acces), EntDbError> {
-    let el = element_ligne(conn, etab, element, verrou).await?.ok_or_else(introuvable)?;
-    let esp = ligne_espace(conn, etab, el.espace_id, false).await?.ok_or_else(introuvable)?;
+    let el = element_ligne(conn, etab, element, verrou)
+        .await?
+        .ok_or_else(introuvable)?;
+    let esp = ligne_espace(conn, etab, el.espace_id, false)
+        .await?
+        .ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &esp, moi.personne, jour).await?;
-    let role = role_sous_regle(conn, etab, role, el.dossier_id, moi.personne, Some(el.auteur)).await?;
+    let role = role_sous_regle(
+        conn,
+        etab,
+        role,
+        el.dossier_id,
+        moi.personne,
+        Some(el.auteur),
+    )
+    .await?;
     let partage = partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
     let acces = Acces { role, partage };
     if !acces.lit() {
@@ -204,11 +239,15 @@ pub(crate) async fn acces_dossier(
     jour: NaiveDate,
     verrou: bool,
 ) -> Result<(DossierLigne, EspaceLigne, Acces), EntDbError> {
-    let d = dossier_ligne(conn, etab, dossier, verrou).await?.ok_or_else(introuvable)?;
+    let d = dossier_ligne(conn, etab, dossier, verrou)
+        .await?
+        .ok_or_else(introuvable)?;
     if d.supprime {
         return Err(introuvable());
     }
-    let esp = ligne_espace(conn, etab, d.espace_id, false).await?.ok_or_else(introuvable)?;
+    let esp = ligne_espace(conn, etab, d.espace_id, false)
+        .await?
+        .ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &esp, moi.personne, jour).await?;
     let role = role_sous_regle(conn, etab, role, Some(d.id), moi.personne, None).await?;
     let partage = partage_sur(conn, etab, None, Some(d.id), moi.personne, jour).await?;
@@ -219,14 +258,22 @@ pub(crate) async fn acces_dossier(
     Ok((d, esp, acces))
 }
 
-
 // ───────────────────────── Règles de dossier (lot ET3 : R-ET5, ETR-1xx) ─────────────────────────
 
 /// Les règles de dossier, de la moins à la plus restrictive : une règle **restreint, jamais n'élargit** (R-ET5) ; la règle
 /// effective d'un dossier est la plus restrictive de sa chaîne d'ancêtres.
-pub const REGLES_DOSSIER: &[&str] = &["aucune", "lecture_seule_eleves", "depot_sans_lecture", "animateurs_seuls"];
+pub const REGLES_DOSSIER: &[&str] = &[
+    "aucune",
+    "lecture_seule_eleves",
+    "depot_sans_lecture",
+    "animateurs_seuls",
+];
 
-pub(crate) async fn regle_effective(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Result<&'static str, EntDbError> {
+pub(crate) async fn regle_effective(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+) -> Result<&'static str, EntDbError> {
     let regles: Vec<String> = sqlx::query_scalar(
         "WITH RECURSIVE anc AS (
             SELECT id, parent_id, regle, 1 AS n FROM ent_espace_dossier WHERE etablissement_id = $1 AND id = $2
@@ -245,13 +292,19 @@ pub(crate) async fn regle_effective(conn: &mut PgConnection, etab: Uuid, dossier
     Ok(REGLES_DOSSIER[pire])
 }
 
-pub(crate) async fn est_eleve(conn: &mut PgConnection, etab: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
-    let v: Option<bool> = sqlx::query_scalar("SELECT eleve_id IS NOT NULL FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(personne)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+pub(crate) async fn est_eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne: Uuid,
+) -> Result<bool, EntDbError> {
+    let v: Option<bool> = sqlx::query_scalar(
+        "SELECT eleve_id IS NOT NULL FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(personne)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok(v.unwrap_or(false))
 }
 
@@ -267,7 +320,9 @@ pub(crate) async fn role_sous_regle(
     personne: Uuid,
     auteur: Option<Uuid>,
 ) -> Result<Option<RoleEspace>, EntDbError> {
-    let (Some(r), Some(d)) = (role, dossier) else { return Ok(role) };
+    let (Some(r), Some(d)) = (role, dossier) else {
+        return Ok(role);
+    };
     if r.est_animateur() {
         return Ok(role);
     }
@@ -292,7 +347,11 @@ pub(crate) async fn role_sous_regle(
 }
 
 /// Profondeur d'un dossier (un dossier à la racine : 1).
-async fn profondeur(conn: &mut PgConnection, etab: Uuid, dossier: Option<Uuid>) -> Result<usize, EntDbError> {
+async fn profondeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Option<Uuid>,
+) -> Result<usize, EntDbError> {
     let Some(d) = dossier else { return Ok(0) };
     let n: Option<i32> = sqlx::query_scalar(
         "WITH RECURSIVE anc AS (
@@ -329,7 +388,11 @@ async fn hauteur(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Result<u
 }
 
 /// Dossier et tous ses descendants (vivants).
-async fn sous_arbre(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+async fn sous_arbre(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "WITH RECURSIVE sub AS (
             SELECT id, 1 AS n FROM ent_espace_dossier WHERE etablissement_id = $1 AND id = $2
@@ -345,8 +408,14 @@ async fn sous_arbre(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
     .map_err(db)
 }
 
-async fn chemin_de(conn: &mut PgConnection, etab: Uuid, dossier: Option<Uuid>) -> Result<Vec<DossierVue>, EntDbError> {
-    let Some(d) = dossier else { return Ok(Vec::new()) };
+async fn chemin_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Option<Uuid>,
+) -> Result<Vec<DossierVue>, EntDbError> {
+    let Some(d) = dossier else {
+        return Ok(Vec::new());
+    };
     let l = sqlx::query(
         "WITH RECURSIVE anc AS (
             SELECT id, parent_id, nom, 1 AS n FROM ent_espace_dossier WHERE etablissement_id = $1 AND id = $2
@@ -360,11 +429,23 @@ async fn chemin_de(conn: &mut PgConnection, etab: Uuid, dossier: Option<Uuid>) -
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.iter().map(|r| DossierVue { id: r.get(0), parent_id: r.get(1), nom: r.get(2), nb_elements: 0 }).collect())
+    Ok(l.iter()
+        .map(|r| DossierVue {
+            id: r.get(0),
+            parent_id: r.get(1),
+            nom: r.get(2),
+            nb_elements: 0,
+        })
+        .collect())
 }
 
 /// Noms normalisés des éléments vivants d'un dossier (ou de la racine) : unicité et proposition « (2) ».
-pub(crate) async fn noms_elements(conn: &mut PgConnection, etab: Uuid, espace: Uuid, dossier: Option<Uuid>) -> Result<BTreeMap<String, Uuid>, EntDbError> {
+pub(crate) async fn noms_elements(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+    dossier: Option<Uuid>,
+) -> Result<BTreeMap<String, Uuid>, EntDbError> {
     let l = sqlx::query(
         "SELECT nom_normalise, id FROM ent_espace_element
           WHERE etablissement_id = $1 AND espace_id = $2 AND dossier_id IS NOT DISTINCT FROM $3
@@ -376,10 +457,17 @@ pub(crate) async fn noms_elements(conn: &mut PgConnection, etab: Uuid, espace: U
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.iter().map(|r| (r.get::<String, _>(0), r.get::<Uuid, _>(1))).collect())
+    Ok(l.iter()
+        .map(|r| (r.get::<String, _>(0), r.get::<Uuid, _>(1)))
+        .collect())
 }
 
-async fn noms_dossiers(conn: &mut PgConnection, etab: Uuid, espace: Uuid, parent: Option<Uuid>) -> Result<BTreeSet<String>, EntDbError> {
+async fn noms_dossiers(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+    parent: Option<Uuid>,
+) -> Result<BTreeSet<String>, EntDbError> {
     let l: Vec<String> = sqlx::query_scalar(
         "SELECT nom_normalise FROM ent_espace_dossier
           WHERE etablissement_id = $1 AND espace_id = $2 AND parent_id IS NOT DISTINCT FROM $3 AND supprime_le IS NULL",
@@ -401,7 +489,9 @@ pub(crate) async fn mon_acces_espace(
     jour: NaiveDate,
     dossier: Option<Uuid>,
 ) -> Result<(EspaceLigne, Acces), EntDbError> {
-    let e = ligne_espace(conn, etab, espace_id, false).await?.ok_or_else(introuvable)?;
+    let e = ligne_espace(conn, etab, espace_id, false)
+        .await?
+        .ok_or_else(introuvable)?;
     let role = role_dans_espace(conn, etab, &e, moi.personne, jour).await?;
     let role = role_sous_regle(conn, etab, role, dossier, moi.personne, None).await?;
     let partage = match dossier {
@@ -432,7 +522,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (e, acces) = if let Some(d) = dossier_id {
-            let dl = dossier_ligne(&mut tx, etab, d, false).await?.ok_or_else(introuvable)?;
+            let dl = dossier_ligne(&mut tx, etab, d, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if dl.supprime || dl.espace_id != espace_id {
                 return Err(introuvable());
             }
@@ -446,7 +538,8 @@ impl PgEnt {
         // Règle du dossier courant : un élève ne voit, sous « dépôt sans lecture », que ses propres dépôts.
         let seulement_les_miens = match (dossier_id, acces.role) {
             (Some(d), Some(r)) if !r.est_animateur() => {
-                regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture" && est_eleve(&mut tx, etab, moi.personne).await?
+                regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture"
+                    && est_eleve(&mut tx, etab, moi.personne).await?
             }
             _ => false,
         };
@@ -492,7 +585,10 @@ impl PgEnt {
         let mut dossiers_visibles = Vec::new();
         for r in &dossiers {
             let id: Uuid = r.get(0);
-            if !voit_tout && acces.role.is_some() && regle_effective(&mut tx, etab, id).await? == "animateurs_seuls" {
+            if !voit_tout
+                && acces.role.is_some()
+                && regle_effective(&mut tx, etab, id).await? == "animateurs_seuls"
+            {
                 continue;
             }
             dossiers_visibles.push(r);
@@ -504,7 +600,12 @@ impl PgEnt {
             chemin,
             dossiers: dossiers_visibles
                 .iter()
-                .map(|r| DossierVue { id: r.get(0), nom: r.get(1), parent_id: r.get(2), nb_elements: r.get(3) })
+                .map(|r| DossierVue {
+                    id: r.get(0),
+                    nom: r.get(1),
+                    parent_id: r.get(2),
+                    nb_elements: r.get(3),
+                })
                 .collect(),
             elements: elements
                 .iter()
@@ -526,7 +627,6 @@ impl PgEnt {
             peut_ecrire: (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
         })
     }
-
 
     /// Fixe la règle d'un dossier d'un espace (lot ET3) : animateur ; la règle restreint, jamais n'élargit (R-ET5) : celle
     /// d'un ancêtre s'applique toujours en plus. Journalisé.
@@ -550,7 +650,9 @@ impl PgEnt {
         }
         exiger_ouvert(&e)?;
         if regle != "aucune" && !espace_avec_eleves(&e.type_espace) {
-            return Err(conflit("Cette règle ne concerne que les espaces avec élèves."));
+            return Err(conflit(
+                "Cette règle ne concerne que les espaces avec élèves.",
+            ));
         }
         sqlx::query("UPDATE ent_espace_dossier SET regle = $3, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -561,7 +663,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         toucher_activite(&mut tx, etab, e.id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(e.id), None, Some(moi.personne), "dossier.regle", Some(regle), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(e.id),
+            None,
+            Some(moi.personne),
+            "dossier.regle",
+            Some(regle),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -582,7 +694,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         if let Some(p) = parent_id {
-            let pl = dossier_ligne(&mut tx, etab, p, false).await?.ok_or_else(introuvable)?;
+            let pl = dossier_ligne(&mut tx, etab, p, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if pl.supprime || pl.espace_id != espace_id {
                 return Err(introuvable());
             }
@@ -593,10 +707,15 @@ impl PgEnt {
             return Err(interdit("Vous ne pouvez pas créer de dossier ici."));
         }
         if profondeur(&mut tx, etab, parent_id).await? + 1 > PROFONDEUR_MAX {
-            return Err(conflit("Les dossiers sont limités à huit niveaux d'imbrication."));
+            return Err(conflit(
+                "Les dossiers sont limités à huit niveaux d'imbrication.",
+            ));
         }
         let normalise = nom_normalise(&propre);
-        if noms_dossiers(&mut tx, etab, espace_id, parent_id).await?.contains(&normalise) {
+        if noms_dossiers(&mut tx, etab, espace_id, parent_id)
+            .await?
+            .contains(&normalise)
+        {
             return Err(conflit("Un dossier de ce nom existe déjà à cet endroit."));
         }
         let id = Uuid::new_v4();
@@ -616,12 +735,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if est_unicite(&e) { conflit("Un dossier de ce nom existe déjà à cet endroit.") } else { db(e) });
+            return Err(if est_unicite(&e) {
+                conflit("Un dossier de ce nom existe déjà à cet endroit.")
+            } else {
+                db(e)
+            });
         }
         toucher_activite(&mut tx, etab, espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "dossier.cree", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "dossier.cree",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(DossierVue { id, nom: propre, parent_id, nb_elements: 0 })
+        Ok(DossierVue {
+            id,
+            nom: propre,
+            parent_id,
+            nb_elements: 0,
+        })
     }
 
     /// Renomme un dossier (ETR-120) : animateur, ou auteur du dossier s'il contribue.
@@ -639,8 +777,12 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (d, e, acces) = acces_dossier(&mut tx, etab, dossier_id, moi, jour, true).await?;
         exiger_ouvert(&e)?;
-        if !(acces.anime() || (d.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-            return Err(interdit("Seul l'animateur ou l'auteur du dossier peut le renommer."));
+        if !(acces.anime()
+            || (d.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+        {
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur du dossier peut le renommer.",
+            ));
         }
         let normalise = nom_normalise(&propre);
         let mut pris = noms_dossiers(&mut tx, etab, d.espace_id, d.parent_id).await?;
@@ -660,7 +802,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         toucher_activite(&mut tx, etab, d.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(d.espace_id), None, Some(moi.personne), "dossier.renomme", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(d.espace_id),
+            None,
+            Some(moi.personne),
+            "dossier.renomme",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -680,28 +832,53 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (d, e, acces) = acces_dossier(&mut tx, etab, dossier_id, moi, jour, true).await?;
         exiger_ouvert(&e)?;
-        if !(acces.anime() || (d.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-            return Err(interdit("Seul l'animateur ou l'auteur du dossier peut le déplacer."));
+        if !(acces.anime()
+            || (d.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+        {
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur du dossier peut le déplacer.",
+            ));
         }
         if let Some(cible) = vers_parent {
-            let cl = dossier_ligne(&mut tx, etab, cible, false).await?.ok_or_else(introuvable)?;
+            let cl = dossier_ligne(&mut tx, etab, cible, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if cl.supprime || cl.espace_id != d.espace_id {
                 return Err(introuvable());
             }
             // L'animateur ou le contributeur doit pouvoir écrire dans la destination.
-            let a2 = Acces { role: acces.role, partage: partage_sur(&mut tx, etab, None, Some(cible), moi.personne, jour).await? };
+            let a2 = Acces {
+                role: acces.role,
+                partage: partage_sur(&mut tx, etab, None, Some(cible), moi.personne, jour).await?,
+            };
             if !a2.ecrit() {
-                return Err(interdit("Vous ne pouvez pas écrire dans le dossier de destination."));
+                return Err(interdit(
+                    "Vous ne pouvez pas écrire dans le dossier de destination.",
+                ));
             }
-            if sous_arbre(&mut tx, etab, dossier_id).await?.contains(&cible) {
-                return Err(conflit("Un dossier ne se déplace pas dans lui-même ni dans un de ses sous-dossiers."));
+            if sous_arbre(&mut tx, etab, dossier_id)
+                .await?
+                .contains(&cible)
+            {
+                return Err(conflit(
+                    "Un dossier ne se déplace pas dans lui-même ni dans un de ses sous-dossiers.",
+                ));
             }
         }
-        if profondeur(&mut tx, etab, vers_parent).await? + hauteur(&mut tx, etab, dossier_id).await? > PROFONDEUR_MAX {
-            return Err(conflit("Les dossiers sont limités à huit niveaux d'imbrication."));
+        if profondeur(&mut tx, etab, vers_parent).await?
+            + hauteur(&mut tx, etab, dossier_id).await?
+            > PROFONDEUR_MAX
+        {
+            return Err(conflit(
+                "Les dossiers sont limités à huit niveaux d'imbrication.",
+            ));
         }
         let normalise = nom_normalise(&d.nom);
-        if d.parent_id != vers_parent && noms_dossiers(&mut tx, etab, d.espace_id, vers_parent).await?.contains(&normalise) {
+        if d.parent_id != vers_parent
+            && noms_dossiers(&mut tx, etab, d.espace_id, vers_parent)
+                .await?
+                .contains(&normalise)
+        {
             return Err(conflit("Un dossier de ce nom existe déjà à destination."));
         }
         let r = sqlx::query(
@@ -714,10 +891,24 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if est_unicite(&e) { conflit("Un dossier de ce nom existe déjà à destination.") } else { db(e) });
+            return Err(if est_unicite(&e) {
+                conflit("Un dossier de ce nom existe déjà à destination.")
+            } else {
+                db(e)
+            });
         }
         toucher_activite(&mut tx, etab, d.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(d.espace_id), None, Some(moi.personne), "dossier.deplace", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(d.espace_id),
+            None,
+            Some(moi.personne),
+            "dossier.deplace",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -736,10 +927,15 @@ impl PgEnt {
         controler_nom(&propre).map_err(EntDbError::Fichier)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         exiger_ouvert(&e)?;
-        if !(acces.anime() || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-            return Err(interdit("Seul l'animateur ou l'auteur peut renommer ce fichier."));
+        if !(acces.anime()
+            || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+        {
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur peut renommer ce fichier.",
+            ));
         }
         let normalise = nom_normalise(&propre);
         let mut noms = noms_elements(&mut tx, etab, el.espace_id, el.dossier_id).await?;
@@ -758,10 +954,24 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if est_unicite(&e) { conflit("Un fichier de ce nom existe déjà dans ce dossier.") } else { db(e) });
+            return Err(if est_unicite(&e) {
+                conflit("Un fichier de ce nom existe déjà dans ce dossier.")
+            } else {
+                db(e)
+            });
         }
         toucher_activite(&mut tx, etab, el.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(el.espace_id), Some(element_id), Some(moi.personne), "element.renomme", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(el.espace_id),
+            Some(element_id),
+            Some(moi.personne),
+            "element.renomme",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -779,19 +989,31 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         exiger_ouvert(&e)?;
-        if !(acces.anime() || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-            return Err(interdit("Seul l'animateur ou l'auteur peut déplacer ce fichier."));
+        if !(acces.anime()
+            || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+        {
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur peut déplacer ce fichier.",
+            ));
         }
         if let Some(cible) = vers_dossier {
-            let cl = dossier_ligne(&mut tx, etab, cible, false).await?.ok_or_else(introuvable)?;
+            let cl = dossier_ligne(&mut tx, etab, cible, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if cl.supprime || cl.espace_id != el.espace_id {
                 return Err(introuvable());
             }
-            let a2 = Acces { role: acces.role, partage: partage_sur(&mut tx, etab, None, Some(cible), moi.personne, jour).await? };
+            let a2 = Acces {
+                role: acces.role,
+                partage: partage_sur(&mut tx, etab, None, Some(cible), moi.personne, jour).await?,
+            };
             if !a2.ecrit() {
-                return Err(interdit("Vous ne pouvez pas écrire dans le dossier de destination."));
+                return Err(interdit(
+                    "Vous ne pouvez pas écrire dans le dossier de destination.",
+                ));
             }
         }
         let normalise = nom_normalise(&el.nom);
@@ -801,7 +1023,9 @@ impl PgEnt {
                 return Err(conflit("Un fichier de ce nom existe déjà à destination."));
             }
             if noms.len() as i64 >= ELEMENTS_PAR_DOSSIER_MAX {
-                return Err(conflit("Ce dossier contient déjà le nombre maximal de fichiers."));
+                return Err(conflit(
+                    "Ce dossier contient déjà le nombre maximal de fichiers.",
+                ));
             }
         }
         let r = sqlx::query(
@@ -814,10 +1038,24 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if est_unicite(&e) { conflit("Un fichier de ce nom existe déjà à destination.") } else { db(e) });
+            return Err(if est_unicite(&e) {
+                conflit("Un fichier de ce nom existe déjà à destination.")
+            } else {
+                db(e)
+            });
         }
         toucher_activite(&mut tx, etab, el.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(el.espace_id), Some(element_id), Some(moi.personne), "element.deplace", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(el.espace_id),
+            Some(element_id),
+            Some(moi.personne),
+            "element.deplace",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -837,29 +1075,45 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<ReponseDepot, EntDbError> {
         if d.taille <= 0 || d.taille > PLAFOND_FICHIER_OCTETS {
-            return Err(invalide("La taille du fichier est nulle ou dépasse le plafond de 64 Mio."));
+            return Err(invalide(
+                "La taille du fichier est nulle ou dépasse le plafond de 64 Mio.",
+            ));
         }
         if d.taille as usize > self.politique_fichiers().taille_max(UsageFichier::Espace) {
             return Err(invalide("Ce fichier dépasse la taille maximale autorisée."));
         }
         let mut propre = nom_propre(&d.nom, NOM_FICHIER_MAX).map_err(invalide)?;
         controler_nom(&propre).map_err(EntDbError::Fichier)?;
-        if d.mime.as_deref().is_some_and(|m| m.len() > 127 || m.chars().any(|c| c.is_control())) {
+        if d.mime
+            .as_deref()
+            .is_some_and(|m| m.len() > 127 || m.chars().any(|c| c.is_control()))
+        {
             return Err(invalide("Type de fichier annoncé invalide."));
         }
-        let commentaire = d.commentaire.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
-        if commentaire.as_ref().is_some_and(|c| c.chars().count() > 300 || c.chars().any(|ch| ch.is_control())) {
+        let commentaire = d
+            .commentaire
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_string);
+        if commentaire
+            .as_ref()
+            .is_some_and(|c| c.chars().count() > 300 || c.chars().any(|ch| ch.is_control()))
+        {
             return Err(invalide("Le commentaire est trop long ou invalide."));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         if let Some(dos) = d.dossier_id {
-            let dl = dossier_ligne(&mut tx, etab, dos, false).await?.ok_or_else(introuvable)?;
+            let dl = dossier_ligne(&mut tx, etab, dos, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if dl.supprime || dl.espace_id != espace_id {
                 return Err(introuvable());
             }
         }
-        let (e, acces) = mon_acces_espace(&mut tx, etab, espace_id, moi, jour, d.dossier_id).await?;
+        let (e, acces) =
+            mon_acces_espace(&mut tx, etab, espace_id, moi, jour, d.dossier_id).await?;
         exiger_ouvert(&e)?;
         let noms = noms_elements(&mut tx, etab, espace_id, d.dossier_id).await?;
         let normalise = nom_normalise(&propre);
@@ -872,7 +1126,10 @@ impl PgEnt {
                     }
                     let pris: BTreeSet<String> = noms.keys().cloned().collect();
                     tx.rollback().await.map_err(db)?;
-                    return Ok(ReponseDepot::NomDejaPris { element_id: existant, nom_propose: nom_propose(&propre, &pris) });
+                    return Ok(ReponseDepot::NomDejaPris {
+                        element_id: existant,
+                        nom_propose: nom_propose(&propre, &pris),
+                    });
                 }
                 Some(ChoixSiExiste::NouveauFichier) => {
                     let pris: BTreeSet<String> = noms.keys().cloned().collect();
@@ -880,9 +1137,12 @@ impl PgEnt {
                 }
                 Some(ChoixSiExiste::NouvelleVersion) => {
                     // Nouvelle version d'un élément existant : droit d'écriture sur lui (espace ou partage).
-                    let (el, _, a_el) = acces_element(&mut tx, etab, existant, moi, jour, true, false).await?;
+                    let (el, _, a_el) =
+                        acces_element(&mut tx, etab, existant, moi, jour, true, false).await?;
                     if !a_el.ecrit() {
-                        return Err(interdit("Vous ne pouvez pas déposer de version de ce fichier."));
+                        return Err(interdit(
+                            "Vous ne pouvez pas déposer de version de ce fichier.",
+                        ));
                     }
                     if el.etat == "quarantaine" {
                         return Err(conflit("Ce fichier est en quarantaine."));
@@ -895,7 +1155,9 @@ impl PgEnt {
                 return Err(interdit("Vous ne pouvez pas déposer ici."));
             }
             if d.si_existe == Some(ChoixSiExiste::NouvelleVersion) {
-                return Err(conflit("Aucun fichier de ce nom n'existe : rien à versionner."));
+                return Err(conflit(
+                    "Aucun fichier de ce nom n'existe : rien à versionner.",
+                ));
             }
         }
         // Nouvel élément (nom libre ou « (2) ») : il faut pouvoir écrire dans le dossier, quel que soit le chemin pris.
@@ -903,10 +1165,25 @@ impl PgEnt {
             return Err(interdit("Vous ne pouvez pas déposer ici."));
         }
         if element_cible.is_none() && noms.len() as i64 >= ELEMENTS_PAR_DOSSIER_MAX {
-            return Err(conflit("Ce dossier contient déjà le nombre maximal de fichiers."));
+            return Err(conflit(
+                "Ce dossier contient déjà le nombre maximal de fichiers.",
+            ));
         }
         let autorise = self
-            .reserver_envoi(&mut tx, etab, user, moi, espace_id, d.dossier_id, element_cible, propre, d.taille, d.mime.as_deref(), commentaire.as_deref(), maintenant)
+            .reserver_envoi(
+                &mut tx,
+                etab,
+                user,
+                moi,
+                espace_id,
+                d.dossier_id,
+                element_cible,
+                propre,
+                d.taille,
+                d.mime.as_deref(),
+                commentaire.as_deref(),
+                maintenant,
+            )
             .await?;
         tx.commit().await.map_err(db)?;
         Ok(ReponseDepot::Autorise(autorise))
@@ -926,28 +1203,59 @@ impl PgEnt {
         commentaire: Option<String>,
         maintenant: DateTime<Utc>,
     ) -> Result<DepotAutorise, EntDbError> {
-        if taille <= 0 || taille > PLAFOND_FICHIER_OCTETS || taille as usize > self.politique_fichiers().taille_max(UsageFichier::Espace) {
-            return Err(invalide("La taille du fichier est nulle ou dépasse le plafond de 64 Mio."));
+        if taille <= 0
+            || taille > PLAFOND_FICHIER_OCTETS
+            || taille as usize > self.politique_fichiers().taille_max(UsageFichier::Espace)
+        {
+            return Err(invalide(
+                "La taille du fichier est nulle ou dépasse le plafond de 64 Mio.",
+            ));
         }
-        if mime.as_deref().is_some_and(|m| m.len() > 127 || m.chars().any(|c| c.is_control())) {
+        if mime
+            .as_deref()
+            .is_some_and(|m| m.len() > 127 || m.chars().any(|c| c.is_control()))
+        {
             return Err(invalide("Type de fichier annoncé invalide."));
         }
-        let commentaire = commentaire.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
-        if commentaire.as_ref().is_some_and(|c| c.chars().count() > 300 || c.chars().any(|ch| ch.is_control())) {
+        let commentaire = commentaire
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_string);
+        if commentaire
+            .as_ref()
+            .is_some_and(|c| c.chars().count() > 300 || c.chars().any(|ch| ch.is_control()))
+        {
             return Err(invalide("Le commentaire est trop long ou invalide."));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         exiger_ouvert(&e)?;
         if !acces.ecrit() {
-            return Err(interdit("Vous ne pouvez pas déposer de version de ce fichier."));
+            return Err(interdit(
+                "Vous ne pouvez pas déposer de version de ce fichier.",
+            ));
         }
         if !matches!(el.etat.as_str(), "disponible" | "analyse") {
             return Err(conflit("Ce fichier n'est pas disponible."));
         }
         let autorise = self
-            .reserver_envoi(&mut tx, etab, user, moi, el.espace_id, el.dossier_id, Some(el.id), el.nom.clone(), taille, mime.as_deref(), commentaire.as_deref(), maintenant)
+            .reserver_envoi(
+                &mut tx,
+                etab,
+                user,
+                moi,
+                el.espace_id,
+                el.dossier_id,
+                Some(el.id),
+                el.nom.clone(),
+                taille,
+                mime.as_deref(),
+                commentaire.as_deref(),
+                maintenant,
+            )
             .await?;
         tx.commit().await.map_err(db)?;
         Ok(autorise)
@@ -972,7 +1280,8 @@ impl PgEnt {
     ) -> Result<DepotAutorise, EntDbError> {
         // Clé opaque : aucun nom de fichier (E14, ND32-10).
         let cle = ObjectStore::key_for(etab, "espaces", Uuid::new_v4(), "bin");
-        let (reservation_id, expire_le) = quota_reserver(tx, etab, espace_id, taille, &cle, user, maintenant).await?;
+        let (reservation_id, expire_le) =
+            quota_reserver(tx, etab, espace_id, taille, &cle, user, maintenant).await?;
         sqlx::query(
             "INSERT INTO ent_espace_envoi
                 (reservation_id, etablissement_id, espace_id, dossier_id, element_id, nom, mime_declare, commentaire, demandeur_personne_id, cree_le)
@@ -994,7 +1303,15 @@ impl PgEnt {
         // L'URL ne vaut que pour cette taille (signée) et 15 minutes : si l'émission est impossible, tout est annulé.
         let envoi = self
             .presigner()
-            .issue_upload(&UploadSpec { key: cle, user_id: user, etablissement_id: etab, taille: taille as u64 }, maintenant.timestamp())
+            .issue_upload(
+                &UploadSpec {
+                    key: cle,
+                    user_id: user,
+                    etablissement_id: etab,
+                    taille: taille as u64,
+                },
+                maintenant.timestamp(),
+            )
             .map_err(|_| conflit("L'envoi de fichiers est momentanément indisponible."))?;
         Ok(DepotAutorise {
             reservation_id,
@@ -1019,7 +1336,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         if octets.len() as u64 != taille_signee {
-            return Err(invalide("La taille du corps ne correspond pas à la taille signée."));
+            return Err(invalide(
+                "La taille du corps ne correspond pas à la taille signée.",
+            ));
         }
         let ok: Option<i32> = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1113,7 +1432,9 @@ impl PgEnt {
             if a_moi.is_none() {
                 return Err(introuvable());
             }
-            let rsv = reservation_ouverte(&mut tx, etab, reservation_id).await?.ok_or_else(|| conflit("Cet envoi a expiré ou a déjà été finalisé."))?;
+            let rsv = reservation_ouverte(&mut tx, etab, reservation_id)
+                .await?
+                .ok_or_else(|| conflit("Cet envoi a expiré ou a déjà été finalisé."))?;
             let l = sqlx::query(
                 "SELECT espace_id, dossier_id, element_id, nom, mime_declare, commentaire
                    FROM ent_espace_envoi WHERE etablissement_id = $1 AND reservation_id = $2",
@@ -1140,7 +1461,17 @@ impl PgEnt {
         let (espace_id, dossier_id, element_cible, nom, mime_declare, commentaire) = envoi;
         // Une réservation échue n'est plus honorée : l'URL signée est expirée, l'objet éventuel est effacé.
         if maintenant >= rsv.expire_le {
-            self.rejeter_depot(etab, reservation_id, &rsv.cle_objet, espace_id, moi.personne, "expiree", "depot.expire", maintenant).await?;
+            self.rejeter_depot(
+                etab,
+                reservation_id,
+                &rsv.cle_objet,
+                espace_id,
+                moi.personne,
+                "expiree",
+                "depot.expire",
+                maintenant,
+            )
+            .await?;
             return Err(conflit("Cet envoi a expiré : recommencez."));
         }
         // 2. Taille réelle chez le fournisseur (sans lire le contenu) : comparée à la taille signée.
@@ -1153,41 +1484,97 @@ impl PgEnt {
             return Err(conflit("Le fichier n'a pas été reçu : renvoyez-le."));
         };
         if tete.taille != rsv.octets as u64 {
-            tracing::error!(attendu = rsv.octets, recu = tete.taille, "espaces : taille reçue différente de la taille signée (envoi rejeté)");
-            self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "taille_differente", "depot.taille_differente", maintenant).await?;
-            return Err(conflit("La taille reçue ne correspond pas à celle annoncée : envoi rejeté."));
+            tracing::error!(
+                attendu = rsv.octets,
+                recu = tete.taille,
+                "espaces : taille reçue différente de la taille signée (envoi rejeté)"
+            );
+            self.rejeter_depot(
+                etab,
+                reservation_id,
+                &cle,
+                espace_id,
+                moi.personne,
+                "taille_differente",
+                "depot.taille_differente",
+                maintenant,
+            )
+            .await?;
+            return Err(conflit(
+                "La taille reçue ne correspond pas à celle annoncée : envoi rejeté.",
+            ));
         }
         // 3. Contenu : empreinte calculée par le serveur ; forme (signature, liste blanche, macros) sans antivirus
         //    (l'analyse est un second temps, fermé par défaut).
         let octets = self.objet_get(&cle).await?;
         if octets.len() as u64 != tete.taille {
-            self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "taille_differente", "depot.taille_differente", maintenant).await?;
-            return Err(conflit("La taille reçue ne correspond pas à celle annoncée : envoi rejeté."));
+            self.rejeter_depot(
+                etab,
+                reservation_id,
+                &cle,
+                espace_id,
+                moi.personne,
+                "taille_differente",
+                "depot.taille_differente",
+                maintenant,
+            )
+            .await?;
+            return Err(conflit(
+                "La taille reçue ne correspond pas à celle annoncée : envoi rejeté.",
+            ));
         }
-        let forme = PolitiqueFichiers::nouvelle(TaillesMax { espace: self.politique_fichiers().taille_max(UsageFichier::Espace), ..TaillesMax::default() });
-        let valide = match forme.valider(UsageFichier::Espace, &nom, mime_declare.as_deref(), &octets) {
-            Ok(v) => v,
-            Err(e) => {
-                self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "refusee", "depot.refuse", maintenant).await?;
-                return Err(EntDbError::Fichier(e));
-            }
-        };
+        let forme = PolitiqueFichiers::nouvelle(TaillesMax {
+            espace: self.politique_fichiers().taille_max(UsageFichier::Espace),
+            ..TaillesMax::default()
+        });
+        let valide =
+            match forme.valider(UsageFichier::Espace, &nom, mime_declare.as_deref(), &octets) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.rejeter_depot(
+                        etab,
+                        reservation_id,
+                        &cle,
+                        espace_id,
+                        moi.personne,
+                        "refusee",
+                        "depot.refuse",
+                        maintenant,
+                    )
+                    .await?;
+                    return Err(EntDbError::Fichier(e));
+                }
+            };
         // R-ET22 : pas d'archive ZIP dans un espace avec élèves.
         if valide.type_fichier == ent_object::upload::TypeFichier::Zip {
             let type_espace: Option<String> = {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                let t = sqlx::query_scalar("SELECT type FROM ent_espace WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(espace_id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
+                let t = sqlx::query_scalar(
+                    "SELECT type FROM ent_espace WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(espace_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
                 tx.commit().await.map_err(db)?;
                 t
             };
             if type_espace.as_deref().is_some_and(espace_avec_eleves) {
-                self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "refusee", "depot.refuse", maintenant).await?;
-                return Err(conflit("Les archives ZIP ne sont pas admises dans un espace avec élèves."));
+                self.rejeter_depot(
+                    etab,
+                    reservation_id,
+                    &cle,
+                    espace_id,
+                    moi.personne,
+                    "refusee",
+                    "depot.refuse",
+                    maintenant,
+                )
+                .await?;
+                return Err(conflit(
+                    "Les archives ZIP ne sont pas admises dans un espace avec élèves.",
+                ));
             }
         }
         // 4. Écriture : registre d'objets, quota, élément et version, dans une seule transaction.
@@ -1198,7 +1585,20 @@ impl PgEnt {
         let resultat = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let r = self
-                .creer_version_deposee(&mut tx, etab, moi, espace_id, dossier_id, element_cible, &valide.nom, valide.mime, commentaire.as_deref(), reservation_id, &info, maintenant)
+                .creer_version_deposee(
+                    &mut tx,
+                    etab,
+                    moi,
+                    espace_id,
+                    dossier_id,
+                    element_cible,
+                    &valide.nom,
+                    valide.mime,
+                    commentaire.as_deref(),
+                    reservation_id,
+                    &info,
+                    maintenant,
+                )
                 .await;
             match r {
                 Ok(res) => {
@@ -1220,7 +1620,17 @@ impl PgEnt {
             Err(e) => {
                 self.effacer_objet_sans_registre(&cle_finale).await;
                 // Échec métier (nom pris entre-temps, droit retiré, quota…) : l'envoi est rejeté proprement.
-                self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "refusee", "depot.refuse", maintenant).await?;
+                self.rejeter_depot(
+                    etab,
+                    reservation_id,
+                    &cle,
+                    espace_id,
+                    moi.personne,
+                    "refusee",
+                    "depot.refuse",
+                    maintenant,
+                )
+                .await?;
                 Err(e)
             }
         }
@@ -1240,7 +1650,17 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         quota_liberer(&mut tx, etab, reservation, motif, maintenant).await?;
-        journaliser(&mut tx, etab, Some(espace), None, Some(personne), action, None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace),
+            None,
+            Some(personne),
+            action,
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.effacer_objet_sans_registre(cle).await;
         Ok(())
@@ -1264,28 +1684,55 @@ impl PgEnt {
     ) -> Result<ResultatDepot, EntDbError> {
         let jour = jour_a(conn, etab, maintenant).await?;
         // Droits relus au moment de l'écriture (un rôle retiré entre-temps n'écrit plus).
-        let esp = ligne_espace(conn, etab, espace_id, false).await?.ok_or_else(introuvable)?;
+        let esp = ligne_espace(conn, etab, espace_id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         exiger_ouvert(&esp)?;
         let role = role_dans_espace(conn, etab, &esp, moi.personne, jour).await?;
         // Quota : la réservation devient une occupation confirmée (taille réelle = taille signée, vérifiée).
-        quota_confirmer(conn, etab, reservation, espace_id, info.taille as i64, maintenant).await?;
+        quota_confirmer(
+            conn,
+            etab,
+            reservation,
+            espace_id,
+            info.taille as i64,
+            maintenant,
+        )
+        .await?;
         enregistrer_objet(&mut *conn, etab, info, Some(mime)).await?;
-        let objet_id: Uuid = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
-            .bind(etab)
-            .bind(&info.key)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+        let objet_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
+        )
+        .bind(etab)
+        .bind(&info.key)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
         let (element_id, numero) = if let Some(cible) = element_cible {
-            let el = element_ligne(conn, etab, cible, true).await?.ok_or_else(introuvable)?;
-            if el.espace_id != espace_id || !matches!(el.etat.as_str(), "analyse" | "disponible" | "masque") {
+            let el = element_ligne(conn, etab, cible, true)
+                .await?
+                .ok_or_else(introuvable)?;
+            if el.espace_id != espace_id
+                || !matches!(el.etat.as_str(), "analyse" | "disponible" | "masque")
+            {
                 return Err(conflit("Ce fichier n'est plus disponible."));
             }
-            let partage = partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
+            let partage =
+                partage_sur(conn, etab, Some(el.id), el.dossier_id, moi.personne, jour).await?;
             // La règle du dossier est relue à l'écriture (elle a pu changer entre la réservation et le dépôt).
-            let role = role_sous_regle(conn, etab, role, el.dossier_id, moi.personne, Some(el.auteur)).await?;
+            let role = role_sous_regle(
+                conn,
+                etab,
+                role,
+                el.dossier_id,
+                moi.personne,
+                Some(el.auteur),
+            )
+            .await?;
             if !(Acces { role, partage }).ecrit() {
-                return Err(interdit("Vous ne pouvez plus déposer de version de ce fichier."));
+                return Err(interdit(
+                    "Vous ne pouvez plus déposer de version de ce fichier.",
+                ));
             }
             let n: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(numero), 0) + 1 FROM ent_espace_version WHERE etablissement_id = $1 AND element_id = $2",
@@ -1298,7 +1745,9 @@ impl PgEnt {
             (cible, n)
         } else {
             if let Some(dos) = dossier_id {
-                let dl = dossier_ligne(conn, etab, dos, true).await?.ok_or_else(introuvable)?;
+                let dl = dossier_ligne(conn, etab, dos, true)
+                    .await?
+                    .ok_or_else(introuvable)?;
                 if dl.supprime || dl.espace_id != espace_id {
                     return Err(introuvable());
                 }
@@ -1317,7 +1766,9 @@ impl PgEnt {
                 return Err(conflit("Un fichier de ce nom existe déjà dans ce dossier."));
             }
             if noms.len() as i64 >= ELEMENTS_PAR_DOSSIER_MAX {
-                return Err(conflit("Ce dossier contient déjà le nombre maximal de fichiers."));
+                return Err(conflit(
+                    "Ce dossier contient déjà le nombre maximal de fichiers.",
+                ));
             }
             let id = Uuid::new_v4();
             let r = sqlx::query(
@@ -1336,7 +1787,11 @@ impl PgEnt {
             .execute(&mut *conn)
             .await;
             if let Err(e) = r {
-                return Err(if est_unicite(&e) { conflit("Un fichier de ce nom existe déjà dans ce dossier.") } else { db(e) });
+                return Err(if est_unicite(&e) {
+                    conflit("Un fichier de ce nom existe déjà dans ce dossier.")
+                } else {
+                    db(e)
+                });
             }
             (id, 1)
         };
@@ -1366,16 +1821,33 @@ impl PgEnt {
             .execute(&mut *conn)
             .await
             .map_err(db)?;
-        sqlx::query("UPDATE ent_espace_element SET modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(element_id)
-            .bind(maintenant)
-            .execute(&mut *conn)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_espace_element SET modifie_le = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .bind(maintenant)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
         toucher_activite(conn, etab, espace_id, maintenant).await?;
-        journaliser(conn, etab, Some(espace_id), Some(element_id), Some(moi.personne), "depot.recu", Some(if numero == 1 { "premiere" } else { "version" }), maintenant).await?;
-        Ok(ResultatDepot { element_id, version_id, numero, etat: "analyse".into() })
+        journaliser(
+            conn,
+            etab,
+            Some(espace_id),
+            Some(element_id),
+            Some(moi.personne),
+            "depot.recu",
+            Some(if numero == 1 { "premiere" } else { "version" }),
+            maintenant,
+        )
+        .await?;
+        Ok(ResultatDepot {
+            element_id,
+            version_id,
+            numero,
+            etat: "analyse".into(),
+        })
     }
 
     // ───────────────────────── Téléchargement, versions ─────────────────────────
@@ -1391,7 +1863,16 @@ impl PgEnt {
         numero: Option<i32>,
         maintenant: DateTime<Utc>,
     ) -> Result<LienTelechargement, EntDbError> {
-        self.lien_fichier(etab, user, role, element_id, numero, maintenant, Disposition::Attachment).await
+        self.lien_fichier(
+            etab,
+            user,
+            role,
+            element_id,
+            numero,
+            maintenant,
+            Disposition::Attachment,
+        )
+        .await
     }
 
     /// **Aperçu minimal** (ET1) : même lien court, servi `inline` pour les seuls types sûrs (PDF, images, texte) ; tout autre type
@@ -1406,7 +1887,16 @@ impl PgEnt {
         numero: Option<i32>,
         maintenant: DateTime<Utc>,
     ) -> Result<LienTelechargement, EntDbError> {
-        self.lien_fichier(etab, user, role, element_id, numero, maintenant, Disposition::Inline).await
+        self.lien_fichier(
+            etab,
+            user,
+            role,
+            element_id,
+            numero,
+            maintenant,
+            Disposition::Inline,
+        )
+        .await
     }
 
     /// La version courante d'un document que je peux lire, avec ses octets : pour en faire une copie figée dans un autre
@@ -1422,7 +1912,8 @@ impl PgEnt {
     ) -> Result<crate::cahier::FichierDepot, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, esp, _) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         if contenu_illicite(&mut tx, etab, element_id).await? {
             return Err(introuvable());
         }
@@ -1441,14 +1932,30 @@ impl PgEnt {
         .ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
         let (cle, mime, taille): (String, Option<String>, i64) = (v.get(0), v.get(1), v.get(2));
         if taille > taille_max {
-            return Err(conflit("Ce fichier est trop lourd pour être joint : partagez-le à la place."));
+            return Err(conflit(
+                "Ce fichier est trop lourd pour être joint : partagez-le à la place.",
+            ));
         }
         if espace_avec_eleves(&esp.type_espace) {
-            journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.telecharge", None, maintenant).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(esp.id),
+                Some(el.id),
+                Some(moi.personne),
+                "element.telecharge",
+                None,
+                maintenant,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         let contenu = self.objet_get(&cle).await?;
-        Ok(crate::cahier::FichierDepot { nom: el.nom, mime_type: mime.unwrap_or_else(|| "application/octet-stream".into()), contenu })
+        Ok(crate::cahier::FichierDepot {
+            nom: el.nom,
+            mime_type: mime.unwrap_or_else(|| "application/octet-stream".into()),
+            contenu,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1464,7 +1971,8 @@ impl PgEnt {
     ) -> Result<LienTelechargement, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, esp, _) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         if contenu_illicite(&mut tx, etab, element_id).await? {
             return Err(introuvable());
         }
@@ -1499,13 +2007,24 @@ impl PgEnt {
             )
             .map_err(|_| conflit("Le téléchargement est momentanément indisponible."))?;
         if espace_avec_eleves(&esp.type_espace) {
-            journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.telecharge", None, maintenant).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(esp.id),
+                Some(el.id),
+                Some(moi.personne),
+                "element.telecharge",
+                None,
+                maintenant,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         let _ = now_unix;
         Ok(LienTelechargement {
             url: lien.url,
-            expire_le: DateTime::from_timestamp(lien.expires_at, 0).unwrap_or(maintenant + Duration::seconds(60)),
+            expire_le: DateTime::from_timestamp(lien.expires_at, 0)
+                .unwrap_or(maintenant + Duration::seconds(60)),
             nom: el.nom,
         })
     }
@@ -1522,7 +2041,8 @@ impl PgEnt {
     ) -> Result<Vec<VersionVue>, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, _, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, true).await?;
+        let (el, _, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, true).await?;
         let voit_tout = acces.anime() || el.auteur == moi.personne;
         let l = sqlx::query(
             "SELECT v.id, v.numero, btrim(COALESCE(p.prenom || ' ', '') || p.nom), v.cree_le, v.commentaire, v.taille,
@@ -1572,10 +2092,15 @@ impl PgEnt {
         let (moi, espace_id, cle_source, mime, taille, cle_nouvelle, reservation) = {
             let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
             let jour = jour_a(&mut tx, etab, maintenant).await?;
-            let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+            let (el, e, acces) =
+                acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
             exiger_ouvert(&e)?;
-            if !(acces.anime() || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-                return Err(interdit("Seul l'animateur ou l'auteur peut revenir à une version antérieure."));
+            if !(acces.anime()
+                || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+            {
+                return Err(interdit(
+                    "Seul l'animateur ou l'auteur peut revenir à une version antérieure.",
+                ));
             }
             let s = sqlx::query(
                 "SELECT o.cle_objet, v.type_reel, v.taille FROM ent_espace_version v
@@ -1591,9 +2116,26 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
             let cle_nouvelle = ObjectStore::key_for(etab, "espaces", Uuid::new_v4(), "bin");
-            let (reservation, _) = quota_reserver(&mut tx, etab, el.espace_id, s.get::<i64, _>(2), &cle_nouvelle, user, maintenant).await?;
+            let (reservation, _) = quota_reserver(
+                &mut tx,
+                etab,
+                el.espace_id,
+                s.get::<i64, _>(2),
+                &cle_nouvelle,
+                user,
+                maintenant,
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
-            (moi, el.espace_id, s.get::<String, _>(0), s.get::<String, _>(1), s.get::<i64, _>(2), cle_nouvelle, reservation)
+            (
+                moi,
+                el.espace_id,
+                s.get::<String, _>(0),
+                s.get::<String, _>(1),
+                s.get::<i64, _>(2),
+                cle_nouvelle,
+                reservation,
+            )
         };
         // 2. Copie de l'objet (contrôlée contre le registre), sous une clé neuve.
         let copie: Result<ObjectInfo, EntDbError> = async {
@@ -1699,15 +2241,44 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         exiger_ouvert(&e)?;
         if !(acces.anime() || (el.auteur == moi.personne && acces.role.is_some())) {
-            return Err(interdit("Seul l'auteur ou l'animateur peut supprimer ce fichier."));
+            return Err(interdit(
+                "Seul l'auteur ou l'animateur peut supprimer ce fichier.",
+            ));
         }
-        mettre_en_corbeille(&mut tx, etab, &[el.id], moi.personne, Uuid::new_v4(), maintenant).await?;
+        mettre_en_corbeille(
+            &mut tx,
+            etab,
+            &[el.id],
+            moi.personne,
+            Uuid::new_v4(),
+            maintenant,
+        )
+        .await?;
         toucher_activite(&mut tx, etab, el.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(el.espace_id), Some(el.id), Some(moi.personne), "element.corbeille", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.element_supprime", el.id, Some(user), json!({ "espace_id": el.espace_id, "element_id": el.id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(el.espace_id),
+            Some(el.id),
+            Some(moi.personne),
+            "element.corbeille",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.element_supprime",
+            el.id,
+            Some(user),
+            json!({ "espace_id": el.espace_id, "element_id": el.id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1730,7 +2301,9 @@ impl PgEnt {
         exiger_ouvert(&e)?;
         let est_auteur = d.auteur == moi.personne && acces.role.is_some();
         if !(acces.anime() || est_auteur) {
-            return Err(interdit("Seul l'animateur ou l'auteur du dossier peut le supprimer."));
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur du dossier peut le supprimer.",
+            ));
         }
         let dossiers = sous_arbre(&mut tx, etab, dossier_id).await?;
         let elements = sqlx::query(
@@ -1743,7 +2316,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let d_autrui: Vec<String> = elements.iter().filter(|r| r.get::<Uuid, _>(2) != moi.personne).map(|r| r.get::<String, _>(1)).collect();
+        let d_autrui: Vec<String> = elements
+            .iter()
+            .filter(|r| r.get::<Uuid, _>(2) != moi.personne)
+            .map(|r| r.get::<String, _>(1))
+            .collect();
         let apercu = ApercuCorbeilleDossier {
             nb_dossiers: dossiers.len() as i64,
             nb_elements: elements.len() as i64,
@@ -1773,10 +2350,31 @@ impl PgEnt {
         .await
         .map_err(db)?;
         toucher_activite(&mut tx, etab, d.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(d.espace_id), None, Some(moi.personne), "dossier.corbeille", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.element_supprime", dossier_id, Some(user), json!({ "espace_id": d.espace_id, "dossier_id": dossier_id, "nb_elements": ids.len() })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(d.espace_id),
+            None,
+            Some(moi.personne),
+            "dossier.corbeille",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.element_supprime",
+            dossier_id,
+            Some(user),
+            json!({ "espace_id": d.espace_id, "dossier_id": dossier_id, "nb_elements": ids.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ApercuCorbeilleDossier { fait: true, ..apercu })
+        Ok(ApercuCorbeilleDossier {
+            fait: true,
+            ..apercu
+        })
     }
 
     /// Contenu de la corbeille d'un espace : l'animateur voit tout, les autres ce qu'ils ont supprimé.
@@ -1874,7 +2472,8 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         match genre {
             "element" => {
-                let (el, e, acces) = acces_element(&mut tx, etab, id, moi, jour, true, true).await?;
+                let (el, e, acces) =
+                    acces_element(&mut tx, etab, id, moi, jour, true, true).await?;
                 exiger_ouvert(&e)?;
                 if el.etat != "corbeille" {
                     return Err(conflit("Ce fichier n'est pas dans la corbeille."));
@@ -1885,19 +2484,48 @@ impl PgEnt {
                 // Supprimé avec son dossier : on restaure le dossier (le contenu suit).
                 if let Some(dos) = el.dossier_id {
                     let dl = dossier_ligne(&mut tx, etab, dos, false).await?;
-                    if dl.as_ref().is_some_and(|d| d.supprime && d.corbeille_lot == el.corbeille_lot) {
-                        return Err(conflit("Ce fichier a été supprimé avec son dossier : restaurez le dossier."));
+                    if dl
+                        .as_ref()
+                        .is_some_and(|d| d.supprime && d.corbeille_lot == el.corbeille_lot)
+                    {
+                        return Err(conflit(
+                            "Ce fichier a été supprimé avec son dossier : restaurez le dossier.",
+                        ));
                     }
                 }
                 restaurer_elements(&mut tx, etab, &[el.id], maintenant).await?;
-                journaliser(&mut tx, etab, Some(el.espace_id), Some(el.id), Some(moi.personne), "element.restaure", None, maintenant).await?;
-                publier_evenement(&mut tx, etab, "espaces.element_restaure", el.id, Some(user), json!({ "espace_id": el.espace_id, "element_id": el.id })).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    Some(el.espace_id),
+                    Some(el.id),
+                    Some(moi.personne),
+                    "element.restaure",
+                    None,
+                    maintenant,
+                )
+                .await?;
+                publier_evenement(
+                    &mut tx,
+                    etab,
+                    "espaces.element_restaure",
+                    el.id,
+                    Some(user),
+                    json!({ "espace_id": el.espace_id, "element_id": el.id }),
+                )
+                .await?;
                 toucher_activite(&mut tx, etab, el.espace_id, maintenant).await?;
             }
             "dossier" => {
-                let d = dossier_ligne(&mut tx, etab, id, true).await?.ok_or_else(introuvable)?;
-                let esp = ligne_espace(&mut tx, etab, d.espace_id, false).await?.ok_or_else(introuvable)?;
-                let role_e = role_dans_espace(&mut tx, etab, &esp, moi.personne, jour).await?.ok_or_else(introuvable)?;
+                let d = dossier_ligne(&mut tx, etab, id, true)
+                    .await?
+                    .ok_or_else(introuvable)?;
+                let esp = ligne_espace(&mut tx, etab, d.espace_id, false)
+                    .await?
+                    .ok_or_else(introuvable)?;
+                let role_e = role_dans_espace(&mut tx, etab, &esp, moi.personne, jour)
+                    .await?
+                    .ok_or_else(introuvable)?;
                 exiger_ouvert(&esp)?;
                 if !d.supprime {
                     return Err(conflit("Ce dossier n'est pas dans la corbeille."));
@@ -1905,7 +2533,9 @@ impl PgEnt {
                 if !(role_e.est_animateur() || d.auteur == moi.personne) {
                     return Err(introuvable());
                 }
-                let lot = d.corbeille_lot.ok_or_else(|| conflit("Ce dossier n'est pas dans la corbeille."))?;
+                let lot = d
+                    .corbeille_lot
+                    .ok_or_else(|| conflit("Ce dossier n'est pas dans la corbeille."))?;
                 restaurer_dossiers_du_lot(&mut tx, etab, &d, lot, maintenant).await?;
                 let ids: Vec<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_espace_element WHERE etablissement_id = $1 AND corbeille_lot_id = $2 AND etat = 'corbeille'",
@@ -1916,7 +2546,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 restaurer_elements(&mut tx, etab, &ids, maintenant).await?;
-                journaliser(&mut tx, etab, Some(d.espace_id), None, Some(moi.personne), "dossier.restaure", None, maintenant).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    Some(d.espace_id),
+                    None,
+                    Some(moi.personne),
+                    "dossier.restaure",
+                    None,
+                    maintenant,
+                )
+                .await?;
                 toucher_activite(&mut tx, etab, d.espace_id, maintenant).await?;
             }
             _ => return Err(invalide("Genre inconnu.")),
@@ -1955,8 +2595,26 @@ impl PgEnt {
                 Some(k) => {
                     cles.extend(k);
                     effaces += 1;
-                    journaliser(&mut tx, etab, Some(espace_id), Some(id), Some(moi.personne), "element.efface", Some("anticipe"), maintenant).await?;
-                    publier_evenement(&mut tx, etab, "espaces.element_efface", id, Some(user), json!({ "espace_id": espace_id, "element_id": id })).await?;
+                    journaliser(
+                        &mut tx,
+                        etab,
+                        Some(espace_id),
+                        Some(id),
+                        Some(moi.personne),
+                        "element.efface",
+                        Some("anticipe"),
+                        maintenant,
+                    )
+                    .await?;
+                    publier_evenement(
+                        &mut tx,
+                        etab,
+                        "espaces.element_efface",
+                        id,
+                        Some(user),
+                        json!({ "espace_id": espace_id, "element_id": id }),
+                    )
+                    .await?;
                 }
                 None => gardes += 1,
             }
@@ -2015,7 +2673,11 @@ async fn restaurer_dossiers_du_lot(
         .map_err(db)?,
         None => true,
     };
-    let parent = if parent_vivant { racine.parent_id } else { None };
+    let parent = if parent_vivant {
+        racine.parent_id
+    } else {
+        None
+    };
     let mut nom = racine.nom.clone();
     let pris = noms_dossiers(conn, etab, racine.espace_id, parent).await?;
     if pris.contains(&nom_normalise(&nom)) {
@@ -2050,14 +2712,23 @@ async fn restaurer_dossiers_du_lot(
 }
 
 /// Restaure des éléments : état d'avant, nom libre (sinon « (2) »), dossier vivant (sinon la racine).
-async fn restaurer_elements(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid], maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+async fn restaurer_elements(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ids: &[Uuid],
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
     for id in ids {
-        let Some(el) = element_ligne(conn, etab, *id, true).await? else { continue };
+        let Some(el) = element_ligne(conn, etab, *id, true).await? else {
+            continue;
+        };
         if el.etat != "corbeille" {
             continue;
         }
         let dossier_vivant = match el.dossier_id {
-            Some(d) => dossier_ligne(conn, etab, d, false).await?.is_some_and(|dl| !dl.supprime),
+            Some(d) => dossier_ligne(conn, etab, d, false)
+                .await?
+                .is_some_and(|dl| !dl.supprime),
             None => true,
         };
         let dossier = if dossier_vivant { el.dossier_id } else { None };
@@ -2088,7 +2759,11 @@ async fn restaurer_elements(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid], m
 }
 
 /// Un document masqué comme contenu illicite est conservé (preuve) mais n'est plus servi à personne (CET-39).
-pub(crate) async fn contenu_illicite(conn: &mut PgConnection, etab: Uuid, element: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn contenu_illicite(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    element: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_espace_masquage WHERE etablissement_id = $1 AND element_id = $2 AND motif_code = 'illicite')",
     )
@@ -2109,7 +2784,9 @@ pub(crate) async fn purger_element(
     jour: NaiveDate,
     maintenant: DateTime<Utc>,
 ) -> Result<Option<Vec<String>>, EntDbError> {
-    let el = element_ligne(conn, etab, element, true).await?.ok_or_else(introuvable)?;
+    let el = element_ligne(conn, etab, element, true)
+        .await?
+        .ok_or_else(introuvable)?;
     if el.etat != "corbeille" {
         return Ok(None);
     }

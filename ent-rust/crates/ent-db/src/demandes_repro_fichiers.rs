@@ -40,7 +40,9 @@ pub struct FichiersRepro {
 
 impl PortDocuments for FichiersRepro {
     fn document_depose_par(&self, _: Uuid, document_id: Uuid, personne_id: Uuid) -> bool {
-        self.fichiers.get(&document_id).is_some_and(|(p, _)| *p == personne_id)
+        self.fichiers
+            .get(&document_id)
+            .is_some_and(|(p, _)| *p == personne_id)
     }
     fn jeton_lecture(&self, _: Uuid, document_id: Uuid, _: Uuid) -> Option<String> {
         self.liens.get(&document_id).cloned()
@@ -73,9 +75,18 @@ fn normaliser(octets: &[u8], type_fichier: TypeFichier) -> Result<(Vec<u8>, usiz
 }
 
 impl PgEnt {
-    async fn exiger_personnel_deposant(&self, etab: Uuid, user_id: Uuid, role: &str) -> Result<(), RefusDemande> {
+    async fn exiger_personnel_deposant(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        role: &str,
+    ) -> Result<(), RefusDemande> {
         let r = Role::parse(role).ok_or(RefusDemande::Interdit)?;
-        if !r.is_staff() || !self.a_action_etablissement(etab, user_id, role, Action::DemandesDeposer).await? {
+        if !r.is_staff()
+            || !self
+                .a_action_etablissement(etab, user_id, role, Action::DemandesDeposer)
+                .await?
+        {
             return Err(RefusDemande::Interdit);
         }
         Ok(())
@@ -90,23 +101,34 @@ impl PgEnt {
         nom: &str,
         octets: &[u8],
     ) -> Result<FichierCopiesDto, RefusDemande> {
-        self.limiter("demandes.geste", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.geste",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         self.exiger_personnel_deposant(etab, user_id, role).await?;
         let nom = nom.trim();
         if nom.is_empty() || nom.chars().count() > 120 {
-            return Err(RefusDemande::Invalide("Le nom du fichier fait de 1 à 120 caractères."));
+            return Err(RefusDemande::Invalide(
+                "Le nom du fichier fait de 1 à 120 caractères.",
+            ));
         }
         let valide = self
             .politique_fichiers()
             .valider(UsageFichier::Document, nom, None, octets)
             .map_err(|_| {
-                RefusDemande::Invalide("Fichier refusé : trop lourd, vide, ou d'un type non accepté (PDF, JPEG, PNG).")
+                RefusDemande::Invalide(
+                    "Fichier refusé : trop lourd, vide, ou d'un type non accepté (PDF, JPEG, PNG).",
+                )
             })?;
         let (pdf, pages) = normaliser(octets, valide.type_fichier)?;
         let pages = i32::try_from(pages)
             .ok()
             .filter(|p| (1..=2000).contains(p))
-            .ok_or(RefusDemande::Invalide("Un fichier compte de 1 à 2 000 pages."))?;
+            .ok_or(RefusDemande::Invalide(
+                "Un fichier compte de 1 à 2 000 pages.",
+            ))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let moi = personne_du_user(&mut tx, etab, user_id).await?;
         let (attente,): (i64,) = sqlx::query_as(
@@ -118,12 +140,17 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if attente >= FICHIERS_EN_ATTENTE_MAX {
-            return Err(RefusDemande::Conflit("Trop de fichiers déposés sans demande : envoyez-les ou retirez-les."));
+            return Err(RefusDemande::Conflit(
+                "Trop de fichiers déposés sans demande : envoyez-les ou retirez-les.",
+            ));
         }
         let id = Uuid::new_v4();
         let cle = ObjectStore::key_for(etab, NAMESPACE, id, "pdf");
         // Objet d'abord, lignes ensuite, dans la même transaction : un échec annule tout.
-        let info = self.objet_put(&cle, &pdf).await.map_err(|_| RefusDemande::Indisponible)?;
+        let info = self
+            .objet_put(&cle, &pdf)
+            .await
+            .map_err(|_| RefusDemande::Indisponible)?;
         crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf"))
             .await
             .map_err(|_| RefusDemande::Indisponible)?;
@@ -142,7 +169,12 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(FichierCopiesDto { id, nom: nom.to_string(), pages, taille })
+        Ok(FichierCopiesDto {
+            id,
+            nom: nom.to_string(),
+            pages,
+            taille,
+        })
     }
 
     /// Retire un fichier que j'ai déposé et pas encore envoyé.
@@ -177,7 +209,9 @@ impl PgEnt {
         id: Uuid,
         cle: &str,
     ) -> Result<(), RefusDemande> {
-        self.objet_supprimer(cle).await.map_err(|_| RefusDemande::Indisponible)?;
+        self.objet_supprimer(cle)
+            .await
+            .map_err(|_| RefusDemande::Indisponible)?;
         crate::objets::marquer_objet_supprime(&mut *conn, etab, cle)
             .await
             .map_err(|_| RefusDemande::Indisponible)?;
@@ -190,7 +224,11 @@ impl PgEnt {
     }
 
     /// Le port de dépôt : les fichiers cités, encore libres, avec leur déposant et leurs pages.
-    pub async fn port_repro_fichiers(&self, etab: Uuid, ids: &[Uuid]) -> Result<FichiersRepro, RefusDemande> {
+    pub async fn port_repro_fichiers(
+        &self,
+        etab: Uuid,
+        ids: &[Uuid],
+    ) -> Result<FichiersRepro, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let l: Vec<(Uuid, Uuid, i32)> = sqlx::query_as(
             "SELECT id, depose_par_personne_id, pages FROM ent_dem_repro_fichier
@@ -201,7 +239,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(FichiersRepro { fichiers: l.into_iter().map(|(i, p, n)| (i, (p, n))).collect(), ..Default::default() })
+        Ok(FichiersRepro {
+            fichiers: l.into_iter().map(|(i, p, n)| (i, (p, n))).collect(),
+            ..Default::default()
+        })
     }
 
     /// Lien court vers un fichier à imprimer : droits contrôlés et lecture journalisée par le moteur.
@@ -227,7 +268,11 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         let (cle, nom) = r.ok_or(RefusDemande::Introuvable)?;
-        let nom = if nom.to_ascii_lowercase().ends_with(".pdf") { nom } else { format!("{nom}.pdf") };
+        let nom = if nom.to_ascii_lowercase().ends_with(".pdf") {
+            nom
+        } else {
+            format!("{nom}.pdf")
+        };
         let lien = self
             .presigner()
             .issue(
@@ -242,12 +287,19 @@ impl PgEnt {
                 ent_object::presign::now_unix(),
             )
             .map_err(|_| RefusDemande::Indisponible)?;
-        let port = FichiersRepro { liens: HashMap::from([(fichier, lien.url)]), ..Default::default() };
-        self.ouvrir_pdf_for_actor(etab, user_id, role, &port, demande, fichier).await
+        let port = FichiersRepro {
+            liens: HashMap::from([(fichier, lien.url)]),
+            ..Default::default()
+        };
+        self.ouvrir_pdf_for_actor(etab, user_id, role, &port, demande, fichier)
+            .await
     }
 
     /// Passage quotidien : fichiers orphelins (24 h) et fichiers des demandes arrivées à échéance.
-    pub async fn effacer_fichiers_repro_tache(&self, etab: Uuid) -> Result<RapportRepro, RefusDemande> {
+    pub async fn effacer_fichiers_repro_tache(
+        &self,
+        etab: Uuid,
+    ) -> Result<RapportRepro, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let orphelins: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, cle_objet FROM ent_dem_repro_fichier
@@ -291,8 +343,12 @@ impl PgEnt {
         role: &str,
     ) -> Result<OptionsCopiesDto, RefusDemande> {
         self.exiger_personnel_deposant(etab, user_id, role).await?;
-        let peut_valider = self.a_action_etablissement(etab, user_id, role, Action::DemandesReproValider).await?;
-        let peut_parametrer = self.a_action_etablissement(etab, user_id, role, Action::DemandesParametrer).await?;
+        let peut_valider = self
+            .a_action_etablissement(etab, user_id, role, Action::DemandesReproValider)
+            .await?;
+        let peut_parametrer = self
+            .a_action_etablissement(etab, user_id, role, Action::DemandesParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let sites = sites_copies(&mut tx, etab).await?;
@@ -335,15 +391,24 @@ impl PgEnt {
         tx.commit().await?;
         Ok(OptionsCopiesDto {
             sites,
-            lieux: lieux.into_iter().map(|(id, site_id, libelle)| LieuCopiesDto { id, site_id, libelle }).collect(),
+            lieux: lieux
+                .into_iter()
+                .map(|(id, site_id, libelle)| LieuCopiesDto {
+                    id,
+                    site_id,
+                    libelle,
+                })
+                .collect(),
             cibles: cibles
                 .into_iter()
-                .map(|(classe_id, groupe_id, libelle, effectif)| CibleChoixCopiesDto {
-                    classe_id,
-                    groupe_id,
-                    libelle,
-                    effectif,
-                })
+                .map(
+                    |(classe_id, groupe_id, libelle, effectif)| CibleChoixCopiesDto {
+                        classe_id,
+                        groupe_id,
+                        libelle,
+                        effectif,
+                    },
+                )
                 .collect(),
             peut_valider,
             peut_parametrer,
@@ -358,7 +423,10 @@ impl PgEnt {
         user_id: Uuid,
         role: &str,
     ) -> Result<Vec<AgentCopiesDto>, RefusDemande> {
-        if !self.a_action_etablissement(etab, user_id, role, Action::DemandesParametrer).await? {
+        if !self
+            .a_action_etablissement(etab, user_id, role, Action::DemandesParametrer)
+            .await?
+        {
             return Err(RefusDemande::Interdit);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -378,7 +446,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(l.into_iter().map(|(agent_id, nom, sites)| AgentCopiesDto { agent_id, nom, sites }).collect())
+        Ok(l.into_iter()
+            .map(|(agent_id, nom, sites)| AgentCopiesDto {
+                agent_id,
+                nom,
+                sites,
+            })
+            .collect())
     }
 
     /// Détail d'une demande de copies : mêmes droits que [`PgEnt::detail_repro_for_actor`], avec les noms des
@@ -391,10 +465,22 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<DetailCopiesDto, RefusDemande> {
         let d = self.detail_repro_for_actor(etab, user_id, role, id).await?;
-        let peut_valider = self.a_action_etablissement(etab, user_id, role, Action::DemandesReproValider).await?;
+        let peut_valider = self
+            .a_action_etablissement(etab, user_id, role, Action::DemandesReproValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let moi = personne_du_user(&mut tx, etab, user_id).await?;
-        type Extra = (Option<String>, Option<String>, Option<Uuid>, Option<Uuid>, bool, bool, bool, Option<String>, Option<String>);
+        type Extra = (
+            Option<String>,
+            Option<String>,
+            Option<Uuid>,
+            Option<Uuid>,
+            bool,
+            bool,
+            bool,
+            Option<String>,
+            Option<String>,
+        );
         let x: Extra = sqlx::query_as(
             "SELECT dem.objet, r.consigne, dem.demandeur_personne_id, dem.deposant_personne_id,
                     r.perforation, r.plastification, r.reliure, r.validation_note,
@@ -481,7 +567,11 @@ impl PgEnt {
             couleur: d.couleur,
             recto_verso: d.recto_verso,
             agrafage: d.agrafage,
-            finitions: FinitionsCopiesDto { perforation: x.4, plastification: x.5, reliure: x.6 },
+            finitions: FinitionsCopiesDto {
+                perforation: x.4,
+                plastification: x.5,
+                reliure: x.6,
+            },
             consigne: x.1,
             pages_total: d.pages_total,
             exemplaires_total: d.exemplaires_total,
@@ -495,16 +585,23 @@ impl PgEnt {
             demandeur_nom: x.8,
             documents: docs
                 .into_iter()
-                .map(|(id, nom, pages, efface)| DocumentCopiesDto { id, nom, pages, efface })
+                .map(|(id, nom, pages, efface)| DocumentCopiesDto {
+                    id,
+                    nom,
+                    pages,
+                    efface,
+                })
                 .collect(),
             cibles: cibles
                 .into_iter()
-                .map(|(classe_id, groupe_id, libelle, effectif)| CibleChoixCopiesDto {
-                    classe_id,
-                    groupe_id,
-                    libelle,
-                    effectif,
-                })
+                .map(
+                    |(classe_id, groupe_id, libelle, effectif)| CibleChoixCopiesDto {
+                        classe_id,
+                        groupe_id,
+                        libelle,
+                        effectif,
+                    },
+                )
                 .collect(),
             gestes: gestes.into_iter().map(str::to_string).collect(),
         })
@@ -512,8 +609,23 @@ impl PgEnt {
 }
 
 /// Les sites de l'établissement avec leurs réglages de reprographie (défauts si aucun).
-pub(crate) async fn sites_copies(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<SiteCopiesDto>, RefusDemande> {
-    type Ligne = (Uuid, String, i32, i16, bool, bool, bool, bool, bool, i16, i16);
+pub(crate) async fn sites_copies(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<SiteCopiesDto>, RefusDemande> {
+    type Ligne = (
+        Uuid,
+        String,
+        i32,
+        i16,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        i16,
+        i16,
+    );
     let l: Vec<Ligne> = sqlx::query_as(
         "SELECT s.id, s.libelle, COALESCE(r.seuil_copies, 500), COALESCE(r.delai_jours, 1::smallint),
                 COALESCE(r.couleur_a_valider, true), COALESCE(r.perforation, true), COALESCE(r.plastification, true),
@@ -561,11 +673,15 @@ impl PgEnt {
             }
             match self.rappeler_copies_non_retirees(etab).await {
                 Ok(r) => total += r.traitees,
-                Err(e) => tracing::warn!(error = %e.message_public(), "rappel des copies non exécuté"),
+                Err(e) => {
+                    tracing::warn!(error = %e.message_public(), "rappel des copies non exécuté")
+                }
             }
             match self.effacer_fichiers_repro_tache(etab).await {
                 Ok(r) => total += r.traitees,
-                Err(e) => tracing::warn!(error = %e.message_public(), "effacement des fichiers à imprimer non exécuté"),
+                Err(e) => {
+                    tracing::warn!(error = %e.message_public(), "effacement des fichiers à imprimer non exécuté")
+                }
             }
         }
         Ok(total)

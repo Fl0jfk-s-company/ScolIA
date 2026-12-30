@@ -473,7 +473,10 @@ async fn comptes_eleves_sans_mot_de_passe_renvoye_activation_par_lien() {
     assert_eq!(st, StatusCode::CREATED, "{corps}");
     assert_eq!(corps["lien_envoye"], true);
     assert!(corps.get("mot_de_passe_temporaire").is_none(), "{corps}");
-    assert!(!corps.to_string().to_lowercase().contains("eleve1"), "{corps}");
+    assert!(
+        !corps.to_string().to_lowercase().contains("eleve1"),
+        "{corps}"
+    );
     let jeton = lien_email(&ent, &email, "/reset-mot-de-passe").expect("lien d'activation");
     // Aucun mot de passe connu : pas de connexion avant l'activation (ni l'ancien format Eleve…!).
     for essai in [MDP, "Eleve000000000000!"] {
@@ -524,7 +527,10 @@ async fn comptes_eleves_sans_mot_de_passe_renvoye_activation_par_lien() {
         assert!(c.get("mot_de_passe_temporaire").is_none(), "{c}");
         assert_eq!(c["lien_envoye"], true);
     }
-    assert!(!Value::Array(lot.clone()).to_string().to_lowercase().contains("password"));
+    assert!(!Value::Array(lot.clone())
+        .to_string()
+        .to_lowercase()
+        .contains("password"));
     assert_eq!(
         ent.mailer()
             .receipts()

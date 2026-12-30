@@ -81,7 +81,8 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
-        self.designer_referent(etab, actor, role, cible, "vigilance").await
+        self.designer_referent(etab, actor, role, cible, "vigilance")
+            .await
     }
 
     pub async fn designer_referent_supervision_for_actor(
@@ -91,7 +92,8 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
-        self.designer_referent(etab, actor, role, cible, "supervision").await
+        self.designer_referent(etab, actor, role, cible, "supervision")
+            .await
     }
 
     async fn designer_referent(
@@ -141,7 +143,8 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
-        self.retirer_referent(etab, actor, role, cible, "vigilance").await
+        self.retirer_referent(etab, actor, role, cible, "vigilance")
+            .await
     }
 
     pub async fn retirer_referent_supervision_for_actor(
@@ -151,7 +154,8 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
-        self.retirer_referent(etab, actor, role, cible, "supervision").await
+        self.retirer_referent(etab, actor, role, cible, "supervision")
+            .await
     }
 
     async fn retirer_referent(
@@ -186,7 +190,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub(crate) async fn est_referent_nature(&self, etab: Uuid, user: Uuid, nature: &str) -> Result<bool, EntDbError> {
+    pub(crate) async fn est_referent_nature(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        nature: &str,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_msg_referent WHERE etablissement_id = $1 AND user_id = $2

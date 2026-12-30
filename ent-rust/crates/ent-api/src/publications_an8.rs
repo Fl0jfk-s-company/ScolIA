@@ -28,9 +28,18 @@ pub fn routes() -> Router<AppState> {
         .route("/publications/representants", get(mes_rep).post(creer_rep))
         .route("/publications/representants/toutes", get(toutes_rep))
         .route("/publications/representants/{id}/apercu", post(apercu_rep))
-        .route("/publications/representants/{id}/publier", post(publier_rep))
-        .route("/publications/representants/{id}/retirer", post(retirer_rep))
-        .route("/publications/representants/{id}/suspendre", post(suspendre))
+        .route(
+            "/publications/representants/{id}/publier",
+            post(publier_rep),
+        )
+        .route(
+            "/publications/representants/{id}/retirer",
+            post(retirer_rep),
+        )
+        .route(
+            "/publications/representants/{id}/suspendre",
+            post(suspendre),
+        )
         .route("/publications/representants/{id}/suite", post(suite))
         .route("/publications/partenaires", post(partenaire))
         .route("/publications/pastorale", post(pastorale))
@@ -56,30 +65,72 @@ struct SuiteBody {
 }
 
 async fn mandats(State(s): State<AppState>, se: EntSession) -> Res<Vec<MandatDto>> {
-    s.ent.pub_mandats_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_mandats_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn mes_mandats(State(s): State<AppState>, se: EntSession) -> Res<Vec<MandatDto>> {
-    s.ent.pub_mandats_miens_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_mandats_miens_for_actor(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn creer_mandat(State(s): State<AppState>, se: EntSession, Json(b): Json<MandatBody>) -> Res<Value> {
-    s.ent.pub_mandat_creer_for_actor(se.etablissement_id, se.user_id, &se.role, b).await.map(|_| ok()).map_err(map_db)
+async fn creer_mandat(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<MandatBody>,
+) -> Res<Value> {
+    s.ent
+        .pub_mandat_creer_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
-async fn retirer_mandat(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Value> {
-    s.ent.pub_mandat_retirer_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(|_| ok()).map_err(map_db)
+async fn retirer_mandat(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Value> {
+    s.ent
+        .pub_mandat_retirer_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
-async fn mes_rep(State(s): State<AppState>, se: EntSession) -> Res<Vec<PublicationRepresentantDto>> {
-    s.ent.pub_rep_liste_for_actor(se.etablissement_id, se.user_id, &se.role, false).await.map(Json).map_err(map_db)
+async fn mes_rep(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Vec<PublicationRepresentantDto>> {
+    s.ent
+        .pub_rep_liste_for_actor(se.etablissement_id, se.user_id, &se.role, false)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn toutes_rep(State(s): State<AppState>, se: EntSession) -> Res<Vec<PublicationRepresentantDto>> {
-    s.ent.pub_rep_liste_for_actor(se.etablissement_id, se.user_id, &se.role, true).await.map(Json).map_err(map_db)
+async fn toutes_rep(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Vec<PublicationRepresentantDto>> {
+    s.ent
+        .pub_rep_liste_for_actor(se.etablissement_id, se.user_id, &se.role, true)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn creer_rep(State(s): State<AppState>, se: EntSession, Json(b): Json<RedactionRepresentantBody>) -> Res<Value> {
+async fn creer_rep(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RedactionRepresentantBody>,
+) -> Res<Value> {
     s.ent
         .pub_rep_creer_for_actor(se.etablissement_id, se.user_id, b)
         .await
@@ -87,8 +138,16 @@ async fn creer_rep(State(s): State<AppState>, se: EntSession, Json(b): Json<Reda
         .map_err(map_db)
 }
 
-async fn apercu_rep(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<ApercuRepresentantDto> {
-    s.ent.pub_rep_apercu_for_actor(se.etablissement_id, se.user_id, id).await.map(Json).map_err(map_db)
+async fn apercu_rep(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<ApercuRepresentantDto> {
+    s.ent
+        .pub_rep_apercu_for_actor(se.etablissement_id, se.user_id, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn publier_rep(
@@ -97,7 +156,11 @@ async fn publier_rep(
     Path(id): Path<Uuid>,
     Json(b): Json<ConfirmationPublication>,
 ) -> Res<ApercuRepresentantDto> {
-    s.ent.pub_rep_publier_for_actor(se.etablissement_id, se.user_id, id, b).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_rep_publier_for_actor(se.etablissement_id, se.user_id, id, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn retirer_rep(
@@ -106,7 +169,11 @@ async fn retirer_rep(
     Path(id): Path<Uuid>,
     Json(b): Json<MotifBody>,
 ) -> Res<Value> {
-    s.ent.pub_rep_retirer_for_actor(se.etablissement_id, se.user_id, id, &b.motif).await.map(|_| ok()).map_err(map_db)
+    s.ent
+        .pub_rep_retirer_for_actor(se.etablissement_id, se.user_id, id, &b.motif)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
 async fn suspendre(
@@ -115,7 +182,11 @@ async fn suspendre(
     Path(id): Path<Uuid>,
     Json(b): Json<SuspensionBody>,
 ) -> Res<Value> {
-    s.ent.pub_suspendre_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(|_| ok()).map_err(map_db)
+    s.ent
+        .pub_suspendre_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
 async fn suite(
@@ -136,27 +207,55 @@ async fn partenaire(
     se: EntSession,
     Json(b): Json<PartenaireBody>,
 ) -> Res<PublicationVue> {
-    s.ent.pub_partenaire_creer_for_actor(se.etablissement_id, se.user_id, &se.role, b).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_partenaire_creer_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn pastorale(State(s): State<AppState>, se: EntSession) -> Res<Value> {
-    s.ent.pub_pastorale_activer_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(|_| ok()).map_err(map_db)
+    s.ent
+        .pub_pastorale_activer_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
 async fn ecrans(State(s): State<AppState>, se: EntSession) -> Res<Vec<EcranDto>> {
-    s.ent.pub_ecrans_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_ecrans_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn declarer(State(s): State<AppState>, se: EntSession, Json(b): Json<EcranBody>) -> Res<EcranCreeDto> {
-    s.ent.pub_ecran_declarer_for_actor(se.etablissement_id, se.user_id, &se.role, b).await.map(Json).map_err(map_db)
+async fn declarer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<EcranBody>,
+) -> Res<EcranCreeDto> {
+    s.ent
+        .pub_ecran_declarer_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn revoquer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Value> {
-    s.ent.pub_ecran_revoquer_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(|_| ok()).map_err(map_db)
+    s.ent
+        .pub_ecran_revoquer_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
 async fn candidates(State(s): State<AppState>, se: EntSession) -> Res<Vec<CandidateEcranDto>> {
-    s.ent.pub_ecran_candidates_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .pub_ecran_candidates_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn marquer(
@@ -174,6 +273,11 @@ async fn marquer(
 
 /// Public, sans session.
 async fn flux(State(s): State<AppState>, Json(b): Json<JetonEcranBody>) -> impl IntoResponse {
-    let r = s.ent.pub_ecran_flux(&b.jeton).await.map(Json).map_err(map_db);
+    let r = s
+        .ent
+        .pub_ecran_flux(&b.jeton)
+        .await
+        .map(Json)
+        .map_err(map_db);
     ([(header::CACHE_CONTROL, "no-store")], r)
 }

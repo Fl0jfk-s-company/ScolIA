@@ -343,7 +343,10 @@ pub(crate) async fn lier_creneaux_aux_cours(
         )
     };
     for (id, classe, matiere) in cours {
-        possibles.entry(cle(&classe, &matiere)).or_default().push(id);
+        possibles
+            .entry(cle(&classe, &matiere))
+            .or_default()
+            .push(id);
     }
     for (creneau, classe, matiere) in creneaux {
         if let Some([cours_id]) = possibles.get(&cle(&classe, &matiere)).map(Vec::as_slice) {
@@ -930,7 +933,8 @@ impl PgEnt {
             return Err(conflit());
         }
         for (moi, autre) in [(x, y), (y, x)] {
-            let (Some(code), Some(duree)) = (autre.creneau_debut_code.clone(), moi.duree_creneaux) else {
+            let (Some(code), Some(duree)) = (autre.creneau_debut_code.clone(), moi.duree_creneaux)
+            else {
                 return Err(conflit());
             };
             let pos = PositionPlacement {
@@ -958,7 +962,11 @@ impl PgEnt {
     }
 
     /// La version existe, est un brouillon et n'est pas annoncée.
-    async fn exiger_brouillon(tx: &mut sqlx::PgConnection, e: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
+    async fn exiger_brouillon(
+        tx: &mut sqlx::PgConnection,
+        e: Uuid,
+        version_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let (etat, annoncee): (String, bool) = sqlx::query_as(
             "SELECT etat, annoncee_le IS NOT NULL FROM ent_edt_version WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -1276,16 +1284,18 @@ impl PgEnt {
             salle: Option<String>,
             semaine_ab: String,
         }
-        let sources: Vec<Src> = sqlx::query_as(
-            concat!("SELECT c.id, c.cours_id, btrim(c.classe) AS classe, c.matiere_libelle, cl.site_id,
+        let sources: Vec<Src> = sqlx::query_as(concat!(
+            "SELECT c.id, c.cours_id, btrim(c.classe) AS classe, c.matiere_libelle, cl.site_id,
                     c.jour_semaine, c.heure_debut, c.heure_fin, c.salle, c.semaine_ab
-               FROM ", creneaux_courants!("$2"), " c
+               FROM ",
+            creneaux_courants!("$2"),
+            " c
                JOIN ent_classe cl
                  ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                 AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
               WHERE c.etablissement_id = $1 AND NOT c.projete
-              ORDER BY c.id"),
-        )
+              ORDER BY c.id"
+        ))
         .bind(e)
         .bind(annee_id)
         .fetch_all(&mut *tx)

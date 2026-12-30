@@ -36,12 +36,17 @@ fn bom_crlf_accents_et_colonnes_dans_le_desordre() {
 #[test]
 fn guillemets_parasites_sur_deux_lignes_refuses() {
     let csv = format!("{E};resp1_nom\nA;B;01/02/2014;\"Dupont\nC;D;01/02/2014;Martin\"\n");
-    assert!(lire_csv(&csv).is_err(), "une ligne serait absorbée sans rejet");
+    assert!(
+        lire_csv(&csv).is_err(),
+        "une ligne serait absorbée sans rejet"
+    );
 }
 
 #[test]
 fn guillemets_et_point_virgule_dans_un_champ() {
-    let m = une_ligne(&format!("{E}\n\"Du;pont\";\"Jean \"\"JJ\"\"\";01/02/2014\n"));
+    let m = une_ligne(&format!(
+        "{E}\n\"Du;pont\";\"Jean \"\"JJ\"\"\";01/02/2014\n"
+    ));
     assert_eq!(val(&m, "nom"), Some("Du;pont"));
     assert_eq!(val(&m, "prenom"), Some("Jean \"JJ\""));
 }
@@ -57,7 +62,10 @@ fn colonnes_manquantes_inconnues_et_ligne_courte() {
     assert!(lire_csv("nom;prenom\nA;B\n").is_err());
     assert!(lire_csv("nom;prenom;date_naissance;photo\nA;B;01/02/2014;x\n").is_err());
     let m = une_ligne("nom;prenom;date_naissance;classe\nA;B\n");
-    assert!(valider_ligne(&m).1.iter().any(|x| x.contains("date de naissance")));
+    assert!(valider_ligne(&m)
+        .1
+        .iter()
+        .any(|x| x.contains("date de naissance")));
 }
 
 #[test]
@@ -65,7 +73,10 @@ fn limites_de_taille() {
     let trop = "A;B;01/02/2014\n".repeat(LIGNES_MAX + 1);
     assert!(lire_csv(&format!("{E}\n{trop}")).is_err());
     let juste = "A;B;01/02/2014\n".repeat(LIGNES_MAX);
-    assert_eq!(lire_csv(&format!("{E}\n{juste}")).unwrap().len(), LIGNES_MAX);
+    assert_eq!(
+        lire_csv(&format!("{E}\n{juste}")).unwrap().len(),
+        LIGNES_MAX
+    );
     assert!(lire_csv(&"x".repeat(TAILLE_MAX + 1)).is_err());
     assert!(lire_csv(&format!("{E}\n{};B;01/02/2014\n", "é".repeat(4001))).is_err());
 }
@@ -95,7 +106,10 @@ fn defaut_retour_a_la_ligne_dans_un_champ_entre_guillemets() {
 
 #[test]
 fn defaut_guillemet_au_milieu_d_un_champ() {
-    assert_eq!(decouper_ligne(r#"L"Hote;Paul;x"#), vec!["L\"Hote", "Paul", "x"]);
+    assert_eq!(
+        decouper_ligne(r#"L"Hote;Paul;x"#),
+        vec!["L\"Hote", "Paul", "x"]
+    );
 }
 
 #[test]
@@ -127,7 +141,10 @@ fn defaut_responsable_trop_long_ou_sans_nom_rejete() {
     let long = "x".repeat(121);
     for (col, v) in [
         ("resp1_nom", long.clone()),
-        ("resp1_telephone", "06 12 34 56 78 / 07 12 34 56 78 / 01 23 45".to_string()),
+        (
+            "resp1_telephone",
+            "06 12 34 56 78 / 07 12 34 56 78 / 01 23 45".to_string(),
+        ),
     ] {
         let mut m = une_ligne(&format!("{E}\nA;B;01/02/2014\n"));
         m.insert("resp1_nom".into(), "C".into());
@@ -135,7 +152,10 @@ fn defaut_responsable_trop_long_ou_sans_nom_rejete() {
         assert!(!valider_ligne(&m).1.is_empty(), "{col}");
     }
     let m = une_ligne(&format!("{E};resp1_telephone\nA;B;01/02/2014;0612345678\n"));
-    assert!(!valider_ligne(&m).1.is_empty(), "téléphone sans nom perdu sans rien dire");
+    assert!(
+        !valider_ligne(&m).1.is_empty(),
+        "téléphone sans nom perdu sans rien dire"
+    );
 }
 
 // -- Contre la base de labo -----------------------------------------------------------------
@@ -211,7 +231,11 @@ async fn defaut_homonyme_avec_un_autre_ine_n_est_pas_dit_existant() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     assert_eq!(lot.nb_existantes, 0, "{:?}", lot.lignes);
-    assert_eq!(lot.nb_rejets, 1, "à vérifier par une personne : {:?}", lot.lignes);
+    assert_eq!(
+        lot.nb_rejets, 1,
+        "à vérifier par une personne : {:?}",
+        lot.lignes
+    );
 }
 
 #[tokio::test]
@@ -220,7 +244,10 @@ async fn defaut_meme_eleve_avec_et_sans_ine_est_un_doublon_du_fichier() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (a, ar) = adm(&c);
-    let csv = format!("{E};ine\nDurand;Zoé;01/04/2014;{}\nDurand;Zoé;01/04/2014;\n", ine());
+    let csv = format!(
+        "{E};ine\nDurand;Zoé;01/04/2014;{}\nDurand;Zoé;01/04/2014;\n",
+        ine()
+    );
     let lot = apercu(&ent, c.etablissement_id, a, ar, csv).await;
     assert_eq!((lot.nb_a_creer, lot.nb_rejets), (1, 1), "{:?}", lot.lignes);
 }
@@ -269,7 +296,9 @@ async fn mesure_lot_de_5000_lignes() {
     let (a, ar) = adm(&c);
     let mut csv = format!("{E};resp1_nom;resp1_email\n");
     for n in 0..LIGNES_MAX {
-        csv.push_str(&format!("Nom{n};Prenom{n};01/04/2014;Resp{n};r{n}@exemple.test\n"));
+        csv.push_str(&format!(
+            "Nom{n};Prenom{n};01/04/2014;Resp{n};r{n}@exemple.test\n"
+        ));
     }
     let t = std::time::Instant::now();
     let lot = apercu(&ent, etab, a, ar, csv).await;
@@ -279,7 +308,12 @@ async fn mesure_lot_de_5000_lignes() {
         .await
         .expect("application");
     eprintln!("application : {:?}", t.elapsed());
-    let n = compter(&ent, "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1", etab).await;
+    let n = compter(
+        &ent,
+        "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1",
+        etab,
+    )
+    .await;
     assert!(n >= 5000);
 }
 
@@ -292,7 +326,14 @@ async fn un_eleve_importe_n_est_pas_un_nouvel_arrivant() {
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
     let i = ine();
-    let lot = apercu(&ent, etab, a, ar, format!("{E};ine\nReprise;Zoé;01/04/2014;{i}\n")).await;
+    let lot = apercu(
+        &ent,
+        etab,
+        a,
+        ar,
+        format!("{E};ine\nReprise;Zoé;01/04/2014;{i}\n"),
+    )
+    .await;
     ent.appliquer_import_for_actor(etab, a, ar, lot.id)
         .await
         .expect("application");

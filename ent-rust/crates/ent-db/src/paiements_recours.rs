@@ -22,7 +22,10 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{annee_valide, aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
+use crate::finances::{
+    annee_valide, aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide,
+    prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE,
+};
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
 use crate::paiements_surendettement::refuser_si_surendettement;
 use crate::service::{EntDbError, PgEnt};
@@ -75,7 +78,8 @@ async fn part_impayee(
     .await
     .map_err(db)?;
     let jour = aujourd_hui();
-    let (mut montant, mut du, mut au): (i64, Option<NaiveDate>, Option<NaiveDate>) = (0, None, None);
+    let (mut montant, mut du, mut au): (i64, Option<NaiveDate>, Option<NaiveDate>) =
+        (0, None, None);
     for f in factures.iter().filter(|f| f.reste() > 0) {
         let (eleve_lignes, total_lignes): (i64, i64) = sqlx::query_as(
             "SELECT coalesce(sum(quantite::BIGINT * montant_unitaire_centimes) FILTER (WHERE eleve_id = $3), 0)::BIGINT,
@@ -159,7 +163,12 @@ async fn mise_en_demeure(
 }
 
 /// La personne est-elle du foyer payeur (membre, payeur ou lien de ce foyer) ?
-async fn du_foyer_payeur(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
+async fn du_foyer_payeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    personne: Uuid,
+) -> Result<bool, EntDbError> {
     let (oui,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_foyer_membre WHERE etablissement_id = $1 AND foyer_id = $2 AND personne_id = $3
                            AND (au IS NULL OR au >= ent_aujourdhui_etab($1)))
@@ -176,7 +185,11 @@ async fn du_foyer_payeur(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, perso
     Ok(oui)
 }
 
-async fn est_decede(conn: &mut PgConnection, etab: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
+async fn est_decede(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne: Uuid,
+) -> Result<bool, EntDbError> {
     let (oui,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_pay_cosignataire_deces WHERE etablissement_id = $1 AND personne_id = $2)",
     )
@@ -217,7 +230,9 @@ async fn refuser_si_gele(
     .await
     .map_err(db)?;
     if bloque {
-        return Err(conflit("recours gelé : deuil, surendettement ou plan d'apurement en cours"));
+        return Err(conflit(
+            "recours gelé : deuil, surendettement ou plan d'apurement en cours",
+        ));
     }
     Ok(())
 }
@@ -232,7 +247,9 @@ async fn conditions(
     personne: Uuid,
 ) -> Result<(Uuid, Part), EntDbError> {
     if !structure::booleen(conn, etab, REGLAGE).await? {
-        return Err(conflit("le recours contre un co-signataire n'est pas activé dans cet établissement"));
+        return Err(conflit(
+            "le recours contre un co-signataire n'est pas activé dans cet établissement",
+        ));
     }
     let (signe,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fin_engagement g
@@ -248,20 +265,37 @@ async fn conditions(
     .await
     .map_err(db)?;
     if !signe {
-        return Err(conflit("cette personne n'a pas signé de clause solidaire pour cet élève et cette année"));
+        return Err(conflit(
+            "cette personne n'a pas signé de clause solidaire pour cet élève et cette année",
+        ));
     }
     if est_decede(conn, etab, personne).await? {
-        return Err(conflit("le décès de cette personne est constaté : aucun recours ni relance vers elle"));
+        return Err(conflit(
+            "le décès de cette personne est constaté : aucun recours ni relance vers elle",
+        ));
     }
     if du_foyer_payeur(conn, etab, foyer, personne).await? {
-        return Err(conflit("cette personne est du foyer payeur : la relance suit la répartition"));
+        return Err(conflit(
+            "cette personne est du foyer payeur : la relance suit la répartition",
+        ));
     }
     let Some((dossier, prepare_le)) = mise_en_demeure(conn, etab, foyer).await? else {
         return Err(conflit("aucune mise en demeure n'a été envoyée à ce foyer"));
     };
     refuser_si_gele(conn, etab, foyer, personne, prepare_le).await?;
-    let Some(part) = part_impayee(conn, etab, foyer, eleve, annee, domain_eleve::horloge::date_paris(prepare_le)).await? else {
-        return Err(conflit("aucune part impayée couverte par la mise en demeure"));
+    let Some(part) = part_impayee(
+        conn,
+        etab,
+        foyer,
+        eleve,
+        annee,
+        domain_eleve::horloge::date_paris(prepare_le),
+    )
+    .await?
+    else {
+        return Err(conflit(
+            "aucune part impayée couverte par la mise en demeure",
+        ));
     };
     Ok((dossier, part))
 }
@@ -300,7 +334,8 @@ const SELECT: &str = "SELECT r.id, r.numero, r.foyer_id, fo.libelle AS foyer, r.
    LEFT JOIN ent_personne p ON p.id = r.personne_id AND p.etablissement_id = r.etablissement_id";
 
 fn dto(l: Ligne) -> RecoursDto {
-    let avis = matches!(l.statut.as_str(), "decide" | "avise").then(|| texte_avis(l.montant_centimes, l.periode_du, l.periode_au));
+    let avis = matches!(l.statut.as_str(), "decide" | "avise")
+        .then(|| texte_avis(l.montant_centimes, l.periode_du, l.periode_au));
     RecoursDto {
         id: l.id,
         numero: l.numero,
@@ -323,19 +358,29 @@ fn dto(l: Ligne) -> RecoursDto {
     }
 }
 
-async fn une(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<Ligne, EntDbError> {
+async fn une(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<Ligne, EntDbError> {
     let fin = if verrou { " FOR UPDATE OF r" } else { "" };
-    sqlx::query_as(&format!("{SELECT} WHERE r.etablissement_id = $1 AND r.id = $2{fin}"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    sqlx::query_as(&format!(
+        "{SELECT} WHERE r.etablissement_id = $1 AND r.id = $2{fin}"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
 /// Les propositions possibles : contrats solidaires, foyers mis en demeure qui doivent encore la part de l'élève.
-async fn candidats(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<RecoursCandidatDto>, EntDbError> {
+async fn candidats(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<RecoursCandidatDto>, EntDbError> {
     let pistes: Vec<(Uuid, Option<String>, Uuid, String, String, Uuid, String)> = sqlx::query_as(
         "SELECT DISTINCT d.foyer_id, fo.libelle, g.eleve_id, coalesce(concat_ws(' ', e.prenom, e.nom), ''), g.annee_scolaire,
                 s.personne_id, coalesce(concat_ws(' ', p.prenom, p.nom), '')
@@ -382,16 +427,28 @@ async fn candidats(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<RecoursCan
 }
 
 impl PgEnt {
-    pub async fn recours_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<RecoursEtatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn recours_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<RecoursEtatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let actif = structure::booleen(&mut tx, etab, REGLAGE).await?;
-        let candidats = if actif { candidats(&mut tx, etab).await? } else { Vec::new() };
-        let lignes: Vec<Ligne> = sqlx::query_as(&format!("{SELECT} WHERE r.etablissement_id = $1 ORDER BY r.numero DESC LIMIT 300"))
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let candidats = if actif {
+            candidats(&mut tx, etab).await?
+        } else {
+            Vec::new()
+        };
+        let lignes: Vec<Ligne> = sqlx::query_as(&format!(
+            "{SELECT} WHERE r.etablissement_id = $1 ORDER BY r.numero DESC LIMIT 300"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let cos: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT DISTINCT p.id, coalesce(concat_ws(' ', p.prenom, p.nom), '') AS nom, d.date_deces
                FROM ent_fin_engagement g
@@ -409,7 +466,14 @@ impl PgEnt {
             actif,
             candidats,
             recours: lignes.into_iter().map(dto).collect(),
-            cosignataires: cos.into_iter().map(|(personne_id, nom, deces_le)| CosignataireDto { personne_id, nom, deces_le }).collect(),
+            cosignataires: cos
+                .into_iter()
+                .map(|(personne_id, nom, deces_le)| CosignataireDto {
+                    personne_id,
+                    nom,
+                    deces_le,
+                })
+                .collect(),
         })
     }
 
@@ -420,11 +484,13 @@ impl PgEnt {
         role: &str,
         b: &ProposerRecoursBody,
     ) -> Result<RecoursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let annee = annee_valide(&b.annee_scolaire)?;
         let mut tx = self.fin_tx(etab).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
-        let (dossier, part) = conditions(&mut tx, etab, b.foyer_id, b.eleve_id, &annee, b.personne_id).await?;
+        let (dossier, part) =
+            conditions(&mut tx, etab, b.foyer_id, b.eleve_id, &annee, b.personne_id).await?;
         let (deja,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_pay_recours WHERE etablissement_id = $1 AND foyer_id = $2 AND eleve_id = $3
                               AND annee_scolaire = $4 AND personne_id = $5 AND statut IN ('propose', 'decide', 'avise'))",
@@ -438,7 +504,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(conflit("un recours est déjà en cours contre cette personne pour ce contrat"));
+            return Err(conflit(
+                "un recours est déjà en cours contre cette personne pour ce contrat",
+            ));
         }
         let id = Uuid::new_v4();
         let numero = prochain_numero(&mut tx, etab, "pay_recours").await?;
@@ -462,13 +530,28 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(&mut tx, etab, &format!("{EVT_RECOURS}_propose"), id, Some(actor), &[]).await?;
+        evt(
+            &mut tx,
+            etab,
+            &format!("{EVT_RECOURS}_propose"),
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "recours.proposer", "recours")
-                .objet(id)
-                .foyer(b.foyer_id)
-                .montant(part.montant),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "recours.proposer",
+                "recours",
+            )
+            .objet(id)
+            .foyer(b.foyer_id)
+            .montant(part.montant),
         )
         .await?;
         let l = une(&mut tx, etab, id, false).await?;
@@ -485,7 +568,8 @@ impl PgEnt {
         id: Uuid,
         b: &DeciderRecoursBody,
     ) -> Result<RecoursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationVoter).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let motif = motif_valide(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
         let l = une(&mut tx, etab, id, true).await?;
@@ -493,13 +577,25 @@ impl PgEnt {
             return Err(conflit("ce recours est déjà décidé"));
         }
         if crate::individu::meme_individu(&mut tx, etab, l.propose_par, actor).await? {
-            return Err(conflit("la décision vient d'une autre personne que celle qui a proposé"));
+            return Err(conflit(
+                "la décision vient d'une autre personne que celle qui a proposé",
+            ));
         }
         if b.accepter {
             verrou_foyer(&mut tx, etab, l.foyer_id).await?;
-            let (_, part) = conditions(&mut tx, etab, l.foyer_id, l.eleve_id, &l.annee_scolaire, l.personne_id).await?;
+            let (_, part) = conditions(
+                &mut tx,
+                etab,
+                l.foyer_id,
+                l.eleve_id,
+                &l.annee_scolaire,
+                l.personne_id,
+            )
+            .await?;
             if part.montant < l.montant_centimes {
-                return Err(conflit("la part impayée a diminué : annulez cette proposition et refaites-la"));
+                return Err(conflit(
+                    "la part impayée a diminué : annulez cette proposition et refaites-la",
+                ));
             }
         }
         let statut = if b.accepter { "decide" } else { "refuse" };
@@ -512,13 +608,28 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        evt(&mut tx, etab, &format!("{EVT_RECOURS}_{statut}"), id, Some(actor), &[]).await?;
+        evt(
+            &mut tx,
+            etab,
+            &format!("{EVT_RECOURS}_{statut}"),
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "recours.decider", "recours")
-                .objet(id)
-                .foyer(l.foyer_id)
-                .detail(statut),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "recours.decider",
+                "recours",
+            )
+            .objet(id)
+            .foyer(l.foyer_id)
+            .detail(statut),
         )
         .await?;
         let l = une(&mut tx, etab, id, false).await?;
@@ -535,7 +646,8 @@ impl PgEnt {
         id: Uuid,
         b: &AviserRecoursBody,
     ) -> Result<RecoursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
         let mode = b.mode.trim();
         if !["lrar", "simple", "remise_en_main"].contains(&mode) {
             return Err(invalide("mode : lrar, simple ou remise_en_main"));
@@ -550,9 +662,19 @@ impl PgEnt {
             return Err(conflit("seul un recours décidé donne lieu à un avis"));
         }
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
-        let (_, part) = conditions(&mut tx, etab, l.foyer_id, l.eleve_id, &l.annee_scolaire, l.personne_id).await?;
+        let (_, part) = conditions(
+            &mut tx,
+            etab,
+            l.foyer_id,
+            l.eleve_id,
+            &l.annee_scolaire,
+            l.personne_id,
+        )
+        .await?;
         if part.montant < l.montant_centimes {
-            return Err(conflit("la part impayée a diminué : annulez ce recours et refaites-le"));
+            return Err(conflit(
+                "la part impayée a diminué : annulez ce recours et refaites-le",
+            ));
         }
         sqlx::query("UPDATE ent_pay_recours SET statut = 'avise', avis_mode = $3, avis_reference = $4, avise_par = $5, avise_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -563,12 +685,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        evt(&mut tx, etab, &format!("{EVT_RECOURS}_avise"), id, Some(actor), &[]).await?;
+        evt(
+            &mut tx,
+            etab,
+            &format!("{EVT_RECOURS}_avise"),
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "recours.aviser", "recours")
-                .objet(id)
-                .foyer(l.foyer_id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "recours.aviser",
+                "recours",
+            )
+            .objet(id)
+            .foyer(l.foyer_id),
         )
         .await?;
         let l = une(&mut tx, etab, id, false).await?;
@@ -584,7 +721,8 @@ impl PgEnt {
         id: Uuid,
         b: &AnnulerRecoursBody,
     ) -> Result<RecoursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = motif_valide(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
         let l = une(&mut tx, etab, id, true).await?;
@@ -601,9 +739,16 @@ impl PgEnt {
             .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "recours.annuler", "recours")
-                .objet(id)
-                .foyer(l.foyer_id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "recours.annuler",
+                "recours",
+            )
+            .objet(id)
+            .foyer(l.foyer_id),
         )
         .await?;
         let l = une(&mut tx, etab, id, false).await?;
@@ -620,7 +765,8 @@ impl PgEnt {
         role: &str,
         b: &DecesCosignataireBody,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         if b.date_deces > aujourd_hui() {
             return Err(invalide("la date du décès n'est pas dans le futur"));
         }
@@ -663,7 +809,15 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "recours.deces_cosignataire", "personne").objet(b.personne_id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "recours.deces_cosignataire",
+                "personne",
+            )
+            .objet(b.personne_id),
         )
         .await?;
         tx.commit().await.map_err(db)

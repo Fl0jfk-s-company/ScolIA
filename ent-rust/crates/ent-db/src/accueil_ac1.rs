@@ -23,7 +23,10 @@ const TYPES: &[&str] = &[types::ACCUEIL_VISITE_ARRIVEE];
 const AGE_MAX_AVIS_HEURES: i64 = 2;
 
 pub fn consommateurs_accueil() -> Vec<Arc<dyn Consommateur>> {
-    vec![Arc::new(AvisAccueil), Arc::new(crate::accueil_ac3::AvisSortie)]
+    vec![
+        Arc::new(AvisAccueil),
+        Arc::new(crate::accueil_ac3::AvisSortie),
+    ]
 }
 
 struct AvisAccueil;

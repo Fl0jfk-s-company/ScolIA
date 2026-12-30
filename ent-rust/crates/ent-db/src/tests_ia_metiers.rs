@@ -317,8 +317,20 @@ async fn les_lectures_d_assiduite_ne_nomment_personne_en_statistiques_et_gardent
     let stats = ent_ia::metier("assiduite.statistiques").unwrap();
     let explication = ent_ia::metier("assiduite.expliquer_decompte").unwrap();
     let cpe = cast.cpe.user_id;
-    let v = ent.ia_metier_vue(etab, cpe, "cpe", stats, None, "").await.unwrap();
-    assert!(!v.texte.contains("Harry") && !v.texte.contains("Potter"), "{}", v.texte);
-    ent.ia_metier_vue(etab, cpe, "cpe", explication, Some(eleve), "").await.unwrap();
-    assert!(ent.ia_metier_vue(etab, cast.parent_lea.user_id, "parent", stats, None, "").await.is_err());
+    let v = ent
+        .ia_metier_vue(etab, cpe, "cpe", stats, None, "")
+        .await
+        .unwrap();
+    assert!(
+        !v.texte.contains("Harry") && !v.texte.contains("Potter"),
+        "{}",
+        v.texte
+    );
+    ent.ia_metier_vue(etab, cpe, "cpe", explication, Some(eleve), "")
+        .await
+        .unwrap();
+    assert!(ent
+        .ia_metier_vue(etab, cast.parent_lea.user_id, "parent", stats, None, "")
+        .await
+        .is_err());
 }

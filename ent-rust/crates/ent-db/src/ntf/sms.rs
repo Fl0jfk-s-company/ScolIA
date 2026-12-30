@@ -37,10 +37,11 @@ fn signe_gsm(c: char) -> Option<&'static str> {
     Some(match c {
         '\u{2018}' | '\u{2019}' | '\u{201B}' | '\u{2032}' | '\u{02BC}' => "'",
         '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{00AB}' | '\u{00BB}' | '\u{2033}' => "\"",
-        '\u{2013}' | '\u{2014}' | '\u{2212}' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2015}' => "-",
+        '\u{2013}' | '\u{2014}' | '\u{2212}' | '\u{2010}' | '\u{2011}' | '\u{2012}'
+        | '\u{2015}' => "-",
         '\u{2026}' => "...",
-        '\u{00A0}' | '\u{202F}' | '\u{2009}' | '\u{2007}' | '\u{2008}' | '\u{200A}' | '\u{2002}' | '\u{2003}'
-        | '\u{2004}' | '\u{2005}' | '\u{2006}' | '\u{3000}' => " ",
+        '\u{00A0}' | '\u{202F}' | '\u{2009}' | '\u{2007}' | '\u{2008}' | '\u{200A}'
+        | '\u{2002}' | '\u{2003}' | '\u{2004}' | '\u{2005}' | '\u{2006}' | '\u{3000}' => " ",
         '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}' => "",
         '\u{2022}' | '\u{00B7}' => "*",
         '\u{0153}' => "oe",
@@ -132,7 +133,12 @@ pub fn analyser(texte: &str) -> AnalyseSms {
     } else {
         unites.div_ceil(par_segment)
     };
-    AnalyseSms { codage, caracteres, unites, segments }
+    AnalyseSms {
+        codage,
+        caracteres,
+        unites,
+        segments,
+    }
 }
 
 #[cfg(test)]
@@ -141,14 +147,20 @@ mod tests {
 
     #[test]
     fn signes_typographiques_remplaces() {
-        assert_eq!(normaliser_gsm("L’école – « ouverte »… ok"), "L'école - \" ouverte \"... ok");
+        assert_eq!(
+            normaliser_gsm("L’école – « ouverte »… ok"),
+            "L'école - \" ouverte \"... ok"
+        );
         assert_eq!(normaliser_gsm("12\u{a0}h\u{202f}30"), "12 h 30");
         assert_eq!(normaliser_gsm("a\u{200b}b"), "ab");
     }
 
     #[test]
     fn lettres_hors_gsm_translitterees_les_autres_conservees() {
-        assert_eq!(normaliser_gsm("garçon, été, où, à, naïve, hôtel"), "garcon, été, où, à, naive, hotel");
+        assert_eq!(
+            normaliser_gsm("garçon, été, où, à, naïve, hôtel"),
+            "garcon, été, où, à, naive, hotel"
+        );
         assert_eq!(normaliser_gsm("cœur"), "coeur");
         // Dans GSM-7 : conservées (é è ù ì ò ñ ü ö ä).
         assert_eq!(normaliser_gsm("éèùìòñüöä"), "éèùìòñüöä");
@@ -158,7 +170,10 @@ mod tests {
 
     #[test]
     fn un_nom_propre_n_est_jamais_translittere() {
-        assert_eq!(normaliser_signes("Françoise D’Ornano"), "Françoise D'Ornano");
+        assert_eq!(
+            normaliser_signes("Françoise D’Ornano"),
+            "Françoise D'Ornano"
+        );
         assert_eq!(normaliser_signes("Çağla"), "Çağla");
     }
 

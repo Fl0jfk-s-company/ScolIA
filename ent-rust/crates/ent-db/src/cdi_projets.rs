@@ -69,7 +69,11 @@ async fn projets_tx(
         .collect())
 }
 
-async fn commandes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<CommandeDto>, EntDbError> {
+async fn commandes_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    id: Option<Uuid>,
+) -> Result<Vec<CommandeDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT k.id, k.fournisseur, k.libelle,
                 CASE WHEN k.statut <> 'commandee' THEN k.statut
@@ -102,19 +106,26 @@ async fn commandes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Res
 
 /// Verrouille la commande et retourne son statut enregistré.
 async fn statut_commande(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<String, EntDbError> {
-    sqlx::query_scalar("SELECT statut FROM ent_cdi_commande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(c)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    sqlx::query_scalar(
+        "SELECT statut FROM ent_cdi_commande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(c)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
 impl PgEnt {
     // ── Projets ──
 
-    async fn cdi_projet_lecteur(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Lecteur, EntDbError> {
+    async fn cdi_projet_lecteur(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Lecteur, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         if l.personnel {
             Ok(l)
@@ -123,18 +134,31 @@ impl PgEnt {
         }
     }
 
-    pub async fn cdi_projets_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<ProjetDto>, EntDbError> {
+    pub async fn cdi_projets_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<ProjetDto>, EntDbError> {
         let l = self.cdi_projet_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        let tous = l.moderateur || reglages_tx(&mut tx, etab).await?.inscriptions_projets_personnels;
+        let tous = l.moderateur
+            || reglages_tx(&mut tx, etab)
+                .await?
+                .inscriptions_projets_personnels;
         let v = projets_tx(&mut tx, etab, user, tous, None, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// L'élève : ses seuls projets.
-    pub async fn cdi_mes_projets_for_user(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<ProjetDto>, EntDbError> {
+    pub async fn cdi_mes_projets_for_user(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<ProjetDto>, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let Some(eleve) = l.eleve else {
             return Ok(Vec::new());
@@ -146,10 +170,19 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_projet_creer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouveauProjetDto) -> Result<ProjetDto, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_projet_creer_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        n: NouveauProjetDto,
+    ) -> Result<ProjetDto, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         if !texte_ligne(&n.titre, 1, 200) || n.description.chars().count() > 1000 {
-            return Err(invalide("un titre (200 caractères) et une description (1000) au plus"));
+            return Err(invalide(
+                "un titre (200 caractères) et une description (1000) au plus",
+            ));
         }
         if !NATURES_PROJET.iter().any(|(c, _)| *c == n.nature) {
             return Err(invalide("nature de projet inconnue"));
@@ -172,15 +205,28 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let v = projets_tx(&mut tx, etab, user, true, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let v = projets_tx(&mut tx, etab, user, true, None, Some(id))
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Le projet, si la session en gère les inscrits.
-    async fn cdi_projet_gere(&self, c: &mut PgConnection, etab: Uuid, user: Uuid, l: &Lecteur, id: Uuid) -> Result<ProjetDto, EntDbError> {
+    async fn cdi_projet_gere(
+        &self,
+        c: &mut PgConnection,
+        etab: Uuid,
+        user: Uuid,
+        l: &Lecteur,
+        id: Uuid,
+    ) -> Result<ProjetDto, EntDbError> {
         let tous = l.moderateur || reglages_tx(c, etab).await?.inscriptions_projets_personnels;
-        let p = projets_tx(c, etab, user, tous, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let p = projets_tx(c, etab, user, tous, None, Some(id))
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         if p.gere_inscrits {
             Ok(p)
         } else {
@@ -188,7 +234,13 @@ impl PgEnt {
         }
     }
 
-    pub async fn cdi_projet_detail_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<DetailProjetDto, EntDbError> {
+    pub async fn cdi_projet_detail_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<DetailProjetDto, EntDbError> {
         let l = self.cdi_projet_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -212,7 +264,14 @@ impl PgEnt {
         Ok(DetailProjetDto { projet, inscrits })
     }
 
-    pub async fn cdi_projet_inscrire_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, d: InscrireElevesDto) -> Result<(), EntDbError> {
+    pub async fn cdi_projet_inscrire_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+        d: InscrireElevesDto,
+    ) -> Result<(), EntDbError> {
         let l = self.cdi_projet_lecteur(etab, user, role).await?;
         let mut eleves = d.eleve_ids;
         eleves.sort();
@@ -222,15 +281,21 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        if self.cdi_projet_gere(&mut tx, etab, user, &l, id).await?.clos {
+        if self
+            .cdi_projet_gere(&mut tx, etab, user, &l, id)
+            .await?
+            .clos
+        {
             return Err(conflit("ce projet est clos"));
         }
-        let connus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-            .bind(etab)
-            .bind(&eleves)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let connus: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&eleves)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if connus != eleves.len() as i64 {
             return Err(introuvable());
         }
@@ -248,7 +313,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_projet_desinscrire_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub async fn cdi_projet_desinscrire_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         let l = self.cdi_projet_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -269,7 +341,13 @@ impl PgEnt {
     }
 
     /// Clôture : par le documentaliste ou le créateur du projet.
-    pub async fn cdi_projet_clore_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn cdi_projet_clore_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let l = self.cdi_projet_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -284,15 +362,23 @@ impl PgEnt {
             .rows_affected();
         tx.commit().await.map_err(db)?;
         if n == 0 {
-            return Err(conflit("projet déjà clos, ou vous n'en êtes pas responsable"));
+            return Err(conflit(
+                "projet déjà clos, ou vous n'en êtes pas responsable",
+            ));
         }
         Ok(())
     }
 
     // ── Commandes et réception ──
 
-    pub async fn cdi_commandes_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<CommandeDto>, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commandes_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<CommandeDto>, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         let v = commandes_tx(&mut tx, etab, None).await?;
@@ -300,11 +386,21 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_commande_detail_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<DetailCommandeDto, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_detail_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<DetailCommandeDto, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        let commande = commandes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let commande = commandes_tx(&mut tx, etab, Some(id))
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         let lignes = sqlx::query(
             "SELECT id, notice_id, titre, isbn, quantite, quantite_recue, prix_unitaire_centimes
                FROM ent_cdi_commande_ligne WHERE etablissement_id = $1 AND commande_id = $2 ORDER BY cree_le, id",
@@ -329,8 +425,15 @@ impl PgEnt {
         Ok(DetailCommandeDto { commande, lignes })
     }
 
-    pub async fn cdi_commande_creer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleCommandeDto) -> Result<CommandeDto, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_creer_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        n: NouvelleCommandeDto,
+    ) -> Result<CommandeDto, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         if !texte_ligne(&n.fournisseur, 1, 200) || !texte_ligne(&n.libelle, 1, 200) {
             return Err(invalide("fournisseur et libellé : 1 à 200 caractères"));
         }
@@ -346,13 +449,24 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let v = commandes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let v = commandes_tx(&mut tx, etab, Some(id))
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn cdi_commande_ligne_ajouter_for_actor(&self, etab: Uuid, user: Uuid, role: &str, commande: Uuid, n: NouvelleLigneDto) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_ligne_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        commande: Uuid,
+        n: NouvelleLigneDto,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         if !texte_ligne(&n.titre, 1, 500) || !(1..=200).contains(&n.quantite) {
             return Err(invalide("un titre et une quantité de 1 à 200"));
         }
@@ -366,7 +480,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         if statut_commande(&mut tx, etab, commande).await? != "panier" {
-            return Err(conflit("la commande est déjà partie : on ne l'allonge plus"));
+            return Err(conflit(
+                "la commande est déjà partie : on ne l'allonge plus",
+            ));
         }
         // La notice : celle donnée, sinon celle de l'ISBN s'il est déjà au catalogue (CDI-237).
         let notice: Option<Uuid> = match n.notice_id {
@@ -394,7 +510,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if !ok {
-                return Err(conflit("seule une suggestion retenue s'ajoute à une commande"));
+                return Err(conflit(
+                    "seule une suggestion retenue s'ajoute à une commande",
+                ));
             }
         }
         sqlx::query(
@@ -416,8 +534,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_commande_ligne_retirer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, commande: Uuid, ligne: Uuid) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_ligne_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        commande: Uuid,
+        ligne: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         if statut_commande(&mut tx, etab, commande).await? != "panier" {
@@ -439,8 +565,15 @@ impl PgEnt {
     }
 
     /// Le documentaliste note la commande comme passée ; les suggestions servies passent « commandées ».
-    pub async fn cdi_commande_envoyer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_envoyer_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         if statut_commande(&mut tx, etab, id).await? != "panier" {
@@ -474,8 +607,15 @@ impl PgEnt {
     }
 
     /// Annulation tant que rien n'est reçu ; les suggestions redeviennent « retenues ».
-    pub async fn cdi_commande_annuler_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
+    pub async fn cdi_commande_annuler_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         if statut_commande(&mut tx, etab, id).await? == "annulee" {
@@ -488,7 +628,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if recu {
-            return Err(conflit("des documents sont déjà reçus : la commande ne s'annule plus"));
+            return Err(conflit(
+                "des documents sont déjà reçus : la commande ne s'annule plus",
+            ));
         }
         sqlx::query("UPDATE ent_cdi_commande SET statut = 'annulee', annulee_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -509,9 +651,18 @@ impl PgEnt {
     }
 
     /// CDI-237 : réception (partielle ou totale) d'une ligne ; les exemplaires sont créés avec leurs codes-barres.
-    pub async fn cdi_commande_receptionner_for_actor(&self, etab: Uuid, user: Uuid, role: &str, ligne: Uuid, r: ReceptionnerDto) -> Result<ReceptionDto, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
-        self.pret_exiger(etab, user, role, Action::CdiExemplaires).await?;
+    pub async fn cdi_commande_receptionner_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        ligne: Uuid,
+        r: ReceptionnerDto,
+    ) -> Result<ReceptionDto, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
+            .await?;
+        self.pret_exiger(etab, user, role, Action::CdiExemplaires)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
         let commande: Uuid = sqlx::query_scalar("SELECT commande_id FROM ent_cdi_commande_ligne WHERE etablissement_id = $1 AND id = $2")
@@ -537,10 +688,16 @@ impl PgEnt {
             return Err(conflit("la quantité dépasse ce qui reste à recevoir"));
         }
         let notice = match (liee, r.notice_id) {
-            (Some(a), Some(b)) if a != b => return Err(conflit("cette ligne est déjà liée à une autre notice")),
+            (Some(a), Some(b)) if a != b => {
+                return Err(conflit("cette ligne est déjà liée à une autre notice"))
+            }
             (Some(a), _) => a,
             (None, Some(b)) => b,
-            (None, None) => return Err(conflit("cataloguez d'abord le document, puis choisissez sa notice")),
+            (None, None) => {
+                return Err(conflit(
+                    "cataloguez d'abord le document, puis choisissez sa notice",
+                ))
+            }
         };
         let n = sqlx::query("SELECT nature_code, cote FROM ent_cdi_notice WHERE etablissement_id = $1 AND id = $2 AND etat = 'active'")
             .bind(etab)
@@ -550,15 +707,19 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if matches!(NatureNotice::parse(&n.get::<String, _>(0)), Some(x) if !x.physique()) {
-            return Err(conflit("cette nature de notice n'a pas d'exemplaire physique"));
+            return Err(conflit(
+                "cette nature de notice n'a pas d'exemplaire physique",
+            ));
         }
         let cote: Option<String> = n.get(1);
-        let actif: Option<bool> = sqlx::query_scalar("SELECT actif FROM ent_cdi_localisation WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(r.localisation_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let actif: Option<bool> = sqlx::query_scalar(
+            "SELECT actif FROM ent_cdi_localisation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(r.localisation_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if actif != Some(true) {
             return Err(conflit("choisissez une localisation active"));
         }
@@ -573,7 +734,8 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            let code = code_barres_depuis_numero(numero as u64).ok_or_else(|| conflit("le compteur de codes-barres est épuisé"))?;
+            let code = code_barres_depuis_numero(numero as u64)
+                .ok_or_else(|| conflit("le compteur de codes-barres est épuisé"))?;
             let id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO ent_exemplaire (id, etablissement_id, domaine, notice_id, code_barres, cote, localisation_id, etat,
@@ -592,7 +754,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journaliser_exemplaire(&mut tx, etab, id, "creation", None, Some("disponible/neuf"), user, None).await?;
+            journaliser_exemplaire(
+                &mut tx,
+                etab,
+                id,
+                "creation",
+                None,
+                Some("disponible/neuf"),
+                user,
+                None,
+            )
+            .await?;
             codes.push(code);
         }
         sqlx::query("UPDATE ent_cdi_commande_ligne SET quantite_recue = quantite_recue + $3, notice_id = $4 WHERE etablissement_id = $1 AND id = $2")
@@ -614,6 +786,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ReceptionDto { codes_barres: codes })
+        Ok(ReceptionDto {
+            codes_barres: codes,
+        })
     }
 }

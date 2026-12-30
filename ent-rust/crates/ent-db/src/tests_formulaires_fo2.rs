@@ -1796,12 +1796,22 @@ async fn fo2_deux_titulaires_au_meme_instant_une_seule_reponse() {
         tokio::time::timeout(attente, &mut un),
         tokio::time::timeout(attente, &mut deux)
     );
-    assert!(a.is_err() && b.is_err(), "réponse passée sans le verrou de l'élève");
+    assert!(
+        a.is_err() && b.is_err(),
+        "réponse passée sans le verrou de l'élève"
+    );
     tenu.commit().await.unwrap();
     let (a, b) = tokio::join!(un, deux);
-    assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1, "{a:?} / {b:?}");
+    assert_eq!(
+        usize::from(a.is_ok()) + usize::from(b.is_ok()),
+        1,
+        "{a:?} / {b:?}"
+    );
     let refus = if a.is_err() { a } else { b };
-    assert!(matches!(refus, Err(EntDbError::ConflitDossier(_))), "{refus:?}");
+    assert!(
+        matches!(refus, Err(EntDbError::ConflitDossier(_))),
+        "{refus:?}"
+    );
     let (envoyees,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_frm_soumission WHERE etablissement_id = $1 AND formulaire_id = $2 AND statut = 'envoyee'",
     )
@@ -2204,7 +2214,9 @@ async fn fo2_repondre_valeurs_unites_et_conditions() {
 /// IN45/IN46 : avis à l'ouverture, puis relance à ceux qui n'ont pas répondu, sans doublon.
 #[tokio::test]
 async fn fo2_avis_publication_et_relance_des_non_repondants() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     vider_fo23(&ent, etab).await;
     let (id, _) = publie_oui_non(&ent, etab, dir, "eleve_chaque_titulaire", "Sortie").await;
@@ -2226,7 +2238,11 @@ async fn fo2_avis_publication_et_relance_des_non_repondants() {
     assert!(vises > 0, "les familles de la classe sont prévenues");
     assert_eq!(avis("Nouveau formulaire").await, vises);
     ent.frm_avis(etab).await.unwrap();
-    assert_eq!(avis("Nouveau formulaire").await, vises, "un second passage n'ajoute rien");
+    assert_eq!(
+        avis("Nouveau formulaire").await,
+        vises,
+        "un second passage n'ajoute rien"
+    );
     // La date de publication est figée par la base : la purge la déverrouille le temps de vieillir le formulaire.
     let mut tx = ent.pool_verif().begin().await.unwrap();
     sqlx::query("SELECT set_config('ent.purge_etablissement', 'on', true)")

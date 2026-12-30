@@ -81,19 +81,26 @@ const SELECT_SUIVI: &str = "SELECT id, engagement_id, cadre, debut_cumul_le, anc
     cap_legal_le, cdi_propose_le FROM ent_rh_contrat_public_suivi";
 
 async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneSuivi, EntDbError> {
-    sqlx::query_as(&format!("{SELECT_SUIVI} WHERE etablissement_id = $1 AND id = $2"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    sqlx::query_as(&format!(
+        "{SELECT_SUIVI} WHERE etablissement_id = $1 AND id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
 impl PgEnt {
     async fn rh_public_lire(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::RhPublicGerer).await.is_err() {
-            self.fin_exiger(etab, actor, role, Action::RhDossierLire).await?;
+        if self
+            .fin_exiger(etab, actor, role, Action::RhPublicGerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
+                .await?;
         }
         Ok(())
     }
@@ -108,7 +115,8 @@ impl PgEnt {
         s: &DeclarerSuiviPublicBody,
         maintenant: DateTime<Utc>,
     ) -> Result<SuiviPublicDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhPublicGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::RhPublicGerer)
+            .await?;
         if !CADRES.contains(&s.cadre.as_str()) {
             return Err(refus("cadre inconnu (aed, aesh, pec ou vacation)"));
         }
@@ -116,19 +124,30 @@ impl PgEnt {
             return Err(refus("services antérieurs de 0 à 4 000 jours"));
         }
         let heures = s.heures_annuelles_ref.unwrap_or(1607);
-        if !(1..=3000).contains(&heures) || s.credit_formation_heures.is_some_and(|c| !(0..=1607).contains(&c)) {
+        if !(1..=3000).contains(&heures)
+            || s.credit_formation_heures
+                .is_some_and(|c| !(0..=1607).contains(&c))
+        {
             return Err(refus("heures hors limites"));
         }
-        let ca = s.autorisation_ca_ref.as_deref().map(str::trim).filter(|r| !r.is_empty());
+        let ca = s
+            .autorisation_ca_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty());
         if ca.is_some() != s.autorisation_ca_le.is_some() {
-            return Err(refus("délibération du CA : référence et date vont ensemble"));
+            return Err(refus(
+                "délibération du CA : référence et date vont ensemble",
+            ));
         }
         if matches!(s.cadre.as_str(), "aed" | "pec") && ca.is_none() {
             return Err(refus("le recrutement d'un AED ou d'un PEC exige l'autorisation du conseil d'administration"));
         }
         if let Some(r) = ca {
             if r.len() > 60
-                || !r.chars().all(|c| c.is_ascii_alphanumeric() || " ._/-".contains(c))
+                || !r
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " ._/-".contains(c))
                 || !r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
                 || r.len() < 2
             {
@@ -138,7 +157,8 @@ impl PgEnt {
         if s.tuteur_agent_id.is_some() && s.cadre != "pec" {
             return Err(refus("seul un PEC a un tuteur"));
         }
-        let cap = matches!(s.cadre.as_str(), "aed" | "aesh").then(|| cap_six_ans(s.debut_cumul_le, s.anciennete_anterieure_jours));
+        let cap = matches!(s.cadre.as_str(), "aed" | "aesh")
+            .then(|| cap_six_ans(s.debut_cumul_le, s.anciennete_anterieure_jours));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nature: String = sqlx::query_scalar(
             "SELECT nature FROM ent_agent_engagement WHERE etablissement_id = $1 AND id = $2",
@@ -156,7 +176,9 @@ impl PgEnt {
             _ => true,
         };
         if !coherent {
-            return Err(refus("le cadre ne correspond pas à la nature de l'engagement"));
+            return Err(refus(
+                "le cadre ne correspond pas à la nature de l'engagement",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -186,7 +208,17 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => refus("tuteur inconnu dans cet établissement"),
             e => db(e),
         })?;
-        journaliser_detail(&mut tx, etab, actor, "suivi_public_declare", None, Some(id), Some(&s.cadre), maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "suivi_public_declare",
+            None,
+            Some(id),
+            Some(&s.cadre),
+            maintenant,
+        )
+        .await?;
         let l = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
@@ -202,11 +234,16 @@ impl PgEnt {
         s: &MajSuiviPublicBody,
         maintenant: DateTime<Utc>,
     ) -> Result<SuiviPublicDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhPublicGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::RhPublicGerer)
+            .await?;
         if s.pv_installation_objet_id.is_some() != s.pv_installation_le.is_some() {
-            return Err(refus("procès-verbal d'installation : objet et date vont ensemble"));
+            return Err(refus(
+                "procès-verbal d'installation : objet et date vont ensemble",
+            ));
         }
-        if s.credit_formation_heures.is_some_and(|c| !(0..=1607).contains(&c)) {
+        if s.credit_formation_heures
+            .is_some_and(|c| !(0..=1607).contains(&c))
+        {
             return Err(refus("crédit de formation hors limites"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -215,7 +252,9 @@ impl PgEnt {
             return Err(refus("le bilan de sortie ne concerne qu'un PEC"));
         }
         if s.cdi_propose_le.is_some() && !matches!(cur.cadre.as_str(), "aed" | "aesh") {
-            return Err(refus("la proposition de CDI ne concerne qu'un AED ou un AESH"));
+            return Err(refus(
+                "la proposition de CDI ne concerne qu'un AED ou un AESH",
+            ));
         }
         sqlx::query(
             "UPDATE ent_rh_contrat_public_suivi SET \
@@ -235,7 +274,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(&mut tx, etab, actor, "suivi_public_maj", None, Some(suivi), Some(&cur.cadre), maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "suivi_public_maj",
+            None,
+            Some(suivi),
+            Some(&cur.cadre),
+            maintenant,
+        )
+        .await?;
         let l = charger(&mut tx, etab, suivi).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
@@ -305,7 +354,8 @@ impl PgEnt {
         s: &AffecterAeshBody,
         maintenant: DateTime<Utc>,
     ) -> Result<AeshEleveDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhPublicGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::RhPublicGerer)
+            .await?;
         if !(1..=3000).contains(&s.heures_hebdo_minutes) || s.au.is_some_and(|a| a < s.du) {
             return Err(refus("heures ou période invalides"));
         }
@@ -335,9 +385,25 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => refus("élève inconnu dans cet établissement"),
             e => db(e),
         })?;
-        journaliser_detail(&mut tx, etab, actor, "aesh_eleve_suivi", None, Some(id), None, maintenant).await?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "aesh_eleve_suivi",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(AeshEleveDto { id, eleve_id: s.eleve_id, du: s.du, au: s.au, heures_hebdo_minutes: s.heures_hebdo_minutes })
+        Ok(AeshEleveDto {
+            id,
+            eleve_id: s.eleve_id,
+            du: s.du,
+            au: s.au,
+            heures_hebdo_minutes: s.heures_hebdo_minutes,
+        })
     }
 
     /// Élèves accompagnés par un AESH (`rh.public.gerer` ou `rh.dossier.lire`).
@@ -360,7 +426,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, eleve_id, du, au, heures_hebdo_minutes)| AeshEleveDto { id, eleve_id, du, au, heures_hebdo_minutes }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, eleve_id, du, au, heures_hebdo_minutes)| AeshEleveDto {
+                    id,
+                    eleve_id,
+                    du,
+                    au,
+                    heures_hebdo_minutes,
+                },
+            )
+            .collect())
     }
 }
 

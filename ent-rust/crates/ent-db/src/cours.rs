@@ -124,7 +124,9 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
         let cours_id = {
-            let mut c = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+            let mut c = TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?;
             resoudre_cours(&mut c, a.etablissement_id, cours_id).await?
         };
         // Professeur du cours = titulaire d'un service sur ce cours (co-interventions comprises).
@@ -135,7 +137,11 @@ impl PgEnt {
         .bind(a.etablissement_id)
         .bind(cours_id)
         .bind(a.user_id)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?)
+        .fetch_one(
+            &mut *TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         if !est_prof {
@@ -168,7 +174,9 @@ impl PgEnt {
     ) -> Result<Vec<CoursMembre>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let cours_id = {
-            let mut c = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+            let mut c = TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?;
             resoudre_cours(&mut c, a.etablissement_id, cours_id).await?
         };
         sqlx::query_as(&format!(
@@ -177,7 +185,11 @@ impl PgEnt {
         ))
         .bind(a.etablissement_id)
         .bind(cours_id)
-        .fetch_all(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?)
+        .fetch_all(
+            &mut *TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)
     }
@@ -202,7 +214,9 @@ impl PgEnt {
         {
             return Err(invalide());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let cours_id = resoudre_cours(&mut tx, a.etablissement_id, cours_id).await?;
         let m: CoursMembre = sqlx::query_as(&format!(
             "INSERT INTO ent_cours_membre
@@ -257,7 +271,9 @@ impl PgEnt {
         membre_id: Uuid,
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let cours: Option<Uuid> = sqlx::query_scalar(
             "UPDATE ent_cours_membre SET annulee_le = coalesce(annulee_le, now()),
                     annulee_par = coalesce(annulee_par, $3)

@@ -1026,10 +1026,19 @@ async fn participants_et_invite_pour_un_cas() {
             .any(|p| p.user_id == prof && (p.role == "professeur" || p.role == "pp")),
         "{l:?}"
     );
-    assert!(a(specialiste, "professeur"), "le professeur de spécialité est convoqué : {l:?}");
+    assert!(
+        a(specialiste, "professeur"),
+        "le professeur de spécialité est convoqué : {l:?}"
+    );
     // Le secrétaire qui n'enseigne pas à la classe ouvre la fiche et voit les élèves, sans gérer d'avis.
-    let f = ent.conseil_fiche_a(etab, cpe, "cpe", cn.id, t(3, 8, 0)).await.unwrap();
-    assert!(f.secretaire_de_seance && !f.preside && !f.peut_preparer && !f.eleves.is_empty(), "{f:?}");
+    let f = ent
+        .conseil_fiche_a(etab, cpe, "cpe", cn.id, t(3, 8, 0))
+        .await
+        .unwrap();
+    assert!(
+        f.secretaire_de_seance && !f.preside && !f.peut_preparer && !f.eleves.is_empty(),
+        "{f:?}"
+    );
     // Rejouable : même résultat, aucun doublon.
     let l2 = ent
         .calculer_participants_a(etab, dir, DIR, cn.id, t(3, 8, 0))
@@ -1227,7 +1236,13 @@ async fn convocation_et_date_prevue() {
     );
     let c = cadre(&ent, etab).await;
     let cree = ent
-        .planifier_conseil_a(etab, dir, DIR, &conseil(&c, 1, t(10, 16, 0), dir), t(1, 8, 0))
+        .planifier_conseil_a(
+            etab,
+            dir,
+            DIR,
+            &conseil(&c, 1, t(10, 16, 0), dir),
+            t(1, 8, 0),
+        )
         .await
         .unwrap();
     let id = cree.id;
@@ -1248,5 +1263,9 @@ async fn convocation_et_date_prevue() {
     let apres = avis().await;
     assert!(apres >= 1);
     ent.convoquer_conseil_a(etab, dir, DIR, id).await.unwrap();
-    assert_eq!(avis().await, apres, "relancer sans changement n'envoie rien");
+    assert_eq!(
+        avis().await,
+        apres,
+        "relancer sans changement n'envoie rien"
+    );
 }

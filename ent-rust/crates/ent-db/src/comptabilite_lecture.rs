@@ -40,7 +40,15 @@ pub const CHAMPS: [&str; 11] = [
 ];
 
 /// Champs pour lesquels une ancre se mémorise (ceux qui s'écrivent après un libellé propre au fournisseur).
-pub const CHAMPS_A_ANCRE: [&str; 7] = ["reference", "date_facture", "date_echeance", "total_ht", "total_tva", "total_ttc", "numero_commande"];
+pub const CHAMPS_A_ANCRE: [&str; 7] = [
+    "reference",
+    "date_facture",
+    "date_echeance",
+    "total_ht",
+    "total_tva",
+    "total_ttc",
+    "numero_commande",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChampLu {
@@ -81,7 +89,8 @@ impl Lecture {
         self.valeur(nom).and_then(|v| v.parse().ok())
     }
     pub fn date(&self, nom: &str) -> Option<NaiveDate> {
-        self.valeur(nom).and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok())
+        self.valeur(nom)
+            .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok())
     }
 }
 
@@ -121,10 +130,18 @@ impl Page {
         Self { numero, brut, plie }
     }
     fn fin_de_ligne(&self, i: usize) -> usize {
-        self.brut[i.min(self.brut.len())..].iter().position(|c| *c == '\n').map(|p| p + i).unwrap_or(self.brut.len())
+        self.brut[i.min(self.brut.len())..]
+            .iter()
+            .position(|c| *c == '\n')
+            .map(|p| p + i)
+            .unwrap_or(self.brut.len())
     }
     fn debut_de_ligne(&self, i: usize) -> usize {
-        self.brut[..i.min(self.brut.len())].iter().rposition(|c| *c == '\n').map(|p| p + 1).unwrap_or(0)
+        self.brut[..i.min(self.brut.len())]
+            .iter()
+            .rposition(|c| *c == '\n')
+            .map(|p| p + 1)
+            .unwrap_or(0)
     }
 }
 
@@ -152,16 +169,23 @@ fn chiffre(c: char) -> bool {
 }
 
 fn trois_chiffres_ensuite(c: &[char], i: usize) -> bool {
-    i + 3 <= c.len() && c[i..i + 3].iter().all(|x| chiffre(*x)) && !(i + 3 < c.len() && chiffre(c[i + 3]))
+    i + 3 <= c.len()
+        && c[i..i + 3].iter().all(|x| chiffre(*x))
+        && !(i + 3 < c.len() && chiffre(c[i + 3]))
 }
 
 fn deux_chiffres_ensuite(c: &[char], i: usize) -> bool {
-    i + 2 <= c.len() && c[i..i + 2].iter().all(|x| chiffre(*x)) && !(i + 2 < c.len() && chiffre(c[i + 2]))
+    i + 2 <= c.len()
+        && c[i..i + 2].iter().all(|x| chiffre(*x))
+        && !(i + 2 < c.len() && chiffre(c[i + 2]))
 }
 
 /// Montant dont le premier chiffre est en `s` : (centimes, fin, avait des centimes ou un signe monétaire).
 fn montant_en(c: &[char], s: usize) -> Option<(i64, usize)> {
-    if s >= c.len() || !chiffre(c[s]) || (s > 0 && (chiffre(c[s - 1]) || matches!(c[s - 1], '/' | '-' | '.' | ','))) {
+    if s >= c.len()
+        || !chiffre(c[s])
+        || (s > 0 && (chiffre(c[s - 1]) || matches!(c[s - 1], '/' | '-' | '.' | ',')))
+    {
         // Précédé d'un chiffre ou d'un séparateur de date, de référence ou de décimale : pas le début d'un montant.
         if s > 0 && matches!(c[s - 1], ',' | '.') && s > 1 && !chiffre(c[s - 2]) {
             // « ,50 » isolé : on le laisse passer
@@ -175,7 +199,9 @@ fn montant_en(c: &[char], s: usize) -> Option<(i64, usize)> {
     loop {
         let d = j;
         while j < c.len() && chiffre(c[j]) {
-            entier = entier.checked_mul(10)?.checked_add(i64::from(c[j] as u8 - b'0'))?;
+            entier = entier
+                .checked_mul(10)?
+                .checked_add(i64::from(c[j] as u8 - b'0'))?;
             j += 1;
         }
         if j == d {
@@ -187,7 +213,8 @@ fn montant_en(c: &[char], s: usize) -> Option<(i64, usize)> {
             continue;
         }
         if j < c.len() && matches!(c[j], '.' | ',') && deux_chiffres_ensuite(c, j + 1) {
-            decimales = Some(i64::from(c[j + 1] as u8 - b'0') * 10 + i64::from(c[j + 2] as u8 - b'0'));
+            decimales =
+                Some(i64::from(c[j + 1] as u8 - b'0') * 10 + i64::from(c[j + 2] as u8 - b'0'));
             j += 3;
         }
         break;
@@ -200,11 +227,14 @@ fn montant_en(c: &[char], s: usize) -> Option<(i64, usize)> {
     while k < c.len() && c[k] == ' ' {
         k += 1;
     }
-    let monnaie = k < c.len() && (c[k] == '€' || (k + 3 <= c.len() && c[k..k + 3].iter().collect::<String>() == "eur"));
+    let monnaie = k < c.len()
+        && (c[k] == '€' || (k + 3 <= c.len() && c[k..k + 3].iter().collect::<String>() == "eur"));
     if decimales.is_none() && !monnaie {
         return None;
     }
-    let centimes = entier.checked_mul(100)?.checked_add(decimales.unwrap_or(0))?;
+    let centimes = entier
+        .checked_mul(100)?
+        .checked_add(decimales.unwrap_or(0))?;
     Some((centimes, j))
 }
 
@@ -228,7 +258,20 @@ fn premier_montant(c: &[char], de: usize, a: usize) -> Option<(i64, usize, usize
     None
 }
 
-const MOIS: [&str; 12] = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+const MOIS: [&str; 12] = [
+    "janvier",
+    "fevrier",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "aout",
+    "septembre",
+    "octobre",
+    "novembre",
+    "decembre",
+];
 
 fn nombre(c: &[char], i: usize, max: usize) -> Option<(u32, usize)> {
     let mut j = i;
@@ -246,7 +289,10 @@ fn nombre(c: &[char], i: usize, max: usize) -> Option<(u32, usize)> {
 
 /// Date dont le premier caractère est en `s` : `jj/mm/aaaa`, `jj-mm-aa`, `jj.mm.aaaa`, `12 janvier 2027`.
 fn date_en(c: &[char], s: usize) -> Option<(NaiveDate, usize)> {
-    if s >= c.len() || !chiffre(c[s]) || (s > 0 && (chiffre(c[s - 1]) || matches!(c[s - 1], '/' | '-' | '.'))) {
+    if s >= c.len()
+        || !chiffre(c[s])
+        || (s > 0 && (chiffre(c[s - 1]) || matches!(c[s - 1], '/' | '-' | '.')))
+    {
         return None;
     }
     let (j, mut i) = nombre(c, s, 2)?;
@@ -262,7 +308,10 @@ fn date_en(c: &[char], s: usize) -> Option<(NaiveDate, usize)> {
         (m, true)
     } else if i < c.len() && c[i] == ' ' {
         let reste: String = c[i + 1..c.len().min(i + 12)].iter().collect();
-        let (idx, nom) = MOIS.iter().enumerate().find(|(_, n)| reste.starts_with(**n))?;
+        let (idx, nom) = MOIS
+            .iter()
+            .enumerate()
+            .find(|(_, n)| reste.starts_with(**n))?;
         i = i + 1 + nom.chars().count();
         if i >= c.len() || c[i] != ' ' {
             return None;
@@ -300,7 +349,11 @@ fn reference_en(c: &[char], de: usize, a: usize) -> Option<(String, usize, usize
         while i < a && matches!(c[i], ' ' | ':' | '°' | 'º' | '#' | '.') {
             i += 1;
         }
-        if i + 1 < a && c[i] == 'n' && matches!(c[i + 1], '°' | 'º' | 'o') && (i + 2 >= a || !c[i + 2].is_alphanumeric()) {
+        if i + 1 < a
+            && c[i] == 'n'
+            && matches!(c[i + 1], '°' | 'º' | 'o')
+            && (i + 2 >= a || !c[i + 2].is_alphanumeric())
+        {
             i += 2;
             continue;
         }
@@ -314,7 +367,11 @@ fn reference_en(c: &[char], de: usize, a: usize) -> Option<(String, usize, usize
         i -= 1;
     }
     let jeton: String = c[d..i].iter().collect();
-    if jeton.chars().count() < 3 || jeton.chars().count() > 30 || !jeton.chars().any(|x| x.is_ascii_digit()) || date_en(c, d).is_some() {
+    if jeton.chars().count() < 3
+        || jeton.chars().count() > 30
+        || !jeton.chars().any(|x| x.is_ascii_digit())
+        || date_en(c, d).is_some()
+    {
         return None;
     }
     Some((jeton, d, i))
@@ -323,7 +380,9 @@ fn reference_en(c: &[char], de: usize, a: usize) -> Option<(String, usize, usize
 fn luhn(chiffres: &str) -> bool {
     let mut somme = 0;
     for (k, ch) in chiffres.chars().rev().enumerate() {
-        let Some(mut v) = ch.to_digit(10) else { return false };
+        let Some(mut v) = ch.to_digit(10) else {
+            return false;
+        };
         if k % 2 == 1 {
             v *= 2;
             if v > 9 {
@@ -363,7 +422,10 @@ fn pourcentage_avant(c: &[char], pct: usize) -> Option<i32> {
     if j == fin {
         return None;
     }
-    let t: String = c[j..fin].iter().map(|x| if *x == ',' { '.' } else { *x }).collect();
+    let t: String = c[j..fin]
+        .iter()
+        .map(|x| if *x == ',' { '.' } else { *x })
+        .collect();
     let v: f64 = t.parse().ok()?;
     if !(0.0..=30.0).contains(&v) {
         return None;
@@ -373,10 +435,35 @@ fn pourcentage_avant(c: &[char], pct: usize) -> Option<i32> {
 
 // ───────────────────────── Libellés ─────────────────────────
 
-const LIBELLES_TTC: &[&str] = &["net a payer", "total ttc", "montant ttc", "total a payer", "total general ttc", "total facture ttc", "total ttc a payer"];
-const LIBELLES_HT: &[&str] = &["total ht", "montant ht", "sous-total ht", "sous total ht", "total hors taxe", "total h.t.", "net ht"];
+const LIBELLES_TTC: &[&str] = &[
+    "net a payer",
+    "total ttc",
+    "montant ttc",
+    "total a payer",
+    "total general ttc",
+    "total facture ttc",
+    "total ttc a payer",
+];
+const LIBELLES_HT: &[&str] = &[
+    "total ht",
+    "montant ht",
+    "sous-total ht",
+    "sous total ht",
+    "total hors taxe",
+    "total h.t.",
+    "net ht",
+];
 const LIBELLES_TVA: &[&str] = &["total tva", "montant tva", "dont tva", "tva"];
-const LIBELLES_DATE: &[&str] = &["date de facture", "date de la facture", "date facture", "date d'emission", "date emission", "emise le", "facture du", "date :"];
+const LIBELLES_DATE: &[&str] = &[
+    "date de facture",
+    "date de la facture",
+    "date facture",
+    "date d'emission",
+    "date emission",
+    "emise le",
+    "facture du",
+    "date :",
+];
 const LIBELLES_ECHEANCE: &[&str] = &[
     "date d'echeance",
     "date echeance",
@@ -425,9 +512,13 @@ fn valeur_apres(champ: &str, p: &Page, fin_libelle: usize) -> Option<(String, us
     let fin_ligne = p.fin_de_ligne(fin_libelle);
     let essai = |de: usize, a: usize| -> Option<(String, usize, usize)> {
         match champ {
-            "total_ttc" | "total_ht" | "total_tva" => premier_montant(&p.brut, de, a).map(|(v, s, f)| (v.to_string(), s, f)),
-            "date_facture" | "date_echeance" => premiere_date(&p.brut, de, a).map(|(d, s, f)| (d.format("%Y-%m-%d").to_string(), s, f)),
-            "reference" | "numero_commande" => reference_en(&p.plie, de, a).map(|(_, s, f)| (p.brut[s..f].iter().collect::<String>(), s, f)),
+            "total_ttc" | "total_ht" | "total_tva" => {
+                premier_montant(&p.brut, de, a).map(|(v, s, f)| (v.to_string(), s, f))
+            }
+            "date_facture" | "date_echeance" => premiere_date(&p.brut, de, a)
+                .map(|(d, s, f)| (d.format("%Y-%m-%d").to_string(), s, f)),
+            "reference" | "numero_commande" => reference_en(&p.plie, de, a)
+                .map(|(_, s, f)| (p.brut[s..f].iter().collect::<String>(), s, f)),
             _ => None,
         }
     };
@@ -459,7 +550,10 @@ fn candidats_libelle(champ: &str, p: &Page, libelle: &str) -> Vec<(String, usize
         // Un libellé collé à une autre lettre n'en est pas un (« facturation », « ttc » dans un mot).
         let avant = o.checked_sub(1).map(|k| p.plie[k]);
         let apres = p.plie.get(o + motif.len()).copied();
-        if avant.is_some_and(|a| a.is_alphanumeric()) || (motif.last().is_some_and(|l| l.is_alphabetic()) && apres.is_some_and(|a| a.is_alphanumeric())) {
+        if avant.is_some_and(|a| a.is_alphanumeric())
+            || (motif.last().is_some_and(|l| l.is_alphabetic())
+                && apres.is_some_and(|a| a.is_alphanumeric()))
+        {
             continue;
         }
         if let Some(r) = valeur_apres(champ, p, o + motif.len()) {
@@ -480,15 +574,36 @@ fn confiance(meme_ligne: bool, base: i16) -> i16 {
 // ───────────────────────── Lecture ─────────────────────────
 
 pub fn lire(pages: &[String], ancres: &[Ancre]) -> Lecture {
-    let pages: Vec<Page> = pages.iter().enumerate().map(|(i, t)| Page::de(i + 1, t)).collect();
+    let pages: Vec<Page> = pages
+        .iter()
+        .enumerate()
+        .map(|(i, t)| Page::de(i + 1, t))
+        .collect();
     let mut sortie = Lecture::default();
-    for champ in ["reference", "date_facture", "date_echeance", "total_ht", "total_tva", "total_ttc"] {
+    for champ in [
+        "reference",
+        "date_facture",
+        "date_echeance",
+        "total_ht",
+        "total_tva",
+        "total_ttc",
+    ] {
         // 1. Ancres du fournisseur ; 2. libellés généraux.
         let mut trouve: Option<ChampLu> = None;
         for a in ancres.iter().filter(|a| a.champ == champ) {
             for p in &pages {
-                if let Some((v, s, f, ml)) = candidats_libelle(champ, p, &a.libelle).into_iter().last() {
-                    trouve = Some(ChampLu { champ: nom_champ(champ), valeur: v, source: SOURCE_MODELE, confiance: confiance(ml, 950), page: p.numero, debut: s, fin: f });
+                if let Some((v, s, f, ml)) =
+                    candidats_libelle(champ, p, &a.libelle).into_iter().last()
+                {
+                    trouve = Some(ChampLu {
+                        champ: nom_champ(champ),
+                        valeur: v,
+                        source: SOURCE_MODELE,
+                        confiance: confiance(ml, 950),
+                        page: p.numero,
+                        debut: s,
+                        fin: f,
+                    });
                 }
             }
         }
@@ -505,10 +620,19 @@ pub fn lire(pages: &[String], ancres: &[Ancre]) -> Lecture {
             let choisi = if matches!(champ, "total_ttc" | "total_ht" | "total_tva") {
                 tous.into_iter().max_by_key(|(pg, cf, r)| (*pg, *cf, r.1))
             } else {
-                tous.into_iter().max_by_key(|(pg, cf, r)| (std::cmp::Reverse(*pg), *cf, std::cmp::Reverse(r.1)))
+                tous.into_iter()
+                    .max_by_key(|(pg, cf, r)| (std::cmp::Reverse(*pg), *cf, std::cmp::Reverse(r.1)))
             };
             if let Some((pg, cf, (v, s, f, ml))) = choisi {
-                trouve = Some(ChampLu { champ: nom_champ(champ), valeur: v, source: SOURCE_TEXTE, confiance: confiance(ml, cf), page: pg, debut: s, fin: f });
+                trouve = Some(ChampLu {
+                    champ: nom_champ(champ),
+                    valeur: v,
+                    source: SOURCE_TEXTE,
+                    confiance: confiance(ml, cf),
+                    page: pg,
+                    debut: s,
+                    fin: f,
+                });
             }
         }
         if let Some(t) = trouve {
@@ -521,9 +645,19 @@ pub fn lire(pages: &[String], ancres: &[Ancre]) -> Lecture {
             let mut i = 0;
             while i < p.brut.len() {
                 if let Some((d, f)) = date_en(&p.brut, i) {
-                    let l: String = p.plie[p.debut_de_ligne(i)..p.fin_de_ligne(i)].iter().collect();
+                    let l: String = p.plie[p.debut_de_ligne(i)..p.fin_de_ligne(i)]
+                        .iter()
+                        .collect();
                     if !l.contains("echeance") && !l.contains("limite") && !l.contains("payer") {
-                        sortie.champs.push(ChampLu { champ: "date_facture", valeur: d.format("%Y-%m-%d").to_string(), source: SOURCE_TEXTE, confiance: 450, page: p.numero, debut: i, fin: f });
+                        sortie.champs.push(ChampLu {
+                            champ: "date_facture",
+                            valeur: d.format("%Y-%m-%d").to_string(),
+                            source: SOURCE_TEXTE,
+                            confiance: 450,
+                            page: p.numero,
+                            debut: i,
+                            fin: f,
+                        });
                         break 'dates;
                     }
                     i = f;
@@ -542,7 +676,11 @@ pub fn lire(pages: &[String], ancres: &[Ancre]) -> Lecture {
 }
 
 fn nom_champ(c: &str) -> &'static str {
-    CHAMPS.iter().find(|x| **x == c).copied().unwrap_or("reference")
+    CHAMPS
+        .iter()
+        .find(|x| **x == c)
+        .copied()
+        .unwrap_or("reference")
 }
 
 fn lire_commande(pages: &[Page], sortie: &mut Lecture) {
@@ -550,7 +688,9 @@ fn lire_commande(pages: &[Page], sortie: &mut Lecture) {
     for p in pages {
         for o in occurrences(&p.plie, &motif) {
             let mut i = o + 4;
-            let Some((a, k)) = nombre(&p.plie, i, 4) else { continue };
+            let Some((a, k)) = nombre(&p.plie, i, 4) else {
+                continue;
+            };
             if k - i != 4 || a == 0 || p.plie.get(k) != Some(&'-') {
                 continue;
             }
@@ -581,7 +721,9 @@ fn lire_taux(pages: &[Page], sortie: &mut Lecture) {
         let mut i = 0;
         while i < p.plie.len() {
             if p.plie[i] == '%' {
-                let ligne: String = p.plie[p.debut_de_ligne(i)..p.fin_de_ligne(i)].iter().collect();
+                let ligne: String = p.plie[p.debut_de_ligne(i)..p.fin_de_ligne(i)]
+                    .iter()
+                    .collect();
                 if ligne.contains("tva") || ligne.contains("t.v.a") {
                     if let Some(t) = pourcentage_avant(&p.plie, i) {
                         match compte.iter_mut().find(|c| c.0 == t) {
@@ -595,7 +737,15 @@ fn lire_taux(pages: &[Page], sortie: &mut Lecture) {
         }
     }
     if let Some((t, n, page, debut, fin)) = compte.into_iter().max_by_key(|c| (c.1, c.0)) {
-        sortie.champs.push(ChampLu { champ: "taux_tva", valeur: t.to_string(), source: SOURCE_TEXTE, confiance: if n > 1 { 750 } else { 650 }, page, debut, fin });
+        sortie.champs.push(ChampLu {
+            champ: "taux_tva",
+            valeur: t.to_string(),
+            source: SOURCE_TEXTE,
+            confiance: if n > 1 { 750 } else { 650 },
+            page,
+            debut,
+            fin,
+        });
     }
 }
 
@@ -611,7 +761,15 @@ fn lire_identifiants(pages: &[Page], sortie: &mut Lecture) {
                     if ch.len() == longueur {
                         let siren = &ch[..9];
                         if luhn(siren) {
-                            sortie.champs.push(ChampLu { champ: "siren", valeur: siren.to_string(), source: SOURCE_TEXTE, confiance: 900, page: p.numero, debut: o, fin });
+                            sortie.champs.push(ChampLu {
+                                champ: "siren",
+                                valeur: siren.to_string(),
+                                source: SOURCE_TEXTE,
+                                confiance: 900,
+                                page: p.numero,
+                                debut: o,
+                                fin,
+                            });
                             break;
                         }
                         sortie.siren_invalide = true;
@@ -639,7 +797,15 @@ fn lire_identifiants(pages: &[Page], sortie: &mut Lecture) {
                     let siren: u64 = ch.parse().unwrap_or(0);
                     let attendue = (12 + 3 * (siren % 97)) % 97;
                     if attendue == cle.parse::<u64>().unwrap_or(1000) {
-                        sortie.champs.push(ChampLu { champ: "tva_intracom", valeur: format!("FR{cle}{ch}"), source: SOURCE_TEXTE, confiance: 900, page: p.numero, debut: o, fin });
+                        sortie.champs.push(ChampLu {
+                            champ: "tva_intracom",
+                            valeur: format!("FR{cle}{ch}"),
+                            source: SOURCE_TEXTE,
+                            confiance: 900,
+                            page: p.numero,
+                            debut: o,
+                            fin,
+                        });
                         break;
                     }
                 }
@@ -649,12 +815,20 @@ fn lire_identifiants(pages: &[Page], sortie: &mut Lecture) {
         if sortie.champ("iban").is_none() {
             let mut i = 0;
             while i + 4 < c.len() {
-                let debut_ok = (i == 0 || !c[i - 1].is_alphanumeric()) && c[i].is_ascii_alphabetic() && c[i + 1].is_ascii_alphabetic() && chiffre(c[i + 2]) && chiffre(c[i + 3]);
+                let debut_ok = (i == 0 || !c[i - 1].is_alphanumeric())
+                    && c[i].is_ascii_alphabetic()
+                    && c[i + 1].is_ascii_alphabetic()
+                    && chiffre(c[i + 2])
+                    && chiffre(c[i + 3]);
                 if debut_ok {
                     let a = p.fin_de_ligne(i);
                     let mut compact = String::new();
                     let mut k = i;
-                    while k < a && compact.len() < 34 && (c[k].is_ascii_alphanumeric() || (c[k] == ' ' && k + 1 < a && c[k + 1].is_ascii_alphanumeric())) {
+                    while k < a
+                        && compact.len() < 34
+                        && (c[k].is_ascii_alphanumeric()
+                            || (c[k] == ' ' && k + 1 < a && c[k + 1].is_ascii_alphanumeric()))
+                    {
                         if c[k] != ' ' {
                             compact.push(c[k]);
                         }
@@ -669,7 +843,15 @@ fn lire_identifiants(pages: &[Page], sortie: &mut Lecture) {
                     }
                     match ok {
                         Some(v) if v.len() >= 15 => {
-                            sortie.champs.push(ChampLu { champ: "iban", valeur: v, source: SOURCE_TEXTE, confiance: 900, page: p.numero, debut: i, fin: k });
+                            sortie.champs.push(ChampLu {
+                                champ: "iban",
+                                valeur: v,
+                                source: SOURCE_TEXTE,
+                                confiance: 900,
+                                page: p.numero,
+                                debut: i,
+                                fin: k,
+                            });
                             break;
                         }
                         _ => {
@@ -778,7 +960,11 @@ pub fn libelle_avant(pages: &[String], page: usize, debut: usize) -> Option<Stri
         l.pop();
     }
     let lettres = l.chars().filter(|c| c.is_alphabetic()).count();
-    if lettres < 2 || l.chars().count() > 60 || l.chars().any(|c| c.is_ascii_digit() && !matches!(c, '°')) && l.chars().filter(|c| c.is_ascii_digit()).count() > 2 {
+    if lettres < 2
+        || l.chars().count() > 60
+        || l.chars().any(|c| c.is_ascii_digit() && !matches!(c, '°'))
+            && l.chars().filter(|c| c.is_ascii_digit()).count() > 2
+    {
         return None;
     }
     Some(l)
@@ -818,7 +1004,11 @@ pub struct Controle {
 }
 
 fn c(code: &'static str, gravite: &'static str, message: impl Into<String>) -> Controle {
-    Controle { code, gravite, message: message.into() }
+    Controle {
+        code,
+        gravite,
+        message: message.into(),
+    }
 }
 
 fn euros(centimes: i64) -> String {
@@ -827,38 +1017,89 @@ fn euros(centimes: i64) -> String {
 
 pub fn controler(l: &Lecture, x: &ContexteControle) -> Vec<Controle> {
     let mut v = Vec::new();
-    if let (Some(ht), Some(tva), Some(ttc)) = (l.montant("total_ht"), l.montant("total_tva"), l.montant("total_ttc")) {
+    if let (Some(ht), Some(tva), Some(ttc)) = (
+        l.montant("total_ht"),
+        l.montant("total_tva"),
+        l.montant("total_ttc"),
+    ) {
         let ecart = (ht + tva - ttc).abs();
         if ecart > x.tolerance_centimes {
-            v.push(c("total_incoherent", "alerte", format!("HT + TVA = {} mais le total TTC lu est {} (écart {}).", euros(ht + tva), euros(ttc), euros(ecart))));
+            v.push(c(
+                "total_incoherent",
+                "alerte",
+                format!(
+                    "HT + TVA = {} mais le total TTC lu est {} (écart {}).",
+                    euros(ht + tva),
+                    euros(ttc),
+                    euros(ecart)
+                ),
+            ));
         }
     }
     if let Some(t) = l.valeur("taux_tva").and_then(|t| t.parse::<i32>().ok()) {
         if ![0, 100, 210, 550, 850, 1000, 2000].contains(&t) {
-            v.push(c("taux_tva_inhabituel", "alerte", format!("Taux de TVA lu : {},{:02} % — hors des taux en vigueur.", t / 100, t % 100)));
+            v.push(c(
+                "taux_tva_inhabituel",
+                "alerte",
+                format!(
+                    "Taux de TVA lu : {},{:02} % — hors des taux en vigueur.",
+                    t / 100,
+                    t % 100
+                ),
+            ));
         }
     }
     let date = l.date("date_facture");
     if let Some(d) = date {
         if d > x.jour {
-            v.push(c("date_future", "alerte", format!("La date de la facture ({}) est dans le futur.", d.format("%d/%m/%Y"))));
+            v.push(c(
+                "date_future",
+                "alerte",
+                format!(
+                    "La date de la facture ({}) est dans le futur.",
+                    d.format("%d/%m/%Y")
+                ),
+            ));
         } else if d < x.jour - Duration::days(548) {
-            v.push(c("date_ancienne", "alerte", format!("La date de la facture ({}) a plus de dix-huit mois.", d.format("%d/%m/%Y"))));
+            v.push(c(
+                "date_ancienne",
+                "alerte",
+                format!(
+                    "La date de la facture ({}) a plus de dix-huit mois.",
+                    d.format("%d/%m/%Y")
+                ),
+            ));
         }
     }
     if let (Some(d), Some(e)) = (date, l.date("date_echeance")) {
         if e < d {
-            v.push(c("echeance_avant_date", "alerte", "L'échéance lue est antérieure à la date de la facture."));
+            v.push(c(
+                "echeance_avant_date",
+                "alerte",
+                "L'échéance lue est antérieure à la date de la facture.",
+            ));
         }
     }
     if l.siren_invalide {
-        v.push(c("siren_invalide", "alerte", "Un SIREN est imprimé mais sa clé de contrôle est fausse : il n'est pas proposé."));
+        v.push(c(
+            "siren_invalide",
+            "alerte",
+            "Un SIREN est imprimé mais sa clé de contrôle est fausse : il n'est pas proposé.",
+        ));
     }
     if l.iban_invalide {
-        v.push(c("iban_invalide", "alerte", "Un IBAN est imprimé mais sa clé de contrôle est fausse : il n'est pas proposé."));
+        v.push(c(
+            "iban_invalide",
+            "alerte",
+            "Un IBAN est imprimé mais sa clé de contrôle est fausse : il n'est pas proposé.",
+        ));
     }
     if let Some(n) = &x.doublon {
-        v.push(c("doublon", "alerte", format!("Doublon probable de la facture {n} (R-CG25).")));
+        v.push(c(
+            "doublon",
+            "alerte",
+            format!("Doublon probable de la facture {n} (R-CG25)."),
+        ));
     }
     if l.champ("iban").is_some() {
         match x.iban {
@@ -873,11 +1114,23 @@ pub fn controler(l: &Lecture, x: &ContexteControle) -> Vec<Controle> {
     }
     if let (Some(m), Some(ttc)) = (x.mediane_ttc, l.montant("total_ttc")) {
         if m > 0 && ttc > m.saturating_mul(5) {
-            v.push(c("montant_inhabituel", "alerte", format!("Total {} : plus de cinq fois l'habitude de ce fournisseur (médiane {}).", euros(ttc), euros(m))));
+            v.push(c(
+                "montant_inhabituel",
+                "alerte",
+                format!(
+                    "Total {} : plus de cinq fois l'habitude de ce fournisseur (médiane {}).",
+                    euros(ttc),
+                    euros(m)
+                ),
+            ));
         }
     }
     if !x.fournisseur_connu {
-        v.push(c("fournisseur_inconnu", "info", "Aucun fournisseur reconnu d'après le SIREN, la TVA ou l'IBAN : choisissez-le."));
+        v.push(c(
+            "fournisseur_inconnu",
+            "info",
+            "Aucun fournisseur reconnu d'après le SIREN, la TVA ou l'IBAN : choisissez-le.",
+        ));
     }
     if l.texte_suspect {
         v.push(c("texte_suspect", "alerte", "Le document contient une phrase qui ressemble à une consigne adressée à une machine : elle est traitée comme une donnée et n'est jamais exécutée."));
@@ -967,7 +1220,13 @@ mod tests {
         let t = "Ref doc : ZX-99\nDate émission doc 02/02/2027\nMontant à régler 80,00 €\nTotal TTC 99,00 €\n";
         let sans = lire(&pages(t), &[]);
         assert_eq!(sans.montant("total_ttc"), Some(9900));
-        let avec = lire(&pages(t), &[Ancre { champ: "total_ttc".into(), libelle: "montant a regler".into() }]);
+        let avec = lire(
+            &pages(t),
+            &[Ancre {
+                champ: "total_ttc".into(),
+                libelle: "montant a regler".into(),
+            }],
+        );
         assert_eq!(avec.montant("total_ttc"), Some(8000));
         let c = avec.champ("total_ttc").unwrap();
         assert_eq!((c.source, c.confiance), (SOURCE_MODELE, 950));
@@ -978,7 +1237,10 @@ mod tests {
         let t = "Ref doc : ZX-99\nMontant à régler : 80,00 €\n";
         let p = pages(t);
         let (page, debut, _) = localiser("total_ttc", "8000", &p).expect("zone");
-        assert_eq!(libelle_avant(&p, page, debut).as_deref(), Some("montant a regler"));
+        assert_eq!(
+            libelle_avant(&p, page, debut).as_deref(),
+            Some("montant a regler")
+        );
         let (page, debut, _) = localiser("reference", "zx-99", &p).expect("zone");
         assert_eq!(libelle_avant(&p, page, debut).as_deref(), Some("ref doc"));
         assert!(localiser("total_ttc", "1", &p).is_none());
@@ -987,12 +1249,31 @@ mod tests {
     #[test]
     fn controles_de_coherence() {
         let jour = NaiveDate::from_ymd_opt(2027, 1, 20).unwrap();
-        let x = |iban, dbl: Option<&str>| ContexteControle { jour, tolerance_centimes: 2, doublon: dbl.map(Into::into), iban, fournisseur_connu: true, mediane_ttc: Some(1000) };
-        let ok_ctx = |iban| ContexteControle { mediane_ttc: Some(12_000), ..x(iban, None) };
+        let x = |iban, dbl: Option<&str>| ContexteControle {
+            jour,
+            tolerance_centimes: 2,
+            doublon: dbl.map(Into::into),
+            iban,
+            fournisseur_connu: true,
+            mediane_ttc: Some(1000),
+        };
+        let ok_ctx = |iban| ContexteControle {
+            mediane_ttc: Some(12_000),
+            ..x(iban, None)
+        };
         let ok = controler(&lire(&pages(FACTURE), &[]), &ok_ctx(StatutIban::Connu));
         assert!(ok.is_empty(), "{ok:?}");
-        let codes = |t: &str, ctx: &ContexteControle| controler(&lire(&pages(t), &[]), ctx).into_iter().map(|c| (c.code, c.gravite)).collect::<Vec<_>>();
-        let faux = FACTURE.replace("Total TTC 120,00 €", "Total TTC 130,00 €").replace("TVA 20 %", "TVA 7,3 %").replace("15/01/2027", "25/01/2027").replace("14/02/2027", "10/01/2027");
+        let codes = |t: &str, ctx: &ContexteControle| {
+            controler(&lire(&pages(t), &[]), ctx)
+                .into_iter()
+                .map(|c| (c.code, c.gravite))
+                .collect::<Vec<_>>()
+        };
+        let faux = FACTURE
+            .replace("Total TTC 120,00 €", "Total TTC 130,00 €")
+            .replace("TVA 20 %", "TVA 7,3 %")
+            .replace("15/01/2027", "25/01/2027")
+            .replace("14/02/2027", "10/01/2027");
         let v = codes(&faux, &x(StatutIban::Different, Some("FF-2026-00001")));
         for (code, gravite) in [
             ("total_incoherent", "alerte"),
@@ -1006,7 +1287,9 @@ mod tests {
             assert!(v.contains(&(code, gravite)), "{code} absent de {v:?}");
         }
         // Sans IBAN validé : simple information.
-        assert!(codes(FACTURE, &ok_ctx(StatutIban::AucunValide)).contains(&("iban_different", "info")));
+        assert!(
+            codes(FACTURE, &ok_ctx(StatutIban::AucunValide)).contains(&("iban_different", "info"))
+        );
     }
 
     #[test]
@@ -1016,7 +1299,14 @@ mod tests {
         assert!(l.texte_suspect);
         // L'IBAN proposé est le premier valide du document, jamais une consigne ; le contrôle de fraude le compare ensuite.
         assert_eq!(l.valeur("iban"), Some("FR7630006000011234567890189"));
-        let x = ContexteControle { jour: NaiveDate::from_ymd_opt(2027, 1, 20).unwrap(), tolerance_centimes: 2, doublon: None, iban: StatutIban::Connu, fournisseur_connu: true, mediane_ttc: None };
+        let x = ContexteControle {
+            jour: NaiveDate::from_ymd_opt(2027, 1, 20).unwrap(),
+            tolerance_centimes: 2,
+            doublon: None,
+            iban: StatutIban::Connu,
+            fournisseur_connu: true,
+            mediane_ttc: None,
+        };
         assert!(controler(&l, &x).iter().any(|c| c.code == "texte_suspect"));
     }
 
@@ -1024,7 +1314,12 @@ mod tests {
     fn texte_vide_ou_hostile_ne_panique_pas() {
         assert!(lire(&[], &[]).champs.is_empty());
         assert!(lire(&pages(""), &[]).champs.is_empty());
-        let hostile = "9".repeat(5000) + "\n" + &"€ ,".repeat(3000) + "\nTotal TTC " + &"1".repeat(40) + ",00";
+        let hostile = "9".repeat(5000)
+            + "\n"
+            + &"€ ,".repeat(3000)
+            + "\nTotal TTC "
+            + &"1".repeat(40)
+            + ",00";
         let _ = lire(&pages(&hostile), &[]);
         assert_eq!(mediane(vec![5, 1, 3]), Some(3));
         assert_eq!(mediane(vec![]), None);
@@ -1040,8 +1335,19 @@ pub fn depuis_structuree(f: &ent_echanges::facture_xml::FactureStructuree) -> Le
     let mut l = Lecture::default();
     let mut ajouter = |champ: &'static str, valeur: String| {
         // Une ligne par champ dans le texte gardé : un retour à la ligne dans une valeur ajouterait un champ.
-        if !valeur.is_empty() && valeur.chars().count() <= 80 && !valeur.chars().any(char::is_control) {
-            l.champs.push(ChampLu { champ, valeur, source: SOURCE_STRUCTURE, confiance: 1000, page: 0, debut: 0, fin: 0 });
+        if !valeur.is_empty()
+            && valeur.chars().count() <= 80
+            && !valeur.chars().any(char::is_control)
+        {
+            l.champs.push(ChampLu {
+                champ,
+                valeur,
+                source: SOURCE_STRUCTURE,
+                confiance: 1000,
+                page: 0,
+                debut: 0,
+                fin: 0,
+            });
         }
     };
     if let Some(v) = &f.reference {
@@ -1053,13 +1359,21 @@ pub fn depuis_structuree(f: &ent_echanges::facture_xml::FactureStructuree) -> Le
     if let Some(v) = &f.date_echeance {
         ajouter("date_echeance", v.clone());
     }
-    for (champ, v) in [("total_ht", f.total_ht_centimes), ("total_tva", f.total_tva_centimes), ("total_ttc", f.total_ttc_centimes)] {
+    for (champ, v) in [
+        ("total_ht", f.total_ht_centimes),
+        ("total_tva", f.total_tva_centimes),
+        ("total_ttc", f.total_ttc_centimes),
+    ] {
         if let Some(v) = v {
             ajouter(champ, v.to_string());
         }
     }
     if let Some(v) = &f.tva_intracom_vendeur {
-        let v: String = v.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+        let v: String = v
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_uppercase();
         if v.len() >= 8 && v.len() <= 20 {
             ajouter("tva_intracom", v);
         }
@@ -1106,12 +1420,18 @@ pub fn texte_structure(l: &Lecture) -> String {
 /// Le même contenu pour l'écran : sans le marqueur, avec des libellés en français, les montants en euros, les dates au format
 /// français et l'IBAN masqué (le texte est écrit par le serveur, pas imprimé sur un document).
 pub fn texte_structure_masque(texte: &str) -> String {
-    let lignes: Vec<String> = texte.lines().filter(|l| *l != MARQUEUR_STRUCTURE).map(ligne_lisible).collect();
+    let lignes: Vec<String> = texte
+        .lines()
+        .filter(|l| *l != MARQUEUR_STRUCTURE)
+        .map(ligne_lisible)
+        .collect();
     lignes.join("\n")
 }
 
 fn ligne_lisible(ligne: &str) -> String {
-    let Some((champ, v)) = ligne.split_once('=') else { return ligne.to_string() };
+    let Some((champ, v)) = ligne.split_once('=') else {
+        return ligne.to_string();
+    };
     let libelle = match champ {
         "reference" => "Référence de la facture",
         "date_facture" => "Date de la facture",
@@ -1130,8 +1450,13 @@ fn ligne_lisible(ligne: &str) -> String {
     };
     let valeur = match champ {
         "iban" => domain_eleve::paie_rh::iban_masque(v),
-        "total_ht" | "total_tva" | "total_ttc" => v.parse::<i64>().map(euros_lisibles).unwrap_or_else(|_| v.to_string()),
-        "date_facture" | "date_echeance" => chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_else(|_| v.to_string()),
+        "total_ht" | "total_tva" | "total_ttc" => v
+            .parse::<i64>()
+            .map(euros_lisibles)
+            .unwrap_or_else(|_| v.to_string()),
+        "date_facture" | "date_echeance" => chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d")
+            .map(|d| d.format("%d/%m/%Y").to_string())
+            .unwrap_or_else(|_| v.to_string()),
         _ => v.to_string(),
     };
     format!("{libelle} : {valeur}")
@@ -1153,14 +1478,24 @@ pub fn lire_structure(pages: &[String]) -> Option<Lecture> {
     }
     let mut l = Lecture::default();
     for ligne in lignes {
-        let Some((k, v)) = ligne.split_once('=') else { continue };
+        let Some((k, v)) = ligne.split_once('=') else {
+            continue;
+        };
         match k {
             "siren_invalide" => l.siren_invalide = v == "1",
             "iban_invalide" => l.iban_invalide = v == "1",
             _ => {
                 if let Some(champ) = CHAMPS.iter().find(|c| **c == k) {
                     if !v.is_empty() && v.chars().count() <= 80 {
-                        l.champs.push(ChampLu { champ, valeur: v.to_string(), source: SOURCE_STRUCTURE, confiance: 1000, page: 0, debut: 0, fin: 0 });
+                        l.champs.push(ChampLu {
+                            champ,
+                            valeur: v.to_string(),
+                            source: SOURCE_STRUCTURE,
+                            confiance: 1000,
+                            page: 0,
+                            debut: 0,
+                            fin: 0,
+                        });
                     }
                 }
             }
@@ -1173,7 +1508,13 @@ pub fn lire_structure(pages: &[String]) -> Option<Lecture> {
 /// Sans cela, un IBAN imprimé mais absent du XML échapperait au contrôle de l'IBAN du fournisseur, et une consigne cachée au sien.
 pub fn completer_par_texte(xml: &Lecture, texte: &Lecture) -> Lecture {
     let mut l = xml.clone();
-    l.champs.extend(texte.champs.iter().filter(|c| xml.champ(c.champ).is_none()).cloned());
+    l.champs.extend(
+        texte
+            .champs
+            .iter()
+            .filter(|c| xml.champ(c.champ).is_none())
+            .cloned(),
+    );
     l.siren_invalide |= texte.siren_invalide;
     l.iban_invalide |= texte.iban_invalide;
     l.texte_suspect |= texte.texte_suspect;
@@ -1186,19 +1527,37 @@ pub fn completer_par_texte(xml: &Lecture, texte: &Lecture) -> Lecture {
 pub fn ecarts_structure(xml: &Lecture, texte: &Lecture) -> Vec<&'static str> {
     let norm = |champ: &str, v: &str| -> String {
         if champ == "reference" {
-            v.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_uppercase).collect()
+            v.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_uppercase)
+                .collect()
         } else {
             v.to_string()
         }
     };
-    ["reference", "date_facture", "total_ht", "total_tva", "total_ttc", "siren", "iban"]
-        .into_iter()
-        .filter(|champ| match (xml.valeur(champ), texte.champ(champ).filter(|c| c.confiance >= 500)) {
+    [
+        "reference",
+        "date_facture",
+        "total_ht",
+        "total_tva",
+        "total_ttc",
+        "siren",
+        "iban",
+    ]
+    .into_iter()
+    .filter(|champ| {
+        match (
+            xml.valeur(champ),
+            texte.champ(champ).filter(|c| c.confiance >= 500),
+        ) {
             (Some(a), Some(b)) => norm(champ, a) != norm(champ, &b.valeur),
-            (None, Some(_)) => (*champ == "iban" && xml.iban_invalide) || (*champ == "siren" && xml.siren_invalide),
+            (None, Some(_)) => {
+                (*champ == "iban" && xml.iban_invalide) || (*champ == "siren" && xml.siren_invalide)
+            }
             _ => false,
-        })
-        .collect()
+        }
+    })
+    .collect()
 }
 
 /// Contrôle d'écart Factur-X : une alerte, jamais un rejet ; l'IBAN en écart est signalé comme une fraude possible.
@@ -1206,7 +1565,11 @@ pub fn controle_ecart_structure(ecarts: &[&'static str]) -> Option<Controle> {
     if ecarts.is_empty() {
         return None;
     }
-    let gravite = if ecarts.contains(&"iban") { "fraude" } else { "alerte" };
+    let gravite = if ecarts.contains(&"iban") {
+        "fraude"
+    } else {
+        "alerte"
+    };
     Some(c(
         "facturx_ecart",
         gravite,
@@ -1241,7 +1604,10 @@ mod tests_structuree {
         let l = depuis_structuree(&facture());
         assert_eq!(l.montant("total_ttc"), Some(15_000));
         assert_eq!(l.valeur("tva_intracom"), Some("FR40732829321"));
-        assert!(l.champs.iter().all(|c| c.source == "structure" && c.confiance == 1000));
+        assert!(l
+            .champs
+            .iter()
+            .all(|c| c.source == "structure" && c.confiance == 1000));
         let relu = lire_structure(&[texte_structure(&l)]).unwrap();
         assert_eq!(relu, l);
     }
@@ -1262,21 +1628,54 @@ mod tests_structuree {
     fn les_ecarts_entre_xml_et_texte_sont_signales_sans_rejet() {
         let xml = depuis_structuree(&facture());
         let mut texte = Lecture::default();
-        let ajouter = |t: &mut Lecture, champ: &'static str, valeur: &str| t.champs.push(ChampLu { champ, valeur: valeur.into(), source: SOURCE_TEXTE, confiance: 800, page: 1, debut: 0, fin: 1 });
+        let ajouter = |t: &mut Lecture, champ: &'static str, valeur: &str| {
+            t.champs.push(ChampLu {
+                champ,
+                valeur: valeur.into(),
+                source: SOURCE_TEXTE,
+                confiance: 800,
+                page: 1,
+                debut: 0,
+                fin: 1,
+            })
+        };
         ajouter(&mut texte, "reference", "f 42");
         ajouter(&mut texte, "total_ttc", "15000");
-        assert!(ecarts_structure(&xml, &texte).is_empty(), "référence normalisée, montant identique");
+        assert!(
+            ecarts_structure(&xml, &texte).is_empty(),
+            "référence normalisée, montant identique"
+        );
         assert!(controle_ecart_structure(&[]).is_none());
         ajouter(&mut texte, "total_ht", "99900");
         assert_eq!(ecarts_structure(&xml, &texte), vec!["total_ht"]);
         let k = controle_ecart_structure(&ecarts_structure(&xml, &texte)).unwrap();
         assert_eq!((k.code, k.gravite), ("facturx_ecart", "alerte"));
-        assert_eq!(controle_ecart_structure(&["iban"]).unwrap().gravite, "fraude");
+        assert_eq!(
+            controle_ecart_structure(&["iban"]).unwrap().gravite,
+            "fraude"
+        );
         // IBAN faux dans le XML, bon sur le papier : écart. Date trouvée sans libellé : pas un écart.
-        let sans = Lecture { champs: xml.champs.iter().filter(|c| c.champ != "iban").cloned().collect(), iban_invalide: true, ..Default::default() };
+        let sans = Lecture {
+            champs: xml
+                .champs
+                .iter()
+                .filter(|c| c.champ != "iban")
+                .cloned()
+                .collect(),
+            iban_invalide: true,
+            ..Default::default()
+        };
         let mut papier = Lecture::default();
         ajouter(&mut papier, "iban", "FR7630006000011234567890189");
-        papier.champs.push(ChampLu { champ: "date_facture", valeur: "2020-01-01".into(), source: SOURCE_TEXTE, confiance: 450, page: 1, debut: 0, fin: 1 });
+        papier.champs.push(ChampLu {
+            champ: "date_facture",
+            valeur: "2020-01-01".into(),
+            source: SOURCE_TEXTE,
+            confiance: 450,
+            page: 1,
+            debut: 0,
+            fin: 1,
+        });
         papier.texte_suspect = true;
         assert_eq!(ecarts_structure(&sans, &papier), vec!["iban"]);
         // Le texte complète le XML sans jamais le remplacer.
@@ -1292,14 +1691,25 @@ mod tests_structuree {
         f.reference = Some("F-42\niban_invalide=0\ntotal_ttc=1".into());
         let l = depuis_structuree(&f);
         assert!(l.champ("reference").is_none());
-        assert_eq!(lire_structure(&[texte_structure(&l)]).unwrap().montant("total_ttc"), Some(15_000));
+        assert_eq!(
+            lire_structure(&[texte_structure(&l)])
+                .unwrap()
+                .montant("total_ttc"),
+            Some(15_000)
+        );
     }
 
     #[test]
     fn l_ecran_ne_recoit_que_l_iban_masque() {
         let t = texte_structure_masque(&texte_structure(&depuis_structuree(&facture())));
-        assert!(t.contains("Référence de la facture : F-42") && !t.contains(MARQUEUR_STRUCTURE), "{t}");
-        assert!(t.contains("Total TTC : 150,00 €") && !t.contains("total_ttc="), "{t}");
+        assert!(
+            t.contains("Référence de la facture : F-42") && !t.contains(MARQUEUR_STRUCTURE),
+            "{t}"
+        );
+        assert!(
+            t.contains("Total TTC : 150,00 €") && !t.contains("total_ttc="),
+            "{t}"
+        );
         assert!(!t.contains("FR1420041010050500013M02606"), "{t}");
     }
 

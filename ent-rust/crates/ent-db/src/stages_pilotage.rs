@@ -938,10 +938,12 @@ impl PgEnt {
             du,
             au,
             classes: classes.into_iter().map(|(k, v)| ligne(k, v)).collect(),
-            intervenants: intervenants.into_iter().map(|((k, _), v)| ligne(k, v)).collect(),
+            intervenants: intervenants
+                .into_iter()
+                .map(|((k, _), v)| ligne(k, v))
+                .collect(),
             seances_avec_salle,
             seances_effectif_reduit,
         })
     }
 }
-

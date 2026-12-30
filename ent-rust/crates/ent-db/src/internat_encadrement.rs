@@ -97,10 +97,22 @@ pub struct EtatNuit {
 }
 
 impl PgEnt {
-    pub async fn besoin_encadrement_declarer_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &BesoinSaisie) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
-        if !(1..=7).contains(&b.jour_semaine) || !(0..=20).contains(&b.effectif_min) || b.au.is_some_and(|a| a < b.du) {
-            return Err(refus("jour de 1 à 7, effectif de 0 à 20, période cohérente"));
+    pub async fn besoin_encadrement_declarer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &BesoinSaisie,
+    ) -> Result<Uuid, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
+        if !(1..=7).contains(&b.jour_semaine)
+            || !(0..=20).contains(&b.effectif_min)
+            || b.au.is_some_and(|a| a < b.du)
+        {
+            return Err(refus(
+                "jour de 1 à 7, effectif de 0 à 20, période cohérente",
+            ));
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -117,30 +129,63 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn besoins_encadrement_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<BesoinVue>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatLire).await?;
+    pub async fn besoins_encadrement_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<BesoinVue>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, i16, i16, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, batiment_id, jour_semaine, effectif_min, du, au FROM ent_internat_besoin_encadrement WHERE etablissement_id = $1 ORDER BY batiment_id, jour_semaine, du DESC LIMIT 500")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, batiment_id, jour_semaine, effectif_min, du, au)| BesoinVue { id, batiment_id, jour_semaine, effectif_min, du, au }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, batiment_id, jour_semaine, effectif_min, du, au)| BesoinVue {
+                    id,
+                    batiment_id,
+                    jour_semaine,
+                    effectif_min,
+                    du,
+                    au,
+                },
+            )
+            .collect())
     }
 
     /// Déclare la chaîne d'astreinte d'une période (31 jours au plus) : au moins deux personnes distinctes, membres du personnel (R-IT43) ;
     /// remplace la chaîne déjà déclarée sur la période (elle est retirée, jamais supprimée).
-    pub async fn astreinte_declarer_a(&self, etab: Uuid, actor: Uuid, role: &str, a: &AstreinteSaisie) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+    pub async fn astreinte_declarer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        a: &AstreinteSaisie,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let distincts: std::collections::HashSet<_> = a.chaine.iter().collect();
-        if a.chaine.len() < 2 || a.chaine.len() > 3 || distincts.len() != a.chaine.len() || a.au < a.du || (a.au - a.du).num_days() > 31 {
-            return Err(refus("chaîne de 2 ou 3 personnes distinctes, période de 31 jours au plus"));
+        if a.chaine.len() < 2
+            || a.chaine.len() > 3
+            || distincts.len() != a.chaine.len()
+            || a.au < a.du
+            || (a.au - a.du).num_days() > 31
+        {
+            return Err(refus(
+                "chaîne de 2 ou 3 personnes distinctes, période de 31 jours au plus",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for u in &a.chaine {
             let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
                 .bind(etab).bind(u).fetch_one(&mut *tx).await.map_err(db)?;
             if !membre {
-                return Err(refus("l'astreinte se confie à un personnel de l'établissement"));
+                return Err(refus(
+                    "l'astreinte se confie à un personnel de l'établissement",
+                ));
             }
         }
         sqlx::query("UPDATE ent_internat_astreinte SET retire_le = now() WHERE etablissement_id = $1 AND retire_le IS NULL AND du <= $3 AND au >= $2")
@@ -154,34 +199,66 @@ impl PgEnt {
     }
 
     /// La chaîne d'astreinte de la nuit de l'instant (INT-126).
-    pub async fn astreinte_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<AstreinteVue>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatLire).await?;
+    pub async fn astreinte_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<AstreinteVue>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nuit = nuit_a_tx(&mut tx, etab, maintenant).await?;
         let l: Vec<(i16, Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT niveau, user_id, du, au FROM ent_internat_astreinte WHERE etablissement_id = $1 AND retire_le IS NULL AND du <= $2 AND au >= $2 ORDER BY niveau")
             .bind(etab).bind(nuit).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(niveau, user_id, du, au)| AstreinteVue { niveau, user_id, du, au }).collect())
+        Ok(l.into_iter()
+            .map(|(niveau, user_id, du, au)| AstreinteVue {
+                niveau,
+                user_id,
+                du,
+                au,
+            })
+            .collect())
     }
 
     /// Planifie une personne sur une nuit et un bâtiment (INT-212 côté tenue du planning).
-    pub async fn service_nuit_planifier_a(&self, etab: Uuid, actor: Uuid, role: &str, s: &ServiceSaisie) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+    pub async fn service_nuit_planifier_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &ServiceSaisie,
+    ) -> Result<Uuid, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if !FONCTIONS.contains(&s.fonction.as_str()) {
-            return Err(refus("fonction inconnue (aed, maitre_internat, cpe_loge, veilleur)"));
+            return Err(refus(
+                "fonction inconnue (aed, maitre_internat, cpe_loge, veilleur)",
+            ));
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
             .bind(etab).bind(s.user_id).fetch_one(&mut *tx).await.map_err(db)?;
         if !membre {
-            return Err(refus("le service de nuit se confie à un personnel de l'établissement"));
+            return Err(refus(
+                "le service de nuit se confie à un personnel de l'établissement",
+            ));
         }
-        if crate::internat_hebergement::parametres_tx(&mut tx, etab).await?.garde_honorabilite
-            && !crate::internat_honorabilite::honorabilite_a_jour_tx(&mut tx, etab, s.user_id, s.nuit).await?
+        if crate::internat_hebergement::parametres_tx(&mut tx, etab)
+            .await?
+            .garde_honorabilite
+            && !crate::internat_honorabilite::honorabilite_a_jour_tx(
+                &mut tx, etab, s.user_id, s.nuit,
+            )
+            .await?
         {
-            return Err(refus("la vérification d'honorabilité de cette personne n'est pas à jour pour cette nuit"));
+            return Err(refus(
+                "la vérification d'honorabilité de cette personne n'est pas à jour pour cette nuit",
+            ));
         }
         sqlx::query("INSERT INTO ent_internat_service_nuit (id, etablissement_id, batiment_id, nuit, user_id, fonction, cree_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(id).bind(etab).bind(s.batiment_id).bind(s.nuit).bind(s.user_id).bind(&s.fonction).bind(actor)
@@ -195,8 +272,15 @@ impl PgEnt {
     }
 
     /// Retire un service planifié et non commencé.
-    pub async fn service_nuit_retirer_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+    pub async fn service_nuit_retirer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_internat_service_nuit SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL AND pris_le IS NULL")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?.rows_affected();
@@ -208,19 +292,48 @@ impl PgEnt {
     }
 
     /// Le planning d'une nuit (INT-212), tous bâtiments.
-    pub async fn planning_nuit_a(&self, etab: Uuid, actor: Uuid, role: &str, nuit: NaiveDate) -> Result<Vec<ServiceVue>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatLire).await?;
+    pub async fn planning_nuit_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        nuit: NaiveDate,
+    ) -> Result<Vec<ServiceVue>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, NaiveDate, Uuid, String, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT id, batiment_id, nuit, user_id, fonction, pris_le, fin_le, transmission_le FROM ent_internat_service_nuit WHERE etablissement_id = $1 AND nuit = $2 AND retire_le IS NULL ORDER BY batiment_id, fonction, user_id")
             .bind(etab).bind(nuit).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, batiment_id, nuit, user_id, fonction, pris_le, fin_le, transmission_le)| ServiceVue { id, batiment_id, nuit, user_id, fonction, pris_le, fin_le, transmission_le }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, batiment_id, nuit, user_id, fonction, pris_le, fin_le, transmission_le)| {
+                    ServiceVue {
+                        id,
+                        batiment_id,
+                        nuit,
+                        user_id,
+                        fonction,
+                        pris_le,
+                        fin_le,
+                        transmission_le,
+                    }
+                },
+            )
+            .collect())
     }
 
     /// Les trous d'une nuit (INT-211) : bâtiments dont l'effectif planifié est inférieur au besoin ; et l'état de la chaîne d'astreinte (R-IT43).
-    pub async fn etat_nuit_a(&self, etab: Uuid, actor: Uuid, role: &str, nuit: NaiveDate) -> Result<EtatNuit, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatLire).await?;
+    pub async fn etat_nuit_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        nuit: NaiveDate,
+    ) -> Result<EtatNuit, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatLire)
+            .await?;
         let jour = nuit.weekday().number_from_monday() as i16;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, i16, i64)> = sqlx::query_as(
@@ -234,7 +347,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(EtatNuit {
             nuit,
-            trous: l.into_iter().filter(|(_, besoin, plan)| i64::from(*besoin) > *plan).map(|(batiment_id, besoin, plan)| Trou { batiment_id, nuit, besoin, planifies: plan as i16 }).collect(),
+            trous: l
+                .into_iter()
+                .filter(|(_, besoin, plan)| i64::from(*besoin) > *plan)
+                .map(|(batiment_id, besoin, plan)| Trou {
+                    batiment_id,
+                    nuit,
+                    besoin,
+                    planifies: plan as i16,
+                })
+                .collect(),
             astreinte_complete: niveaux >= 2,
         })
     }
@@ -242,7 +364,11 @@ impl PgEnt {
     /// INT-214 (tâche planifiée) : publie `internat.sans_surveillant`, une fois par bâtiment, nuit et motif, dès l'heure
     /// d'ouverture (heure prévue de l'appel d'arrivée, à défaut 17 h). Aucune alerte si aucun interne n'est attendu.
     /// Renvoie le nombre d'alertes émises.
-    pub async fn alerter_sans_surveillant_a(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn alerter_sans_surveillant_a(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nuit = nuit_a_tx(&mut tx, etab, maintenant).await?;
         let ouverture: DateTime<Utc> = sqlx::query_scalar(
@@ -297,30 +423,88 @@ impl PgEnt {
     }
 
     /// Prise de service (la personne planifiée seule, la nuit de l'instant) ; sans effet si déjà prise.
-    pub async fn service_nuit_prendre_a(&self, etab: Uuid, actor: Uuid, role: &str, batiment: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatAppel).await?;
-        self.transition_service(etab, actor, batiment, maintenant, "pris_le = COALESCE(pris_le, now())", "retire_le IS NULL").await
+    pub async fn service_nuit_prendre_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        batiment: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatAppel)
+            .await?;
+        self.transition_service(
+            etab,
+            actor,
+            batiment,
+            maintenant,
+            "pris_le = COALESCE(pris_le, now())",
+            "retire_le IS NULL",
+        )
+        .await
     }
 
     /// Fin de service : après la prise ; sans effet si déjà close.
-    pub async fn service_nuit_finir_a(&self, etab: Uuid, actor: Uuid, role: &str, batiment: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatAppel).await?;
-        self.transition_service(etab, actor, batiment, maintenant, "fin_le = COALESCE(fin_le, now())", "retire_le IS NULL AND pris_le IS NOT NULL").await
+    pub async fn service_nuit_finir_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        batiment: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatAppel)
+            .await?;
+        self.transition_service(
+            etab,
+            actor,
+            batiment,
+            maintenant,
+            "fin_le = COALESCE(fin_le, now())",
+            "retire_le IS NULL AND pris_le IS NOT NULL",
+        )
+        .await
     }
 
     /// Clôt la transmission de fin de service (INT-213) : après la fin, une seule fois.
-    pub async fn service_nuit_transmettre_a(&self, etab: Uuid, actor: Uuid, role: &str, batiment: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatAppel).await?;
-        self.transition_service(etab, actor, batiment, maintenant, "transmission_le = COALESCE(transmission_le, now())", "retire_le IS NULL AND fin_le IS NOT NULL").await
+    pub async fn service_nuit_transmettre_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        batiment: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatAppel)
+            .await?;
+        self.transition_service(
+            etab,
+            actor,
+            batiment,
+            maintenant,
+            "transmission_le = COALESCE(transmission_le, now())",
+            "retire_le IS NULL AND fin_le IS NOT NULL",
+        )
+        .await
     }
 
-    async fn transition_service(&self, etab: Uuid, actor: Uuid, batiment: Uuid, maintenant: DateTime<Utc>, set: &str, cond: &str) -> Result<(), EntDbError> {
+    async fn transition_service(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        batiment: Uuid,
+        maintenant: DateTime<Utc>,
+        set: &str,
+        cond: &str,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nuit = nuit_a_tx(&mut tx, etab, maintenant).await?;
         let n = sqlx::query(&format!("UPDATE ent_internat_service_nuit SET {set} WHERE etablissement_id = $1 AND batiment_id = $2 AND nuit = $3 AND user_id = $4 AND {cond}"))
             .bind(etab).bind(batiment).bind(nuit).bind(actor).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
-            return Err(refus("aucun service de nuit planifié pour vous sur ce bâtiment à cette étape"));
+            return Err(refus(
+                "aucun service de nuit planifié pour vous sur ce bâtiment à cette étape",
+            ));
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -328,7 +512,11 @@ impl PgEnt {
 }
 
 /// INT-214 : pourquoi un bâtiment à surveiller est signalé (`None` : rien à signaler).
-fn motif_sans_surveillant(planifies: i64, pris: i64, depuis_ouverture: chrono::Duration) -> Option<&'static str> {
+fn motif_sans_surveillant(
+    planifies: i64,
+    pris: i64,
+    depuis_ouverture: chrono::Duration,
+) -> Option<&'static str> {
     if planifies == 0 {
         Some("personne_planifiee")
     } else if pris == 0 && depuis_ouverture >= chrono::Duration::minutes(60) {
@@ -345,9 +533,15 @@ mod tests {
     #[test]
     fn un_batiment_sans_personne_est_signale_des_l_ouverture_un_service_non_pris_apres_une_heure() {
         let m = chrono::Duration::minutes;
-        assert_eq!(motif_sans_surveillant(0, 0, m(0)), Some("personne_planifiee"));
+        assert_eq!(
+            motif_sans_surveillant(0, 0, m(0)),
+            Some("personne_planifiee")
+        );
         assert_eq!(motif_sans_surveillant(1, 0, m(59)), None);
-        assert_eq!(motif_sans_surveillant(1, 0, m(60)), Some("service_non_pris"));
+        assert_eq!(
+            motif_sans_surveillant(1, 0, m(60)),
+            Some("service_non_pris")
+        );
         assert_eq!(motif_sans_surveillant(2, 1, m(600)), None);
     }
 }

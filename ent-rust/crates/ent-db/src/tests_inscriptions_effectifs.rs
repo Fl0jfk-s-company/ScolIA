@@ -208,13 +208,29 @@ async fn fratrie_separee_confirmee_puis_justifiee() {
     let dir = cast.direction.user_id;
     let role = Role::Direction.as_str();
     let maintenant = chrono::Utc::now();
-    ent.decider_complete_for_actor(etab, dir, role, ids[0], &corps("refuse", None, "complet"), false, maintenant)
-        .await
-        .unwrap();
+    ent.decider_complete_for_actor(
+        etab,
+        dir,
+        role,
+        ids[0],
+        &corps("refuse", None, "complet"),
+        false,
+        maintenant,
+    )
+    .await
+    .unwrap();
     let autre = corps("liste_attente", None, "attente");
     // Admettre le second alors que le premier est refusé se confirme.
     let ecart = ent
-        .decider_complete_for_actor(etab, dir, role, ids[1], &corps("admis", None, "place"), false, maintenant)
+        .decider_complete_for_actor(
+            etab,
+            dir,
+            role,
+            ids[1],
+            &corps("admis", None, "place"),
+            false,
+            maintenant,
+        )
         .await;
     assert!(
         matches!(&ecart, Err(EntDbError::ConflitDossierDetail(m)) if m.contains("Jules")),
@@ -228,7 +244,10 @@ async fn fratrie_separee_confirmee_puis_justifiee() {
         .justification_dossier_for_actor(etab, dir, role, ids[0])
         .await
         .unwrap();
-    assert!(j.sections.iter().any(|s| s.titre == "Décisions" && !s.lignes.is_empty()));
+    assert!(j
+        .sections
+        .iter()
+        .any(|s| s.titre == "Décisions" && !s.lignes.is_empty()));
 }
 
 async fn remplie(ent: &PgEnt, dossier: uuid::Uuid) -> bool {
@@ -314,7 +333,9 @@ async fn frais_regles_remplissent_la_condition() {
         .await
         .unwrap();
     assert_eq!(encore[0].montant_centimes, 15_000);
-    ent.reevaluer_conditions_for_actor(etab, dir, role, id).await.unwrap();
+    ent.reevaluer_conditions_for_actor(etab, dir, role, id)
+        .await
+        .unwrap();
     assert!(!remplie(&ent, id).await, "rien n'est réglé");
     let facture: uuid::Uuid = sqlx::query_scalar(
         "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE source_cle LIKE $1",
@@ -328,7 +349,9 @@ async fn frais_regles_remplissent_la_condition() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     crate::inscriptions_frais::facture_soldee_tx(&mut tx, etab, facture)
         .await
         .unwrap();
@@ -363,7 +386,10 @@ async fn import_des_eleves_affectes() {
         .importer_affectes_for_actor(etab, dir, role, camp, &corps)
         .await
         .unwrap();
-    assert_eq!((apercu.crees, apercu.lignes[0].sort.as_str()), (0, "a_creer"));
+    assert_eq!(
+        (apercu.crees, apercu.lignes[0].sort.as_str()),
+        (0, "a_creer")
+    );
     corps.appliquer = true;
     let fait = ent
         .importer_affectes_for_actor(etab, dir, role, camp, &corps)
@@ -374,16 +400,27 @@ async fn import_des_eleves_affectes() {
         .importer_affectes_for_actor(etab, dir, role, camp, &corps)
         .await
         .unwrap();
-    assert_eq!((encore.crees, encore.lignes[0].sort.as_str()), (0, "deja_present"));
-    let eleves: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Tableur'")
-        .bind(etab)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    assert_eq!(
+        (encore.crees, encore.lignes[0].sort.as_str()),
+        (0, "deja_present")
+    );
+    let eleves: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Tableur'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(eleves, 0, "des dossiers, jamais des élèves");
     assert!(matches!(
-        ent.importer_affectes_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, &corps)
-            .await,
+        ent.importer_affectes_for_actor(
+            etab,
+            cast.parent_lea.user_id,
+            Role::Parent.as_str(),
+            camp,
+            &corps
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
 }

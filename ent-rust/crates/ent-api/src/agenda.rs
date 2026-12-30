@@ -108,7 +108,10 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/campagnes/{id}/dupliquer", post(campagne_dupliquer))
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
-        .route("/agenda/campagnes/{id}/hotes-classe", post(campagne_hotes_classe))
+        .route(
+            "/agenda/campagnes/{id}/hotes-classe",
+            post(campagne_hotes_classe),
+        )
         .route("/agenda/campagnes/{id}/sans-rdv", get(campagne_sans_rdv))
         .route("/agenda/campagnes/{id}/relancer", post(campagne_relancer))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
@@ -424,7 +427,12 @@ async fn rechercher(
     axum::extract::Query(r): axum::extract::Query<Recherche>,
 ) -> Res<Json<Vec<ent_types::agenda::ElementAgenda>>> {
     s.ent
-        .agenda_rechercher(se.etablissement_id, se.user_id, &r.q, domain_eleve::horloge::jour_paris())
+        .agenda_rechercher(
+            se.etablissement_id,
+            se.user_id,
+            &r.q,
+            domain_eleve::horloge::jour_paris(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -827,7 +835,10 @@ async fn campagnes_ouvertes(
         .map_err(map_db)
 }
 
-async fn campagne_ma_soiree(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LigneSoiree>>> {
+async fn campagne_ma_soiree(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<LigneSoiree>>> {
     s.ent
         .agenda_campagne_planning(&acteur(&se), None)
         .await
@@ -866,7 +877,12 @@ async fn campagne_hotes_classe(
     Path(id): Path<Uuid>,
     Json(h): Json<ent_types::agenda::AjouterHotesClasse>,
 ) -> Res<Json<CampagneVue>> {
-    Ok(Json(s.ent.agenda_campagne_ajouter_hotes_classe(&acteur(&se), id, h).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .agenda_campagne_ajouter_hotes_classe(&acteur(&se), id, h)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn campagne_sans_rdv(
@@ -874,11 +890,25 @@ async fn campagne_sans_rdv(
     se: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_types::agenda::EleveSansRdv>>> {
-    Ok(Json(s.ent.agenda_campagne_sans_rdv(&acteur(&se), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .agenda_campagne_sans_rdv(&acteur(&se), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn campagne_relancer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
-    Ok(Json(s.ent.agenda_campagne_relancer(&acteur(&se), id).await.map_err(map_db)?))
+async fn campagne_relancer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<usize>> {
+    Ok(Json(
+        s.ent
+            .agenda_campagne_relancer(&acteur(&se), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn campagne_creer(
@@ -1035,8 +1065,16 @@ struct JourQuery {
     jour: Option<NaiveDate>,
 }
 
-async fn occupe_miennes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ent_types::agenda::PlageOccupee>>> {
-    Ok(Json(s.ent.agenda_occupe_miennes(&acteur(&se)).await.map_err(map_db)?))
+async fn occupe_miennes(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<ent_types::agenda::PlageOccupee>>> {
+    Ok(Json(
+        s.ent
+            .agenda_occupe_miennes(&acteur(&se))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn occupe_ajouter(
@@ -1044,12 +1082,22 @@ async fn occupe_ajouter(
     se: EntSession,
     Json(b): Json<ent_types::agenda::PlageOccupee>,
 ) -> Res<StatusCode> {
-    s.ent.agenda_occupe_ajouter(&acteur(&se), &b).await.map_err(map_db)?;
+    s.ent
+        .agenda_occupe_ajouter(&acteur(&se), &b)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn occupe_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.agenda_occupe_retirer(&acteur(&se), id).await.map_err(map_db)?;
+async fn occupe_retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_occupe_retirer(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -7,9 +7,9 @@
 
 use std::collections::HashSet;
 
+use crate::droits_ctx::accorde;
 use chrono::NaiveDate;
 use domain_eleve::DomainError;
-use crate::droits_ctx::accorde;
 use ent_auth::{modele_par_defaut, Action, Portee, Role};
 use serde_json::json;
 use uuid::Uuid;
@@ -78,15 +78,20 @@ impl PgEnt {
         if !base.is_staff() {
             return Ok(Self::droits_modele(base)); // garde-fou 1 : sans base de données
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        self.droits_effectifs_conn(&mut tx, etablissement_id, user_id, role_base).await
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        self.droits_effectifs_conn(&mut tx, etablissement_id, user_id, role_base)
+            .await
     }
 
     fn droits_modele(base: Role) -> Vec<Droit> {
         // « Parler à quelqu'un » : l'élève émet sa propre demande sans aucun réglage (le serveur l'admet déjà) ; il faut
         // l'annoncer, sinon les applications masquent l'écran. Ce seul droit, aucun accès au suivi.
         let mut droits = modele_par_defaut(base);
-        if base == Role::Eleve && ent_auth::suivi_defaut_hors_personnel(base, Action::SuiviDemandeEmettre) {
+        if base == Role::Eleve
+            && ent_auth::suivi_defaut_hors_personnel(base, Action::SuiviDemandeEmettre)
+        {
             droits.push((Action::SuiviDemandeEmettre, Portee::Etablissement));
         }
         droits
@@ -108,7 +113,8 @@ impl PgEnt {
         user_id: Uuid,
         role_base: &str,
     ) -> Result<Vec<Droit>, EntDbError> {
-        self.droits_effectifs_le_conn(conn, etablissement_id, user_id, role_base, None).await
+        self.droits_effectifs_le_conn(conn, etablissement_id, user_id, role_base, None)
+            .await
     }
 
     /// Les mêmes droits à un `jour` donné (aujourd'hui si absent) : dit si un droit daté dure encore ce jour-là.
@@ -120,7 +126,12 @@ impl PgEnt {
         role_base: &str,
         jour: Option<NaiveDate>,
     ) -> Result<Vec<Droit>, EntDbError> {
-        crate::tenant_tx::verifier_connexion_etablissement(&mut *conn, etablissement_id, "droits_effectifs_conn").await;
+        crate::tenant_tx::verifier_connexion_etablissement(
+            &mut *conn,
+            etablissement_id,
+            "droits_effectifs_conn",
+        )
+        .await;
         let Some(base) = Role::parse(role_base) else {
             return Ok(Vec::new());
         };
@@ -141,7 +152,10 @@ impl PgEnt {
         // (retrait, modification) ne donnent plus aucun droit, même dans leurs dates.
         let jour = match jour {
             Some(j) => j,
-            None => self.aujourdhui_etablissement_conn(&mut *conn, etablissement_id).await?,
+            None => {
+                self.aujourdhui_etablissement_conn(&mut *conn, etablissement_id)
+                    .await?
+            }
         };
         let rows: Vec<(String, String, Vec<Uuid>)> = sqlx::query_as(
             "SELECT d.action, d.portee,
@@ -305,8 +319,11 @@ impl PgEnt {
         role_base: &str,
         action: Action,
     ) -> Result<Option<HashSet<Uuid>>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        self.eleves_autorises_conn(&mut tx, etablissement_id, user_id, role_base, action).await
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        self.eleves_autorises_conn(&mut tx, etablissement_id, user_id, role_base, action)
+            .await
     }
 
     /// Même calcul sur la connexion **déjà ouverte** de l'appelant (F7).
@@ -321,7 +338,9 @@ impl PgEnt {
         let droits = self
             .droits_effectifs_conn(&mut *conn, etablissement_id, user_id, role_base)
             .await?;
-        let jour = self.aujourdhui_etablissement_conn(&mut *conn, etablissement_id).await?;
+        let jour = self
+            .aujourdhui_etablissement_conn(&mut *conn, etablissement_id)
+            .await?;
         let mut ens: HashSet<Uuid> = HashSet::new();
         let mut designes: Vec<Uuid> = Vec::new();
         let (mut classes, mut groupes) = (false, false);
@@ -337,10 +356,18 @@ impl PgEnt {
             }
         }
         if classes {
-            ens.extend(self.eleves_suivis_par_prof_conn(&mut *conn, etablissement_id, user_id, jour).await?);
+            ens.extend(
+                self.eleves_suivis_par_prof_conn(&mut *conn, etablissement_id, user_id, jour)
+                    .await?,
+            );
             if action.est_saisie_enseignement() {
                 for e in self
-                    .eleves_en_lecture_seule_du_prof_conn(&mut *conn, etablissement_id, user_id, jour)
+                    .eleves_en_lecture_seule_du_prof_conn(
+                        &mut *conn,
+                        etablissement_id,
+                        user_id,
+                        jour,
+                    )
                     .await?
                 {
                     ens.remove(&e);
@@ -456,7 +483,9 @@ impl PgEnt {
         etablissement_id: Uuid,
         un: Option<Uuid>,
     ) -> Result<Vec<RoleEtab>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let roles: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT id, nom, description, modele FROM ent_role
               WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR id = $2)
@@ -521,7 +550,9 @@ impl PgEnt {
             .valider_saisie(etablissement_id, actor_user_id, actor_role, saisie)
             .await?;
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_role (id, etablissement_id, nom, description, modele, created_by_user_id)
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -537,8 +568,15 @@ impl PgEnt {
         .map_err(db)?;
         ecrire_droits(&mut tx, etablissement_id, id, &saisie.droits).await?;
         tx.commit().await.map_err(db)?;
-        self.journal_role(etablissement_id, actor_user_id, actor_role, "role_cree", id, &saisie)
-            .await;
+        self.journal_role(
+            etablissement_id,
+            actor_user_id,
+            actor_role,
+            "role_cree",
+            id,
+            &saisie,
+        )
+        .await;
         self.role_par_id(etablissement_id, id).await
     }
 
@@ -566,15 +604,28 @@ impl PgEnt {
             .filter(|d| Self::couverts(&actuel.droits, std::slice::from_ref(d)).is_err())
             .cloned()
             .collect();
-        self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &ajoutes, None, None)
-            .await?;
+        self.exiger_couverture_periode(
+            etablissement_id,
+            actor_user_id,
+            actor_role,
+            &ajoutes,
+            None,
+            None,
+        )
+        .await?;
         // Ajouter un droit de secret professionnel à un rôle que l'on porte reviendrait à se l'accorder.
         let habilite = Role::parse(actor_role) == Some(Role::Direction);
         let ajoute_secret = saisie.droits.iter().any(|d| {
-            (d.action.est_secret_professionnel() || (habilite && d.action.est_habilitable_par_la_direction()))
-                && !actuel.droits.iter().any(|x| x.action == d.action && x.portee.couvre(d.portee))
+            (d.action.est_secret_professionnel()
+                || (habilite && d.action.est_habilitable_par_la_direction()))
+                && !actuel
+                    .droits
+                    .iter()
+                    .any(|x| x.action == d.action && x.portee.couvre(d.portee))
         });
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         if ajoute_secret {
             let porte: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_role_attribution
@@ -612,8 +663,15 @@ impl PgEnt {
             .map_err(db)?;
         ecrire_droits(&mut tx, etablissement_id, role_id, &saisie.droits).await?;
         tx.commit().await.map_err(db)?;
-        self.journal_role(etablissement_id, actor_user_id, actor_role, "role_modifie", role_id, &saisie)
-            .await;
+        self.journal_role(
+            etablissement_id,
+            actor_user_id,
+            actor_role,
+            "role_modifie",
+            role_id,
+            &saisie,
+        )
+        .await;
         self.role_par_id(etablissement_id, role_id).await
     }
 
@@ -630,7 +688,9 @@ impl PgEnt {
         let actuel = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &actuel.droits)
             .await?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("DELETE FROM ent_role WHERE etablissement_id = $1 AND id = $2")
             .bind(etablissement_id)
             .bind(role_id)
@@ -695,12 +755,20 @@ impl PgEnt {
         self.exiger_roles_gerer(etablissement_id, actor_user_id, actor_role)
             .await?;
         let role = self.role_par_id(etablissement_id, role_id).await?;
-        self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &role.droits, debut, fin)
-            .await?;
+        self.exiger_couverture_periode(
+            etablissement_id,
+            actor_user_id,
+            actor_role,
+            &role.droits,
+            debut,
+            fin,
+        )
+        .await?;
         let habilite = Role::parse(actor_role) == Some(Role::Direction);
         if user_id == actor_user_id
             && role.droits.iter().any(|d| {
-                d.action.est_secret_professionnel() || (habilite && d.action.est_habilitable_par_la_direction())
+                d.action.est_secret_professionnel()
+                    || (habilite && d.action.est_habilitable_par_la_direction())
             })
         {
             return Err(EntDbError::Forbidden);
@@ -718,7 +786,10 @@ impl PgEnt {
         // M0b (D28) : jamais de droit de messagerie sur les élèves pour un profil santé ou
         // psychologue avant les boîtes à confidentialité propre (M3).
         if base.is_some_and(profil_sans_messagerie)
-            && role.droits.iter().any(|d| action_messagerie_interdite(d.action))
+            && role
+                .droits
+                .iter()
+                .any(|d| action_messagerie_interdite(d.action))
         {
             return Err(DomainError::ValeurInvalide.into());
         }
@@ -732,7 +803,9 @@ impl PgEnt {
             return Err(DomainError::ValeurInvalide.into());
         }
 
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         // Une attribution non close dont les dates chevauchent la période demandée.
         let existante: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT id, debut FROM ent_role_attribution
@@ -836,7 +909,9 @@ impl PgEnt {
         let role = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &role.droits)
             .await?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let res = sqlx::query(
             "UPDATE ent_role_attribution SET clos_le = now(), clos_par_user_id = $4
               WHERE etablissement_id = $1 AND role_id = $2 AND user_id = $3 AND clos_le IS NULL",
@@ -878,7 +953,9 @@ impl PgEnt {
         if responsables.len() > MAX_CIBLES {
             return Err(DomainError::ValeurInvalide.into());
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let (existe,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_groupe WHERE etablissement_id = $1 AND id = $2)",
         )
@@ -904,7 +981,9 @@ impl PgEnt {
                 uniques.push(*u);
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         // Lot P5 : remplacement en bloc SANS perdre l'historique. Les responsabilités actives qui ne sont plus
         // dans la liste se terminent la veille ; celles qui commençaient aujourd'hui ou plus tard sont closes à
         // période vide (`au = du - 1`, migration 7299), jamais supprimées. Les nouveaux responsables commencent
@@ -979,7 +1058,12 @@ impl PgEnt {
         actor_role: &str,
     ) -> Result<(), EntDbError> {
         if self
-            .a_action_etablissement(etablissement_id, actor_user_id, actor_role, Action::RolesGerer)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                actor_role,
+                Action::RolesGerer,
+            )
             .await?
         {
             Ok(())
@@ -1028,7 +1112,8 @@ impl PgEnt {
         debut: Option<NaiveDate>,
         fin: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
-        self.exiger_couverture(etablissement_id, actor_user_id, actor_role, droits).await?;
+        self.exiger_couverture(etablissement_id, actor_user_id, actor_role, droits)
+            .await?;
         let droits = &Self::hors_habilitation(actor_role, droits)[..];
         let sur_modele = Role::parse(actor_role).is_some_and(|r| {
             r == Role::Admin || Self::couverts(&Self::droits_modele(r), droits).is_ok()
@@ -1036,11 +1121,19 @@ impl PgEnt {
         if sur_modele {
             return Ok(());
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let sans_fin = NaiveDate::from_ymd_opt(9999, 12, 31);
         for jour in [debut, fin.or(sans_fin)].into_iter().flatten() {
             let miens = self
-                .droits_effectifs_le_conn(&mut tx, etablissement_id, actor_user_id, actor_role, Some(jour))
+                .droits_effectifs_le_conn(
+                    &mut tx,
+                    etablissement_id,
+                    actor_user_id,
+                    actor_role,
+                    Some(jour),
+                )
                 .await?;
             if Self::couverts(&miens, droits).is_err() {
                 return Err(EntDbError::Refus(
@@ -1077,13 +1170,24 @@ impl PgEnt {
     ) -> Result<RoleSaisie, EntDbError> {
         self.exiger_roles_gerer(etablissement_id, actor_user_id, actor_role)
             .await?;
-        let nom: String = saisie.nom.trim().chars().filter(|c| !c.is_control()).collect();
+        let nom: String = saisie
+            .nom
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
         if nom.is_empty() || nom.chars().count() > 80 {
             return Err(DomainError::ValeurInvalide.into());
         }
         let description = saisie
             .description
-            .map(|d| d.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(500).collect::<String>())
+            .map(|d| {
+                d.trim()
+                    .chars()
+                    .filter(|c| !c.is_control() || *c == '\n')
+                    .take(500)
+                    .collect::<String>()
+            })
             .filter(|d| !d.is_empty());
         if saisie.droits.len() > MAX_DROITS {
             return Err(DomainError::ValeurInvalide.into());
@@ -1111,7 +1215,11 @@ impl PgEnt {
                 )
                 .bind(etablissement_id)
                 .bind(&cibles)
-                .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+                .fetch_one(
+                    &mut *TenantTx::begin(self.pool(), etablissement_id)
+                        .await
+                        .map_err(db)?,
+                )
                 .await
                 .map_err(db)?;
                 if n as usize != cibles.len() {
@@ -1152,7 +1260,11 @@ impl PgEnt {
             }
         }
         // M0b (D28) : un rôle modelé sur un profil santé ou psychologue ne reçoit pas ces droits.
-        if saisie.modele.as_deref().and_then(Role::parse).is_some_and(profil_sans_messagerie)
+        if saisie
+            .modele
+            .as_deref()
+            .and_then(Role::parse)
+            .is_some_and(profil_sans_messagerie)
             && droits.iter().any(|d| action_messagerie_interdite(d.action))
         {
             return Err(DomainError::ValeurInvalide.into());

@@ -21,12 +21,36 @@ use uuid::Uuid;
 
 const T_VERSION: &str = "ent_ip_version";
 pub const NATURES: [&str; 2] = ["ip", "signalement"];
-pub const CANAUX: [&str; 5] = ["courriel_securise", "formulaire", "courrier", "main_propre", "telephone"];
-pub const MOTIFS_NON_INFORMES: [&str; 4] =
-    ["danger_pour_l_enfant", "risque_de_pression", "auteur_presume_titulaire", "autre_interet_contraire"];
+pub const CANAUX: [&str; 5] = [
+    "courriel_securise",
+    "formulaire",
+    "courrier",
+    "main_propre",
+    "telephone",
+];
+pub const MOTIFS_NON_INFORMES: [&str; 4] = [
+    "danger_pour_l_enfant",
+    "risque_de_pression",
+    "auteur_presume_titulaire",
+    "autre_interet_contraire",
+];
 pub const MOYENS_INFORMATION: [&str; 4] = ["entretien", "telephone", "courrier", "autre"];
-pub const NATURES_RETOUR: [&str; 6] = ["accuse", "evaluation_en_cours", "mesure", "classement", "demande_complement", "autre"];
-pub const MOTIFS_CLOTURE: [&str; 6] = ["suite_donnee", "classement", "sans_objet", "erreur", "majorite", "autre"];
+pub const NATURES_RETOUR: [&str; 6] = [
+    "accuse",
+    "evaluation_en_cours",
+    "mesure",
+    "classement",
+    "demande_complement",
+    "autre",
+];
+pub const MOTIFS_CLOTURE: [&str; 6] = [
+    "suite_donnee",
+    "classement",
+    "sans_objet",
+    "erreur",
+    "majorite",
+    "autre",
+];
 const TEXTE_MAX: usize = 20_000;
 
 fn introuvable() -> EntDbError {
@@ -120,15 +144,29 @@ pub(crate) struct PositionCellule {
 }
 
 impl PgEnt {
-    pub(crate) async fn ip_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    pub(crate) async fn ip_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    pub(crate) async fn ip_position(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveDate) -> Result<PositionCellule, EntDbError> {
+    pub(crate) async fn ip_position(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        jour: NaiveDate,
+    ) -> Result<PositionCellule, EntDbError> {
         let Some(agent) = Self::suivi_agent_de(&mut *conn, etab, acteur).await? else {
             return Ok(PositionCellule::default());
         };
@@ -165,7 +203,11 @@ impl PgEnt {
     /// compte de la même personne. Un membre du personnel n'accède jamais au suivi de protection de ces
     /// élèves (préoccupations, dossiers IP, journal), même membre de la cellule. Tout lien compte, même
     /// suspendu, échu ou visé par une interdiction.
-    pub(crate) async fn eleves_proches(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    pub(crate) async fn eleves_proches(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let l: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT DISTINCT eleve_id FROM ent_eleve_lien \
               WHERE etablissement_id = $1 AND (user_id = $2 OR personne_id = ANY (ent_individu_personnes_du_compte($1, $2)))",
@@ -178,7 +220,12 @@ impl PgEnt {
         Ok(l.into_iter().map(|(e,)| e).collect())
     }
 
-    async fn ip_est_redacteur(conn: &mut sqlx::PgConnection, etab: Uuid, dossier: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+    async fn ip_est_redacteur(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        dossier: Uuid,
+        user: Uuid,
+    ) -> Result<bool, EntDbError> {
         let (b,): (bool,) =
             sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_ip_redacteur WHERE etablissement_id = $1 AND dossier_id = $2 AND user_id = $3)")
                 .bind(etab)
@@ -205,9 +252,17 @@ impl PgEnt {
         } else {
             "SELECT nature, etat, eleve_id FROM ent_ip_dossier WHERE etablissement_id = $1 AND id = $2"
         };
-        let d: Option<(String, String, Uuid)> = sqlx::query_as(sql).bind(etab).bind(dossier).fetch_optional(&mut *conn).await.map_err(db)?;
+        let d: Option<(String, String, Uuid)> = sqlx::query_as(sql)
+            .bind(etab)
+            .bind(dossier)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
         let (nature, etat, eleve) = d.ok_or_else(introuvable)?;
-        if Self::eleves_proches(&mut *conn, etab, acteur).await?.contains(&eleve) {
+        if Self::eleves_proches(&mut *conn, etab, acteur)
+            .await?
+            .contains(&eleve)
+        {
             return Err(introuvable());
         }
         let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
@@ -215,15 +270,32 @@ impl PgEnt {
         if pos.bloque {
             return Err(EntDbError::Forbidden);
         }
-        let cellule = pos.membre && self.a_action_etablissement(etab, acteur, role, Action::SuiviIpLire).await?;
-        let redige = if nature == "ip" { Action::SuiviIpRediger } else { Action::SuiviSignalementRediger };
+        let cellule = pos.membre
+            && self
+                .a_action_etablissement(etab, acteur, role, Action::SuiviIpLire)
+                .await?;
+        let redige = if nature == "ip" {
+            Action::SuiviIpRediger
+        } else {
+            Action::SuiviSignalementRediger
+        };
         let redacteur = Self::ip_est_redacteur(&mut *conn, etab, dossier, acteur).await?
-            && self.a_action_etablissement(etab, acteur, role, redige).await?;
+            && self
+                .a_action_etablissement(etab, acteur, role, redige)
+                .await?;
         if !cellule && !redacteur {
             // Introuvable plutôt qu'interdit : on ne révèle pas l'existence d'un dossier.
             return Err(introuvable());
         }
-        Ok((nature, etat, PositionCellule { membre: cellule, ..pos }, redacteur))
+        Ok((
+            nature,
+            etat,
+            PositionCellule {
+                membre: cellule,
+                ..pos
+            },
+            redacteur,
+        ))
     }
 
     fn ip_empreinte(texte: &str) -> String {
@@ -235,7 +307,14 @@ impl PgEnt {
     // ─────────────────────────── Ouverture, rédaction ───────────────────────────
 
     /// Ouvre un dossier (SOC-130, SOC-140). L'ouvreur en est le rédacteur ; rien n'est notifié (R-SOC6).
-    pub async fn ip_ouvrir(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid, nature: &str) -> Result<Uuid, EntDbError> {
+    pub async fn ip_ouvrir(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        nature: &str,
+    ) -> Result<Uuid, EntDbError> {
         let droit = match nature {
             "ip" => Action::SuiviIpRediger,
             "signalement" => Action::SuiviSignalementRediger,
@@ -248,7 +327,10 @@ impl PgEnt {
         if Self::ip_position(&mut tx, etab, acteur, jour).await?.bloque {
             return Err(EntDbError::Forbidden);
         }
-        if Self::eleves_proches(&mut tx, etab, acteur).await?.contains(&eleve_id) {
+        if Self::eleves_proches(&mut tx, etab, acteur)
+            .await?
+            .contains(&eleve_id)
+        {
             return Err(introuvable());
         }
         sqlx::query("INSERT INTO ent_ip_dossier (id, etablissement_id, eleve_id, nature, ouvert_par_user_id) VALUES ($1,$2,$3,$4,$5)")
@@ -269,15 +351,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_ouverture", Some(id), Some(nature)).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_ouverture",
+            Some(id),
+            Some(nature),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Désigne un co-rédacteur (SOC-132) : un membre du personnel de l'établissement (un agent).
-    pub async fn ip_co_redacteur_designer(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, user_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn ip_co_redacteur_designer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        user_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (nature, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (nature, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         let auteur: Option<(Uuid,)> =
             sqlx::query_as("SELECT user_id FROM ent_ip_redacteur WHERE etablissement_id = $1 AND dossier_id = $2 AND role_redaction = 'auteur'")
                 .bind(etab)
@@ -291,7 +392,10 @@ impl PgEnt {
         if etat == "close" {
             return Err(conflit("dossier clos"));
         }
-        if Self::suivi_agent_de(&mut tx, etab, user_id).await?.is_none() {
+        if Self::suivi_agent_de(&mut tx, etab, user_id)
+            .await?
+            .is_none()
+        {
             return Err(refus("le co-rédacteur doit être un membre du personnel"));
         }
         let _ = nature;
@@ -305,7 +409,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if proche.0 {
-            return Err(refus("cette personne ne peut pas être désignée sur ce dossier"));
+            return Err(refus(
+                "cette personne ne peut pas être désignée sur ce dossier",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_ip_redacteur (etablissement_id, dossier_id, user_id, role_redaction, designe_par_user_id) VALUES ($1,$2,$3,'co',$4)",
@@ -317,13 +423,30 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_co_redacteur", Some(dossier), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_co_redacteur",
+            Some(dossier),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Ajoute une version (corriger = ajouter). Après transmission, une version est un **complément** (SOC-142) : le dossier reste transmis.
-    pub async fn ip_version_ajouter(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, texte: &str) -> Result<Uuid, EntDbError> {
+    pub async fn ip_version_ajouter(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        texte: &str,
+    ) -> Result<Uuid, EntDbError> {
         let texte = texte.trim();
         if texte.is_empty() {
             return Err(refus("le texte est vide"));
@@ -332,9 +455,20 @@ impl PgEnt {
             return Err(refus("texte trop long (20 000 caractères)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (nature, etat, pos, redacteur) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
-        let droit = if nature == "ip" { Action::SuiviIpRediger } else { Action::SuiviSignalementRediger };
-        if !(redacteur || (pos.membre && self.a_action_etablissement(etab, acteur, role, droit).await?)) {
+        let (nature, etat, pos, redacteur) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
+        let droit = if nature == "ip" {
+            Action::SuiviIpRediger
+        } else {
+            Action::SuiviSignalementRediger
+        };
+        if !(redacteur
+            || (pos.membre
+                && self
+                    .a_action_etablissement(etab, acteur, role, droit)
+                    .await?))
+        {
             return Err(EntDbError::Forbidden);
         }
         if etat == "close" {
@@ -348,7 +482,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let id = Uuid::new_v4();
-        let scelle = self.infirmerie_repo().champs().sceller(T_VERSION, "texte", id, texte)?;
+        let scelle = self
+            .infirmerie_repo()
+            .champs()
+            .sceller(T_VERSION, "texte", id, texte)?;
         sqlx::query(
             "INSERT INTO ent_ip_version (id, etablissement_id, dossier_id, numero, texte, empreinte, complement, cree_par_user_id) \
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -366,21 +503,40 @@ impl PgEnt {
         .map_err(erreur_ecriture)?;
         // Une nouvelle version avant transmission redemande une validation : le dossier revient en rédaction n'est pas permis
         // (l'état ne recule pas) ; la validation porte sur la dernière version, ce que contrôlent `ip_valider` et la transmission.
-        sqlx::query("UPDATE ent_ip_dossier SET modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(dossier)
-            .execute(&mut *tx)
-            .await
-            .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_version", Some(id), None).await?;
+        sqlx::query(
+            "UPDATE ent_ip_dossier SET modifie_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dossier)
+        .execute(&mut *tx)
+        .await
+        .map_err(erreur_ecriture)?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_version",
+            Some(id),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Versions d'un dossier (texte déchiffré), pour le rédacteur et la cellule. La lecture est tracée.
-    pub async fn ip_versions_lire(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<VersionIp>, EntDbError> {
+    pub async fn ip_versions_lire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<Vec<VersionIp>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.ip_charger(&mut tx, etab, acteur, role, dossier, false).await?;
+        self.ip_charger(&mut tx, etab, acteur, role, dossier, false)
+            .await?;
         #[allow(clippy::type_complexity)]
         let l: Vec<(Uuid, i32, String, String, bool, Uuid, DateTime<Utc>, bool)> = sqlx::query_as(
             "SELECT v.id, v.numero, v.texte, v.empreinte, v.complement, v.cree_par_user_id, v.cree_le, \
@@ -406,7 +562,17 @@ impl PgEnt {
                 validee,
             });
         }
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_lecture", Some(dossier), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_lecture",
+            Some(dossier),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -414,13 +580,26 @@ impl PgEnt {
     // ─────────────────────────── Validation, information, transmission ───────────────────────────
 
     /// Valide la **dernière** version (SOC-134) : décideur non empêché de la cellule, session ouverte avec une passkey.
-    pub async fn ip_valider(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, session_id: Uuid, passkey: bool) -> Result<Uuid, EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpValider).await?;
+    pub async fn ip_valider(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        session_id: Uuid,
+        passkey: bool,
+    ) -> Result<Uuid, EntDbError> {
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpValider)
+            .await?;
         if !passkey {
-            return Err(refus("la validation exige une session ouverte avec une passkey"));
+            return Err(refus(
+                "la validation exige une session ouverte avec une passkey",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (_, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if !pos.decideur {
             return Err(EntDbError::Forbidden);
         }
@@ -460,7 +639,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_validation", Some(version), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_validation",
+            Some(version),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -476,23 +665,32 @@ impl PgEnt {
         motif: Option<&str>,
         moyen: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpValider).await?;
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpValider)
+            .await?;
         if informes && motif.is_some() {
-            return Err(refus("un motif n'a de sens que si les titulaires ne sont pas informés"));
+            return Err(refus(
+                "un motif n'a de sens que si les titulaires ne sont pas informés",
+            ));
         }
         if !informes && (motif.is_none() || moyen.is_some()) {
             return Err(refus("si les titulaires ne sont pas informés, indiquer le motif (intérêt contraire de l'enfant)"));
         }
-        if motif.is_some_and(|m| !MOTIFS_NON_INFORMES.contains(&m)) || moyen.is_some_and(|m| !MOYENS_INFORMATION.contains(&m)) {
+        if motif.is_some_and(|m| !MOTIFS_NON_INFORMES.contains(&m))
+            || moyen.is_some_and(|m| !MOYENS_INFORMATION.contains(&m))
+        {
             return Err(refus("code inconnu"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (nature, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (nature, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if !pos.decideur {
             return Err(EntDbError::Forbidden);
         }
         if nature != "ip" {
-            return Err(refus("l'information des titulaires ne concerne que l'information préoccupante"));
+            return Err(refus(
+                "l'information des titulaires ne concerne que l'information préoccupante",
+            ));
         }
         if etat == "close" {
             return Err(conflit("dossier clos"));
@@ -510,7 +708,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_titulaires", Some(dossier), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_titulaires",
+            Some(dossier),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -531,9 +739,19 @@ impl PgEnt {
             return Err(refus("canal inconnu"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (nature, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
-        let droit = if nature == "ip" { Action::SuiviIpTransmettre } else { Action::SuiviSignalementTransmettre };
-        if !pos.membre || !self.a_action_etablissement(etab, acteur, role, droit).await? {
+        let (nature, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
+        let droit = if nature == "ip" {
+            Action::SuiviIpTransmettre
+        } else {
+            Action::SuiviSignalementTransmettre
+        };
+        if !pos.membre
+            || !self
+                .a_action_etablissement(etab, acteur, role, droit)
+                .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if nature == "signalement" {
@@ -541,7 +759,9 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
             if !passkey {
-                return Err(refus("la transmission d'un signalement exige une session ouverte avec une passkey"));
+                return Err(refus(
+                    "la transmission d'un signalement exige une session ouverte avec une passkey",
+                ));
             }
         }
         if nature == "ip" && copie_crip {
@@ -592,7 +812,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-            Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_transmission", Some(id), Some(d)).await?;
+            Self::suivi_tracer(
+                &mut tx,
+                etab,
+                acteur,
+                role,
+                "protection",
+                "ip_transmission",
+                Some(id),
+                Some(d),
+            )
+            .await?;
             ids.push(id);
         }
         sqlx::query("UPDATE ent_ip_dossier SET etat = 'transmise', modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -606,17 +836,29 @@ impl PgEnt {
     }
 
     /// Dépose l'accusé de réception d'une transmission (SOC-137).
-    pub async fn ip_accuse_deposer(&self, etab: Uuid, acteur: Uuid, role: &str, transmission: Uuid, objet_id: Uuid) -> Result<(), EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre).await?;
+    pub async fn ip_accuse_deposer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        transmission: Uuid,
+        objet_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d: Option<(Uuid,)> = sqlx::query_as("SELECT dossier_id FROM ent_ip_transmission WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(transmission)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let d: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT dossier_id FROM ent_ip_transmission WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(transmission)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let (dossier,) = d.ok_or_else(introuvable)?;
-        let (_, _, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (_, _, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if !pos.membre {
             return Err(EntDbError::Forbidden);
         }
@@ -630,7 +872,17 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("accusé déjà déposé"));
         }
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_accuse", Some(transmission), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_accuse",
+            Some(transmission),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -646,17 +898,22 @@ impl PgEnt {
         recu_le: NaiveDate,
         objet_id: Option<Uuid>,
     ) -> Result<Uuid, EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre).await?;
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre)
+            .await?;
         if !NATURES_RETOUR.contains(&nature_code) {
             return Err(refus("nature de retour inconnue"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (_, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if !pos.membre {
             return Err(EntDbError::Forbidden);
         }
         if etat != "transmise" {
-            return Err(conflit("aucun retour n'est attendu avant la transmission ou après la clôture"));
+            return Err(conflit(
+                "aucun retour n'est attendu avant la transmission ou après la clôture",
+            ));
         }
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         if recu_le > jour {
@@ -676,15 +933,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_retour", Some(id), Some(nature_code)).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_retour",
+            Some(id),
+            Some(nature_code),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Joint une pièce du coffre (SOC-133).
-    pub async fn ip_piece_ajouter(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, objet_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn ip_piece_ajouter(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        objet_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, etat, _, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (_, etat, _, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if etat == "close" {
             return Err(conflit("dossier clos"));
         }
@@ -697,19 +973,39 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_piece", Some(dossier), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_piece",
+            Some(dossier),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Clôt le dossier (SOC-144), motif codé.
-    pub async fn ip_cloturer(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, motif: &str) -> Result<(), EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre).await?;
+    pub async fn ip_cloturer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpTransmettre)
+            .await?;
         if !MOTIFS_CLOTURE.contains(&motif) {
             return Err(refus("motif de clôture inconnu"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, etat, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, true).await?;
+        let (_, etat, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, true)
+            .await?;
         if !pos.membre {
             return Err(EntDbError::Forbidden);
         }
@@ -725,14 +1021,28 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_cloture", Some(dossier), Some(motif)).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_cloture",
+            Some(dossier),
+            Some(motif),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     // ─────────────────────────── Lecture ───────────────────────────
 
-    async fn ip_resume(conn: &mut sqlx::PgConnection, etab: Uuid, dossier: Uuid) -> Result<DossierProtection, EntDbError> {
+    async fn ip_resume(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        dossier: Uuid,
+    ) -> Result<DossierProtection, EntDbError> {
         #[allow(clippy::type_complexity)]
         let r: Option<(Uuid, Uuid, String, String, DateTime<Utc>, i64, bool)> = sqlx::query_as(
             "SELECT d.id, d.eleve_id, d.nature, d.etat, d.ouvert_le, \
@@ -746,14 +1056,31 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        let (id, eleve_id, nature, etat, ouvert_le, versions, derniere_validee) = r.ok_or_else(introuvable)?;
-        Ok(DossierProtection { id, eleve_id, nature, etat, ouvert_le, versions, derniere_validee })
+        let (id, eleve_id, nature, etat, ouvert_le, versions, derniere_validee) =
+            r.ok_or_else(introuvable)?;
+        Ok(DossierProtection {
+            id,
+            eleve_id,
+            nature,
+            etat,
+            ouvert_le,
+            versions,
+            derniere_validee,
+        })
     }
 
     /// Un dossier : statut pour un rédacteur, statut et suites pour la cellule (R-SOC12).
-    pub async fn ip_dossier_lire(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<DossierDetail, EntDbError> {
+    pub async fn ip_dossier_lire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<DossierDetail, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, _, pos, _) = self.ip_charger(&mut tx, etab, acteur, role, dossier, false).await?;
+        let (_, _, pos, _) = self
+            .ip_charger(&mut tx, etab, acteur, role, dossier, false)
+            .await?;
         let resume = Self::ip_resume(&mut tx, etab, dossier).await?;
         let suites = if pos.membre {
             let info: Option<(String, Option<String>)> =
@@ -796,22 +1123,48 @@ impl PgEnt {
         } else {
             None
         };
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_statut", Some(dossier), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_statut",
+            Some(dossier),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(DossierDetail { dossier: resume, suites })
+        Ok(DossierDetail {
+            dossier: resume,
+            suites,
+        })
     }
 
     /// Dossiers visibles de l'acteur : tous pour la cellule (éventuellement d'un élève, SOC-143), les siens pour un rédacteur.
-    pub async fn ip_dossiers_lister(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<DossierProtection>, EntDbError> {
+    pub async fn ip_dossiers_lister(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<DossierProtection>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let pos = Self::ip_position(&mut tx, etab, acteur, jour).await?;
         if pos.bloque {
             return Err(EntDbError::Forbidden);
         }
-        let cellule = pos.membre && self.a_action_etablissement(etab, acteur, role, Action::SuiviIpLire).await?;
-        let redacteur = self.a_action_etablissement(etab, acteur, role, Action::SuiviIpRediger).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::SuiviSignalementRediger).await?;
+        let cellule = pos.membre
+            && self
+                .a_action_etablissement(etab, acteur, role, Action::SuiviIpLire)
+                .await?;
+        let redacteur = self
+            .a_action_etablissement(etab, acteur, role, Action::SuiviIpRediger)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::SuiviSignalementRediger)
+                .await?;
         if !cellule && !redacteur {
             return Err(EntDbError::Forbidden);
         }
@@ -834,14 +1187,30 @@ impl PgEnt {
         for (id,) in ids {
             v.push(Self::ip_resume(&mut tx, etab, id).await?);
         }
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_liste", None, None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_liste",
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Dossiers transmis sans retour depuis plus que le délai de relance de l'établissement (SOC-139). Cellule seulement.
-    pub async fn ip_relances_dues(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Uuid>, EntDbError> {
-        self.ip_exiger(etab, acteur, role, Action::SuiviIpLire).await?;
+    pub async fn ip_relances_dues(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        self.ip_exiger(etab, acteur, role, Action::SuiviIpLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let pos = Self::ip_position(&mut tx, etab, acteur, jour).await?;
@@ -863,7 +1232,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "protection", "ip_relances", None, None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "protection",
+            "ip_relances",
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v.into_iter().map(|(i,)| i).collect())
     }

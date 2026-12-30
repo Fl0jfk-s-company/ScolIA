@@ -53,7 +53,10 @@ pub fn routes() -> Router<AppState> {
             get(participants).post(participants_ajouter),
         )
         .route("/voyages/{id}/participants.csv", get(participants_csv))
-        .route("/voyages/{id}/participants/accepter", post(participants_accepter))
+        .route(
+            "/voyages/{id}/participants/accepter",
+            post(participants_accepter),
+        )
         .route(
             "/voyages/{id}/participants/{pid}/desistement",
             post(desistement),
@@ -66,18 +69,36 @@ pub fn routes() -> Router<AppState> {
             post(repercussion_decider),
         )
         // Lot V10a : programmation annuelle (projets, décision, rattachement à la sortie) et indicateurs de pilotage.
-        .route("/voyages-programmation", get(programmation_lister).post(programmation_proposer))
+        .route(
+            "/voyages-programmation",
+            get(programmation_lister).post(programmation_proposer),
+        )
         .route("/voyages-programmation/{pid}", post(programmation_modifier))
-        .route("/voyages-programmation/{pid}/decision", post(programmation_decider))
-        .route("/voyages-programmation/{pid}/retrait", post(programmation_retirer))
-        .route("/voyages-programmation/{pid}/sortie", post(programmation_relier))
+        .route(
+            "/voyages-programmation/{pid}/decision",
+            post(programmation_decider),
+        )
+        .route(
+            "/voyages-programmation/{pid}/retrait",
+            post(programmation_retirer),
+        )
+        .route(
+            "/voyages-programmation/{pid}/sortie",
+            post(programmation_relier),
+        )
         .route("/voyages-indicateurs", get(indicateurs))
         // Lot V3a : appel de départ (prête → en cours) et constat du retour par lots (→ rentrée quand chacun est remis).
-        .route("/voyages/{id}/deliberation", get(deliberation).post(deliberation_enregistrer))
+        .route(
+            "/voyages/{id}/deliberation",
+            get(deliberation).post(deliberation_enregistrer),
+        )
         .route("/voyages/{id}/ariane", get(ariane).post(ariane_declarer))
         .route("/voyages/{id}/ariane/retrait", post(ariane_retirer))
         // Lot V8-b : honorabilité des accompagnateurs non EN (FIJAIS) ; direction (`voyages.valider`), accord et état civil aussi pour le porteur.
-        .route("/voyages-fijais/reglage", get(fijais_reglage).put(fijais_regler))
+        .route(
+            "/voyages-fijais/reglage",
+            get(fijais_reglage).put(fijais_regler),
+        )
         .route("/voyages/{id}/fijais", get(fijais))
         .route("/voyages/{id}/fijais/liste-dsden", get(fijais_liste_dsden))
         .route("/voyages/{id}/fijais/transmise", post(fijais_transmise))
@@ -85,18 +106,39 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/fijais/derogation", post(fijais_deroger))
         .route("/voyages/{id}/fijais/{pid}/suivi", post(fijais_suivre))
         .route("/voyages/{id}/fijais/{pid}/accord", post(fijais_accord))
-        .route("/voyages/{id}/fijais/{pid}/accord/retrait", post(fijais_retirer_accord))
-        .route("/voyages/{id}/fijais/{pid}/exemption", post(fijais_exempter))
+        .route(
+            "/voyages/{id}/fijais/{pid}/accord/retrait",
+            post(fijais_retirer_accord),
+        )
+        .route(
+            "/voyages/{id}/fijais/{pid}/exemption",
+            post(fijais_exempter),
+        )
         .route("/voyages/{id}/appel-depart", post(appel_depart))
         .route("/voyages/{id}/retour", post(retour))
-        .route("/voyages/{id}/participants/{pid}/personnes-autorisees", get(personnes_autorisees))
+        .route(
+            "/voyages/{id}/participants/{pid}/personnes-autorisees",
+            get(personnes_autorisees),
+        )
         // Lot V6a : appels d'étape, saisis hors ligne puis synchronisés par lots (clé d'appareil, heure du geste).
-        .route("/voyages/{id}/appels-etape", get(appels_etape_lister).post(appels_etape_synchroniser))
+        .route(
+            "/voyages/{id}/appels-etape",
+            get(appels_etape_lister).post(appels_etape_synchroniser),
+        )
         // Lot V5a : événements de terrain (points de situation, retard, incidents), alerte « non remis », réunion des parents.
-        .route("/voyages/{id}/terrain", get(terrain_lister).post(terrain_declarer))
-        .route("/voyages/{id}/terrain/{terrain_id}/avis", post(terrain_avis))
+        .route(
+            "/voyages/{id}/terrain",
+            get(terrain_lister).post(terrain_declarer),
+        )
+        .route(
+            "/voyages/{id}/terrain/{terrain_id}/avis",
+            post(terrain_avis),
+        )
         .route("/voyages/{id}/alerte-remise", get(alerte_remise))
-        .route("/voyages/{id}/reunion", get(reunion).post(reunion_planifier))
+        .route(
+            "/voyages/{id}/reunion",
+            get(reunion).post(reunion_planifier),
+        )
         // Lot V11a : bilan (pédagogique, coût réel, décision du solde) et clôture.
         .route("/voyages/{id}/bilan", get(bilan))
         .route("/voyages/{id}/bilan/pedagogique", post(bilan_pedagogique))
@@ -105,10 +147,19 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/cloture", post(cloture))
         // Lot V15a : conservation et purge (direction).
         .route("/voyages-conservation", get(conservation_regles))
-        .route("/voyages-conservation/echeances", get(conservation_echeances))
+        .route(
+            "/voyages-conservation/echeances",
+            get(conservation_echeances),
+        )
         .route("/voyages-conservation/purges", get(conservation_purges))
-        .route("/voyages-conservation/{categorie}", put(conservation_regler))
-        .route("/voyages-conservation/{categorie}/purge", post(conservation_purger))
+        .route(
+            "/voyages-conservation/{categorie}",
+            put(conservation_regler),
+        )
+        .route(
+            "/voyages-conservation/{categorie}/purge",
+            post(conservation_purger),
+        )
         .route("/voyages/{id}/encadrants", post(encadrant_ajouter))
         .route("/voyages/{id}/encadrants/{eid}", delete(encadrant_retirer))
         .route("/voyages/{id}/circulaire", post(circulaire))
@@ -532,7 +583,10 @@ async fn programmation_lister(
     axum::extract::Query(q): axum::extract::Query<AnneeQuery>,
 ) -> Res<Json<ent_db::voyages_programmation::ProgrammationListe>> {
     Ok(Json(
-        s.ent.voyage_programmation_lister(&acteur(&session), q.annee_id).await.map_err(map_db)?,
+        s.ent
+            .voyage_programmation_lister(&acteur(&session), q.annee_id)
+            .await
+            .map_err(map_db)?,
     ))
 }
 
@@ -540,8 +594,15 @@ async fn programmation_proposer(
     State(s): State<AppState>,
     session: EntSession,
     Json(b): Json<ent_db::voyages_programmation::ProgrammationSaisie>,
-) -> Res<(StatusCode, Json<ent_db::voyages_programmation::ProgrammationVue>)> {
-    let v = s.ent.voyage_programmation_proposer(&acteur(&session), b).await.map_err(map_db)?;
+) -> Res<(
+    StatusCode,
+    Json<ent_db::voyages_programmation::ProgrammationVue>,
+)> {
+    let v = s
+        .ent
+        .voyage_programmation_proposer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -572,7 +633,12 @@ async fn programmation_decider(
     Path(pid): Path<Uuid>,
     Json(b): Json<ent_db::voyages_programmation::DecisionProgrammation>,
 ) -> Res<Json<ent_db::voyages_programmation::ProgrammationVue>> {
-    Ok(Json(s.ent.voyage_programmation_decider(&acteur(&session), pid, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_programmation_decider(&acteur(&session), pid, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn programmation_retirer(
@@ -580,7 +646,12 @@ async fn programmation_retirer(
     session: EntSession,
     Path(pid): Path<Uuid>,
 ) -> Res<Json<ent_db::voyages_programmation::ProgrammationVue>> {
-    Ok(Json(s.ent.voyage_programmation_retirer(&acteur(&session), pid).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_programmation_retirer(&acteur(&session), pid)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -595,7 +666,10 @@ async fn programmation_relier(
     Json(b): Json<RelierBody>,
 ) -> Res<Json<ent_db::voyages_programmation::ProgrammationVue>> {
     Ok(Json(
-        s.ent.voyage_programmation_relier(&acteur(&session), pid, b.sortie_id).await.map_err(map_db)?,
+        s.ent
+            .voyage_programmation_relier(&acteur(&session), pid, b.sortie_id)
+            .await
+            .map_err(map_db)?,
     ))
 }
 
@@ -604,7 +678,12 @@ async fn indicateurs(
     session: EntSession,
     axum::extract::Query(q): axum::extract::Query<AnneeQuery>,
 ) -> Res<Json<ent_db::voyages_programmation::Indicateurs>> {
-    Ok(Json(s.ent.voyage_indicateurs(&acteur(&session), q.annee_id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_indicateurs(&acteur(&session), q.annee_id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn deliberation(
@@ -612,7 +691,12 @@ async fn deliberation(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<ent_db::voyages_deliberation::DeliberationEtat>> {
-    Ok(Json(s.ent.voyage_deliberation(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_deliberation(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn deliberation_enregistrer(
@@ -620,8 +704,15 @@ async fn deliberation_enregistrer(
     session: EntSession,
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_deliberation::DeliberationSaisie>,
-) -> Res<(StatusCode, Json<ent_db::voyages_deliberation::DeliberationEtat>)> {
-    let v = s.ent.voyage_deliberation_enregistrer(&acteur(&session), id, b).await.map_err(map_db)?;
+) -> Res<(
+    StatusCode,
+    Json<ent_db::voyages_deliberation::DeliberationEtat>,
+)> {
+    let v = s
+        .ent
+        .voyage_deliberation_enregistrer(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -630,7 +721,12 @@ async fn ariane(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<ent_db::voyages_ariane::ArianeEtat>> {
-    Ok(Json(s.ent.voyage_ariane(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_ariane(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn ariane_declarer(
@@ -639,7 +735,11 @@ async fn ariane_declarer(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_ariane::ArianeSaisie>,
 ) -> Res<(StatusCode, Json<ent_db::voyages_ariane::ArianeEtat>)> {
-    let v = s.ent.voyage_ariane_declarer(&acteur(&session), id, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_ariane_declarer(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -649,11 +749,24 @@ async fn ariane_retirer(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_ariane::ArianeRetrait>,
 ) -> Res<Json<ent_db::voyages_ariane::ArianeEtat>> {
-    Ok(Json(s.ent.voyage_ariane_retirer(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_ariane_retirer(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn fijais_reglage(State(s): State<AppState>, session: EntSession) -> Res<Json<ent_db::voyages_fijais::ReglageVue>> {
-    Ok(Json(s.ent.voyage_fijais_reglage(&acteur(&session)).await.map_err(map_db)?))
+async fn fijais_reglage(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ent_db::voyages_fijais::ReglageVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_fijais_reglage(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_regler(
@@ -661,15 +774,38 @@ async fn fijais_regler(
     session: EntSession,
     Json(b): Json<ent_db::voyages_fijais::ReglageSaisie>,
 ) -> Res<Json<ent_db::voyages_fijais::ReglageVue>> {
-    Ok(Json(s.ent.voyage_fijais_regler(&acteur(&session), b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_regler(&acteur(&session), b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn fijais(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais(&acteur(&session), id).await.map_err(map_db)?))
+async fn fijais(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(
+        s.ent
+            .voyage_fijais(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn fijais_liste_dsden(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_fijais::ListeDsden>> {
-    Ok(Json(s.ent.voyage_fijais_liste_dsden(&acteur(&session), id).await.map_err(map_db)?))
+async fn fijais_liste_dsden(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_fijais::ListeDsden>> {
+    Ok(Json(
+        s.ent
+            .voyage_fijais_liste_dsden(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_transmise(
@@ -678,7 +814,12 @@ async fn fijais_transmise(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_fijais::GesteSaisie>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_transmise(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_transmise(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_avis_recu(
@@ -687,7 +828,12 @@ async fn fijais_avis_recu(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_fijais::GesteSaisie>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_avis_recu(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_avis_recu(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_deroger(
@@ -696,7 +842,11 @@ async fn fijais_deroger(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_fijais::DerogationSaisie>,
 ) -> Res<(StatusCode, Json<ent_db::voyages_fijais::FijaisEtat>)> {
-    let v = s.ent.voyage_fijais_deroger(&acteur(&session), id, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_fijais_deroger(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -705,7 +855,12 @@ async fn fijais_suivre(
     session: EntSession,
     Path((id, pid)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_suivre(&acteur(&session), id, pid).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_suivre(&acteur(&session), id, pid)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_accord(
@@ -714,7 +869,12 @@ async fn fijais_accord(
     Path((id, pid)): Path<(Uuid, Uuid)>,
     Json(b): Json<ent_db::voyages_fijais::AccordSaisie>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_accord(&acteur(&session), id, pid, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_accord(&acteur(&session), id, pid, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_retirer_accord(
@@ -722,7 +882,12 @@ async fn fijais_retirer_accord(
     session: EntSession,
     Path((id, pid)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_retirer_accord(&acteur(&session), id, pid).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_retirer_accord(&acteur(&session), id, pid)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn fijais_exempter(
@@ -731,7 +896,12 @@ async fn fijais_exempter(
     Path((id, pid)): Path<(Uuid, Uuid)>,
     Json(b): Json<ent_db::voyages_fijais::ExemptionSaisie>,
 ) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
-    Ok(Json(s.ent.voyage_fijais_exempter(&acteur(&session), id, pid, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_fijais_exempter(&acteur(&session), id, pid, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn personnes_autorisees(
@@ -739,7 +909,11 @@ async fn personnes_autorisees(
     session: EntSession,
     Path((id, pid)): Path<(Uuid, Uuid)>,
 ) -> Res<axum::response::Response> {
-    let p = s.ent.voyage_personnes_autorisees(&acteur(&session), id, pid).await.map_err(map_db)?;
+    let p = s
+        .ent
+        .voyage_personnes_autorisees(&acteur(&session), id, pid)
+        .await
+        .map_err(map_db)?;
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(p)).into_response())
 }
 
@@ -749,7 +923,12 @@ async fn appel_depart(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_appel::AppelDepartSaisie>,
 ) -> Res<Json<ent_db::voyages_appel::ResultatDepart>> {
-    Ok(Json(s.ent.voyage_appel_depart(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_appel_depart(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn retour(
@@ -758,7 +937,12 @@ async fn retour(
     Path(id): Path<Uuid>,
     Json(b): Json<Vec<ent_db::voyages_appel::RemiseSaisie>>,
 ) -> Res<Json<ent_db::voyages_appel::ResultatRetour>> {
-    Ok(Json(s.ent.voyage_retour(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_retour(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1079,7 +1263,11 @@ async fn recap_communes(
     session: EntSession,
     Query(q): Query<AnneeQuery>,
 ) -> Res<impl IntoResponse> {
-    let r = s.ent.voyages_recap_communes(&acteur(&session), q.annee_id).await.map_err(map_db)?;
+    let r = s
+        .ent
+        .voyages_recap_communes(&acteur(&session), q.annee_id)
+        .await
+        .map_err(map_db)?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(r)))
 }
 
@@ -1088,11 +1276,18 @@ async fn recap_communes_csv(
     session: EntSession,
     Query(q): Query<AnneeQuery>,
 ) -> Res<impl IntoResponse> {
-    let csv = s.ent.voyages_recap_communes_csv(&acteur(&session), q.annee_id).await.map_err(map_db)?;
+    let csv = s
+        .ent
+        .voyages_recap_communes_csv(&acteur(&session), q.annee_id)
+        .await
+        .map_err(map_db)?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"sorties-par-commune.csv\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"sorties-par-commune.csv\"",
+            ),
             (header::CACHE_CONTROL, "no-store"),
         ],
         csv,
@@ -1127,7 +1322,12 @@ async fn terrain_lister(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_db::voyages_terrain::TerrainVue>>> {
-    Ok(Json(s.ent.voyage_terrain_lister(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_terrain_lister(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn terrain_declarer(
@@ -1136,7 +1336,11 @@ async fn terrain_declarer(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_terrain::TerrainSaisie>,
 ) -> Res<(StatusCode, Json<ent_db::voyages_terrain::TerrainVue>)> {
-    let v = s.ent.voyage_terrain_declarer(&acteur(&session), id, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_terrain_declarer(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -1145,7 +1349,11 @@ async fn terrain_avis(
     session: EntSession,
     Path((id, terrain_id)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<serde_json::Value>> {
-    let nb = s.ent.voyage_terrain_avis_familles(&acteur(&session), id, terrain_id).await.map_err(map_db)?;
+    let nb = s
+        .ent
+        .voyage_terrain_avis_familles(&acteur(&session), id, terrain_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "destinataires": nb })))
 }
 
@@ -1154,7 +1362,12 @@ async fn alerte_remise(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<ent_db::voyages_terrain::AlerteRemise>> {
-    Ok(Json(s.ent.voyage_alerte_remise(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_alerte_remise(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn reunion(
@@ -1162,7 +1375,12 @@ async fn reunion(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Option<ent_db::voyages_terrain::ReunionVue>>> {
-    Ok(Json(s.ent.voyage_reunion(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_reunion(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn reunion_planifier(
@@ -1171,11 +1389,25 @@ async fn reunion_planifier(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_terrain::ReunionSaisie>,
 ) -> Res<Json<ent_db::voyages_terrain::ReunionVue>> {
-    Ok(Json(s.ent.voyage_reunion_planifier(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_reunion_planifier(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn bilan(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
-    Ok(Json(s.ent.voyage_bilan(&acteur(&session), id).await.map_err(map_db)?))
+async fn bilan(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_bilan(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn bilan_pedagogique(
@@ -1184,7 +1416,12 @@ async fn bilan_pedagogique(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_bilan::BilanPedagogiqueSaisie>,
 ) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
-    Ok(Json(s.ent.voyage_bilan_pedagogique(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_bilan_pedagogique(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn bilan_cout_reel(
@@ -1193,7 +1430,12 @@ async fn bilan_cout_reel(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_bilan::CoutReelSaisie>,
 ) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
-    Ok(Json(s.ent.voyage_bilan_cout_reel(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_bilan_cout_reel(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn bilan_decision(
@@ -1202,25 +1444,63 @@ async fn bilan_decision(
     Path(id): Path<Uuid>,
     Json(b): Json<ent_db::voyages_bilan::DecisionSaisie>,
 ) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
-    Ok(Json(s.ent.voyage_bilan_decider(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_bilan_decider(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn cloture(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
-    Ok(Json(s.ent.voyage_cloturer(&acteur(&session), id).await.map_err(map_db)?))
+async fn cloture(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_cloturer(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 // ───────────────────────── Lot V15a : conservation ─────────────────────────
 
-async fn conservation_regles(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ent_db::voyages_conservation::RegleVue>>> {
-    Ok(Json(s.ent.voyage_conservation_regles(&acteur(&session)).await.map_err(map_db)?))
+async fn conservation_regles(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_db::voyages_conservation::RegleVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_conservation_regles(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn conservation_echeances(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ent_db::voyages_conservation::EcheanceVue>>> {
-    Ok(Json(s.ent.voyage_conservation_echeances(&acteur(&session)).await.map_err(map_db)?))
+async fn conservation_echeances(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_db::voyages_conservation::EcheanceVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_conservation_echeances(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn conservation_purges(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ent_db::voyages_conservation::PurgeTrace>>> {
-    Ok(Json(s.ent.voyage_conservation_purges(&acteur(&session)).await.map_err(map_db)?))
+async fn conservation_purges(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_db::voyages_conservation::PurgeTrace>>> {
+    Ok(Json(
+        s.ent
+            .voyage_conservation_purges(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn conservation_regler(
@@ -1229,12 +1509,24 @@ async fn conservation_regler(
     Path(categorie): Path<String>,
     Json(b): Json<ent_db::voyages_conservation::RegleSaisie>,
 ) -> Res<StatusCode> {
-    s.ent.voyage_conservation_regler(&acteur(&session), &categorie, b).await.map_err(map_db)?;
+    s.ent
+        .voyage_conservation_regler(&acteur(&session), &categorie, b)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn conservation_purger(State(s): State<AppState>, session: EntSession, Path(categorie): Path<String>) -> Res<Json<ent_db::voyages_conservation::PurgeVue>> {
-    Ok(Json(s.ent.voyage_conservation_purger(&acteur(&session), &categorie).await.map_err(map_db)?))
+async fn conservation_purger(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(categorie): Path<String>,
+) -> Res<Json<ent_db::voyages_conservation::PurgeVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_conservation_purger(&acteur(&session), &categorie)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn appels_etape_synchroniser(
@@ -1243,7 +1535,12 @@ async fn appels_etape_synchroniser(
     Path(id): Path<Uuid>,
     Json(b): Json<Vec<ent_db::voyages_appel_etape::AppelEtapeSaisie>>,
 ) -> Res<Json<Vec<ent_db::voyages_appel_etape::AppelEtapeResultat>>> {
-    Ok(Json(s.ent.voyage_appels_etape_synchroniser(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_appels_etape_synchroniser(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn appels_etape_lister(
@@ -1251,5 +1548,10 @@ async fn appels_etape_lister(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_db::voyages_appel_etape::AppelEtapeVue>>> {
-    Ok(Json(s.ent.voyage_appels_etape_lister(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_appels_etape_lister(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }

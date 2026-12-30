@@ -1548,7 +1548,12 @@ async fn v3_les_evenements_ne_portent_ni_note_ni_motif_ni_nom() {
         // F9 : on compare la LISTE DE CLÉS autorisées (des identifiants seulement), pas des sous-chaînes : « 13 » ou
         // « 37 » se retrouvent légitimement dans un identifiant ou une version.
         let valeur: serde_json::Value = serde_json::from_str(p).unwrap();
-        let cles: Vec<&str> = valeur.as_object().expect("charge objet").keys().map(String::as_str).collect();
+        let cles: Vec<&str> = valeur
+            .as_object()
+            .expect("charge objet")
+            .keys()
+            .map(String::as_str)
+            .collect();
         assert!(
             cles.iter().all(|c| CLES_AUTORISEES.contains(c)),
             "clé non autorisée dans {type_} : {cles:?}"
@@ -1568,7 +1573,16 @@ async fn v3_les_evenements_ne_portent_ni_note_ni_motif_ni_nom() {
 }
 
 /// Clés qu'une charge d'événement du socle 21 peut porter : des identifiants et un numéro de version (F9).
-const CLES_AUTORISEES: [&str; 8] = ["execution_id", "evaluation_id", "resultat_id", "version", "periode_id", "classe_id", "auteur_id", "annee_id"];
+const CLES_AUTORISEES: [&str; 8] = [
+    "execution_id",
+    "evaluation_id",
+    "resultat_id",
+    "version",
+    "periode_id",
+    "classe_id",
+    "auteur_id",
+    "annee_id",
+];
 
 // ───────────────────────── Collage et import ─────────────────────────
 
@@ -1641,13 +1655,14 @@ async fn v3_import_apercu_erreurs_ligne_a_ligne_confirmation_et_conflit() {
     );
     assert_eq!(ap.lignes[1].cellules[1].etat, "vide");
     // Rien n'a été écrit par l'aperçu.
-    let n: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = ANY($2)")
-            .bind(w.etab)
-            .bind(vec![e1.id, e2.id])
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = ANY($2)",
+    )
+    .bind(w.etab)
+    .bind(vec![e1.id, e2.id])
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(n, 1);
     // Confirmation sans empreinte ou avec une empreinte fausse : refus.
     assert!(ent
@@ -2091,13 +2106,25 @@ async fn v3_mesure_grille_40_eleves_x_20_evaluations() {
     let mut eleves = w.eleves_a.clone();
     for i in 0..37 {
         let e = creer_eleve(&ent, w.etab, &format!("Zeta{i:02}")).await;
-        crate::tests_evaluations_v1::affecter(&ent, w.etab, w.annee, e, w.classe_a, d(2031, 9, 1)).await;
+        crate::tests_evaluations_v1::affecter(&ent, w.etab, w.annee, e, w.classe_a, d(2031, 9, 1))
+            .await;
         eleves.push(e);
     }
     let t0 = std::time::Instant::now();
     let mut evals = Vec::new();
     for k in 0..20u32 {
-        evals.push(creer(&ent, &w, w.cours_maths, &format!("DS {k}"), d(2031, 9, 2 + k), 20_000, 1_000).await);
+        evals.push(
+            creer(
+                &ent,
+                &w,
+                w.cours_maths,
+                &format!("DS {k}"),
+                d(2031, 9, 2 + k),
+                20_000,
+                1_000,
+            )
+            .await,
+        );
     }
     let t_creation = t0.elapsed();
     let cellules: Vec<CelluleSaisieDto> = eleves
@@ -2105,7 +2132,11 @@ async fn v3_mesure_grille_40_eleves_x_20_evaluations() {
         .enumerate()
         .flat_map(|(i, e)| {
             evals.iter().enumerate().map(move |(k, ev)| {
-                let texte = if (i + k) % 17 == 0 { "abs".to_string() } else { format!("{}", 5 + (i * 7 + k * 3) % 16) };
+                let texte = if (i + k) % 17 == 0 {
+                    "abs".to_string()
+                } else {
+                    format!("{}", 5 + (i * 7 + k * 3) % 16)
+                };
                 cell(ev.id, *e, &texte, None)
             })
         })
@@ -2114,7 +2145,10 @@ async fn v3_mesure_grille_40_eleves_x_20_evaluations() {
     let t1 = std::time::Instant::now();
     let r = lot(&ent, &w, w.cours_maths, cellules).await;
     let t_saisie = t1.elapsed();
-    assert!(r.cellules.iter().all(|c| c.issue == "ecrit"), "800 cases écrites");
+    assert!(
+        r.cellules.iter().all(|c| c.issue == "ecrit"),
+        "800 cases écrites"
+    );
     // Lecture de la grille (moteur : 40 moyennes, 20 statistiques, 1 statistique de classe), meilleure de 5 lectures.
     let mut lectures = Vec::new();
     for _ in 0..5 {
@@ -2129,14 +2163,23 @@ async fn v3_mesure_grille_40_eleves_x_20_evaluations() {
     let g = grille(&ent, &w, w.cours_maths).await;
     let cel = &g.eleves[5].cellules[5];
     let t3 = std::time::Instant::now();
-    let r = lot(&ent, &w, w.cours_maths, vec![cell(evals[5].id, eleves_id(&g, 5), "19", cel.version)]).await;
+    let r = lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![cell(evals[5].id, eleves_id(&g, 5), "19", cel.version)],
+    )
+    .await;
     let t_frappe = t3.elapsed();
     assert_eq!(r.cellules[0].issue, "ecrit");
     eprintln!(
         "MESURE 40x20 (base locale, un fil) : créer 20 évaluations {:?} ; écrire 800 cases {:?} ; lire la grille (min de 5) {:?}, médiane {:?} ; une frappe (1 case) {:?}",
         t_creation, t_saisie, lectures[0], lectures[2], t_frappe
     );
-    assert!(lectures[0] < std::time::Duration::from_secs(3), "la lecture de la grille doit rester rapide");
+    assert!(
+        lectures[0] < std::time::Duration::from_secs(3),
+        "la lecture de la grille doit rester rapide"
+    );
 }
 
 fn eleves_id(g: &GrilleV3Dto, i: usize) -> Uuid {
@@ -2175,24 +2218,56 @@ async fn v3b_m1_deux_ecritures_concurrentes_sur_une_case_vide_une_seule_gagne() 
     let ent = Arc::new(ent);
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS concurrent", d(2031, 10, 10), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS concurrent",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
     let mut t1 = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    let r1 = PgEnt::ecrire_resultat_tx(&mut t1, w.etab, w.prof, false, jour(), &note_m(ev.id, a, 14_000), Attendu::Vide)
-        .await
-        .unwrap();
+    let r1 = PgEnt::ecrire_resultat_tx(
+        &mut t1,
+        w.etab,
+        w.prof,
+        false,
+        jour(),
+        &note_m(ev.id, a, 14_000),
+        Attendu::Vide,
+    )
+    .await
+    .unwrap();
     assert_eq!(r1.version, 1);
     // Seconde transaction, autre connexion : la même case, toujours « vide » du point de vue de son lecteur.
     let e2 = ent.clone();
     let (etab, prof, evid) = (w.etab, w.prof, ev.id);
     let h = tokio::spawn(async move {
         let mut t2 = TenantTx::begin(e2.pool(), etab).await.unwrap();
-        PgEnt::ecrire_resultat_tx(&mut t2, etab, prof, false, jour(), &note_m(evid, a, 18_000), Attendu::Vide).await
+        PgEnt::ecrire_resultat_tx(
+            &mut t2,
+            etab,
+            prof,
+            false,
+            jour(),
+            &note_m(evid, a, 18_000),
+            Attendu::Vide,
+        )
+        .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    assert!(!h.is_finished(), "la seconde écriture attend la première (même case)");
+    assert!(
+        !h.is_finished(),
+        "la seconde écriture attend la première (même case)"
+    );
     t1.commit().await.unwrap();
     let r2 = h.await.unwrap();
-    assert!(matches!(r2, Err(EntDbError::ConflitDossier(_))), "conflit, pas d'écrasement : {r2:?}");
+    assert!(
+        matches!(r2, Err(EntDbError::ConflitDossier(_))),
+        "conflit, pas d'écrasement : {r2:?}"
+    );
     let (valeur, version): (String, i32) = sqlx::query_as(
         "SELECT valeur::text, version FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2 AND eleve_id = $3",
     )
@@ -2200,20 +2275,44 @@ async fn v3b_m1_deux_ecritures_concurrentes_sur_une_case_vide_une_seule_gagne() 
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((valeur.as_str(), version), ("14.000", 1), "la première écriture reste");
+    assert_eq!(
+        (valeur.as_str(), version),
+        ("14.000", 1),
+        "la première écriture reste"
+    );
     // Version attendue : deux écritures concurrentes sur la même version, une seule passe.
     let mut t3 = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    PgEnt::ecrire_resultat_tx(&mut t3, w.etab, w.prof, false, jour(), &note_m(ev.id, a, 15_000), Attendu::Version(1))
-        .await
-        .unwrap();
+    PgEnt::ecrire_resultat_tx(
+        &mut t3,
+        w.etab,
+        w.prof,
+        false,
+        jour(),
+        &note_m(ev.id, a, 15_000),
+        Attendu::Version(1),
+    )
+    .await
+    .unwrap();
     let e4 = ent.clone();
     let h4 = tokio::spawn(async move {
         let mut t4 = TenantTx::begin(e4.pool(), etab).await.unwrap();
-        PgEnt::ecrire_resultat_tx(&mut t4, etab, prof, false, jour(), &note_m(evid, a, 19_000), Attendu::Version(1)).await
+        PgEnt::ecrire_resultat_tx(
+            &mut t4,
+            etab,
+            prof,
+            false,
+            jour(),
+            &note_m(evid, a, 19_000),
+            Attendu::Version(1),
+        )
+        .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     t3.commit().await.unwrap();
-    assert!(matches!(h4.await.unwrap(), Err(EntDbError::ConflitDossier(_))));
+    assert!(matches!(
+        h4.await.unwrap(),
+        Err(EntDbError::ConflitDossier(_))
+    ));
     let valeur: String = sqlx::query_scalar(
         "SELECT valeur::text FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2 AND eleve_id = $3",
     )
@@ -2234,10 +2333,27 @@ async fn v3b_m1_deux_envois_paralleles_aucune_case_n_est_ecrasee() {
     let w = monde_v1(&ent, &cast).await;
     let mut evs = Vec::new();
     for i in 0..8 {
-        evs.push(creer(&ent, &w, w.cours_maths, &format!("DS {i}"), d(2031, 10, 10), 20_000, 1_000).await.id);
+        evs.push(
+            creer(
+                &ent,
+                &w,
+                w.cours_maths,
+                &format!("DS {i}"),
+                d(2031, 10, 10),
+                20_000,
+                1_000,
+            )
+            .await
+            .id,
+        );
     }
     let a = w.eleves_a[0];
-    let envoi = |ent: Arc<PgEnt>, texte: &'static str, prof: Uuid, etab: Uuid, cours: Uuid, evs: Vec<Uuid>| async move {
+    let envoi = |ent: Arc<PgEnt>,
+                 texte: &'static str,
+                 prof: Uuid,
+                 etab: Uuid,
+                 cours: Uuid,
+                 evs: Vec<Uuid>| async move {
         ent.eva_v3_saisir_lot_for_actor(
             etab,
             prof,
@@ -2253,14 +2369,36 @@ async fn v3b_m1_deux_envois_paralleles_aucune_case_n_est_ecrasee() {
         .unwrap()
     };
     let (h1, h2) = (
-        tokio::spawn(envoi(ent.clone(), "11", w.prof, w.etab, w.cours_maths, evs.clone())),
-        tokio::spawn(envoi(ent.clone(), "17", w.prof, w.etab, w.cours_maths, evs.clone())),
+        tokio::spawn(envoi(
+            ent.clone(),
+            "11",
+            w.prof,
+            w.etab,
+            w.cours_maths,
+            evs.clone(),
+        )),
+        tokio::spawn(envoi(
+            ent.clone(),
+            "17",
+            w.prof,
+            w.etab,
+            w.cours_maths,
+            evs.clone(),
+        )),
     );
     let (r1, r2) = (h1.await.unwrap(), h2.await.unwrap());
     for i in 0..evs.len() {
         let issues = [issue(&r1, i), issue(&r2, i)];
-        assert_eq!(issues.iter().filter(|x| **x == "ecrit").count(), 1, "case {i} : {issues:?}");
-        assert_eq!(issues.iter().filter(|x| **x == "conflit").count(), 1, "case {i} : {issues:?}");
+        assert_eq!(
+            issues.iter().filter(|x| **x == "ecrit").count(),
+            1,
+            "case {i} : {issues:?}"
+        );
+        assert_eq!(
+            issues.iter().filter(|x| **x == "conflit").count(),
+            1,
+            "case {i} : {issues:?}"
+        );
     }
 }
 
@@ -2276,8 +2414,13 @@ async fn v3b_m2_une_correction_ancienne_invalide_n_annule_pas_la_reprise() {
     let (a, b, c) = (w.eleves_a[0], w.eleves_a[1], w.eleves_a[2]);
     let n_ok = ancienne_note(&ent, &w, anc.devoirs[0], a, 12.0, 20.0, "note").await;
     let n_mauvaise = ancienne_note(&ent, &w, anc.devoirs[0], b, 10.0, 20.0, "note").await;
-    ent.eva_v1_reprendre_for_actor(w.etab, w.direction, DIR).await.unwrap();
-    for (note, eleve, apres, statut) in [(n_ok, a, 13.0_f64, "note"), (n_mauvaise, b, 99_999.0, "note")] {
+    ent.eva_v1_reprendre_for_actor(w.etab, w.direction, DIR)
+        .await
+        .unwrap();
+    for (note, eleve, apres, statut) in [
+        (n_ok, a, 13.0_f64, "note"),
+        (n_mauvaise, b, 99_999.0, "note"),
+    ] {
         exec(
             &ent,
             &format!(
@@ -2296,14 +2439,24 @@ async fn v3b_m2_une_correction_ancienne_invalide_n_annule_pas_la_reprise() {
         .await
         .expect("la reprise ne doit pas échouer à cause d'une correction invalide");
     let corr = rapport.compte("correction").unwrap();
-    assert_eq!((corr.lues, corr.creees, corr.refusees), (2, 1, 1), "{corr:?}");
-    assert_eq!(corr.lues, corr.creees + corr.inchangees + corr.refusees + corr.ignorees);
+    assert_eq!(
+        (corr.lues, corr.creees, corr.refusees),
+        (2, 1, 1),
+        "{corr:?}"
+    );
+    assert_eq!(
+        corr.lues,
+        corr.creees + corr.inchangees + corr.refusees + corr.ignorees
+    );
     let ligne = rapport
         .lignes
         .iter()
         .find(|l| l.objet == "correction" && l.source_id == n_mauvaise)
         .expect("la correction invalide est listée");
-    assert_eq!((ligne.issue.as_str(), ligne.code.as_str()), ("refusee", "correction_valeur_invalide"));
+    assert_eq!(
+        (ligne.issue.as_str(), ligne.code.as_str()),
+        ("refusee", "correction_valeur_invalide")
+    );
     let val = |id: Uuid| {
         let ent = &ent;
         async move {
@@ -2314,11 +2467,26 @@ async fn v3b_m2_une_correction_ancienne_invalide_n_annule_pas_la_reprise() {
                 .unwrap()
         }
     };
-    assert_eq!(val(n_ok).await, "13.000", "la correction valide est recopiée");
-    assert_eq!(val(n_mauvaise).await, "10.000", "la note à correction invalide n'est pas réécrite");
-    assert_eq!(val(n_nouvelle).await, "8.000", "les autres notes sont reprises");
+    assert_eq!(
+        val(n_ok).await,
+        "13.000",
+        "la correction valide est recopiée"
+    );
+    assert_eq!(
+        val(n_mauvaise).await,
+        "10.000",
+        "la note à correction invalide n'est pas réécrite"
+    );
+    assert_eq!(
+        val(n_nouvelle).await,
+        "8.000",
+        "les autres notes sont reprises"
+    );
     // Elle est de nouveau listée à chaque reprise tant que l'ancienne donnée n'est pas corrigée, sans rien casser.
-    let encore = ent.eva_v1_reprendre_for_actor(w.etab, w.direction, DIR).await.unwrap();
+    let encore = ent
+        .eva_v1_reprendre_for_actor(w.etab, w.direction, DIR)
+        .await
+        .unwrap();
     assert_eq!(encore.compte("correction").unwrap().refusees, 1);
 }
 
@@ -2331,8 +2499,21 @@ async fn v3b_m3_periode_ouverte_l_evaluation_appartient_au_professeur() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let w = monde_v1(&ent, &cast).await;
-    let ev = creer(&ent, &w, w.cours_maths, "DS M3", d(2031, 10, 10), 20_000, 1_000).await;
-    let modifier = |par: Uuid, role: &'static str, version: i32, bareme: Option<i64>, motif: Option<&'static str>| {
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS M3",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
+    let modifier = |par: Uuid,
+                    role: &'static str,
+                    version: i32,
+                    bareme: Option<i64>,
+                    motif: Option<&'static str>| {
         let ent = &ent;
         let w = &w;
         async move {
@@ -2359,7 +2540,14 @@ async fn v3b_m3_periode_ouverte_l_evaluation_appartient_au_professeur() {
         }
     };
     // Période ouverte : la direction ne règle rien (ni coefficient, ni barème), même avec un motif.
-    let r = modifier(w.direction, DIR, ev.version, None, Some("je corrige quand même")).await;
+    let r = modifier(
+        w.direction,
+        DIR,
+        ev.version,
+        None,
+        Some("je corrige quand même"),
+    )
+    .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     let r = ent
         .eva_v3_annuler_evaluation_for_actor(
@@ -2369,23 +2557,40 @@ async fn v3b_m3_periode_ouverte_l_evaluation_appartient_au_professeur() {
             jour(),
             maintenant(),
             ev.id,
-            &AnnulerEvaluationV3Body { version_attendue: ev.version, motif: "annulation par la direction".into() },
+            &AnnulerEvaluationV3Body {
+                version_attendue: ev.version,
+                motif: "annulation par la direction".into(),
+            },
         )
         .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     // Le professeur, lui, règle.
-    let ok = modifier(w.prof, PROF, ev.version, None, None).await.unwrap();
+    let ok = modifier(w.prof, PROF, ev.version, None, None)
+        .await
+        .unwrap();
     assert_eq!(ok.coef_m, 2_000);
     // Après l'arrêt : la direction corrige, avec motif (3 caractères au moins), journalisé.
     arreter(&ent, &w, w.t1, w.classe_a).await;
     arreter(&ent, &w, w.t1, w.classe_d).await;
     let r = modifier(w.direction, DIR, ok.version, None, None).await;
-    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "motif obligatoire : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::SaisieInvalide(_))),
+        "motif obligatoire : {r:?}"
+    );
     let r = modifier(w.direction, DIR, ok.version, None, Some("ab")).await;
-    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "motif d'au moins 3 caractères : {r:?}");
-    let corr = modifier(w.direction, DIR, ok.version, Some(10_000), Some("barème saisi sur 20 au lieu de 10"))
-        .await
-        .unwrap();
+    assert!(
+        matches!(r, Err(EntDbError::SaisieInvalide(_))),
+        "motif d'au moins 3 caractères : {r:?}"
+    );
+    let corr = modifier(
+        w.direction,
+        DIR,
+        ok.version,
+        Some(10_000),
+        Some("barème saisi sur 20 au lieu de 10"),
+    )
+    .await
+    .unwrap();
     assert_eq!((corr.bareme_m, corr.coef_m), (10_000, 2_000));
     let (n, motif): (i64, Option<String>) = sqlx::query_as(
         "SELECT count(*), max(motif) FROM eva_evaluation_historique WHERE etablissement_id = $1 AND evaluation_id = $2 AND correction",
@@ -2405,7 +2610,10 @@ async fn v3b_m3_periode_ouverte_l_evaluation_appartient_au_professeur() {
             jour(),
             maintenant(),
             ev.id,
-            &AnnulerEvaluationV3Body { version_attendue: corr.version, motif: "évaluation annulée après l'arrêt".into() },
+            &AnnulerEvaluationV3Body {
+                version_attendue: corr.version,
+                motif: "évaluation annulée après l'arrêt".into(),
+            },
         )
         .await
         .unwrap();
@@ -2421,7 +2629,16 @@ async fn v3b_le_bareme_ne_change_pas_quand_des_notes_existent() {
     };
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS barème", d(2031, 10, 10), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS barème",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
     let corps = |version: i32, bareme: i64, motif: Option<&str>| ModifierEvaluationV3Body {
         version_attendue: version,
         titre: None,
@@ -2435,26 +2652,50 @@ async fn v3b_le_bareme_ne_change_pas_quand_des_notes_existent() {
     };
     // Sans note : le barème se change librement.
     let sur10 = ent
-        .eva_v3_modifier_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), ev.id, &corps(ev.version, 10_000, None))
+        .eva_v3_modifier_evaluation_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            maintenant(),
+            ev.id,
+            &corps(ev.version, 10_000, None),
+        )
         .await
         .unwrap();
     assert_eq!(sur10.bareme_m, 10_000);
     // Une absence n'est pas une note : le barème reste modifiable.
-    lot(&ent, &w, w.cours_maths, vec![cell(ev.id, w.eleves_a[1], "abs", None)]).await;
+    lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![cell(ev.id, w.eleves_a[1], "abs", None)],
+    )
+    .await;
     let version = |ent: &PgEnt| {
         let (etab, id) = (w.etab, ev.id);
         let pool = ent.pool_verif().clone();
         async move {
-            sqlx::query_scalar::<_, i32>("SELECT version FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_one(&pool)
-                .await
-                .unwrap()
+            sqlx::query_scalar::<_, i32>(
+                "SELECT version FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
         }
     };
     let sur20 = ent
-        .eva_v3_modifier_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), ev.id, &corps(version(&ent).await, 20_000, Some("absence saisie")))
+        .eva_v3_modifier_evaluation_for_actor(
+            w.etab,
+            w.prof,
+            PROF,
+            jour(),
+            maintenant(),
+            ev.id,
+            &corps(version(&ent).await, 20_000, Some("absence saisie")),
+        )
         .await
         .unwrap();
     assert_eq!(sur20.bareme_m, 20_000);
@@ -2469,11 +2710,17 @@ async fn v3b_le_bareme_ne_change_pas_quand_des_notes_existent() {
                 jour(),
                 maintenant(),
                 ev.id,
-                &corps(version(&ent).await, bareme, Some("mes notes étaient sur 10")),
+                &corps(
+                    version(&ent).await,
+                    bareme,
+                    Some("mes notes étaient sur 10"),
+                ),
             )
             .await;
         match r {
-            Err(EntDbError::SaisieInvalide(m)) => assert!(m.contains("barème ne change pas"), "{m}"),
+            Err(EntDbError::SaisieInvalide(m)) => {
+                assert!(m.contains("barème ne change pas"), "{m}")
+            }
             autre => panic!("le changement de barème doit être refusé : {autre:?}"),
         }
     }
@@ -2489,10 +2736,30 @@ async fn v3b_f1_le_suppleant_ne_met_pas_en_cours_de_correction_l_evaluation_du_t
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let w = monde_v1(&ent, &cast).await;
-    let remplacant = cast.profs.iter().map(|p| p.user_id).find(|x| *x != w.prof).unwrap();
-    let ev = creer(&ent, &w, w.cours_maths, "DS titulaire F1", d(2031, 10, 10), 20_000, 1_000).await;
-    let service: Uuid = sqlx::query_scalar("SELECT id FROM ent_service_enseignement WHERE etablissement_id = $1 AND cours_id = $2")
-        .bind(w.etab).bind(w.cours_maths).fetch_one(ent.pool_verif()).await.unwrap();
+    let remplacant = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|x| *x != w.prof)
+        .unwrap();
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS titulaire F1",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
+    let service: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_service_enseignement WHERE etablissement_id = $1 AND cours_id = $2",
+    )
+    .bind(w.etab)
+    .bind(w.cours_maths)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     let agent: Option<Uuid> = sqlx::query_scalar(
         "SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.id = ag.personne_id AND pe.etablissement_id = ag.etablissement_id
           WHERE ag.etablissement_id = $1 AND pe.user_id = $2 AND ag.fusionne_dans_agent_id IS NULL",
@@ -2509,20 +2776,58 @@ async fn v3b_f1_le_suppleant_ne_met_pas_en_cours_de_correction_l_evaluation_du_t
     )
     .await;
     // Il saisit (accepté)…
-    let r = lot_par(&ent, &w, remplacant, PROF, w.cours_maths, vec![cell(ev.id, w.eleves_a[0], "12", None)]).await.unwrap();
+    let r = lot_par(
+        &ent,
+        &w,
+        remplacant,
+        PROF,
+        w.cours_maths,
+        vec![cell(ev.id, w.eleves_a[0], "12", None)],
+    )
+    .await
+    .unwrap();
     assert_eq!(issue(&r, 0), "ecrit");
     // … mais ne met pas l'évaluation du titulaire « en cours de correction ».
     let r = ent
-        .eva_v3_en_cours_correction_for_actor(w.etab, remplacant, PROF, jour(), maintenant(), ev.id, true)
+        .eva_v3_en_cours_correction_for_actor(
+            w.etab,
+            remplacant,
+            PROF,
+            jour(),
+            maintenant(),
+            ev.id,
+            true,
+        )
         .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     // Sur SES évaluations, oui.
     let propre = ent
-        .eva_v3_creer_evaluation_for_actor(w.etab, remplacant, PROF, jour(), maintenant(), &corps(w.cours_maths, "DS suppléant F1", d(2031, 10, 17), 20_000, 1_000))
+        .eva_v3_creer_evaluation_for_actor(
+            w.etab,
+            remplacant,
+            PROF,
+            jour(),
+            maintenant(),
+            &corps(
+                w.cours_maths,
+                "DS suppléant F1",
+                d(2031, 10, 17),
+                20_000,
+                1_000,
+            ),
+        )
         .await
         .unwrap();
     let ok = ent
-        .eva_v3_en_cours_correction_for_actor(w.etab, remplacant, PROF, jour(), maintenant(), propre.id, true)
+        .eva_v3_en_cours_correction_for_actor(
+            w.etab,
+            remplacant,
+            PROF,
+            jour(),
+            maintenant(),
+            propre.id,
+            true,
+        )
         .await
         .unwrap();
     assert!(ok.en_cours_de_correction);
@@ -2538,8 +2843,26 @@ async fn v3b_f2_apres_l_arret_la_base_exige_l_attestation_du_droit_de_correction
     let ent = Arc::new(ent);
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS F2", d(2031, 10, 10), 20_000, 1_000).await;
-    let ev2 = creer(&ent, &w, w.cours_maths, "DS F2 bis", d(2031, 10, 11), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F2",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
+    let ev2 = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F2 bis",
+        d(2031, 10, 11),
+        20_000,
+        1_000,
+    )
+    .await;
     let r = lot(&ent, &w, w.cours_maths, vec![cell(ev.id, a, "12", None)]).await;
     let version = r.cellules[0].version;
     arreter(&ent, &w, w.t1, w.classe_a).await;
@@ -2552,7 +2875,10 @@ async fn v3b_f2_apres_l_arret_la_base_exige_l_attestation_du_droit_de_correction
     .execute(ent.pool_verif())
     .await;
     let e = direct.expect_err("l'écriture sans attestation doit être refusée");
-    assert!(e.to_string().contains("exige un porteur de notes.corriger"), "{e}");
+    assert!(
+        e.to_string().contains("exige un porteur de notes.corriger"),
+        "{e}"
+    );
     // Par la direction, via l'API (qui atteste son droit) : acceptée.
     let ok = lot_par(
         &ent,
@@ -2560,7 +2886,10 @@ async fn v3b_f2_apres_l_arret_la_base_exige_l_attestation_du_droit_de_correction
         w.direction,
         DIR,
         w.cours_maths,
-        vec![CelluleSaisieDto { motif: Some("erreur de report".into()), ..cell(ev.id, a, "15", version) }],
+        vec![CelluleSaisieDto {
+            motif: Some("erreur de report".into()),
+            ..cell(ev.id, a, "15", version)
+        }],
     )
     .await
     .unwrap();
@@ -2572,7 +2901,10 @@ async fn v3b_f2_apres_l_arret_la_base_exige_l_attestation_du_droit_de_correction
         w.prof,
         PROF,
         w.cours_maths,
-        vec![CelluleSaisieDto { motif: Some("je corrige".into()), ..cell(ev.id, a, "16", ok.cellules[0].version) }],
+        vec![CelluleSaisieDto {
+            motif: Some("je corrige".into()),
+            ..cell(ev.id, a, "16", ok.cellules[0].version)
+        }],
     )
     .await
     .unwrap();
@@ -2586,16 +2918,37 @@ async fn v3b_f2_apres_l_arret_la_base_exige_l_attestation_du_droit_de_correction
     )
     .await;
     let mut t1 = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    PgEnt::ecrire_resultat_tx(&mut t1, w.etab, w.prof, false, jour(), &note_m(ev2.id, a, 9_000), Attendu::Vide)
-        .await
-        .unwrap();
+    PgEnt::ecrire_resultat_tx(
+        &mut t1,
+        w.etab,
+        w.prof,
+        false,
+        jour(),
+        &note_m(ev2.id, a, 9_000),
+        Attendu::Vide,
+    )
+    .await
+    .unwrap();
     let e2 = ent.clone();
     let (etab, direction, classe, t1_id) = (w.etab, w.direction, w.classe_a, w.t1);
     let arret = tokio::spawn(async move {
-        e2.eva_v1_changer_etat_periode_for_actor(etab, direction, DIR, t1_id, classe, "notes_arretees", None, Some(d(2031, 12, 5))).await
+        e2.eva_v1_changer_etat_periode_for_actor(
+            etab,
+            direction,
+            DIR,
+            t1_id,
+            classe,
+            "notes_arretees",
+            None,
+            Some(d(2031, 12, 5)),
+        )
+        .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    assert!(!arret.is_finished(), "l'arrêt attend la fin de l'écriture en cours (verrou partagé sur l'état)");
+    assert!(
+        !arret.is_finished(),
+        "l'arrêt attend la fin de l'écriture en cours (verrou partagé sur l'état)"
+    );
     t1.commit().await.unwrap();
     arret.await.unwrap().unwrap();
 }
@@ -2608,13 +2961,26 @@ async fn v3b_f3_la_saisie_ecrit_toujours_saisie() {
     };
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS F3", d(2031, 10, 10), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F3",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
     ent.eva_v3_saisir_lot_for_actor(
         w.etab,
         w.prof,
         PROF,
         jour(),
-        &SaisieLotBody { cours_id: w.cours_maths, cellules: vec![cell(ev.id, a, "13", None)], origine: Some("import".into()) },
+        &SaisieLotBody {
+            cours_id: w.cours_maths,
+            cellules: vec![cell(ev.id, a, "13", None)],
+            origine: Some("import".into()),
+        },
     )
     .await
     .unwrap();
@@ -2625,7 +2991,10 @@ async fn v3b_f3_la_saisie_ecrit_toujours_saisie() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(source, "saisie", "une saisie qui se dit « import » reste une saisie");
+    assert_eq!(
+        source, "saisie",
+        "une saisie qui se dit « import » reste une saisie"
+    );
     // Une origine inconnue reste refusée.
     let r = ent
         .eva_v3_saisir_lot_for_actor(
@@ -2633,7 +3002,11 @@ async fn v3b_f3_la_saisie_ecrit_toujours_saisie() {
             w.prof,
             PROF,
             jour(),
-            &SaisieLotBody { cours_id: w.cours_maths, cellules: vec![], origine: Some("magie".into()) },
+            &SaisieLotBody {
+                cours_id: w.cours_maths,
+                cellules: vec![],
+                origine: Some("magie".into()),
+            },
         )
         .await;
     assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))));
@@ -2647,24 +3020,69 @@ async fn v3b_f4_le_delai_de_24h_court_depuis_la_premiere_publication() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let w = monde_v1(&ent, &cast).await;
-    let ev = creer(&ent, &w, w.cours_maths, "DS F4", d(2031, 10, 10), 20_000, 1_000).await;
-    lot(&ent, &w, w.cours_maths, vec![cell(ev.id, w.eleves_a[0], "12", None)]).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F4",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
+    lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![cell(ev.id, w.eleves_a[0], "12", None)],
+    )
+    .await;
     let t0 = maintenant();
     let publier = |par: Uuid, role: &'static str, action: &'static str, a_: DateTime<Utc>| {
         let (ent, w) = (&ent, &w);
         async move {
-            ent.eva_v3_publier_for_actor(w.etab, par, role, jour(), a_, ev.id, &pub_body(action, None, if action == "retirer" { Some("erreur de barème") } else { None }))
-                .await
+            ent.eva_v3_publier_for_actor(
+                w.etab,
+                par,
+                role,
+                jour(),
+                a_,
+                ev.id,
+                &pub_body(
+                    action,
+                    None,
+                    if action == "retirer" {
+                        Some("erreur de barème")
+                    } else {
+                        None
+                    },
+                ),
+            )
+            .await
         }
     };
     publier(w.prof, PROF, "maintenant", t0).await.unwrap();
     // Dix heures plus tard : le professeur retire (dans les 24 h), puis republie aussitôt.
-    publier(w.prof, PROF, "retirer", t0 + chrono::Duration::hours(10)).await.unwrap();
-    publier(w.prof, PROF, "maintenant", t0 + chrono::Duration::hours(10)).await.unwrap();
+    publier(w.prof, PROF, "retirer", t0 + chrono::Duration::hours(10))
+        .await
+        .unwrap();
+    publier(w.prof, PROF, "maintenant", t0 + chrono::Duration::hours(10))
+        .await
+        .unwrap();
     // À 25 h de la première publication (15 h de la seconde) : le professeur ne retire plus ; la direction, si.
     let r = publier(w.prof, PROF, "retirer", t0 + chrono::Duration::hours(25)).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "délai non relancé par la republication : {r:?}");
-    publier(w.direction, DIR, "retirer", t0 + chrono::Duration::hours(25)).await.unwrap();
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "délai non relancé par la republication : {r:?}"
+    );
+    publier(
+        w.direction,
+        DIR,
+        "retirer",
+        t0 + chrono::Duration::hours(25),
+    )
+    .await
+    .unwrap();
     // La première publication est posée une fois (déclencheur) et ne bouge plus.
     let (premiere, courante): (DateTime<Utc>, Option<DateTime<Utc>>) = sqlx::query_as(
         "SELECT premiere_publiee_le, publiee_le FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2",
@@ -2686,7 +3104,16 @@ async fn v3b_f5_les_evenements_de_saisie_et_de_correction_ne_portent_pas_d_eleve
     };
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS F5", d(2031, 10, 10), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F5",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
     let r = lot(&ent, &w, w.cours_maths, vec![cell(ev.id, a, "12", None)]).await;
     arreter(&ent, &w, w.t1, w.classe_a).await;
     lot_par(
@@ -2695,7 +3122,10 @@ async fn v3b_f5_les_evenements_de_saisie_et_de_correction_ne_portent_pas_d_eleve
         w.direction,
         DIR,
         w.cours_maths,
-        vec![CelluleSaisieDto { motif: Some("erreur de report".into()), ..cell(ev.id, a, "14", r.cellules[0].version) }],
+        vec![CelluleSaisieDto {
+            motif: Some("erreur de report".into()),
+            ..cell(ev.id, a, "14", r.cellules[0].version)
+        }],
     )
     .await
     .unwrap();
@@ -2708,7 +3138,10 @@ async fn v3b_f5_les_evenements_de_saisie_et_de_correction_ne_portent_pas_d_eleve
     .await
     .unwrap();
     assert!(n >= 2, "les deux types sont émis ({n})");
-    assert_eq!(avec_eleve, 0, "aucun événement de saisie ou de correction ne porte d'élève");
+    assert_eq!(
+        avec_eleve, 0,
+        "aucun événement de saisie ou de correction ne porte d'élève"
+    );
 }
 
 /// F6 : l'historique d'une case est réservé au professeur du cours et à la direction (EVA-139), pas à tout `notes.lire`.
@@ -2719,21 +3152,49 @@ async fn v3b_f6_l_historique_d_une_case_est_reserve_au_professeur_et_a_la_direct
     };
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS F6", d(2031, 10, 10), 20_000, 1_000).await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS F6",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
     lot(&ent, &w, w.cours_maths, vec![cell(ev.id, a, "12", None)]).await;
     let hist = |par: Uuid, role: &'static str| {
         let (ent, w) = (&ent, &w);
-        async move { ent.eva_v3_historique_for_actor(w.etab, par, role, ev.id, a, jour()).await }
+        async move {
+            ent.eva_v3_historique_for_actor(w.etab, par, role, ev.id, a, jour())
+                .await
+        }
     };
     assert_eq!(hist(w.prof, PROF).await.unwrap().len(), 1);
     assert_eq!(hist(w.direction, DIR).await.unwrap().len(), 1);
     // Le secrétariat lit la grille (notes.lire établissement) mais pas l'historique des cases.
     let secr = cast.administratif.user_id;
-    assert!(ent.eva_v3_grille_for_actor(w.etab, secr, "administratif", w.cours_maths, w.t1, jour(), maintenant()).await.is_ok());
+    assert!(ent
+        .eva_v3_grille_for_actor(
+            w.etab,
+            secr,
+            "administratif",
+            w.cours_maths,
+            w.t1,
+            jour(),
+            maintenant()
+        )
+        .await
+        .is_ok());
     let r = hist(secr, "administratif").await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     // Un autre professeur (qui n'enseigne pas ce cours) non plus.
-    let autre = cast.profs.iter().map(|p| p.user_id).find(|x| *x != w.prof).unwrap();
+    let autre = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|x| *x != w.prof)
+        .unwrap();
     assert!(hist(autre, PROF).await.is_err());
 }
 
@@ -2757,7 +3218,11 @@ async fn v3b_f7_la_publication_programmee_sort_a_l_heure() {
                 w.prof,
                 PROF,
                 jour(),
-                &SaisieLotBody { cours_id: w.cours_maths, cellules: vec![cell(ev.id, a, "12", None)], origine: None },
+                &SaisieLotBody {
+                    cours_id: w.cours_maths,
+                    cellules: vec![cell(ev.id, a, "12", None)],
+                    origine: None,
+                },
             )
             .await
             .unwrap();
@@ -2768,7 +3233,12 @@ async fn v3b_f7_la_publication_programmee_sort_a_l_heure() {
                 jour(),
                 maintenant(),
                 ev.id,
-                &PublierV3Body { action: "programmer".into(), prevue_le: Some(a_), prevue_locale: None, motif: None },
+                &PublierV3Body {
+                    action: "programmer".into(),
+                    prevue_le: Some(a_),
+                    prevue_locale: None,
+                    motif: None,
+                },
             )
             .await
             .unwrap();
@@ -2776,33 +3246,51 @@ async fn v3b_f7_la_publication_programmee_sort_a_l_heure() {
         }
     };
     let e14 = programmee("Programmée 14 h", d(2031, 10, 10), prevue).await;
-    let e20 = programmee("Programmée 20 h", d(2031, 10, 11), jour().and_hms_opt(20, 0, 0).unwrap().and_utc()).await;
+    let e20 = programmee(
+        "Programmée 20 h",
+        d(2031, 10, 11),
+        jour().and_hms_opt(20, 0, 0).unwrap().and_utc(),
+    )
+    .await;
     let publiee = |id: Uuid| {
         let ent = &ent;
         async move {
-            sqlx::query_scalar::<_, bool>("SELECT publiee_le IS NOT NULL FROM eva_evaluation WHERE id = $1")
-                .bind(id)
-                .fetch_one(ent.pool_verif())
-                .await
-                .unwrap()
+            sqlx::query_scalar::<_, bool>(
+                "SELECT publiee_le IS NOT NULL FROM eva_evaluation WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
         }
     };
     // 13 h 59 : rien ; 14 h 00 pile : sortie (≤) ; l'évaluation de 20 h reste.
     let avant = ent
-        .passages_quotidiens_etablissement_a(w.etab, Some(jour()), Some(prevue - chrono::Duration::minutes(1)))
+        .passages_quotidiens_etablissement_a(
+            w.etab,
+            Some(jour()),
+            Some(prevue - chrono::Duration::minutes(1)),
+        )
         .await;
     assert_eq!(avant.publications_automatiques, 0);
     assert!(!publiee(e14).await);
-    let a_l_heure = ent.passages_quotidiens_etablissement_a(w.etab, Some(jour()), Some(prevue)).await;
+    let a_l_heure = ent
+        .passages_quotidiens_etablissement_a(w.etab, Some(jour()), Some(prevue))
+        .await;
     assert_eq!(a_l_heure.publications_automatiques, 1);
     assert!(publiee(e14).await && !publiee(e20).await);
     // Jour explicite SANS instant : la fin du jour (23 h 59 à Paris) : l'évaluation de 20 h UTC sort (avant : figé à 12 h).
-    let fin_du_jour = ent.passages_quotidiens_etablissement_a(w.etab, Some(jour()), None).await;
+    let fin_du_jour = ent
+        .passages_quotidiens_etablissement_a(w.etab, Some(jour()), None)
+        .await;
     assert_eq!(fin_du_jour.publications_automatiques, 1, "{fin_du_jour:?}");
     assert!(publiee(e20).await);
     // Planificateur dédié (toutes les 5 minutes) : retard maximal documenté.
     const { assert!(crate::passages_quotidiens::RETARD_MAX_PUBLICATION_PROGRAMMEE_SECONDES <= 10 * 60) };
-    let bilan = ent.eva_v3_publications_automatiques_tous(prevue).await.unwrap();
+    let bilan = ent
+        .eva_v3_publications_automatiques_tous(prevue)
+        .await
+        .unwrap();
     assert_eq!(bilan.programmees, 0, "idempotent : rien n'est republié");
 }
 
@@ -2817,21 +3305,69 @@ async fn v3b_f8_bornes_doublons_et_fonction_de_reprise_fermee() {
     let w = monde_v1(&ent, &cast).await;
     let (a, b) = (w.eleves_a[0], w.eleves_a[1]);
     // restreinte_a : au plus 300 élèves.
-    let mut c = corps(w.cours_maths, "DS restreinte", d(2031, 10, 10), 20_000, 1_000);
+    let mut c = corps(
+        w.cours_maths,
+        "DS restreinte",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    );
     c.restreinte_a = (0..301).map(|_| Uuid::new_v4()).collect();
-    let r = ent.eva_v3_creer_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), &c).await;
-    assert!(matches!(r, Err(EntDbError::SaisieInvalide(m)) if m.contains("300")), "{r:?}");
+    let r = ent
+        .eva_v3_creer_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), &c)
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::SaisieInvalide(m)) if m.contains("300")),
+        "{r:?}"
+    );
     // Un public restreint avec un doublon d'élève est accepté (ignoré proprement).
-    let mut c = corps(w.cours_maths, "DS demi-groupe", d(2031, 10, 10), 20_000, 1_000);
+    let mut c = corps(
+        w.cours_maths,
+        "DS demi-groupe",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    );
     c.restreinte_a = vec![a, a, b];
-    assert!(ent.eva_v3_creer_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), &c).await.is_ok());
-    let ev = creer(&ent, &w, w.cours_maths, "DS bornes", d(2031, 10, 12), 20_000, 1_000).await;
+    assert!(ent
+        .eva_v3_creer_evaluation_for_actor(w.etab, w.prof, PROF, jour(), maintenant(), &c)
+        .await
+        .is_ok());
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS bornes",
+        d(2031, 10, 12),
+        20_000,
+        1_000,
+    )
+    .await;
     // Texte de case : 40 caractères au plus.
-    let r = lot(&ent, &w, w.cours_maths, vec![cell(ev.id, a, &"1".repeat(41), None)]).await;
+    let r = lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![cell(ev.id, a, &"1".repeat(41), None)],
+    )
+    .await;
     assert_eq!(issue(&r, 0), "refuse");
-    assert!(r.cellules[0].message.as_deref().unwrap_or("").contains("40"));
+    assert!(r.cellules[0]
+        .message
+        .as_deref()
+        .unwrap_or("")
+        .contains("40"));
     // Motif : 500 caractères au plus.
-    let r = lot(&ent, &w, w.cours_maths, vec![CelluleSaisieDto { motif: Some("m".repeat(501)), ..cell(ev.id, a, "12", None) }]).await;
+    let r = lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![CelluleSaisieDto {
+            motif: Some("m".repeat(501)),
+            ..cell(ev.id, a, "12", None)
+        }],
+    )
+    .await;
     assert_eq!(issue(&r, 0), "refuse");
     // Doublons de `cibles` à l'import : la seconde colonne identique est ignorée (une seule case par élève et évaluation).
     let ap = ent
@@ -2844,14 +3380,27 @@ async fn v3b_f8_bornes_doublons_et_fonction_de_reprise_fermee() {
                 cours_id: w.cours_maths,
                 mode: "collage".into(),
                 cibles: vec![ev.id, ev.id],
-                lignes: vec![ImportLigneBody { eleve_id: Some(a), nom: None, rang: None, cellules: vec!["14".into(), "9".into()] }],
+                lignes: vec![ImportLigneBody {
+                    eleve_id: Some(a),
+                    nom: None,
+                    rang: None,
+                    cellules: vec!["14".into(), "9".into()],
+                }],
                 empreinte: None,
             },
         )
         .await
         .unwrap();
-    assert_eq!(ap.lignes[0].cellules.len(), 1, "le doublon de cible est ignoré");
-    assert_eq!(ap.lignes[0].cellules[0].valeur_m, Some(14_000), "la première colonne gagne");
+    assert_eq!(
+        ap.lignes[0].cellules.len(),
+        1,
+        "le doublon de cible est ignoré"
+    );
+    assert_eq!(
+        ap.lignes[0].cellules[0].valeur_m,
+        Some(14_000),
+        "la première colonne gagne"
+    );
     // `eva_reprendre_existant` : fermée à PUBLIC.
     let public_execute: bool = sqlx::query_scalar(
         "SELECT p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
@@ -2862,19 +3411,45 @@ async fn v3b_f8_bornes_doublons_et_fonction_de_reprise_fermee() {
     .unwrap();
     assert!(!public_execute, "EXECUTE retiré à PUBLIC");
     // … et le contexte d'établissement est OBLIGATOIRE (avant : « si présent » seulement).
-    let sans_contexte = sqlx::query("SELECT eva_reprendre_existant($1, 'manuel')").bind(w.etab).execute(ent.pool_verif()).await;
-    assert!(sans_contexte.is_err(), "pas de reprise sans contexte d'établissement");
+    let sans_contexte = sqlx::query("SELECT eva_reprendre_existant($1, 'manuel')")
+        .bind(w.etab)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(
+        sans_contexte.is_err(),
+        "pas de reprise sans contexte d'établissement"
+    );
     let mut autre = TenantTx::begin(ent.pool(), Uuid::new_v4()).await.unwrap();
-    let hors = sqlx::query("SELECT eva_reprendre_existant($1, 'manuel')").bind(w.etab).execute(&mut *autre).await;
+    let hors = sqlx::query("SELECT eva_reprendre_existant($1, 'manuel')")
+        .bind(w.etab)
+        .execute(&mut *autre)
+        .await;
     assert!(hors.is_err(), "pas de reprise d'un autre établissement");
     drop(autre);
     // Course barème / saisie : une écriture en cours tient l'évaluation en lecture ; le changement de barème attend sa fin
     // puis voit la note (et la refuse) au lieu de laisser un 15 sur 10.
-    let ev2 = creer(&ent, &w, w.cours_maths, "DS course", d(2031, 10, 13), 20_000, 1_000).await;
+    let ev2 = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS course",
+        d(2031, 10, 13),
+        20_000,
+        1_000,
+    )
+    .await;
     let mut t1 = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    PgEnt::ecrire_resultat_tx(&mut t1, w.etab, w.prof, false, jour(), &note_m(ev2.id, a, 15_000), Attendu::Vide)
-        .await
-        .unwrap();
+    PgEnt::ecrire_resultat_tx(
+        &mut t1,
+        w.etab,
+        w.prof,
+        false,
+        jour(),
+        &note_m(ev2.id, a, 15_000),
+        Attendu::Vide,
+    )
+    .await
+    .unwrap();
     let e2 = ent.clone();
     let (etab, prof, evid, version) = (w.etab, w.prof, ev2.id, ev2.version);
     let modif = tokio::spawn(async move {
@@ -2900,10 +3475,21 @@ async fn v3b_f8_bornes_doublons_et_fonction_de_reprise_fermee() {
         .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    assert!(!modif.is_finished(), "le changement de barème attend l'écriture en cours");
+    assert!(
+        !modif.is_finished(),
+        "le changement de barème attend l'écriture en cours"
+    );
     t1.commit().await.unwrap();
-    assert!(modif.await.unwrap().is_err(), "la note 15 saisie pendant ce temps interdit un barème sur 10");
-    let bareme: String = sqlx::query_scalar("SELECT bareme::text FROM eva_evaluation WHERE id = $1").bind(ev2.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(
+        modif.await.unwrap().is_err(),
+        "la note 15 saisie pendant ce temps interdit un barème sur 10"
+    );
+    let bareme: String =
+        sqlx::query_scalar("SELECT bareme::text FROM eva_evaluation WHERE id = $1")
+            .bind(ev2.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(bareme, "20.000");
 }
 
@@ -2921,11 +3507,34 @@ async fn v3_le_message_d_un_refus_de_saisie_nomme_sa_vraie_cause() {
     let a = w.eleves_a[0];
     // Un arrivant du 15 octobre : le 10 octobre il n'est dans aucune classe (verrouillé comme un élève arrêté, M8).
     let arrive = creer_eleve(&ent, w.etab, "Arrive").await;
-    crate::tests_evaluations_v1::affecter(&ent, w.etab, w.annee, arrive, w.classe_a, d(2031, 10, 15)).await;
-    let ev = creer(&ent, &w, w.cours_maths, "DS 1", d(2031, 10, 10), 20_000, 1_000).await;
+    crate::tests_evaluations_v1::affecter(
+        &ent,
+        w.etab,
+        w.annee,
+        arrive,
+        w.classe_a,
+        d(2031, 10, 15),
+    )
+    .await;
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS 1",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
 
     // 1. Élève sans classe à la date : le message parle d'affectation, JAMAIS de période arrêtée (la période est ouverte).
-    let r = lot(&ent, &w, w.cours_maths, vec![cell(ev.id, arrive, "9", None)]).await;
+    let r = lot(
+        &ent,
+        &w,
+        w.cours_maths,
+        vec![cell(ev.id, arrive, "9", None)],
+    )
+    .await;
     assert_eq!(issue(&r, 0), "refuse", "{r:?}");
     let m = r.cellules[0].message.as_deref().unwrap();
     assert_eq!(m, CauseRefusEcriture::EleveSansPeriode.message());
@@ -2942,7 +3551,11 @@ async fn v3_le_message_d_un_refus_de_saisie_nomme_sa_vraie_cause() {
         r.cellules[0].message.as_deref(),
         Some(CauseRefusEcriture::PeriodeArretee.message())
     );
-    assert!(r.cellules[0].message.as_deref().unwrap().contains(PERIODE_ARRETEE));
+    assert!(r.cellules[0]
+        .message
+        .as_deref()
+        .unwrap()
+        .contains(PERIODE_ARRETEE));
 }
 
 /// Refus de DROIT de l'écriture (défense en profondeur sous le contrôle d'accès du lot) : chaque règle rend sa cause ; la
@@ -2954,27 +3567,81 @@ async fn v3_ecriture_refus_de_droit_hors_de_vos_cours_et_saisie_reservee_au_prof
     };
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
-    let ev = creer(&ent, &w, w.cours_maths, "DS 1", d(2031, 10, 10), 20_000, 1_000).await;
-    let autre = cast.profs.iter().map(|p| p.user_id).find(|x| *x != w.prof).unwrap();
+    let ev = creer(
+        &ent,
+        &w,
+        w.cours_maths,
+        "DS 1",
+        d(2031, 10, 10),
+        20_000,
+        1_000,
+    )
+    .await;
+    let autre = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|x| *x != w.prof)
+        .unwrap();
 
     // Un autre professeur, sans `notes.corriger`, hors du cours : « hors de vos cours ».
     let mut t = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    let r = PgEnt::ecrire_resultat_cause_tx(&mut t, w.etab, autre, false, jour(), &note_m(ev.id, a, 10_000), Attendu::Vide).await;
+    let r = PgEnt::ecrire_resultat_cause_tx(
+        &mut t,
+        w.etab,
+        autre,
+        false,
+        jour(),
+        &note_m(ev.id, a, 10_000),
+        Attendu::Vide,
+    )
+    .await;
     assert!(
-        matches!(r, Err(EntDbError::RefusDroitEcriture(CauseRefusEcriture::HorsDeVosCours))),
+        matches!(
+            r,
+            Err(EntDbError::RefusDroitEcriture(
+                CauseRefusEcriture::HorsDeVosCours
+            ))
+        ),
         "{r:?}"
     );
     drop(t);
     let mut t = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    let r = PgEnt::ecrire_resultat_tx(&mut t, w.etab, autre, false, jour(), &note_m(ev.id, a, 10_000), Attendu::Vide).await;
-    assert!(matches!(r, Err(EntDbError::Forbidden)), "la voie simple rend toujours Forbidden : {r:?}");
+    let r = PgEnt::ecrire_resultat_tx(
+        &mut t,
+        w.etab,
+        autre,
+        false,
+        jour(),
+        &note_m(ev.id, a, 10_000),
+        Attendu::Vide,
+    )
+    .await;
+    assert!(
+        matches!(r, Err(EntDbError::Forbidden)),
+        "la voie simple rend toujours Forbidden : {r:?}"
+    );
     drop(t);
 
     // La direction (notes.corriger) hors du cours, période OUVERTE : la saisie revient au professeur.
     let mut t = TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    let r = PgEnt::ecrire_resultat_cause_tx(&mut t, w.etab, w.direction, true, jour(), &note_m(ev.id, a, 10_000), Attendu::Vide).await;
+    let r = PgEnt::ecrire_resultat_cause_tx(
+        &mut t,
+        w.etab,
+        w.direction,
+        true,
+        jour(),
+        &note_m(ev.id, a, 10_000),
+        Attendu::Vide,
+    )
+    .await;
     assert!(
-        matches!(r, Err(EntDbError::RefusDroitEcriture(CauseRefusEcriture::SaisieReserveeAuProfesseur))),
+        matches!(
+            r,
+            Err(EntDbError::RefusDroitEcriture(
+                CauseRefusEcriture::SaisieReserveeAuProfesseur
+            ))
+        ),
         "{r:?}"
     );
     drop(t);
@@ -2989,6 +3656,10 @@ async fn v3_ecriture_refus_de_droit_hors_de_vos_cours_et_saisie_reservee_au_prof
     let messages: std::collections::BTreeSet<_> = causes.iter().map(|c| c.message()).collect();
     assert_eq!(messages.len(), causes.len());
     for c in causes {
-        assert_eq!(c.message().contains(PERIODE_ARRETEE), c == CauseRefusEcriture::PeriodeArretee, "{c:?}");
+        assert_eq!(
+            c.message().contains(PERIODE_ARRETEE),
+            c == CauseRefusEcriture::PeriodeArretee,
+            "{c:?}"
+        );
     }
 }

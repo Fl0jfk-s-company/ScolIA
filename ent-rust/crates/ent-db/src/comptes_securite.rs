@@ -2,7 +2,10 @@
 //! action sensible par passkey, réinitialisation des passkeys par la direction avec avis à la personne.
 
 use chrono::{DateTime, Duration, Utc};
-use ent_auth::{Action, generate_challenge_token, generate_reset_token, hash_token, AuthError, PasskeyAuthentication, PasskeyError, PublicKeyCredential};
+use ent_auth::{
+    generate_challenge_token, generate_reset_token, hash_token, Action, AuthError,
+    PasskeyAuthentication, PasskeyError, PublicKeyCredential,
+};
 use ent_mail::OutgoingMail;
 use ent_types::personnels_temporaires::{
     OuvrirSecoursBody, SecoursEtatDto, SecoursOuvertDto, SecoursOuvertLigneDto, SECOURS_HEURES_MAX,
@@ -11,7 +14,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::acces_controle::comptes_avec_action;
-use crate::auth_repo::{AssuranceSession, ClientSession, OptionsSession, PorteeSession, SessionInfo};
+use crate::auth_repo::{
+    AssuranceSession, ClientSession, OptionsSession, PorteeSession, SessionInfo,
+};
 use crate::comptes_securite_repo::Reconnaissance;
 use crate::dossier_personnes::aujourdhui_tx;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
@@ -74,7 +79,9 @@ pub(crate) fn nouveau_code() -> String {
     while tires < 12 {
         let (brut, _) = generate_reset_token();
         for i in (0..brut.len()).step_by(2) {
-            let Ok(o) = u8::from_str_radix(&brut[i..i + 2], 16) else { continue };
+            let Ok(o) = u8::from_str_radix(&brut[i..i + 2], 16) else {
+                continue;
+            };
             if o >= 240 || tires == 12 {
                 continue;
             }
@@ -90,8 +97,12 @@ pub(crate) fn nouveau_code() -> String {
 
 /// Pure : ce que la personne a recopié, sans tirets ni espaces, en majuscules. `None` si ce ne peut pas être un code.
 fn code_normalise(saisie: &str) -> Option<String> {
-    let c: String =
-        saisie.chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| c.to_ascii_uppercase()).take(13).collect();
+    let c: String = saisie
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .take(13)
+        .collect();
     (c.len() == 12 && c.bytes().all(|b| ALPHABET.contains(&b))).then_some(c)
 }
 
@@ -154,9 +165,12 @@ impl PgEnt {
         role: &str,
         mot_de_passe: &str,
     ) -> Result<Vec<String>, EntDbError> {
-        self.verifier_mot_de_passe_actuel(etab, user_id, mot_de_passe).await?;
+        self.verifier_mot_de_passe_actuel(etab, user_id, mot_de_passe)
+            .await?;
         if self.count_passkeys_for_user(user_id).await? == 0 {
-            return Err(EntDbError::ConflitDossier("Ajoutez d'abord une passkey : les codes servent à s'en passer."));
+            return Err(EntDbError::ConflitDossier(
+                "Ajoutez d'abord une passkey : les codes servent à s'en passer.",
+            ));
         }
         let mut codes: Vec<String> = Vec::with_capacity(NOMBRE_DE_CODES);
         while codes.len() < NOMBRE_DE_CODES {
@@ -170,9 +184,18 @@ impl PgEnt {
             .filter_map(|c| code_normalise(c))
             .map(|c| empreinte_code(user_id, &c))
             .collect();
-        self.securite_comptes.remplacer_codes(user_id, &hashes).await?;
-        self.audit_compte(etab, user_id, role, "codes_secours_crees", "Codes de secours créés", json!({ "nombre": codes.len() }))
-            .await;
+        self.securite_comptes
+            .remplacer_codes(user_id, &hashes)
+            .await?;
+        self.audit_compte(
+            etab,
+            user_id,
+            role,
+            "codes_secours_crees",
+            "Codes de secours créés",
+            json!({ "nombre": codes.len() }),
+        )
+        .await;
         self.avis_securite(
             user_id,
             "Nouveaux codes de secours",
@@ -194,10 +217,15 @@ impl PgEnt {
         appareil: Option<String>,
         code: &str,
     ) -> Result<LoginOutcome, EntDbError> {
-        let ident = match self.auth_repo().verify_credentials(email, mot_de_passe, etab, ip).await {
+        let ident = match self
+            .auth_repo()
+            .verify_credentials(email, mot_de_passe, etab, ip)
+            .await
+        {
             Ok(i) => i,
             Err(e) => {
-                self.tracer_echec_connexion(etab, email, ip.is_some(), &e).await;
+                self.tracer_echec_connexion(etab, email, ip.is_some(), &e)
+                    .await;
                 return Err(match e {
                     AuthError::NotMember => AuthError::InvalidCredentials,
                     autre => autre,
@@ -210,17 +238,26 @@ impl PgEnt {
         }
         let empreinte = code_normalise(code).map(|c| empreinte_code(ident.user_id, &c));
         let bon = match &empreinte {
-            Some(e) => self.securite_comptes.consommer_code(ident.user_id, e).await?,
+            Some(e) => {
+                self.securite_comptes
+                    .consommer_code(ident.user_id, e)
+                    .await?
+            }
             None => false,
         };
         // Lot P10 (PRS-120) : le code d'un accès de secours se saisit au même endroit. Il ne vaut qu'ici, et sert autant
         // de fois que nécessaire jusqu'à la fin de l'accès.
         let secours = match &empreinte {
-            Some(e) if !bon => self.securite_comptes.secours_par_code(ident.user_id, etab, e).await?,
+            Some(e) if !bon => {
+                self.securite_comptes
+                    .secours_par_code(ident.user_id, etab, e)
+                    .await?
+            }
             _ => None,
         };
         if !bon && secours.is_none() {
-            self.tracer_echec_connexion(etab, email, ip.is_some(), &AuthError::InvalidCredentials).await;
+            self.tracer_echec_connexion(etab, email, ip.is_some(), &AuthError::InvalidCredentials)
+                .await;
             return Err(AuthError::InvalidCredentials.into());
         }
         self.auth_repo().code_secours_reussi(ident.user_id).await?;
@@ -241,14 +278,32 @@ impl PgEnt {
             )
             .await?;
         if let Some(acces) = secours {
-            session.expires_at = self.securite_comptes.lier_session_secours(session.session_id, session.etablissement_id, acces).await?;
-            self.audit_acces(etab, Some(ident.user_id), &ident.email, &ident.role, "connexion_acces_secours", "Connexion par accès de secours")
+            session.expires_at = self
+                .securite_comptes
+                .lier_session_secours(session.session_id, session.etablissement_id, acces)
+                .await?;
+            self.audit_acces(
+                etab,
+                Some(ident.user_id),
+                &ident.email,
+                &ident.role,
+                "connexion_acces_secours",
+                "Connexion par accès de secours",
+            )
+            .await;
+            self.noter_appareil(ident.user_id, appareil.as_deref(), true)
                 .await;
-            self.noter_appareil(ident.user_id, appareil.as_deref(), true).await;
             return Ok(LoginOutcome::Session(session));
         }
-        self.audit_acces(etab, Some(ident.user_id), &ident.email, &ident.role, "connexion_code_secours", "Connexion par code de secours")
-            .await;
+        self.audit_acces(
+            etab,
+            Some(ident.user_id),
+            &ident.email,
+            &ident.role,
+            "connexion_code_secours",
+            "Connexion par code de secours",
+        )
+        .await;
         let restants = self.codes_secours_etat(ident.user_id).await?.restants;
         self.avis_securite(
             ident.user_id,
@@ -259,7 +314,8 @@ Si vous avez perdu l'appareil qui porte votre passkey, ajoutez-en une autre et r
             ),
         )
         .await;
-        self.noter_appareil(ident.user_id, appareil.as_deref(), false).await;
+        self.noter_appareil(ident.user_id, appareil.as_deref(), false)
+            .await;
         Ok(LoginOutcome::Session(session))
     }
 
@@ -267,8 +323,15 @@ Si vous avez perdu l'appareil qui porte votre passkey, ajoutez-en une autre et r
 
     /// Après une connexion réussie : note l'appareil et prévient la personne s'il est nouveau. N'échoue jamais la
     /// connexion.
-    pub(crate) async fn noter_appareil(&self, user_id: Uuid, appareil: Option<&str>, prevenir: bool) {
-        let Some(famille) = appareil.map(famille_appareil) else { return };
+    pub(crate) async fn noter_appareil(
+        &self,
+        user_id: Uuid,
+        appareil: Option<&str>,
+        prevenir: bool,
+    ) {
+        let Some(famille) = appareil.map(famille_appareil) else {
+            return;
+        };
         match self.securite_comptes.reconnaitre(user_id, &famille).await {
             Ok(Reconnaissance::Nouveau) if prevenir => {
                 self.avis_securite(
@@ -289,7 +352,9 @@ Si vous avez perdu l'appareil qui porte votre passkey, ajoutez-en une autre et r
         if !self.mailer.is_ready() {
             return;
         }
-        let Ok(to) = self.auth_repo().resolve_user_email(user_id).await else { return };
+        let Ok(to) = self.auth_repo().resolve_user_email(user_id).await else {
+            return;
+        };
         let mail = OutgoingMail {
             to,
             subject: format!("{sujet} (ScolIA)"),
@@ -299,7 +364,8 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
             ),
             attachments: vec![],
         };
-        match tokio::time::timeout(std::time::Duration::from_secs(5), self.mailer.send(mail)).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), self.mailer.send(mail)).await
+        {
             Ok(Ok(r)) if self.envoi_reussi(&r) => {}
             _ => tracing::warn!(user_id = %user_id, "avis de sécurité non envoyé"),
         }
@@ -308,18 +374,28 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
     // ───────────────────────────── Confirmer par passkey (A9) ─────────────────────────────
 
     /// Ouvre la vérification d'une passkey pour confirmer une action sensible.
-    pub async fn passkey_confirmer_debut(&self, etab: Uuid, user_id: Uuid) -> Result<(String, serde_json::Value, DateTime<Utc>), EntDbError> {
+    pub async fn passkey_confirmer_debut(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+    ) -> Result<(String, serde_json::Value, DateTime<Utc>), EntDbError> {
         let passkeys = self.passkeys.list_passkeys(user_id).await?;
         if passkeys.is_empty() {
-            return Err(EntDbError::ConflitDossier("Aucune passkey sur ce compte : confirmez par votre mot de passe."));
+            return Err(EntDbError::ConflitDossier(
+                "Aucune passkey sur ce compte : confirmez par votre mot de passe.",
+            ));
         }
         let (options, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;
-        let etat = serde_json::to_value(&etat).map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
-        let options = serde_json::to_value(&options).map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
+        let etat =
+            serde_json::to_value(&etat).map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
+        let options = serde_json::to_value(&options)
+            .map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
         let (brut, hash) = generate_challenge_token();
         let fin = Utc::now() + Duration::minutes(PREUVE_MINUTES);
         self.passkeys.prune_expired_challenges().await?;
-        self.passkeys.insert_challenge(etab, user_id, "confirmer", &etat, &hash, fin, "web").await?;
+        self.passkeys
+            .insert_challenge(etab, user_id, "confirmer", &etat, &hash, fin, "web")
+            .await?;
         Ok((brut, options, fin))
     }
 
@@ -332,36 +408,62 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
         credential: &PublicKeyCredential,
     ) -> Result<String, EntDbError> {
         let refus = || EntDbError::Passkey(PasskeyError::AuthFinish);
-        let defi = self.passkeys.take_challenge(&hash_token(jeton), "confirmer").await?.ok_or_else(refus)?;
+        let defi = self
+            .passkeys
+            .take_challenge(&hash_token(jeton), "confirmer")
+            .await?
+            .ok_or_else(refus)?;
         if defi.user_id != user_id || defi.etablissement_id != etab {
             return Err(refus());
         }
-        let etat: PasskeyAuthentication =
-            serde_json::from_value(defi.state).map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
-        let resultat = self.passkey_engine()?.finish_authentication(credential, &etat)?;
+        let etat: PasskeyAuthentication = serde_json::from_value(defi.state)
+            .map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
+        let resultat = self
+            .passkey_engine()?
+            .finish_authentication(credential, &etat)?;
         match self.passkeys.apply_authentication(&resultat).await? {
-            CounterOutcome::Regressed { .. } => return Err(EntDbError::Passkey(PasskeyError::PossibleCompromise)),
+            CounterOutcome::Regressed { .. } => {
+                return Err(EntDbError::Passkey(PasskeyError::PossibleCompromise))
+            }
             CounterOutcome::Unknown => return Err(refus()),
             CounterOutcome::Updated | CounterOutcome::Unchanged => {}
         }
         self.creer_preuve(etab, user_id).await
     }
 
-    pub(crate) async fn creer_preuve(&self, etab: Uuid, user_id: Uuid) -> Result<String, EntDbError> {
+    pub(crate) async fn creer_preuve(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+    ) -> Result<String, EntDbError> {
         let (brut, hash) = generate_challenge_token();
         let fin = Utc::now() + Duration::minutes(PREUVE_MINUTES);
-        self.passkeys.insert_challenge(etab, user_id, "preuve", &json!({}), &hash, fin, "web").await?;
+        self.passkeys
+            .insert_challenge(etab, user_id, "preuve", &json!({}), &hash, fin, "web")
+            .await?;
         Ok(format!("{PREFIXE_PREUVE}{brut}"))
     }
 
     /// `Some(valable)` si la saisie a la forme d'une preuve par passkey (elle est alors consommée), `None` sinon.
-    pub(crate) async fn preuve_passkey(&self, etab: Uuid, user_id: Uuid, saisie: &str) -> Result<Option<bool>, EntDbError> {
-        let Some(brut) = saisie.strip_prefix(PREFIXE_PREUVE) else { return Ok(None) };
+    pub(crate) async fn preuve_passkey(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        saisie: &str,
+    ) -> Result<Option<bool>, EntDbError> {
+        let Some(brut) = saisie.strip_prefix(PREFIXE_PREUVE) else {
+            return Ok(None);
+        };
         if brut.len() != 64 || !brut.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
-        let ligne = self.passkeys.take_challenge(&hash_token(brut), "preuve").await?;
-        Ok(Some(ligne.is_some_and(|l| l.user_id == user_id && l.etablissement_id == etab)))
+        let ligne = self
+            .passkeys
+            .take_challenge(&hash_token(brut), "preuve")
+            .await?;
+        Ok(Some(ligne.is_some_and(|l| {
+            l.user_id == user_id && l.etablissement_id == etab
+        })))
     }
 
     /// Confirmation d'un geste qui **ne doit jamais être empêché** (lancer une alerte d'urgence) : passkey ou mot de
@@ -369,10 +471,18 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
     /// journal. Pour tout autre geste sensible, employer `verifier_mot_de_passe_actuel`, qui refuse.
     ///
     /// Un mot de passe faux compte comme un essai raté : cette voie ne sert pas à le deviner.
-    pub async fn confirmation_ou_repli(&self, etab: Uuid, user_id: Uuid, saisie: Option<&str>) -> Confirmation {
-        let Some(s) = saisie.filter(|s| !s.is_empty()) else { return Confirmation::Repli };
+    pub async fn confirmation_ou_repli(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        saisie: Option<&str>,
+    ) -> Confirmation {
+        let Some(s) = saisie.filter(|s| !s.is_empty()) else {
+            return Confirmation::Repli;
+        };
         let delai = std::time::Duration::from_secs(3);
-        match tokio::time::timeout(delai, self.verifier_mot_de_passe_actuel(etab, user_id, s)).await {
+        match tokio::time::timeout(delai, self.verifier_mot_de_passe_actuel(etab, user_id, s)).await
+        {
             Ok(Ok(())) => Confirmation::Forte,
             _ => Confirmation::Repli,
         }
@@ -398,7 +508,9 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
             return Ok(true);
         }
         if maintenant > declenchee_le + Duration::minutes(CONFIRMATION_ALERTE_MINUTES) {
-            return Err(EntDbError::ConflitDossier("Trop tard pour confirmer : l'alerte est bien partie."));
+            return Err(EntDbError::ConflitDossier(
+                "Trop tard pour confirmer : l'alerte est bien partie.",
+            ));
         }
         // La preuve d'abord : aucun verrou n'est tenu pendant sa vérification.
         if self.confirmation_ou_repli(etab, acteur, saisie).await != Confirmation::Forte {
@@ -430,7 +542,12 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
     }
 
     /// Confirmée après coup, ou dès l'envoi (urgence envoyée avec une preuve juste).
-    async fn alerte_deja_confirmee(&self, etab: Uuid, alerte_id: Uuid, action: &str) -> Result<bool, EntDbError> {
+    async fn alerte_deja_confirmee(
+        &self,
+        etab: Uuid,
+        alerte_id: Uuid,
+        action: &str,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_journal_modif
@@ -451,7 +568,10 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
 
     /// Délai choisi par l'établissement (0 : effet immédiat).
     pub async fn delai_reset_passkeys(&self, etab: Uuid) -> Result<i32, EntDbError> {
-        Ok(self.politique_securite(etab).await?.passkey_reset_delai_heures)
+        Ok(self
+            .politique_securite(etab)
+            .await?
+            .passkey_reset_delai_heures)
     }
 
     /// La direction réinitialise les passkeys d'un membre. La personne est toujours prévenue. Avec un délai, rien n'est
@@ -465,10 +585,14 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
         cible: Uuid,
         base_url: &str,
     ) -> Result<ResetPasskeys, EntDbError> {
-        let role_cible = self.cible_compte_autorisee(etab, acteur, role, cible, OperationCompte::Identifiants).await?;
+        let role_cible = self
+            .cible_compte_autorisee(etab, acteur, role, cible, OperationCompte::Identifiants)
+            .await?;
         let delai = self.delai_reset_passkeys(etab).await?;
         if delai == 0 {
-            let retirees = self.reset_passkeys_admin_for_actor(etab, acteur, role, cible).await?;
+            let retirees = self
+                .reset_passkeys_admin_for_actor(etab, acteur, role, cible)
+                .await?;
             self.securite_comptes.supprimer_codes(cible).await?;
             self.avis_securite(
                 cible,
@@ -477,16 +601,23 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
 Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
             )
             .await;
-            return Ok(ResetPasskeys { retirees, effectif_le: None });
+            return Ok(ResetPasskeys {
+                retirees,
+                effectif_le: None,
+            });
         }
         if self.count_passkeys_for_user(cible).await? == 0 {
             return Err(EntDbError::ConflitDossier("Ce compte n'a pas de passkey."));
         }
         let (brut, hash) = generate_reset_token();
         if self.recup.creer(cible, etab, &hash).await?.is_none() {
-            return Err(EntDbError::ConflitDossier("Une réinitialisation est déjà en attente pour ce compte."));
+            return Err(EntDbError::ConflitDossier(
+                "Une réinitialisation est déjà en attente pour ce compte.",
+            ));
         }
-        let effectif_le = self.demarrer_recuperation_passkey(&brut, base_url, i64::from(delai)).await?;
+        let effectif_le = self
+            .demarrer_recuperation_passkey(&brut, base_url, i64::from(delai))
+            .await?;
         self.audit_compte(
             etab,
             acteur,
@@ -496,15 +627,27 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
             json!({ "cible_user_id": cible, "cible_role": role_cible.as_str(), "effectif_le": effectif_le }),
         )
         .await;
-        Ok(ResetPasskeys { retirees: 0, effectif_le: Some(effectif_le) })
+        Ok(ResetPasskeys {
+            retirees: 0,
+            effectif_le: Some(effectif_le),
+        })
     }
 
     // ───────────────────────────── Accès de secours (socle 6, PRS-120, R-P16) ─────────────────────────────
 
     /// La sécurité du compte vaut dans tous les établissements ; un accès de secours ne vaut que dans le sien. Tant qu'il
     /// est ouvert ici, aucun geste sensible ne passe : sinon il servirait à contourner le délai de la récupération.
-    pub(crate) async fn refuser_pendant_un_secours(&self, etab: Uuid, user_id: Uuid) -> Result<(), EntDbError> {
-        if self.securite_comptes.secours_ouvert(user_id, etab).await?.is_some() {
+    pub(crate) async fn refuser_pendant_un_secours(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if self
+            .securite_comptes
+            .secours_ouvert(user_id, etab)
+            .await?
+            .is_some()
+        {
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
                 "Pendant un accès de secours, ce geste n'est pas possible : il attend la fin de la récupération de votre passkey.",
@@ -514,11 +657,23 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
     }
 
     /// Ce que la direction peut proposer à un agent qui a perdu sa passkey.
-    pub async fn secours_etat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, cible: Uuid) -> Result<SecoursEtatDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
-        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces).await?;
+    pub async fn secours_etat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+    ) -> Result<SecoursEtatDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire)
+            .await?;
+        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces)
+            .await?;
         Ok(SecoursEtatDto {
-            possible: self.securite_comptes.recuperation_sans_secours(cible).await?.is_some(),
+            possible: self
+                .securite_comptes
+                .recuperation_sans_secours(cible)
+                .await?
+                .is_some(),
             ouvert_jusqu_au: self.securite_comptes.secours_ouvert(cible, etab).await?,
         })
     }
@@ -533,15 +688,27 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
         cible: Uuid,
         b: &OuvrirSecoursBody,
     ) -> Result<SecoursOuvertDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
-        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire)
+            .await?;
+        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces)
+            .await?;
         if !(1..=SECOURS_HEURES_MAX).contains(&b.heures) {
-            return Err(EntDbError::Refus(RefusMetier::Invalide, "Un accès de secours dure de 1 à 48 heures."));
+            return Err(EntDbError::Refus(
+                RefusMetier::Invalide,
+                "Un accès de secours dure de 1 à 48 heures.",
+            ));
         }
-        self.verifier_mot_de_passe_actuel(etab, actor, &b.current_password).await?;
+        self.verifier_mot_de_passe_actuel(etab, actor, &b.current_password)
+            .await?;
         let code = nouveau_code();
-        let empreinte = code_normalise(&code).map(|c| empreinte_code(cible, &c)).ok_or(EntDbError::Forbidden)?;
-        let Some((id, expire_le)) = self.securite_comptes.ouvrir_secours(cible, etab, &empreinte, actor, b.heures).await? else {
+        let empreinte = code_normalise(&code)
+            .map(|c| empreinte_code(cible, &c))
+            .ok_or(EntDbError::Forbidden)?;
+        let Some((id, expire_le)) = self
+            .securite_comptes
+            .ouvrir_secours(cible, etab, &empreinte, actor, b.heures)
+            .await?
+        else {
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
                 "Aucune récupération de passkey n'est en cours pour cette personne, ou un accès de secours a déjà servi. \
@@ -576,7 +743,9 @@ seulement, en attendant la fin de la récupération de votre passkey.",
     async fn secours_prevenir_ailleurs(&self, etab: Uuid, cible: Uuid, acces: Uuid) {
         let autres = match self.auth_repo().list_memberships_for_user(cible).await {
             Ok(l) => l,
-            Err(e) => return tracing::error!(error = %e, "accès de secours : établissements de la personne illisibles"),
+            Err(e) => {
+                return tracing::error!(error = %e, "accès de secours : établissements de la personne illisibles")
+            }
         };
         for (autre, _) in autres.into_iter().filter(|(e, _)| *e != etab) {
             if let Err(e) = self.secours_prevenir_un(autre, cible, acces).await {
@@ -585,7 +754,12 @@ seulement, en attendant la fin de la récupération de votre passkey.",
         }
     }
 
-    async fn secours_prevenir_un(&self, etab: Uuid, cible: Uuid, acces: Uuid) -> Result<(), EntDbError> {
+    async fn secours_prevenir_un(
+        &self,
+        etab: Uuid,
+        cible: Uuid,
+        acces: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let nom: Option<String> = sqlx::query_scalar(
@@ -631,19 +805,44 @@ vous surprend, prenez contact avec cette personne.",
     }
 
     /// Ferme l'accès de secours et les sessions qu'il a ouvertes.
-    pub async fn secours_clore_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, cible: Uuid) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
-        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces).await?;
+    pub async fn secours_clore_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire)
+            .await?;
+        self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces)
+            .await?;
         if !self.securite_comptes.clore_secours(cible, etab).await? {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "Aucun accès de secours n'est ouvert pour cette personne."));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "Aucun accès de secours n'est ouvert pour cette personne.",
+            ));
         }
-        self.audit_compte(etab, actor, role, "acces_secours_clos", "Accès de secours clos", json!({ "cible_user_id": cible })).await;
+        self.audit_compte(
+            etab,
+            actor,
+            role,
+            "acces_secours_clos",
+            "Accès de secours clos",
+            json!({ "cible_user_id": cible }),
+        )
+        .await;
         Ok(())
     }
 
     /// Accès de secours ouverts dans l'établissement (R-P23).
-    pub async fn secours_ouverts_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<SecoursOuvertLigneDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+    pub async fn secours_ouverts_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<SecoursOuvertLigneDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let ouverts = self.securite_comptes.secours_ouverts(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let mut out = Vec::with_capacity(ouverts.len());
@@ -658,7 +857,11 @@ vous surprend, prenez contact avec cette personne.",
             .fetch_optional(&mut *tx)
             .await?;
             let (agent_id, personne) = p.unwrap_or((None, "Compte sans fiche".into()));
-            out.push(SecoursOuvertLigneDto { agent_id, personne, expire_le });
+            out.push(SecoursOuvertLigneDto {
+                agent_id,
+                personne,
+                expire_le,
+            });
         }
         Ok(out)
     }
@@ -671,8 +874,11 @@ vous surprend, prenez contact avec cette personne.",
         appareil: Option<String>,
         ip: Option<String>,
     ) -> Result<SessionInfo, EntDbError> {
-        let s = self.passkey_login_finish_avec(jeton, credential, appareil.clone(), ip).await?;
-        self.noter_appareil(s.user_id, appareil.as_deref(), true).await;
+        let s = self
+            .passkey_login_finish_avec(jeton, credential, appareil.clone(), ip)
+            .await?;
+        self.noter_appareil(s.user_id, appareil.as_deref(), true)
+            .await;
         Ok(s)
     }
 }
@@ -688,7 +894,13 @@ mod tests {
         assert_eq!(c.matches('-').count(), 2);
         let n = code_normalise(&c).expect("code valide");
         assert_eq!(code_normalise(&c.to_lowercase().replace('-', " ")), Some(n));
-        for faux in ["", "ABCD", "ABCD-EFGH-JKM0", "ABCD-EFGH-JKMN-P", "motdepasse!!"] {
+        for faux in [
+            "",
+            "ABCD",
+            "ABCD-EFGH-JKM0",
+            "ABCD-EFGH-JKMN-P",
+            "motdepasse!!",
+        ] {
             assert_eq!(code_normalise(faux), None, "{faux}");
         }
         assert_ne!(nouveau_code(), c);
@@ -696,9 +908,14 @@ mod tests {
 
     #[test]
     fn un_appareil_se_dit_en_mots_simples_et_survit_a_une_mise_a_jour() {
-        let ff = |v: &str| format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{v}) Gecko/20100101 Firefox/{v}");
+        let ff = |v: &str| {
+            format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{v}) Gecko/20100101 Firefox/{v}")
+        };
         assert_eq!(famille_appareil(&ff("132.0")), "Firefox sur Windows");
-        assert_eq!(famille_appareil(&ff("132.0")), famille_appareil(&ff("140.1")));
+        assert_eq!(
+            famille_appareil(&ff("132.0")),
+            famille_appareil(&ff("140.1"))
+        );
         for (ua, dit) in [
             ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", "Safari sur Mac"),
             ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", "Safari sur iPhone ou iPad"),

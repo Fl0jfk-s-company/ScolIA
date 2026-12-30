@@ -64,10 +64,17 @@ fn octobre(c: &Cadre) -> CalculerPaieBody {
 fn rien_sur_l_impot(d: &CalculPaieDto) {
     for b in &d.bulletins {
         assert_eq!(
-            (b.pas_centimes, b.net_imposable_centimes, b.net_a_payer_centimes),
+            (
+                b.pas_centimes,
+                b.net_imposable_centimes,
+                b.net_a_payer_centimes
+            ),
             (0, 0, 0)
         );
-        assert!(b.empreinte.is_empty(), "l'empreinte est calculée sur le taux");
+        assert!(
+            b.empreinte.is_empty(),
+            "l'empreinte est calculée sur le taux"
+        );
         assert!(!b.lignes.iter().any(|l| l.rubrique == "prelevement_source"));
         assert!(b.brut_centimes > 0 && !b.lignes.is_empty());
     }
@@ -175,9 +182,17 @@ async fn deux_contrats_dans_le_mois() {
             .rh_preparer_contrat_a(c.etab, c.gest, SEC, s.id, &corps, t(7, 9))
             .await
             .unwrap();
-        ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, k.id, &signature(), t(7, 10), jour(12, 7))
-            .await
-            .unwrap();
+        ent.rh_signer_contrat_a(
+            c.etab,
+            c.valid,
+            COMPTA,
+            k.id,
+            &signature(),
+            t(7, 10),
+            jour(12, 7),
+        )
+        .await
+        .unwrap();
         ent.rh_fixer_remuneration_a(
             c.etab,
             c.valid,
@@ -207,9 +222,16 @@ async fn deux_contrats_dans_le_mois() {
     let autre = agent_de(&ent, c.etab, cast.cpe.user_id).await;
     let s2 = salarie(&ent, &c, autre).await;
     let k2 = contrat_signe(&ent, &c, s2.id, jour(9, 1), 250_000).await;
-    ent.paie_profil_affecter_a(c.etab, c.gest, SEC, k2, &profil("non_cadre", Some("a1"), jour(9, 1)), t(7, 12))
-        .await
-        .unwrap();
+    ent.paie_profil_affecter_a(
+        c.etab,
+        c.gest,
+        SEC,
+        k2,
+        &profil("non_cadre", Some("a1"), jour(9, 1)),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
     referentiel_employeur(&ent, &c, EMP).await;
     let p = ent
         .paie_precontrole_a(c.etab, c.gest, SEC, c.employeur, 2026, 10)
@@ -223,14 +245,20 @@ async fn deux_contrats_dans_le_mois() {
         .paie_calculer_a(c.etab, c.gest, SEC, &octobre(&c), t(10, 9))
         .await
         .unwrap();
-    assert_eq!(o.bulletins.len(), 1, "seul le salarié à un contrat a un bulletin");
+    assert_eq!(
+        o.bulletins.len(),
+        1,
+        "seul le salarié à un contrat a un bulletin"
+    );
     assert_eq!(o.bulletins[0].salarie_id, s2.id);
     assert_eq!(o.sans_bulletin.len(), 1, "{:?}", o.sans_bulletin);
     assert!(o.sans_bulletin[0].contains("hors de ScolIA"));
     let relu = ent.paie_calcul_a(c.etab, c.gest, SEC, o.id).await.unwrap();
     assert_eq!(relu.sans_bulletin, o.sans_bulletin);
     // Le mois d'octobre validé ou non, novembre n'a qu'un contrat par salarié.
-    ent.paie_annuler_a(c.etab, c.gest, SEC, o.id, "essai terminé", t(10, 10)).await.unwrap();
+    ent.paie_annuler_a(c.etab, c.gest, SEC, o.id, "essai terminé", t(10, 10))
+        .await
+        .unwrap();
     let nov = CalculerPaieBody {
         mois: 11,
         ..octobre(&c)
@@ -305,7 +333,8 @@ async fn bulletin_au_coffre_pour_son_seul_titulaire() {
     .await
     .unwrap();
     assert!(matches!(
-        ent.lire_document_for_actor(&direction, document, None).await,
+        ent.lire_document_for_actor(&direction, document, None)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     let registre = ent
@@ -371,12 +400,19 @@ async fn ecriture_transmise_par_la_direction() {
         .await
         .unwrap();
     let dir = cast.direction.user_id;
-    donner(&ent, b.c.etab, dir, &["paie.valider", "comptabilite.saisir"]).await;
+    donner(
+        &ent,
+        b.c.etab,
+        dir,
+        &["paie.valider", "comptabilite.saisir"],
+    )
+    .await;
 
     let sans_impot = |d: &ent_types::paie_rh19c::EcriturePaieDto| {
         assert!(!d.lignes.is_empty() && d.ecart_centimes == 0);
         assert!(!d.lignes.iter().any(|l| {
-            l.libelle == ent_paie::ecritures::LIBELLE_NET || l.libelle == ent_paie::ecritures::LIBELLE_PAS
+            l.libelle == ent_paie::ecritures::LIBELLE_NET
+                || l.libelle == ent_paie::ecritures::LIBELLE_PAS
         }));
     };
     let apercu = ent

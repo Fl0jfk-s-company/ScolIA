@@ -28,8 +28,8 @@ use uuid::Uuid;
 use crate::champs_chiffres::ChampsSensibles;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, echeance_arretee, echeances_couvertes, facture_row, introuvable, invalide,
-    mode_paiement, params_tx, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE,
+    aujourd_hui, conflit, db, echeance_arretee, echeances_couvertes, facture_row, introuvable,
+    invalide, mode_paiement, params_tx, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::finances_sepa::encaisser_tx;
 use crate::paiements_creancier::{creancier_actif, creancier_par_id, evt, motif_valide, nom_foyer};
@@ -545,7 +545,9 @@ impl PgEnt {
                         continue;
                     }
                     // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
-                    if e.date_echeance <= dernier && echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
+                    if e.date_echeance <= dernier
+                        && echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await?
+                    {
                         ecartes.push(Ecarte {
                             foyer,
                             facture: Some(f.id),
@@ -571,7 +573,9 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                     // La famille a prévenu ou demandé un report (R-P26) : rien ne part avant la réponse ou la nouvelle date.
-                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id).await? {
+                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id)
+                        .await?
+                    {
                         crate::paiements_demandes::Suite::Libre => e.date_echeance,
                         crate::paiements_demandes::Suite::ReporteeAu(d) => d,
                         crate::paiements_demandes::Suite::Retenue => {
@@ -721,8 +725,16 @@ impl PgEnt {
             let report = crate::finances_sepa::reporte_jusqu_au(&mut tx, etab, foyer).await?;
             for (f, c) in du {
                 if report.is_some_and(|j| c.date_cible <= j) {
-                    ecartes.push(Ecarte { foyer, facture: Some(f.id), echeance: Some(c.id), code: "reporte_comptabilite",
-                        motif: format!("facture {} : famille retirée du prélèvement par la comptabilité", f.numero) });
+                    ecartes.push(Ecarte {
+                        foyer,
+                        facture: Some(f.id),
+                        echeance: Some(c.id),
+                        code: "reporte_comptabilite",
+                        motif: format!(
+                            "facture {} : famille retirée du prélèvement par la comptabilité",
+                            f.numero
+                        ),
+                    });
                     continue;
                 }
                 // Le mandat annoncé s'il sert encore, sinon un mandat utilisable du foyer.

@@ -59,20 +59,41 @@ pub struct MesureServie {
 
 impl PgEnt {
     /// Ouvre une campagne et propose d'emblée les élèves concernés. Rend l'identifiant.
-    pub async fn examens_campagne_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleCampagne) -> Result<Uuid, EntDbError> {
+    pub async fn examens_campagne_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleCampagne,
+    ) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let code = n.examen_code.trim().to_lowercase();
-        let code_ok = code.len() >= 2 && code.len() <= 40 && code.starts_with(|c: char| c.is_ascii_lowercase())
-            && code.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        let code_ok = code.len() >= 2
+            && code.len() <= 40
+            && code.starts_with(|c: char| c.is_ascii_lowercase())
+            && code
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
         let libelle = n.libelle.trim();
-        let consignes = n.consignes.as_deref().map(str::trim).filter(|c| !c.is_empty());
-        if !code_ok || libelle.is_empty() || libelle.chars().count() > 160 || consignes.is_some_and(|c| c.chars().count() > 2000) {
+        let consignes = n
+            .consignes
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
+        if !code_ok
+            || libelle.is_empty()
+            || libelle.chars().count() > 160
+            || consignes.is_some_and(|c| c.chars().count() > 2000)
+        {
             return Err(refus(RefusMetier::Invalide, "Indiquez l'examen (dnb, bac…), un titre et des consignes de 2 000 caractères au plus."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour: NaiveDate = crate::examens_ex12::aujourdhui(&mut tx, etab).await?;
         if n.date_limite < jour {
-            return Err(refus(RefusMetier::Invalide, "La date limite est déjà passée."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date limite est déjà passée.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_campagne (id, etablissement_id, examen_code, libelle, date_limite, consignes, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -99,7 +120,14 @@ impl PgEnt {
     }
 
     /// Retire un élève proposé à tort, tant qu'il n'a pas été informé.
-    pub async fn examens_campagne_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_campagne_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let informe: Option<bool> = sqlx::query_scalar(
@@ -107,7 +135,12 @@ impl PgEnt {
             .bind(etab).bind(campagne).bind(eleve).fetch_optional(&mut *tx).await.map_err(db)?;
         match informe {
             None => return Err(introuvable()),
-            Some(true) => return Err(refus(RefusMetier::Conflit, "La famille a déjà été informée.")),
+            Some(true) => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "La famille a déjà été informée.",
+                ))
+            }
             Some(false) => {}
         }
         sqlx::query("DELETE FROM ent_exa_campagne_eleve WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND informe_le IS NULL")
@@ -117,10 +150,18 @@ impl PgEnt {
     }
 
     /// Ajoute un élève signalé à la main.
-    pub async fn examens_campagne_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_campagne_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
+            .await?;
         let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_campagne WHERE etablissement_id = $1 AND id = $2)")
             .bind(etab).bind(campagne).fetch_one(&mut *tx).await.map_err(db)?;
         if !existe {
@@ -133,7 +174,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn examens_campagnes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CampagneVue>, EntDbError> {
+    pub async fn examens_campagnes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CampagneVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, NaiveDate, i64, i64, i64)> = sqlx::query_as(
@@ -142,10 +188,28 @@ impl PgEnt {
               WHERE c.etablissement_id = $1 GROUP BY c.id, c.examen_code, c.libelle, c.date_limite ORDER BY c.date_limite DESC, c.id LIMIT 100")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, examen_code, libelle, date_limite, vises, informes, deposes)| CampagneVue { id, examen_code, libelle, date_limite, vises, informes, deposes }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, examen_code, libelle, date_limite, vises, informes, deposes)| CampagneVue {
+                    id,
+                    examen_code,
+                    libelle,
+                    date_limite,
+                    vises,
+                    informes,
+                    deposes,
+                },
+            )
+            .collect())
     }
 
-    pub async fn examens_campagne_eleves_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<Vec<EleveVise>, EntDbError> {
+    pub async fn examens_campagne_eleves_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<Vec<EleveVise>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, Option<DateTime<Utc>>, Option<NaiveDate>)> = sqlx::query_as(
@@ -154,11 +218,25 @@ impl PgEnt {
               WHERE e.etablissement_id = $1 AND e.campagne_id = $2 ORDER BY el.nom, el.prenom, e.eleve_id LIMIT 2000")
             .bind(etab).bind(campagne).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(eleve_id, nom, prenom, informe_le, depose_le)| EleveVise { eleve_id, nom, prenom, informe_le, depose_le }).collect())
+        Ok(l.into_iter()
+            .map(|(eleve_id, nom, prenom, informe_le, depose_le)| EleveVise {
+                eleve_id,
+                nom,
+                prenom,
+                informe_le,
+                depose_le,
+            })
+            .collect())
     }
 
     /// EXA-202 : informe les élèves et responsables pas encore prévenus. Rend le nombre d'élèves traités.
-    pub async fn examens_campagne_informer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<usize, EntDbError> {
+    pub async fn examens_campagne_informer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Une campagne inconnue dans cet établissement ne « réussit » pas avec zéro élève.
@@ -181,14 +259,25 @@ impl PgEnt {
     }
 
     /// EXA-203 : « demande déposée », par la famille, l'élève majeur ou la gestion. Ce qui est déclaré ne s'efface pas.
-    pub async fn examens_campagne_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_campagne_deposer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => {}
             Err(EntDbError::Forbidden) => {
-                let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
+                let (est_eleve, majeur) =
+                    lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
                 if majeur != est_eleve {
-                    return Err(refus(RefusMetier::Conflit, "Un élève majeur déclare lui-même ; pour un mineur, c'est un responsable."));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "Un élève majeur déclare lui-même ; pour un mineur, c'est un responsable.",
+                    ));
                 }
             }
             Err(e) => return Err(e),
@@ -206,7 +295,13 @@ impl PgEnt {
     }
 
     /// Les campagnes qui concernent cet élève, lues par lui ou ses responsables.
-    pub async fn examens_mes_demandes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MaDemande>, EntDbError> {
+    pub async fn examens_mes_demandes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<MaDemande>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(Uuid, String, NaiveDate, Option<String>, Option<NaiveDate>)> = sqlx::query_as(
@@ -215,7 +310,17 @@ impl PgEnt {
               WHERE e.etablissement_id = $1 AND e.eleve_id = $2 AND e.informe_le IS NOT NULL ORDER BY c.date_limite DESC, c.id LIMIT 50")
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(campagne_id, libelle, date_limite, consignes, depose_le)| MaDemande { campagne_id, libelle, date_limite, consignes, depose_le }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(campagne_id, libelle, date_limite, consignes, depose_le)| MaDemande {
+                    campagne_id,
+                    libelle,
+                    date_limite,
+                    consignes,
+                    depose_le,
+                },
+            )
+            .collect())
     }
 
     /// EXA-205 : relance à quinze jours puis à trois jours de la date limite, pour les demandes non déclarées.
@@ -264,7 +369,13 @@ impl PgEnt {
     }
 
     /// EXA-214 : nombre de candidats par mesure appliquée, sur une session.
-    pub async fn examens_bilan_mesures_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid) -> Result<Vec<MesureServie>, EntDbError> {
+    pub async fn examens_bilan_mesures_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        session: Uuid,
+    ) -> Result<Vec<MesureServie>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, i64)> = sqlx::query_as(
@@ -275,7 +386,9 @@ impl PgEnt {
               WHERE a.etablissement_id = $1 AND ep.session_id = $2 AND c.retire_le IS NULL GROUP BY m.code ORDER BY m.code")
             .bind(etab).bind(session).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(code, candidats)| MesureServie { code, candidats }).collect())
+        Ok(l.into_iter()
+            .map(|(code, candidats)| MesureServie { code, candidats })
+            .collect())
     }
 }
 
@@ -288,7 +401,15 @@ fn niveaux_de(examen: &str) -> Option<&'static str> {
     }
 }
 
-async fn avis_campagne(conn: &mut sqlx::PgConnection, etab: Uuid, campagne: Uuid, eleve: Uuid, palier: &str, titre: &str, corps: &str) -> Result<usize, EntDbError> {
+async fn avis_campagne(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+    eleve: Uuid,
+    palier: &str,
+    titre: &str,
+    corps: &str,
+) -> Result<usize, EntDbError> {
     let comptes = comptes_convoques(conn, etab, eleve).await?;
     let avis = Avis {
         etablissement_id: etab,

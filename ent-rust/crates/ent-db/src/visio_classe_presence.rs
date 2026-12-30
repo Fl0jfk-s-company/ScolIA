@@ -147,7 +147,16 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
         }
-        journaliser(&mut tx, etab, None, Some(session_id), None, "presence", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            Some(session_id),
+            None,
+            "presence",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(n)
     }
@@ -187,7 +196,11 @@ impl PgEnt {
     }
 
     /// Ses propres entrées et sorties (VIS-163).
-    pub async fn visio_historique(&self, etab: Uuid, actor: Uuid) -> Result<Vec<EntreeHistorique>, EntDbError> {
+    pub async fn visio_historique(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<Vec<EntreeHistorique>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query_as(
             "SELECT p.session_id, sa.contexte, p.entree_le, p.sortie_le FROM ent_visio_participation p \
@@ -217,10 +230,14 @@ impl PgEnt {
         if !est_personnel(role) || !self.visio_peut_animer(etab, actor, role).await? {
             return Err(EntDbError::Forbidden);
         }
-        if n.au < n.du || n.au > n.du + Duration::days(366) || n.du < domain_eleve::horloge::date_paris(maintenant) - Duration::days(1) {
+        if n.au < n.du
+            || n.au > n.du + Duration::days(366)
+            || n.du < domain_eleve::horloge::date_paris(maintenant) - Duration::days(1)
+        {
             return Err(refus("période invalide"));
         }
-        self.exiger_eleve_visible(etab, actor, role, n.eleve_id).await?;
+        self.exiger_eleve_visible(etab, actor, role, n.eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !suit_la_vie_scolaire(role) {
             let (sien,): (bool,) = sqlx::query_as(
@@ -265,7 +282,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journaliser(&mut tx, etab, None, None, Some(actor), "distance", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(actor),
+            "distance",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -301,7 +327,16 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journaliser(&mut tx, etab, None, None, Some(actor), "distance", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            None,
+            None,
+            Some(actor),
+            "distance",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -344,5 +379,8 @@ impl PgEnt {
 }
 
 fn suit_la_vie_scolaire(role: &str) -> bool {
-    matches!(Role::parse(role), Some(Role::Admin | Role::Direction | Role::Cpe))
+    matches!(
+        Role::parse(role),
+        Some(Role::Admin | Role::Direction | Role::Cpe)
+    )
 }

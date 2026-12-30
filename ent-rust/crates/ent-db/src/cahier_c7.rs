@@ -27,7 +27,9 @@ use uuid::Uuid;
 use crate::cahier::publier_cdt;
 use crate::cahier_c2::{conflit, invalide, texte_borne};
 use crate::cahier_c3::lignes_agenda;
-use crate::cahier_c5::{charger_travail, echeances_de, eleve_dans_public, instant_local, jour_heure_locaux, TravailC5};
+use crate::cahier_c5::{
+    charger_travail, echeances_de, eleve_dans_public, instant_local, jour_heure_locaux, TravailC5,
+};
 use crate::cahier_c8::db;
 use crate::ref_commun::{introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt};
@@ -55,9 +57,18 @@ struct VarianteRow {
 
 impl PgEnt {
     /// Travail dont l'acteur a la saisie (R-C2) : chargé avec son cours.
-    async fn travail_saisie_c7(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<TravailC5, EntDbError> {
+    async fn travail_saisie_c7(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<TravailC5, EntDbError> {
         let etab = a.etablissement_id;
-        let t = charger_travail(&mut *TenantTx::begin(self.pool(), etab).await?, etab, travail_id).await?;
+        let t = charger_travail(
+            &mut *TenantTx::begin(self.pool(), etab).await?,
+            etab,
+            travail_id,
+        )
+        .await?;
         self.cdt_exiger_saisie(a, t.cours_id, None).await?;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
         if t.etat == "retire" {
@@ -66,7 +77,12 @@ impl PgEnt {
         Ok(t)
     }
 
-    async fn variante_dto(&self, tx: &mut PgConnection, etab: Uuid, v: VarianteRow) -> Result<VarianteDto, EntDbError> {
+    async fn variante_dto(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        v: VarianteRow,
+    ) -> Result<VarianteDto, EntDbError> {
         let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom FROM ent_cdt_variante_eleve ve JOIN ent_eleve e ON e.etablissement_id = ve.etablissement_id AND e.id = ve.eleve_id
               WHERE ve.etablissement_id = $1 AND ve.variante_id = $2 AND ve.retiree_le IS NULL ORDER BY e.nom, e.prenom, e.id",
@@ -84,15 +100,31 @@ impl PgEnt {
             duree_estimee_min: v.duree_estimee_min,
             echeance_le: v.echeance_le,
             version: v.version,
-            eleves: eleves.into_iter().map(|(eleve_id, nom, prenom)| EleveVarianteDto { eleve_id, nom, prenom }).collect(),
+            eleves: eleves
+                .into_iter()
+                .map(|(eleve_id, nom, prenom)| EleveVarianteDto {
+                    eleve_id,
+                    nom,
+                    prenom,
+                })
+                .collect(),
         })
     }
 
     /// CDT-266 : les variantes d'un travail et les élèves nommés auxquels elles sont attribuées (professeur en saisie seulement).
-    pub async fn cdt_variantes_lister(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<VarianteDto>, EntDbError> {
+    pub async fn cdt_variantes_lister(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<Vec<VarianteDto>, EntDbError> {
         let etab = a.etablissement_id;
         let t = {
-            let t = charger_travail(&mut *TenantTx::begin(self.pool(), etab).await?, etab, travail_id).await?;
+            let t = charger_travail(
+                &mut *TenantTx::begin(self.pool(), etab).await?,
+                etab,
+                travail_id,
+            )
+            .await?;
             self.cdt_exiger_saisie(a, t.cours_id, None).await?;
             t
         };
@@ -119,9 +151,22 @@ impl PgEnt {
         etab: Uuid,
         body: &VarianteBody,
     ) -> Result<(String, String, Option<DateTime<Utc>>), EntDbError> {
-        let libelle = texte_borne(&body.libelle_interne, 80, true, "libellé interne vide ou trop long (80 caractères au plus)")?;
-        let consigne = texte_borne(&body.consigne, 20_000, true, "consigne vide ou trop longue (20 000 caractères au plus)")?;
-        if body.duree_estimee_min.is_some_and(|d| !(1..=600).contains(&d)) {
+        let libelle = texte_borne(
+            &body.libelle_interne,
+            80,
+            true,
+            "libellé interne vide ou trop long (80 caractères au plus)",
+        )?;
+        let consigne = texte_borne(
+            &body.consigne,
+            20_000,
+            true,
+            "consigne vide ou trop longue (20 000 caractères au plus)",
+        )?;
+        if body
+            .duree_estimee_min
+            .is_some_and(|d| !(1..=600).contains(&d))
+        {
             return Err(invalide("durée estimée : de 1 à 600 minutes"));
         }
         let echeance = match (body.echeance_jour, body.echeance_heure) {
@@ -133,25 +178,38 @@ impl PgEnt {
                 }
                 Some(i)
             }
-            _ => return Err(invalide("indiquez le jour et l'heure de l'échéance, ou aucun des deux")),
+            _ => {
+                return Err(invalide(
+                    "indiquez le jour et l'heure de l'échéance, ou aucun des deux",
+                ))
+            }
         };
         Ok((libelle, consigne, echeance))
     }
 
     /// CDT-266 : crée une variante (consigne, durée, échéance) ; aucune attribution tant qu'elle n'est pas faite.
-    pub async fn cdt_variante_creer(&self, a: &Acteur<'_>, travail_id: Uuid, body: VarianteBody) -> Result<VarianteDto, EntDbError> {
+    pub async fn cdt_variante_creer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: VarianteBody,
+    ) -> Result<VarianteDto, EntDbError> {
         let t = self.travail_saisie_c7(a, travail_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (libelle, consigne, echeance) = self.variante_corps(&mut tx, etab, &body).await?;
-        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cdt_variante WHERE etablissement_id = $1 AND travail_id = $2")
-            .bind(etab)
-            .bind(t.id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_cdt_variante WHERE etablissement_id = $1 AND travail_id = $2",
+        )
+        .bind(etab)
+        .bind(t.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if n >= MAX_VARIANTES {
-            return Err(conflit("nombre maximal de variantes atteint pour ce travail"));
+            return Err(conflit(
+                "nombre maximal de variantes atteint pour ce travail",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -181,21 +239,32 @@ impl PgEnt {
         Ok(dto)
     }
 
-    async fn variante_du_prof(&self, a: &Acteur<'_>, variante_id: Uuid) -> Result<(Uuid, TravailC5), EntDbError> {
+    async fn variante_du_prof(
+        &self,
+        a: &Acteur<'_>,
+        variante_id: Uuid,
+    ) -> Result<(Uuid, TravailC5), EntDbError> {
         let etab = a.etablissement_id;
-        let travail: Uuid = sqlx::query_scalar("SELECT travail_id FROM ent_cdt_variante WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(variante_id)
-            .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let travail: Uuid = sqlx::query_scalar(
+            "SELECT travail_id FROM ent_cdt_variante WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(variante_id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let t = self.travail_saisie_c7(a, travail).await?;
         Ok((variante_id, t))
     }
 
     /// CDT-266 : modifie une variante ; les élèves auxquels elle est attribuée sont prévenus **un par un** (aucun autre élève).
-    pub async fn cdt_variante_modifier(&self, a: &Acteur<'_>, variante_id: Uuid, body: VarianteBody) -> Result<VarianteDto, EntDbError> {
+    pub async fn cdt_variante_modifier(
+        &self,
+        a: &Acteur<'_>,
+        variante_id: Uuid,
+        body: VarianteBody,
+    ) -> Result<VarianteDto, EntDbError> {
         let (_, t) = self.variante_du_prof(a, variante_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -220,7 +289,15 @@ impl PgEnt {
             .await
             .map_err(db)?;
         for e in concernes {
-            publier_cdt(&mut tx, a, types::CAHIER_TRAVAIL_MODIFIE, t.id, Some(e), json!({ "travail_id": t.id })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_TRAVAIL_MODIFIE,
+                t.id,
+                Some(e),
+                json!({ "travail_id": t.id }),
+            )
+            .await?;
         }
         let v: VarianteRow = sqlx::query_as(
             "SELECT id, travail_id, libelle_interne, consigne, duree_estimee_min, echeance_le, version FROM ent_cdt_variante WHERE etablissement_id = $1 AND id = $2",
@@ -236,7 +313,12 @@ impl PgEnt {
     }
 
     /// CDT-266 : attribue la variante à des élèves nommés du public du travail (R-C25) ; une seule variante active par élève.
-    pub async fn cdt_variante_attribuer(&self, a: &Acteur<'_>, variante_id: Uuid, body: AttributionBody) -> Result<VarianteDto, EntDbError> {
+    pub async fn cdt_variante_attribuer(
+        &self,
+        a: &Acteur<'_>,
+        variante_id: Uuid,
+        body: AttributionBody,
+    ) -> Result<VarianteDto, EntDbError> {
         let (_, t) = self.variante_du_prof(a, variante_id).await?;
         let etab = a.etablissement_id;
         if body.eleve_ids.is_empty() || body.eleve_ids.len() > MAX_ATTRIBUTION {
@@ -246,7 +328,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for e in &body.eleve_ids {
             if !eleve_dans_public(&mut tx, etab, &t, *e, jour).await? {
-                return Err(invalide("un élève hors du public du travail ne peut pas recevoir de variante"));
+                return Err(invalide(
+                    "un élève hors du public du travail ne peut pas recevoir de variante",
+                ));
             }
         }
         for e in &body.eleve_ids {
@@ -276,7 +360,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            publier_cdt(&mut tx, a, types::CAHIER_VARIANTE_ATTRIBUEE, t.id, Some(*e), json!({ "travail_id": t.id })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_VARIANTE_ATTRIBUEE,
+                t.id,
+                Some(*e),
+                json!({ "travail_id": t.id }),
+            )
+            .await?;
         }
         let v: VarianteRow = sqlx::query_as(
             "SELECT id, travail_id, libelle_interne, consigne, duree_estimee_min, echeance_le, version FROM ent_cdt_variante WHERE etablissement_id = $1 AND id = $2",
@@ -292,7 +384,12 @@ impl PgEnt {
     }
 
     /// CDT-266 : retire la variante à des élèves (ils reviennent à la version commune).
-    pub async fn cdt_variante_retirer(&self, a: &Acteur<'_>, variante_id: Uuid, body: AttributionBody) -> Result<VarianteDto, EntDbError> {
+    pub async fn cdt_variante_retirer(
+        &self,
+        a: &Acteur<'_>,
+        variante_id: Uuid,
+        body: AttributionBody,
+    ) -> Result<VarianteDto, EntDbError> {
         let (_, t) = self.variante_du_prof(a, variante_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -304,7 +401,15 @@ impl PgEnt {
             .await
             .map_err(db)?;
         for e in &body.eleve_ids {
-            publier_cdt(&mut tx, a, types::CAHIER_TRAVAIL_MODIFIE, t.id, Some(*e), json!({ "travail_id": t.id })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_TRAVAIL_MODIFIE,
+                t.id,
+                Some(*e),
+                json!({ "travail_id": t.id }),
+            )
+            .await?;
         }
         let v: VarianteRow = sqlx::query_as(
             "SELECT id, travail_id, libelle_interne, consigne, duree_estimee_min, echeance_le, version FROM ent_cdt_variante WHERE etablissement_id = $1 AND id = $2",
@@ -322,7 +427,11 @@ impl PgEnt {
     // ───────────────────────────── aménagements appliqués ─────────────────────────────
 
     /// CDT-267 : les pastilles des élèves d'un cours (faits utiles seulement) pour le professeur en saisie.
-    pub async fn cdt_pastilles_cours(&self, a: &Acteur<'_>, cours: Uuid) -> Result<PastillesCoursDto, EntDbError> {
+    pub async fn cdt_pastilles_cours(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+    ) -> Result<PastillesCoursDto, EntDbError> {
         self.cdt_exiger_saisie(a, cours, None).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
@@ -346,7 +455,12 @@ impl PgEnt {
                     eleve_id,
                     nom,
                     prenom,
-                    pastilles: pastilles.remove(&eleve_id).unwrap_or_default().iter().map(|p| p.pastille()).collect(),
+                    pastilles: pastilles
+                        .remove(&eleve_id)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|p| p.pastille())
+                        .collect(),
                 })
                 .collect(),
         })
@@ -356,7 +470,12 @@ impl PgEnt {
     /// majorée du pourcentage de leur fait utile appliqué au temps donné (de la publication à l'échéance), arrondi au quart
     /// d'heure supérieur, au plus quatorze jours. Sans `confirmer`, un aperçu : rien n'est écrit. Idempotent : un élève déjà au
     /// moins aussi bien servi n'est pas touché. Le motif codé `amenagement` reste interne.
-    pub async fn cdt_amenagements_appliquer(&self, a: &Acteur<'_>, travail_id: Uuid, confirmer: bool) -> Result<ApplicationAmenagementsDto, EntDbError> {
+    pub async fn cdt_amenagements_appliquer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        confirmer: bool,
+    ) -> Result<ApplicationAmenagementsDto, EntDbError> {
         let t = self.travail_saisie_c7(a, travail_id).await?;
         let etab = a.etablissement_id;
         if t.etat != "publie" {
@@ -386,7 +505,11 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut sortie = Vec::new();
         for (eleve_id, nom, prenom) in eleves {
-            let Some(pct) = amenagements.get(&eleve_id).and_then(|l| l.iter().find(|x| x.code == "temps_majore")).and_then(|x| x.valeur_pct) else {
+            let Some(pct) = amenagements
+                .get(&eleve_id)
+                .and_then(|l| l.iter().find(|x| x.code == "temps_majore"))
+                .and_then(|x| x.valeur_pct)
+            else {
                 continue;
             };
             // Arrondi au pourcent puis au quart d'heure supérieurs (durées positives : pas de `div_ceil`, instable sur i64).
@@ -415,19 +538,43 @@ impl PgEnt {
                 Self::recalculer_retard(&mut tx, etab, &t, eleve_id).await?;
             }
             let (j, h) = jour_heure_locaux(&mut tx, etab, nouvelle).await?;
-            sortie.push(EcheanceMajoreeDto { eleve_id, nom, prenom, echeance_le: nouvelle, echeance_jour: j, echeance_heure: h.format("%H:%M").to_string() });
+            sortie.push(EcheanceMajoreeDto {
+                eleve_id,
+                nom,
+                prenom,
+                echeance_le: nouvelle,
+                echeance_jour: j,
+                echeance_heure: h.format("%H:%M").to_string(),
+            });
         }
         if confirmer && !sortie.is_empty() {
-            publier_cdt(&mut tx, a, types::CAHIER_DELAI_ACCORDE, t.id, None, json!({ "travail_id": t.id, "nb": sortie.len() })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_DELAI_ACCORDE,
+                t.id,
+                None,
+                json!({ "travail_id": t.id, "nb": sortie.len() }),
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(ApplicationAmenagementsDto { appliques: if confirmer { sortie.len() as i32 } else { 0 }, eleves: sortie, applique: confirmer })
+        Ok(ApplicationAmenagementsDto {
+            appliques: if confirmer { sortie.len() as i32 } else { 0 },
+            eleves: sortie,
+            applique: confirmer,
+        })
     }
 
     // ───────────────────────────── AESH ─────────────────────────────
 
     /// Élèves accompagnés **à la date** par ce compte (port du socle 35 : l'affectation d'AESH, `ent_aesh_affectation`).
-    async fn eleves_accompagnes(&self, etab: Uuid, user: Uuid, jour: NaiveDate) -> Result<Vec<EleveAccompagneDto>, EntDbError> {
+    async fn eleves_accompagnes(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Vec<EleveAccompagneDto>, EntDbError> {
         let lignes: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.nom, e.prenom FROM ent_aesh_affectation f
                JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
@@ -441,12 +588,24 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(lignes.into_iter().map(|(eleve_id, nom, prenom)| EleveAccompagneDto { eleve_id, nom, prenom }).collect())
+        Ok(lignes
+            .into_iter()
+            .map(|(eleve_id, nom, prenom)| EleveAccompagneDto {
+                eleve_id,
+                nom,
+                prenom,
+            })
+            .collect())
     }
 
     async fn exiger_accompagne(&self, a: &Acteur<'_>, eleve: Uuid) -> Result<(), EntDbError> {
         let jour = self.jour_etab(a.etablissement_id).await?;
-        if self.eleves_accompagnes(a.etablissement_id, a.user_id, jour).await?.iter().any(|e| e.eleve_id == eleve) {
+        if self
+            .eleves_accompagnes(a.etablissement_id, a.user_id, jour)
+            .await?
+            .iter()
+            .any(|e| e.eleve_id == eleve)
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -454,13 +613,23 @@ impl PgEnt {
     }
 
     /// CDT-284 : les élèves accompagnés aujourd'hui par l'AESH connecté.
-    pub async fn cdt_aesh_eleves(&self, a: &Acteur<'_>) -> Result<Vec<EleveAccompagneDto>, EntDbError> {
+    pub async fn cdt_aesh_eleves(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<EleveAccompagneDto>, EntDbError> {
         let jour = self.jour_etab(a.etablissement_id).await?;
-        self.eleves_accompagnes(a.etablissement_id, a.user_id, jour).await
+        self.eleves_accompagnes(a.etablissement_id, a.user_id, jour)
+            .await
     }
 
     /// L'agenda d'un élève accompagné (avec **sa** version des travaux : variantes comprises). Ni coche, ni copies, ni retours.
-    pub async fn cdt_aesh_agenda(&self, a: &Acteur<'_>, eleve: Uuid, du: NaiveDate, au: NaiveDate) -> Result<AgendaDto, EntDbError> {
+    pub async fn cdt_aesh_agenda(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<AgendaDto, EntDbError> {
         if au < du || (au - du).num_days() > MAX_PERIODE_JOURS {
             return Err(invalide("période invalide (100 jours au plus)"));
         }
@@ -470,23 +639,36 @@ impl PgEnt {
         let aujourdhui = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = lignes_agenda(&mut tx, etab, eleve, du, au, aujourdhui, false).await?;
-        Ok(AgendaDto { eleve_id: eleve, du, au, vue: "aesh".into(), lignes })
+        Ok(AgendaDto {
+            eleve_id: eleve,
+            du,
+            au,
+            vue: "aesh".into(),
+            lignes,
+        })
     }
 
     /// Le cahier d'un cours de l'élève accompagné : entrées publiées. Documents : par les liens courts ordinaires (C2).
-    pub async fn cdt_aesh_cahier(&self, a: &Acteur<'_>, eleve: Uuid, cours: Uuid) -> Result<Vec<EntreeRemplacementDto>, EntDbError> {
+    pub async fn cdt_aesh_cahier(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+        cours: Uuid,
+    ) -> Result<Vec<EntreeRemplacementDto>, EntDbError> {
         self.exiger_accompagne(a, eleve).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (dans,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_public_cours_jour($1, $3, $2, NULL, $4, false))")
-            .bind(etab)
-            .bind(cours)
-            .bind(jour)
-            .bind(eleve)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (dans,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_public_cours_jour($1, $3, $2, NULL, $4, false))",
+        )
+        .bind(etab)
+        .bind(cours)
+        .bind(jour)
+        .bind(eleve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !dans {
             return Err(introuvable());
         }
@@ -504,7 +686,11 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(|(j, h, sid, titre, contenu)| EntreeRemplacementDto {
-                seance: SeanceReportDto { seance_id: sid, jour: j, heure_debut: h.format("%H:%M").to_string() },
+                seance: SeanceReportDto {
+                    seance_id: sid,
+                    jour: j,
+                    heure_debut: h.format("%H:%M").to_string(),
+                },
                 titre,
                 contenu,
             })
@@ -512,9 +698,18 @@ impl PgEnt {
     }
 
     /// CDT-284 : l'AESH ajoute une note d'accompagnement sur un travail ou une entrée qui concerne son élève.
-    pub async fn cdt_note_accompagnement_ajouter(&self, a: &Acteur<'_>, body: NoteAccompagnementBody) -> Result<NoteAccompagnementDto, EntDbError> {
+    pub async fn cdt_note_accompagnement_ajouter(
+        &self,
+        a: &Acteur<'_>,
+        body: NoteAccompagnementBody,
+    ) -> Result<NoteAccompagnementDto, EntDbError> {
         let etab = a.etablissement_id;
-        let texte = texte_borne(&body.texte, 2000, true, "note vide ou trop longue (2 000 caractères au plus)")?;
+        let texte = texte_borne(
+            &body.texte,
+            2000,
+            true,
+            "note vide ou trop longue (2 000 caractères au plus)",
+        )?;
         if body.travail_id.is_some() == body.entree_id.is_some() {
             return Err(invalide("indiquez un travail ou une entrée, pas les deux"));
         }
@@ -527,7 +722,8 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let agent = agent.ok_or_else(|| conflit("ce compte n'est rattaché à aucun agent de l'établissement"))?;
+        let agent = agent
+            .ok_or_else(|| conflit("ce compte n'est rattaché à aucun agent de l'établissement"))?;
         // La cible concerne l'élève : travail publié de son public, ou entrée publiée de l'un de ses cours.
         let concerne: bool = match (body.travail_id, body.entree_id) {
             (Some(t), _) => {
@@ -565,27 +761,63 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let (nom, prenom): (String, String) = sqlx::query_as("SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+        let (nom, prenom): (String, String) = sqlx::query_as(
+            "SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(body.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let auteur: String = sqlx::query_scalar("SELECT ent_cdt_nom_affichage($1, $2)")
             .bind(etab)
-            .bind(body.eleve_id)
+            .bind(a.user_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let auteur: String = sqlx::query_scalar("SELECT ent_cdt_nom_affichage($1, $2)").bind(etab).bind(a.user_id).fetch_one(&mut *tx).await.map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_NOTE_ACCOMPAGNEMENT, body.travail_id.or(body.entree_id).unwrap_or(id), None, json!({ "note_id": id })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_NOTE_ACCOMPAGNEMENT,
+            body.travail_id.or(body.entree_id).unwrap_or(id),
+            None,
+            json!({ "note_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(NoteAccompagnementDto { id, eleve_id: body.eleve_id, nom, prenom, texte, auteur, cree_le })
+        Ok(NoteAccompagnementDto {
+            id,
+            eleve_id: body.eleve_id,
+            nom,
+            prenom,
+            texte,
+            auteur,
+            cree_le,
+        })
     }
 
     /// Les notes d'accompagnement d'un travail ou d'une entrée : professeurs du cours (saisie) et PP des élèves concernés.
-    pub async fn cdt_notes_accompagnement_lire(&self, a: &Acteur<'_>, travail: Option<Uuid>, entree: Option<Uuid>) -> Result<Vec<NoteAccompagnementDto>, EntDbError> {
+    pub async fn cdt_notes_accompagnement_lire(
+        &self,
+        a: &Acteur<'_>,
+        travail: Option<Uuid>,
+        entree: Option<Uuid>,
+    ) -> Result<Vec<NoteAccompagnementDto>, EntDbError> {
         let etab = a.etablissement_id;
         if travail.is_some() == entree.is_some() {
             return Err(invalide("indiquez un travail ou une entrée"));
         }
         let cours: Uuid = match (travail, entree) {
-            (Some(t), _) => sqlx::query_scalar("SELECT cours_id FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(t),
-            (_, Some(e)) => sqlx::query_scalar("SELECT cours_id FROM ent_cdt_entree WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(e),
+            (Some(t), _) => sqlx::query_scalar(
+                "SELECT cours_id FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(t),
+            (_, Some(e)) => sqlx::query_scalar(
+                "SELECT cours_id FROM ent_cdt_entree WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(e),
             _ => return Err(invalide("indiquez un travail ou une entrée")),
         }
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
@@ -622,7 +854,15 @@ impl PgEnt {
             .await
             .map_err(db)?
             .unwrap_or_else(|| "Accompagnant".into());
-            sortie.push(NoteAccompagnementDto { id, eleve_id, nom, prenom, texte, auteur, cree_le });
+            sortie.push(NoteAccompagnementDto {
+                id,
+                eleve_id,
+                nom,
+                prenom,
+                texte,
+                auteur,
+                cree_le,
+            });
         }
         if sortie.is_empty() && !en_saisie && !matches!(Role::parse(a.role), Some(Role::Prof)) {
             return Err(EntDbError::Forbidden);
@@ -631,7 +871,12 @@ impl PgEnt {
     }
 
     /// Le compte est-il professeur principal de la classe de cet élève ?
-    async fn est_pp_de(&self, a: &Acteur<'_>, eleve: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+    async fn est_pp_de(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_service_enseignement s JOIN ent_affectation af ON af.etablissement_id = s.etablissement_id AND af.classe_id = s.classe_id
               WHERE s.etablissement_id = $1 AND s.professeur_principal AND af.eleve_id = $2 AND s.prof_user_id = $3
@@ -654,7 +899,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let etab = a.etablissement_id;
-        let eleve = self.eleve_du_compte(a).await?.ok_or(EntDbError::Forbidden)?;
+        let eleve = self
+            .eleve_du_compte(a)
+            .await?
+            .ok_or(EntDbError::Forbidden)?;
         let r: Option<(String, String, bool, bool)> = sqlx::query_as(
             "SELECT taille_police, interligne, lecture_audio, animations_reduites FROM ent_cdt_affichage WHERE etablissement_id = $1 AND eleve_id = $2",
         )
@@ -663,20 +911,36 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(r.map(|(taille_police, interligne, lecture_audio, animations_reduites)| AffichageDto { taille_police, interligne, lecture_audio, animations_reduites })
-            .unwrap_or_default())
+        Ok(r.map(
+            |(taille_police, interligne, lecture_audio, animations_reduites)| AffichageDto {
+                taille_police,
+                interligne,
+                lecture_audio,
+                animations_reduites,
+            },
+        )
+        .unwrap_or_default())
     }
 
     /// Règle l'affichage de l'élève : sans intervention du professeur, sans trace pour un adulte.
-    pub async fn cdt_affichage_regler(&self, a: &Acteur<'_>, body: AffichageDto) -> Result<AffichageDto, EntDbError> {
+    pub async fn cdt_affichage_regler(
+        &self,
+        a: &Acteur<'_>,
+        body: AffichageDto,
+    ) -> Result<AffichageDto, EntDbError> {
         if Role::parse(a.role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        if !TAILLES_POLICE.contains(&body.taille_police.as_str()) || !INTERLIGNES.contains(&body.interligne.as_str()) {
+        if !TAILLES_POLICE.contains(&body.taille_police.as_str())
+            || !INTERLIGNES.contains(&body.interligne.as_str())
+        {
             return Err(invalide("taille de police ou interligne inconnu"));
         }
         let etab = a.etablissement_id;
-        let eleve = self.eleve_du_compte(a).await?.ok_or(EntDbError::Forbidden)?;
+        let eleve = self
+            .eleve_du_compte(a)
+            .await?
+            .ok_or(EntDbError::Forbidden)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdt_affichage (etablissement_id, eleve_id, taille_police, interligne, lecture_audio, animations_reduites)

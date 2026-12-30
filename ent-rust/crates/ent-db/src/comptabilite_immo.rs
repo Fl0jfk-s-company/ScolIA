@@ -516,14 +516,7 @@ impl PgEnt {
             .into_iter()
             .filter(|(_, _, au)| reprise_le.is_none_or(|r| *au >= r))
             .map(|(ex, du, au)| {
-                let dotation = dotation_exercice(
-                    base,
-                    duree,
-                    depart,
-                    immo.sortie_le,
-                    du,
-                    au,
-                );
+                let dotation = dotation_exercice(base, duree, depart, immo.sortie_le, du, au);
                 cumul += dotation;
                 LignePlanAmortissementDto {
                     exercice_id: ex,
@@ -684,7 +677,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if repris {
-            return Err(conflit("bien repris à la bascule : le sortir puis le reprendre de nouveau"));
+            return Err(conflit(
+                "bien repris à la bascule : le sortir puis le reprendre de nouveau",
+            ));
         }
         sqlx::query(
             "UPDATE ent_cg_immobilisation SET cout_centimes = $3, mise_en_service = $4, duree_mois = $5, mode = $6 \

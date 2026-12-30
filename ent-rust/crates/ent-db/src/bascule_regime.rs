@@ -107,9 +107,7 @@ pub(crate) async fn programmer_tx(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let actuel = regime_normalise(
-        ouverte.as_ref().map(|o| o.1.as_str()).or(fiche.as_deref()),
-    );
+    let actuel = regime_normalise(ouverte.as_ref().map(|o| o.1.as_str()).or(fiche.as_deref()));
     if actuel == nouveau {
         return Ok(None);
     }

@@ -64,7 +64,10 @@ impl VisibiliteArrivant {
 }
 
 fn code_motif(m: &str) -> Result<&str, EntDbError> {
-    let ok = !m.is_empty() && m.len() <= 40 && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    let ok = !m.is_empty()
+        && m.len() <= 40
+        && m.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if ok {
         Ok(m)
     } else {
@@ -82,7 +85,11 @@ struct CoursEspace {
     annee_debut: NaiveDate,
 }
 
-async fn annee_de(conn: &mut sqlx::PgConnection, etab: Uuid, espace: Uuid) -> Result<CoursEspace, EntDbError> {
+async fn annee_de(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+) -> Result<CoursEspace, EntDbError> {
     let r = sqlx::query(
         "SELECT COALESCE(y.date_debut, DATE '0001-01-01'), COALESCE(y.date_fin, DATE '9999-12-31') FROM ent_espace e
            LEFT JOIN ent_annee_scolaire y ON y.id = e.annee_id AND y.etablissement_id = e.etablissement_id
@@ -95,24 +102,39 @@ async fn annee_de(conn: &mut sqlx::PgConnection, etab: Uuid, espace: Uuid) -> Re
     .await
     .map_err(db)?
     .ok_or_else(|| conflit("Cette action ne concerne que les espaces de cours."))?;
-    Ok(CoursEspace { annee_debut: r.get(0), annee_fin: r.get(1) })
+    Ok(CoursEspace {
+        annee_debut: r.get(0),
+        annee_fin: r.get(1),
+    })
 }
 
-async fn nombre_animateurs(conn: &mut sqlx::PgConnection, etab: Uuid, espace: Uuid, jour: NaiveDate) -> Result<i64, EntDbError> {
-    sqlx::query_scalar("SELECT count(*) FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'")
-        .bind(etab)
-        .bind(espace)
-        .bind(jour)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)
+async fn nombre_animateurs(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+    jour: NaiveDate,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'",
+    )
+    .bind(etab)
+    .bind(espace)
+    .bind(jour)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 impl PgEnt {
     /// ETR-100 : propose à la rentrée un espace par cours aux professeurs, à partir des cours ouverts de l'année. Tâche
     /// système, **idempotente** (un cours a au plus un espace) ; un cours sans professeur n'en reçoit pas ; les cours « de
     /// reprise » (hors publics) sont ignorés.
-    pub async fn espaces_proposer_cours(&self, etab: Uuid, annee: Uuid, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
+    pub async fn espaces_proposer_cours(
+        &self,
+        etab: Uuid,
+        annee: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanProposition, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Deux passes simultanées (deux instances du serveur) : la seconde attend, relit et ne trouve plus rien à proposer.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 2644))")
@@ -121,12 +143,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let fin: Option<NaiveDate> = sqlx::query_scalar("SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(annee)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let fin: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let fin = fin.ok_or_else(introuvable)?;
         let jour_calcul = jour.min(fin);
         let cours = sqlx::query(
@@ -161,7 +185,8 @@ impl PgEnt {
             std::collections::BTreeMap::new();
         for c in &cours {
             let (cours_id, libelle): (Uuid, String) = (c.get(0), c.get(1));
-            let createur: Option<Uuid> = c.get::<Option<Uuid>, _>(2).or(c.get::<Option<Uuid>, _>(3));
+            let createur: Option<Uuid> =
+                c.get::<Option<Uuid>, _>(2).or(c.get::<Option<Uuid>, _>(3));
             let Some(createur) = createur else {
                 bilan.sans_professeur += 1;
                 continue;
@@ -194,15 +219,35 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             occupation_assurer(&mut tx, etab, id).await?;
-            journaliser(&mut tx, etab, Some(id), None, None, "espace.propose", Some("cours"), maintenant).await?;
-            let evt = publier_evenement(&mut tx, etab, "espaces.propose", id, None, json!({ "espace_id": id, "cours_id": cours_id })).await?;
-            let animateurs: Vec<Uuid> = sqlx::query_scalar("SELECT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'")
-                .bind(etab)
-                .bind(id)
-                .bind(jour_calcul)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(id),
+                None,
+                None,
+                "espace.propose",
+                Some("cours"),
+                maintenant,
+            )
+            .await?;
+            let evt = publier_evenement(
+                &mut tx,
+                etab,
+                "espaces.propose",
+                id,
+                None,
+                json!({ "espace_id": id, "cours_id": cours_id }),
+            )
+            .await?;
+            let animateurs: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(jour_calcul)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
             for a in animateurs {
                 a_prevenir.entry(a).or_insert((id, evt));
             }
@@ -232,8 +277,16 @@ impl PgEnt {
     /// Passe d'ordonnanceur (ETR-100) : propose les espaces des cours de **l'année en cours** (à la date de chaque
     /// établissement) dans tous les établissements. Rejouable à volonté : un cours créé, ou pourvu d'un professeur, en cours
     /// d'année reçoit son espace à la passe suivante. L'échec d'un établissement n'arrête pas les autres.
-    pub async fn espaces_proposer_cours_tous_etablissements(&self, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("espaces_proposition")).await.map_err(db)?;
+    pub async fn espaces_proposer_cours_tous_etablissements(
+        &self,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanProposition, EntDbError> {
+        let etabs = etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("espaces_proposition"),
+        )
+        .await
+        .map_err(db)?;
         let mut total = BilanProposition::default();
         for etab in etabs {
             match self.espaces_proposer_annee_en_cours(etab, maintenant).await {
@@ -241,14 +294,20 @@ impl PgEnt {
                     total.proposes += b.proposes;
                     total.sans_professeur += b.sans_professeur;
                 }
-                Err(e) => tracing::warn!(%etab, erreur = %e, "espaces : proposition des espaces de cours"),
+                Err(e) => {
+                    tracing::warn!(%etab, erreur = %e, "espaces : proposition des espaces de cours")
+                }
             }
         }
         Ok(total)
     }
 
     /// Propose les espaces de cours de l'année scolaire en cours d'un établissement (rien hors de l'année : vacances d'été).
-    pub async fn espaces_proposer_annee_en_cours(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<BilanProposition, EntDbError> {
+    pub async fn espaces_proposer_annee_en_cours(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanProposition, EntDbError> {
         let annees: Vec<Uuid> = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let jour = jour_a(&mut tx, etab, maintenant).await?;
@@ -295,7 +354,9 @@ impl PgEnt {
         }
         let date = date_ouverture.unwrap_or_else(|| a.annee_debut.max(jour));
         if date > a.annee_fin {
-            return Err(invalide("La date d'ouverture dépasse la fin de l'année scolaire."));
+            return Err(invalide(
+                "La date d'ouverture dépasse la fin de l'année scolaire.",
+            ));
         }
         sqlx::query("UPDATE ent_espace SET etat = 'ouvert', ouvert_eleves_le = $3, modifie_le = $4, derniere_activite_le = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -305,14 +366,39 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.ouvert", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.ouvert", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.ouvert",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.ouvert",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(date)
     }
 
     /// ETR-108 : archive un espace de cours avant la fin d'année (lecture seule pour tous).
-    pub async fn espaces_cours_archiver(&self, etab: Uuid, user: Uuid, role: &str, espace_id: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+    pub async fn espaces_cours_archiver(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (e, r) = exiger_membre(&mut tx, etab, espace_id, moi.personne, jour, true).await?;
@@ -329,19 +415,49 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.archive", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.archive", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.archive",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.archive",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// ETR-109 : rouvre un espace archivé (correction) : animateur ou direction, **dans l'année qui suit** l'archivage
     /// (fin de l'année scolaire + 1 an), journalisé. Un espace qui ne contient aucun animateur reçoit la direction.
-    pub async fn espaces_cours_rouvrir(&self, etab: Uuid, user: Uuid, role: &str, espace_id: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+    pub async fn espaces_cours_rouvrir(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let e = ligne_espace(&mut tx, etab, espace_id, true).await?.ok_or_else(introuvable)?;
-        let est_anim = matches!(role_dans_espace(&mut tx, etab, &e, moi.personne, jour).await?, Some(RoleEspace::Animateur));
+        let e = ligne_espace(&mut tx, etab, espace_id, true)
+            .await?
+            .ok_or_else(introuvable)?;
+        let est_anim = matches!(
+            role_dans_espace(&mut tx, etab, &e, moi.personne, jour).await?,
+            Some(RoleEspace::Animateur)
+        );
         if !est_anim && !est_direction(role) {
             return Err(introuvable());
         }
@@ -360,8 +476,26 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.rouvert", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.rouvert", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.rouvert",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.rouvert",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -399,7 +533,9 @@ impl PgEnt {
         let compte_eleve = matches!(role, "eleve" | "parent");
         Ok(lignes
             .iter()
-            .filter(|l| !compte_eleve || !l.get::<bool, _>(3) || l.get::<Uuid, _>(0) == moi.personne)
+            .filter(|l| {
+                !compte_eleve || !l.get::<bool, _>(3) || l.get::<Uuid, _>(0) == moi.personne
+            })
             .filter_map(|l| {
                 Some(MembreEffectifVue {
                     personne_id: l.get(0),
@@ -442,7 +578,9 @@ impl PgEnt {
         match eleve {
             Some(eleve_id) => {
                 if e.type_espace == "equipe" || e.type_espace == "service" {
-                    return Err(invalide("Un espace d'équipe ou de service n'accueille pas d'élève."));
+                    return Err(invalide(
+                        "Un espace d'équipe ou de service n'accueille pas d'élève.",
+                    ));
                 }
                 if m.role == RoleEspace::Animateur {
                     return Err(invalide("Un élève n'est jamais animateur d'un espace."));
@@ -476,7 +614,9 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                     if !du_parent {
-                        return Err(invalide("Cet élève n'appartient pas à l'espace de cours du groupe."));
+                        return Err(invalide(
+                            "Cet élève n'appartient pas à l'espace de cours du groupe.",
+                        ));
                     }
                 }
             }
@@ -510,7 +650,9 @@ impl PgEnt {
         exiger_ouvert(&e)?;
         annee_de(&mut tx, etab, espace_id).await?;
         if personne_id == moi.personne {
-            return Err(invalide("Pour vous retirer, transférez d'abord l'animation."));
+            return Err(invalide(
+                "Pour vous retirer, transférez d'abord l'animation.",
+            ));
         }
         let ajoute: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_espace_membre_ajoute WHERE etablissement_id = $1 AND espace_id = $2 AND personne_id = $3
@@ -523,14 +665,16 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let present: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_espace_membres_a($1, $2, $3) WHERE personne_id = $4)")
-            .bind(etab)
-            .bind(espace_id)
-            .bind(jour)
-            .bind(personne_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let present: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_espace_membres_a($1, $2, $3) WHERE personne_id = $4)",
+        )
+        .bind(etab)
+        .bind(espace_id)
+        .bind(jour)
+        .bind(personne_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !present {
             return Err(introuvable());
         }
@@ -550,14 +694,16 @@ impl PgEnt {
             .map_err(db)?;
         }
         // S'il reste un droit calculé (professeur du cours, élève du public), l'exclusion le retire pour de bon.
-        let encore: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_espace_membres_a($1, $2, $3) WHERE personne_id = $4)")
-            .bind(etab)
-            .bind(espace_id)
-            .bind(jour)
-            .bind(personne_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let encore: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_espace_membres_a($1, $2, $3) WHERE personne_id = $4)",
+        )
+        .bind(etab)
+        .bind(espace_id)
+        .bind(jour)
+        .bind(personne_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if encore {
             sqlx::query(
                 "INSERT INTO ent_espace_membre_exclu (id, etablissement_id, espace_id, personne_id, debut, motif_code, exclu_par_personne_id, cree_le)
@@ -576,11 +722,35 @@ impl PgEnt {
             .map_err(db)?;
         }
         if nombre_animateurs(&mut tx, etab, espace_id, jour).await? == 0 {
-            return Err(conflit("Un espace ne reste jamais sans animateur : désignez d'abord un autre animateur."));
+            return Err(conflit(
+                "Un espace ne reste jamais sans animateur : désignez d'abord un autre animateur.",
+            ));
         }
         toucher_activite(&mut tx, etab, espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), if encore { "membre.exclu" } else { "membre.retire" }, Some(motif), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.membre_retire", espace_id, Some(user), json!({ "espace_id": espace_id, "personne_id": personne_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            if encore {
+                "membre.exclu"
+            } else {
+                "membre.retire"
+            },
+            Some(motif),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.membre_retire",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id, "personne_id": personne_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -602,13 +772,15 @@ impl PgEnt {
         exiger_role(r, RoleEspace::Animateur)?;
         exiger_ouvert(&e)?;
         annee_de(&mut tx, etab, espace_id).await?;
-        let est_eleve: bool = sqlx::query_scalar("SELECT eleve_id IS NOT NULL FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(personne_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .unwrap_or(false);
+        let est_eleve: bool = sqlx::query_scalar(
+            "SELECT eleve_id IS NOT NULL FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(personne_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .unwrap_or(false);
         if est_eleve && nouveau == RoleEspace::Animateur {
             return Err(invalide("Un élève n'est jamais animateur d'un espace."));
         }
@@ -626,12 +798,40 @@ impl PgEnt {
         if !ajoute {
             return Err(conflit("Le rôle d'un membre calculé suit la structure : excluez-le, ou ajoutez-le avec un autre rôle."));
         }
-        changer_role_interne(&mut tx, etab, espace_id, personne_id, nouveau, moi.personne, jour, maintenant).await?;
+        changer_role_interne(
+            &mut tx,
+            etab,
+            espace_id,
+            personne_id,
+            nouveau,
+            moi.personne,
+            jour,
+            maintenant,
+        )
+        .await?;
         if nombre_animateurs(&mut tx, etab, espace_id, jour).await? == 0 {
             return Err(conflit("Un espace ne reste jamais sans animateur."));
         }
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "membre.role_change", Some(nouveau.code()), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.role_change", espace_id, Some(user), json!({ "espace_id": espace_id, "personne_id": personne_id, "role": nouveau.code() })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "membre.role_change",
+            Some(nouveau.code()),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.role_change",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id, "personne_id": personne_id, "role": nouveau.code() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -649,7 +849,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let e = ligne_espace(&mut tx, etab, espace_id, true).await?.ok_or_else(introuvable)?;
+        let e = ligne_espace(&mut tx, etab, espace_id, true)
+            .await?
+            .ok_or_else(introuvable)?;
         let r = role_dans_espace(&mut tx, etab, &e, moi.personne, jour).await?;
         if r != Some(RoleEspace::Animateur) && !est_direction(role) {
             return Err(introuvable());
@@ -674,13 +876,44 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ajoute {
-            changer_role_interne(&mut tx, etab, espace_id, vers, RoleEspace::Animateur, moi.personne, jour, maintenant).await?;
+            changer_role_interne(
+                &mut tx,
+                etab,
+                espace_id,
+                vers,
+                RoleEspace::Animateur,
+                moi.personne,
+                jour,
+                maintenant,
+            )
+            .await?;
         } else {
-            let nv = NouveauMembre { personne_id: vers, role: RoleEspace::Animateur };
+            let nv = NouveauMembre {
+                personne_id: vers,
+                role: RoleEspace::Animateur,
+            };
             ajouter_membre_interne(&mut tx, etab, espace_id, moi, &nv, jour, maintenant).await?;
         }
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.animation_transferee", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.animation_transferee", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.animation_transferee",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.animation_transferee",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -709,7 +942,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.visibilite_arrivant", Some(v.code()), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.visibilite_arrivant",
+            Some(v.code()),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -726,7 +969,9 @@ impl PgEnt {
     ) -> Result<Vec<LigneHistoriqueMembre>, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let e = ligne_espace(&mut tx, etab, espace_id, false).await?.ok_or_else(introuvable)?;
+        let e = ligne_espace(&mut tx, etab, espace_id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let r = role_dans_espace(&mut tx, etab, &e, moi.personne, jour).await?;
         if r != Some(RoleEspace::Animateur) && !est_direction(role) {
             return Err(introuvable());
@@ -742,7 +987,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.iter().map(|x| LigneHistoriqueMembre { le: x.get(0), action: x.get(1), detail: x.get(2) }).collect())
+        Ok(l.iter()
+            .map(|x| LigneHistoriqueMembre {
+                le: x.get(0),
+                action: x.get(1),
+                detail: x.get(2),
+            })
+            .collect())
     }
 
     /// ETR-102 : reconduit **la structure de dossiers** d'un espace de l'année précédente dans l'espace neuf d'un même
@@ -770,15 +1021,45 @@ impl PgEnt {
         annee_de(&mut tx, etab, source).await?;
         annee_de(&mut tx, etab, cible).await?;
         let (annee_s, annee_c): (Option<Uuid>, Option<Uuid>) = (
-            sqlx::query_scalar("SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(source).fetch_one(&mut *tx).await.map_err(db)?,
-            sqlx::query_scalar("SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(cible).fetch_one(&mut *tx).await.map_err(db)?,
+            sqlx::query_scalar(
+                "SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(source)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?,
+            sqlx::query_scalar(
+                "SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(cible)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?,
         );
         let (Some(annee_s), Some(annee_c)) = (annee_s, annee_c) else {
-            return Err(conflit("On ne reconduit qu'entre deux espaces rattachés à une année scolaire."));
+            return Err(conflit(
+                "On ne reconduit qu'entre deux espaces rattachés à une année scolaire.",
+            ));
         };
         let (debut_s, debut_c): (NaiveDate, NaiveDate) = (
-            sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(annee_s).fetch_one(&mut *tx).await.map_err(db)?,
-            sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(annee_c).fetch_one(&mut *tx).await.map_err(db)?,
+            sqlx::query_scalar(
+                "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(annee_s)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?,
+            sqlx::query_scalar(
+                "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(annee_c)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?,
         );
         if debut_s >= debut_c {
             return Err(conflit("On ne reconduit que depuis une année antérieure."));
@@ -838,8 +1119,26 @@ impl PgEnt {
             .await
             .map_err(db)?;
         toucher_activite(&mut tx, etab, cible, maintenant).await?;
-        journaliser(&mut tx, etab, Some(cible), None, Some(moi.personne), "espace.reconduit", Some("dossiers"), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.reconduit", cible, Some(user), json!({ "espace_id": cible, "source_id": source })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(cible),
+            None,
+            Some(moi.personne),
+            "espace.reconduit",
+            Some("dossiers"),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.reconduit",
+            cible,
+            Some(user),
+            json!({ "espace_id": cible, "source_id": source }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(dossiers.len())
     }
@@ -906,7 +1205,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<Vec<MembreEffectifVue>>, EntDbError> {
         if n == 0 || n > 30 {
-            return Err(invalide("Le nombre de groupes doit être compris entre 1 et 30."));
+            return Err(invalide(
+                "Le nombre de groupes doit être compris entre 1 et 30.",
+            ));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
@@ -932,11 +1233,23 @@ impl PgEnt {
             .iter()
             .filter_map(|r| {
                 let id: Uuid = r.get(0);
-                Some((id, MembreEffectifVue { personne_id: id, nom_affiche: r.get(1), role: RoleEspace::depuis_code(&r.get::<String, _>(2))?, est_eleve: true, origine: None }))
+                Some((
+                    id,
+                    MembreEffectifVue {
+                        personne_id: id,
+                        nom_affiche: r.get(1),
+                        role: RoleEspace::depuis_code(&r.get::<String, _>(2))?,
+                        est_eleve: true,
+                        origine: None,
+                    },
+                ))
             })
             .collect();
         let ordre: Vec<Uuid> = l.iter().map(|r| r.get(0)).collect();
-        Ok(repartir(ordre, n, mode).into_iter().map(|g| g.iter().filter_map(|i| fiches.get(i).cloned()).collect()).collect())
+        Ok(repartir(ordre, n, mode)
+            .into_iter()
+            .map(|g| g.iter().filter_map(|i| fiches.get(i).cloned()).collect())
+            .collect())
     }
 
     /// ETR-103 : crée des espaces de groupe dans un espace de cours. Animateur du parent ; les élèves sont **choisis parmi
@@ -952,7 +1265,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<Uuid>, EntDbError> {
         if groupes.is_empty() || groupes.len() > 30 {
-            return Err(invalide("Le nombre de groupes doit être compris entre 1 et 30."));
+            return Err(invalide(
+                "Le nombre de groupes doit être compris entre 1 et 30.",
+            ));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
@@ -962,7 +1277,14 @@ impl PgEnt {
         if e.type_espace != "cours" {
             return Err(conflit("Les groupes se créent dans un espace de cours."));
         }
-        let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(parent).fetch_one(&mut *tx).await.map_err(db)?;
+        let annee: Uuid = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_espace WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(parent)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let eleves_parent: std::collections::HashSet<Uuid> = sqlx::query_scalar(
             "SELECT m.personne_id FROM ent_espace_membres_a($1, $2, $3) m
                JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = m.personne_id AND p.eleve_id IS NOT NULL",
@@ -1031,8 +1353,26 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             }
-            journaliser(&mut tx, etab, Some(id), None, Some(moi.personne), "espace.cree", Some("groupe"), maintenant).await?;
-            publier_evenement(&mut tx, etab, "espaces.cree", id, Some(user), json!({ "espace_id": id, "type": "groupe", "parent_id": parent })).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(id),
+                None,
+                Some(moi.personne),
+                "espace.cree",
+                Some("groupe"),
+                maintenant,
+            )
+            .await?;
+            publier_evenement(
+                &mut tx,
+                etab,
+                "espaces.cree",
+                id,
+                Some(user),
+                json!({ "espace_id": id, "type": "groupe", "parent_id": parent }),
+            )
+            .await?;
             ids.push(id);
         }
         toucher_activite(&mut tx, etab, parent, maintenant).await?;
@@ -1096,7 +1436,13 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (type_code, annee, libelle_ref, couleur, icone): (&str, Option<Uuid>, String, &str, &str) = match cible {
+        let (type_code, annee, libelle_ref, couleur, icone): (
+            &str,
+            Option<Uuid>,
+            String,
+            &str,
+            &str,
+        ) = match cible {
             CibleAncree::Classe(id) => {
                 let r = sqlx::query(
                     "SELECT c.annee_id, c.libelle, y.date_fin FROM ent_classe c
@@ -1129,7 +1475,9 @@ impl PgEnt {
                 let confidentielle: bool = r.get(2);
                 let au: Option<NaiveDate> = r.get(3);
                 if confidentielle {
-                    return Err(conflit("Une équipe confidentielle ou autour d'un élève n'a pas d'espace partagé."));
+                    return Err(conflit(
+                        "Une équipe confidentielle ou autour d'un élève n'a pas d'espace partagé.",
+                    ));
                 }
                 if au.is_some_and(|d| d < jour) {
                     return Err(conflit("Cette équipe est terminée."));
@@ -1138,7 +1486,11 @@ impl PgEnt {
             }
             CibleAncree::Service(famille) => {
                 exiger_personnel(role)?;
-                let libelle = FAMILLES_SERVICE.iter().find(|f| f.0 == famille).ok_or_else(|| invalide("Service inconnu."))?.1;
+                let libelle = FAMILLES_SERVICE
+                    .iter()
+                    .find(|f| f.0 == famille)
+                    .ok_or_else(|| invalide("Service inconnu."))?
+                    .1;
                 ("service", None, libelle.to_string(), "orange", "equipe")
             }
             CibleAncree::Instance(id) => {
@@ -1161,9 +1513,15 @@ impl PgEnt {
                     return Err(conflit("Cette instance est close."));
                 }
                 if INSTANCES_SANS_ESPACE.contains(&code.as_str()) {
-                    return Err(conflit("Cette instance est confidentielle : elle n'a pas d'espace partagé."));
+                    return Err(conflit(
+                        "Cette instance est confidentielle : elle n'a pas d'espace partagé.",
+                    ));
                 }
-                let type_code = if INSTANCES_DE_DELEGUES.contains(&code.as_str()) { "delegues" } else { "instance" };
+                let type_code = if INSTANCES_DE_DELEGUES.contains(&code.as_str()) {
+                    "delegues"
+                } else {
+                    "instance"
+                };
                 (type_code, r.get(0), r.get(1), "violet", "equipe")
             }
         };
@@ -1189,9 +1547,22 @@ impl PgEnt {
             Some(l) => nom_propre(&l, NOM_MAX).map_err(invalide)?,
             None => nom_propre(&libelle_ref, NOM_MAX).unwrap_or_else(|_| "Espace".to_string()),
         };
-        let quota = quota_du_profil(&mut tx, etab, if type_code == "classe" { "classe" } else { "equipe" }).await?;
+        let quota = quota_du_profil(
+            &mut tx,
+            etab,
+            if type_code == "classe" {
+                "classe"
+            } else {
+                "equipe"
+            },
+        )
+        .await?;
         let id = Uuid::new_v4();
-        let ouvert_le = if type_code == "classe" { Some(jour) } else { None };
+        let ouvert_le = if type_code == "classe" {
+            Some(jour)
+        } else {
+            None
+        };
         sqlx::query(
             "INSERT INTO ent_espace
                 (id, etablissement_id, type, annee_id, libelle, couleur_code, icone_code, etat, quota_octets,
@@ -1283,13 +1654,15 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let animateurs: Vec<Uuid> = sqlx::query_scalar("SELECT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'")
-            .bind(etab)
-            .bind(id)
-            .bind(jour)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let animateurs: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         if animateurs.is_empty() {
             return Err(conflit("Cet espace n'aurait aucun animateur : désignez d'abord un professeur principal ou un coordinateur."));
         }
@@ -1298,8 +1671,26 @@ impl PgEnt {
             return Err(introuvable());
         }
         occupation_assurer(&mut tx, etab, id).await?;
-        journaliser(&mut tx, etab, Some(id), None, Some(moi.personne), "espace.cree", Some(type_code), maintenant).await?;
-        let evt = publier_evenement(&mut tx, etab, "espaces.cree", id, Some(user), json!({ "espace_id": id, "type": type_code })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(id),
+            None,
+            Some(moi.personne),
+            "espace.cree",
+            Some(type_code),
+            maintenant,
+        )
+        .await?;
+        let evt = publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.cree",
+            id,
+            Some(user),
+            json!({ "espace_id": id, "type": type_code }),
+        )
+        .await?;
         for a in animateurs.iter().filter(|a| **a != moi.personne) {
             avertir(
                 &mut tx,
@@ -1355,8 +1746,14 @@ impl PgEnt {
         .map_err(db)?;
         let mut out: Vec<AncrePossible> = FAMILLES_SERVICE
             .iter()
-            .filter(|(code, _)| (dir || miennes.iter().any(|m| m == code)) && !pris.iter().any(|p| p == code))
-            .map(|(code, libelle)| AncrePossible { genre: "service".into(), cible: code.to_string(), libelle: libelle.to_string() })
+            .filter(|(code, _)| {
+                (dir || miennes.iter().any(|m| m == code)) && !pris.iter().any(|p| p == code)
+            })
+            .map(|(code, libelle)| AncrePossible {
+                genre: "service".into(),
+                cible: code.to_string(),
+                libelle: libelle.to_string(),
+            })
             .collect();
         let instances = sqlx::query(
             "SELECT i.id, i.libelle, COALESCE(t.code, ''),
@@ -1376,8 +1773,15 @@ impl PgEnt {
             let id: Uuid = r.get(0);
             let code: String = r.get(2);
             let mandat: bool = r.get(3);
-            if (dir || mandat) && !INSTANCES_SANS_ESPACE.contains(&code.as_str()) && !pris.contains(&id.to_string()) {
-                out.push(AncrePossible { genre: "instance".into(), cible: id.to_string(), libelle: r.get(1) });
+            if (dir || mandat)
+                && !INSTANCES_SANS_ESPACE.contains(&code.as_str())
+                && !pris.contains(&id.to_string())
+            {
+                out.push(AncrePossible {
+                    genre: "instance".into(),
+                    cible: id.to_string(),
+                    libelle: r.get(1),
+                });
             }
         }
         tx.commit().await.map_err(db)?;
@@ -1430,8 +1834,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         occupation_assurer(&mut tx, etab, id).await?;
-        journaliser(&mut tx, etab, Some(id), None, Some(moi.personne), "espace.cree", Some("projet"), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.cree", id, Some(user), json!({ "espace_id": id, "type": "projet" })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(id),
+            None,
+            Some(moi.personne),
+            "espace.cree",
+            Some("projet"),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.cree",
+            id,
+            Some(user),
+            json!({ "espace_id": id, "type": "projet" }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }

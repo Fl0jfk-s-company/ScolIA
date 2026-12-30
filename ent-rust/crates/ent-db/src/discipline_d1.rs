@@ -90,13 +90,17 @@ impl Default for ProfilDiscipline {
 
 /// Cadre appliqué tant que la page « Réglages de la discipline » n'a rien enregistré : le secteur de la
 /// fiche établissement (DI01), et le public si la fiche n'est pas remplie.
-pub(crate) async fn cadre_de_la_fiche(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
-    let secteur: Option<String> =
-        sqlx::query_scalar("SELECT secteur FROM ent_etablissement_profil WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?;
+pub(crate) async fn cadre_de_la_fiche(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<String, EntDbError> {
+    let secteur: Option<String> = sqlx::query_scalar(
+        "SELECT secteur FROM ent_etablissement_profil WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     Ok(match secteur.as_deref() {
         Some("prive_sous_contrat") => CadreProcedure::PriveSousContrat,
         Some("prive_hors_contrat") => CadreProcedure::PriveHorsContrat,
@@ -2667,7 +2671,6 @@ impl PgEnt {
             )
             .collect())
     }
-
 }
 
 #[cfg(test)]

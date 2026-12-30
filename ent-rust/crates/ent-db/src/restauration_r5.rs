@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 
 use domain_eleve::{
-    valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat, DomainError, LabelPlat,
-    PresenceAllergene, RefusPlat,
+    valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
+    DomainError, LabelPlat, PresenceAllergene, RefusPlat,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -73,7 +73,9 @@ impl PgEnt {
         let libelle = valider_libelle_plat(&saisi.libelle).map_err(refus)?;
         let origine = valider_origine_viande(saisi.origine_viande.as_deref()).map_err(refus)?;
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_repas_plat (id, etablissement_id, libelle, categorie, vegetarien, origine_viande, de_saison)
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -113,7 +115,9 @@ impl PgEnt {
         Self::exiger_menus(role)?;
         let libelle = valider_libelle_plat(&saisi.libelle).map_err(refus)?;
         let origine = valider_origine_viande(saisi.origine_viande.as_deref()).map_err(refus)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_repas_plat SET libelle = $3, categorie = $4, vegetarien = $5, origine_viande = $6,
                     de_saison = $7, actif = $8, modifie_le = now()
@@ -147,13 +151,17 @@ impl PgEnt {
         presences: &[(Allergene, PresenceAllergene)],
     ) -> Result<(), EntDbError> {
         Self::exiger_menus(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let existe: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_repas_plat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etablissement_id)
-            .bind(plat_id)
-            .fetch_optional(&mut *tx)
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
             .await
             .map_err(db)?;
+        let existe: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_repas_plat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etablissement_id)
+        .bind(plat_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if existe.is_none() {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
@@ -170,12 +178,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        sqlx::query("UPDATE ent_repas_plat SET modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
-            .bind(etablissement_id)
-            .bind(plat_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_repas_plat SET modifie_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(plat_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -189,22 +199,28 @@ impl PgEnt {
         labels: &[LabelPlat],
     ) -> Result<(), EntDbError> {
         Self::exiger_menus(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let existe: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_repas_plat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etablissement_id)
-            .bind(plat_id)
-            .fetch_optional(&mut *tx)
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
             .await
             .map_err(db)?;
+        let existe: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_repas_plat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etablissement_id)
+        .bind(plat_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if existe.is_none() {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
-        sqlx::query("DELETE FROM ent_repas_plat_label WHERE etablissement_id = $1 AND plat_id = $2")
-            .bind(etablissement_id)
-            .bind(plat_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_repas_plat_label WHERE etablissement_id = $1 AND plat_id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(plat_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         for l in labels {
             sqlx::query(
                 "INSERT INTO ent_repas_plat_label (etablissement_id, plat_id, label_code) VALUES ($1, $2, $3)
@@ -231,7 +247,8 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) && !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        self.plats_lire(etablissement_id, None, actifs_seulement).await
+        self.plats_lire(etablissement_id, None, actifs_seulement)
+            .await
     }
 
     /// Les plats qui bloquent une publication (R-RS20) parmi `plat_ids` : `(plat, allergènes non renseignés)`.
@@ -240,15 +257,24 @@ impl PgEnt {
         etablissement_id: Uuid,
         plat_ids: &[Uuid],
     ) -> Result<Vec<(Uuid, String, Vec<&'static str>)>, EntDbError> {
-        let plats = self.plats_lire(etablissement_id, Some(plat_ids), false).await?;
+        let plats = self
+            .plats_lire(etablissement_id, Some(plat_ids), false)
+            .await?;
         let mut trouves: Vec<Uuid> = plats.iter().map(|p| p.id).collect();
         trouves.sort();
-        let mut manquants: Vec<(Uuid, String, Vec<&'static str>)> =
-            plats.into_iter().filter(|p| !p.manquants.is_empty()).map(|p| (p.id, p.libelle, p.manquants)).collect();
+        let mut manquants: Vec<(Uuid, String, Vec<&'static str>)> = plats
+            .into_iter()
+            .filter(|p| !p.manquants.is_empty())
+            .map(|p| (p.id, p.libelle, p.manquants))
+            .collect();
         // Un plat inconnu de l'établissement ne se publie pas non plus.
         for id in plat_ids {
             if trouves.binary_search(id).is_err() {
-                manquants.push((*id, String::new(), Allergene::TOUS.iter().map(|a| a.as_str()).collect()));
+                manquants.push((
+                    *id,
+                    String::new(),
+                    Allergene::TOUS.iter().map(|a| a.as_str()).collect(),
+                ));
             }
         }
         Ok(manquants)
@@ -260,7 +286,9 @@ impl PgEnt {
         ids: Option<&[Uuid]>,
         actifs_seulement: bool,
     ) -> Result<Vec<PlatVue>, EntDbError> {
-        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let plats = sqlx::query(
             "SELECT id, libelle, categorie, vegetarien, origine_viande, de_saison, actif FROM ent_repas_plat
               WHERE etablissement_id = $1 AND (NOT $2 OR actif) AND ($3::uuid[] IS NULL OR id = ANY($3))
@@ -287,11 +315,13 @@ impl PgEnt {
             }
         }
         let mut labels: HashMap<Uuid, Vec<LabelPlat>> = HashMap::new();
-        for r in sqlx::query("SELECT plat_id, label_code FROM ent_repas_plat_label WHERE etablissement_id = $1")
-            .bind(etablissement_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?
+        for r in sqlx::query(
+            "SELECT plat_id, label_code FROM ent_repas_plat_label WHERE etablissement_id = $1",
+        )
+        .bind(etablissement_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
         {
             let code: String = r.get("label_code");
             if let Some(l) = LabelPlat::parse(&code) {
@@ -314,7 +344,10 @@ impl PgEnt {
                     origine_viande: r.get("origine_viande"),
                     de_saison: r.get("de_saison"),
                     actif: r.get("actif"),
-                    allergenes: Allergene::TOUS.iter().map(|x| (x.as_str(), a.presence(*x).as_str())).collect(),
+                    allergenes: Allergene::TOUS
+                        .iter()
+                        .map(|x| (x.as_str(), a.presence(*x).as_str()))
+                        .collect(),
                     labels: ls.iter().map(|l| l.as_str()).collect(),
                     manquants: a.manquants().iter().map(|x| x.as_str()).collect(),
                 })

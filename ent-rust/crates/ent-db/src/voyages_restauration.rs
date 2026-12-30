@@ -58,7 +58,10 @@ pub fn variante_valide(v: &str) -> bool {
 
 /// Écarts panier par (jour, variante), pour les seuls couples commandés ou attribués. `attribues` : un
 /// élément par panier attribué (participant, adulte ou externe).
-pub fn ecarts_paniers(lignes: &[LigneTotal], attribues: &[(NaiveDate, String, i32)]) -> Vec<EcartPanier> {
+pub fn ecarts_paniers(
+    lignes: &[LigneTotal],
+    attribues: &[(NaiveDate, String, i32)],
+) -> Vec<EcartPanier> {
     let mut m: BTreeMap<(NaiveDate, String), (i32, i32)> = BTreeMap::new();
     for l in lignes.iter().filter(|l| l.categorie == "panier") {
         m.entry((l.jour, l.variante.clone())).or_default().0 += l.quantite;
@@ -142,7 +145,10 @@ pub struct FaitsAvis<'a> {
 /// Objet de l'avis : une seule ligne, sans caractère de contrôle (injection d'en-tête impossible).
 pub fn objet_avis(reference: &str, numero: i32, avenant: bool) -> String {
     if avenant {
-        ligne_propre(&format!("[{reference}] Restauration — avenant n° {numero} (annule et remplace)"), 200)
+        ligne_propre(
+            &format!("[{reference}] Restauration — avenant n° {numero} (annule et remplace)"),
+            200,
+        )
     } else {
         ligne_propre(&format!("[{reference}] Restauration — commande"), 200)
     }
@@ -166,13 +172,21 @@ pub fn corps_avis(f: &FaitsAvis<'_>) -> String {
         }
         s.push('\n');
     }
-    s.push_str(&format!("Établissement : {}\n", ligne_propre(f.etablissement, 120)));
-    s.push_str(&format!("Sortie : {} ({})\n", ligne_propre(f.titre, 200), ligne_propre(f.reference, 40)));
+    s.push_str(&format!(
+        "Établissement : {}\n",
+        ligne_propre(f.etablissement, 120)
+    ));
+    s.push_str(&format!(
+        "Sortie : {} ({})\n",
+        ligne_propre(f.titre, 200),
+        ligne_propre(f.reference, 40)
+    ));
     match (f.livraison_heure, f.livraison_lieu) {
         (None, None) => {}
         (h, l) => s.push_str(&format!(
             "Livraison : {}{}\n",
-            h.map(|h| format!("{} ", h.format("%H:%M"))).unwrap_or_default(),
+            h.map(|h| format!("{} ", h.format("%H:%M")))
+                .unwrap_or_default(),
             l.map(|l| ligne_propre(l, 300)).unwrap_or_default()
         )),
     }
@@ -202,9 +216,16 @@ pub fn corps_avis(f: &FaitsAvis<'_>) -> String {
                 "  * {} {} — {} — panier {}{}\n",
                 ligne_propre(&c.nom, 80),
                 ligne_propre(&c.prenom, 80),
-                c.classe.as_deref().map(|x| ligne_propre(x, 40)).unwrap_or_else(|| "classe non renseignée".into()),
+                c.classe
+                    .as_deref()
+                    .map(|x| ligne_propre(x, 40))
+                    .unwrap_or_else(|| "classe non renseignée".into()),
                 libelle_variante(&c.variante),
-                if c.etiquette { " (à étiqueter au nom de l'élève)" } else { "" }
+                if c.etiquette {
+                    " (à étiqueter au nom de l'élève)"
+                } else {
+                    ""
+                }
             ));
         }
     }
@@ -222,7 +243,10 @@ pub fn differences(avant: &[LigneTotal], apres: &[LigneTotal]) -> Vec<String> {
     cles.sort();
     cles.dedup();
     for k in cles {
-        let (x, y) = (a.get(&k).copied().unwrap_or(0), b.get(&k).copied().unwrap_or(0));
+        let (x, y) = (
+            a.get(&k).copied().unwrap_or(0),
+            b.get(&k).copied().unwrap_or(0),
+        );
         if x != y {
             out.push(format!(
                 "{} {} ({}) : {} → {}",
@@ -246,24 +270,45 @@ mod tests {
     }
 
     fn l(j: u32, c: &str, v: &str, q: i32) -> LigneTotal {
-        LigneTotal { jour: d(j), categorie: c.into(), variante: v.into(), quantite: q }
+        LigneTotal {
+            jour: d(j),
+            categorie: c.into(),
+            variante: v.into(),
+            quantite: q,
+        }
     }
 
     #[test]
     fn plafond_et_exactitude_des_paniers() {
-        let lignes = [l(10, "panier", "standard", 3), l(10, "panier", "vegetarien", 1), l(10, "boisson", "standard", 40)];
+        let lignes = [
+            l(10, "panier", "standard", 3),
+            l(10, "panier", "vegetarien", 1),
+            l(10, "boisson", "standard", 40),
+        ];
         // Exact : 3 standard + 1 végétarien attribués.
-        let ok = [(d(10), "standard".to_string(), 3), (d(10), "vegetarien".to_string(), 1)];
+        let ok = [
+            (d(10), "standard".to_string(), 3),
+            (d(10), "vegetarien".to_string(), 1),
+        ];
         assert!(exacte(&ecarts_paniers(&lignes, &ok)));
         // Un panier manque : plafond respecté, mais pas exact.
-        let moins = [(d(10), "standard".to_string(), 2), (d(10), "vegetarien".to_string(), 1)];
+        let moins = [
+            (d(10), "standard".to_string(), 2),
+            (d(10), "vegetarien".to_string(), 1),
+        ];
         let e = ecarts_paniers(&lignes, &moins);
         assert!(plafond_respecte(&e) && !exacte(&e));
         // Trop attribués : plafond dépassé.
-        let plus = [(d(10), "standard".to_string(), 4), (d(10), "vegetarien".to_string(), 1)];
+        let plus = [
+            (d(10), "standard".to_string(), 4),
+            (d(10), "vegetarien".to_string(), 1),
+        ];
         assert!(!plafond_respecte(&ecarts_paniers(&lignes, &plus)));
         // Une attribution sans commande est un dépassement.
-        assert!(!plafond_respecte(&ecarts_paniers(&[], &[(d(11), "standard".to_string(), 1)])));
+        assert!(!plafond_respecte(&ecarts_paniers(
+            &[],
+            &[(d(11), "standard".to_string(), 1)]
+        )));
     }
 
     #[test]
@@ -290,7 +335,12 @@ mod tests {
             livraison_lieu: Some("Portail"),
             lignes: &lignes,
             convives: &conv,
-            externes: &[(d(10), "standard".into(), 2, "Parents accompagnateurs".into())],
+            externes: &[(
+                d(10),
+                "standard".into(),
+                2,
+                "Parents accompagnateurs".into(),
+            )],
         });
         assert!(c.contains("ANNULE ET REMPLACE") && c.contains("Durand Bcc: x Léa"));
         assert!(!c.contains("INE"), "aucun INE");
@@ -300,7 +350,10 @@ mod tests {
     #[test]
     fn differences_entre_deux_versions() {
         let av = [l(10, "panier", "standard", 3)];
-        let ap = [l(10, "panier", "standard", 2), l(10, "boisson", "standard", 5)];
+        let ap = [
+            l(10, "panier", "standard", 2),
+            l(10, "boisson", "standard", 5),
+        ];
         let diff = differences(&av, &ap);
         assert_eq!(diff.len(), 2);
         assert!(diff.iter().any(|x| x.contains("3 → 2")));

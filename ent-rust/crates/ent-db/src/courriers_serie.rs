@@ -136,7 +136,10 @@ async fn ferme_vie_scolaire(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(!lui_meme && !personnes_vie_scolaire(conn, etab, eleve).await?.contains(&personne))
+    Ok(!lui_meme
+        && !personnes_vie_scolaire(conn, etab, eleve)
+            .await?
+            .contains(&personne))
 }
 
 /// Le PDF validé par la personne, rendu tel quel au moteur documentaire.

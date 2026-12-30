@@ -1164,14 +1164,20 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
     // Le registre des purges est global à la plateforme et n'écrit qu'un report par semaine et par mois : laissé par une
     // exécution précédente sur la même base, il priverait la direction de ce test de son alerte.
     let mut c = ent.pool_verif().acquire().await.unwrap();
-    sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
+    sqlx::query("SET session_replication_role = replica")
+        .execute(&mut *c)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM acc_purge WHERE partition_mois IN ($1, $2)")
         .bind(m_gele)
         .bind(m_libre)
         .execute(&mut *c)
         .await
         .unwrap();
-    sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT")
+        .execute(&mut *c)
+        .await
+        .unwrap();
     drop(c);
     // Plancher en base : une partition de moins de 12 mois ne se purge pas, quelle que soit la demande.
     let r = sqlx::query("SELECT public.acc_trace_purger_partition($1::date, $2, 0, 'test')")
@@ -1181,7 +1187,9 @@ async fn g4b_purge_par_partition_et_gel_par_demande_ouverte() {
         .await;
     assert!(r.is_err(), "plancher de 12 mois");
     // Une date reçue avancée ne suffit pas : l'horloge de la base refuse un mois encore récent.
-    let recent = domain_eleve::horloge::jour_paris().checked_sub_months(chrono::Months::new(3)).unwrap();
+    let recent = domain_eleve::horloge::jour_paris()
+        .checked_sub_months(chrono::Months::new(3))
+        .unwrap();
     let r = sqlx::query("SELECT public.acc_trace_purger_partition(date_trunc('month', $1::timestamp)::date, $2, 0, 'test')")
         .bind(recent)
         .bind(le(2040, 1, 10, 9, 0))
@@ -1456,8 +1464,32 @@ async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
     };
     let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
     let mois = NaiveDate::from_ymd_opt(2019, 5, 1).unwrap();
-    inserer_trace(&ent, etab, le(2019, 5, 6, 9, 0), prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
-    inserer_trace(&ent, etab, Utc::now(), prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    inserer_trace(
+        &ent,
+        etab,
+        le(2019, 5, 6, 9, 0),
+        prof,
+        PROF,
+        Some(Uuid::new_v4()),
+        "dossier",
+        false,
+        false,
+        true,
+    )
+    .await;
+    inserer_trace(
+        &ent,
+        etab,
+        Utc::now(),
+        prof,
+        PROF,
+        Some(Uuid::new_v4()),
+        "dossier",
+        false,
+        false,
+        true,
+    )
+    .await;
     let compter = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
             .bind(etab)
@@ -1467,10 +1499,12 @@ async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
     };
     let avant = compter().await;
     // Une trace récente ne se supprime pas, même à la main.
-    let refus = sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1 AND le > now() - interval '1 day'")
-        .bind(etab)
-        .execute(ent.pool_verif())
-        .await;
+    let refus = sqlx::query(
+        "DELETE FROM acc_trace WHERE etablissement_id = $1 AND le > now() - interval '1 day'",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await;
     assert!(refus.is_err());
     // Ici 90 mois « plus longue ailleurs » : la partition reste, les lignes de cet établissement (12 mois) partent.
     let autre = Uuid::new_v4();
@@ -1487,7 +1521,10 @@ async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
         .await
         .unwrap();
     // `maintenant` : 3 ans après la trace, donc entre 12 et 60 mois.
-    let r = ent.acces_purger_filtre_a(le(2022, 6, 10, 9, 0), Some(&[mois])).await.unwrap();
+    let r = ent
+        .acces_purger_filtre_a(le(2022, 6, 10, 9, 0), Some(&[mois]))
+        .await
+        .unwrap();
     assert!(r.purgees.is_empty(), "{r:?}");
     assert!(r.effacees >= 1, "{r:?}");
     assert_eq!(compter().await, avant - 1);
@@ -1508,9 +1545,28 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
         .await
         .unwrap();
     // Traces de 20 mois : échues à 12 mois, pas à 36.
-    let quand = Utc::now().checked_sub_months(chrono::Months::new(20)).unwrap();
-    let mois = NaiveDate::from_ymd_opt(chrono::Datelike::year(&quand), chrono::Datelike::month(&quand), 1).unwrap();
-    inserer_trace(&ent, etab, quand, prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    let quand = Utc::now()
+        .checked_sub_months(chrono::Months::new(20))
+        .unwrap();
+    let mois = NaiveDate::from_ymd_opt(
+        chrono::Datelike::year(&quand),
+        chrono::Datelike::month(&quand),
+        1,
+    )
+    .unwrap();
+    inserer_trace(
+        &ent,
+        etab,
+        quand,
+        prof,
+        PROF,
+        Some(Uuid::new_v4()),
+        "dossier",
+        false,
+        false,
+        true,
+    )
+    .await;
     let compter = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
             .bind(etab)
@@ -1539,7 +1595,9 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
     };
     // Raccourcie il y a 5 jours : rien ne part, et la base refuse aussi la suppression à la main.
     journal(5).await;
-    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois])).await.unwrap();
+    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois]))
+        .await
+        .unwrap();
     assert_eq!(compter().await, 1);
     let main = sqlx::query("DELETE FROM acc_trace WHERE etablissement_id = $1")
         .bind(etab)
@@ -1547,11 +1605,12 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
         .await;
     assert!(main.is_err());
     // La partition entière non plus, même appelée sans le service : la base tient elle-même le délai.
-    let partie: bool = sqlx::query_scalar("SELECT public.acc_trace_purger_partition($1::date, now(), 1, 'test')")
-        .bind(mois)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let partie: bool =
+        sqlx::query_scalar("SELECT public.acc_trace_purger_partition($1::date, now(), 1, 'test')")
+            .bind(mois)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert!(!partie);
     assert_eq!(compter().await, 1);
 
@@ -1564,7 +1623,19 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    inserer_trace(&ent, ancien, quand, prof, PROF, Some(Uuid::new_v4()), "dossier", false, false, true).await;
+    inserer_trace(
+        &ent,
+        ancien,
+        quand,
+        prof,
+        PROF,
+        Some(Uuid::new_v4()),
+        "dossier",
+        false,
+        false,
+        true,
+    )
+    .await;
     sqlx::query(
         "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
          VALUES (gen_random_uuid(), $1, 'acces_trace_mois', '36', '12', now() - interval '31 days')",
@@ -1573,12 +1644,15 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois])).await.unwrap();
-    let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
-        .bind(ancien)
-        .fetch_one(ent.pool_verif())
+    ent.acces_purger_filtre_a(Utc::now(), Some(&[mois]))
         .await
         .unwrap();
+    let reste: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1")
+            .bind(ancien)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(reste, 0);
     assert_eq!(compter().await, 1, "le délai de l'autre n'est pas écoulé");
     let nommes: i64 = sqlx::query_scalar(

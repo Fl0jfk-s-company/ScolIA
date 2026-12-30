@@ -98,7 +98,18 @@ pub struct ApplicationVue {
     pub mesures: Vec<MesureAppliqueeVue>,
 }
 
-type LigneDecision = (Uuid, Uuid, String, Option<String>, String, NaiveDate, Option<NaiveDate>, Option<NaiveDate>, Option<String>, bool);
+type LigneDecision = (
+    Uuid,
+    Uuid,
+    String,
+    Option<String>,
+    String,
+    NaiveDate,
+    Option<NaiveDate>,
+    Option<NaiveDate>,
+    Option<String>,
+    bool,
+);
 
 const SELECT_DECISION: &str =
     "SELECT d.id, d.eleve_id, d.examen_code, d.session_libelle, d.autorite, d.decide_le, d.valable_jusqu_au, d.recours_depose_le,
@@ -112,7 +123,10 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
             _ => {}
         }
         if d.is_unique_violation() {
-            return refus(RefusMetier::Conflit, "Une mesure figure déjà une fois dans la décision.");
+            return refus(
+                RefusMetier::Conflit,
+                "Une mesure figure déjà une fois dans la décision.",
+            );
         }
     }
     db(e)
@@ -120,24 +134,55 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 
 impl PgEnt {
     /// Enregistre une décision d'aménagement (EXA-150) ; `remplace` rend l'ancienne caduque dans la même transaction.
-    pub async fn examens_decision_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleDecision) -> Result<Uuid, EntDbError> {
+    pub async fn examens_decision_enregistrer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleDecision,
+    ) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
-        let codes_ok = n.examen_code.len() >= 2 && n.examen_code.len() <= 40 && n.examen_code.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        let codes_ok = n.examen_code.len() >= 2
+            && n.examen_code.len() <= 40
+            && n.examen_code
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
             && n.examen_code.as_bytes()[0].is_ascii_lowercase();
-        if !codes_ok || !texte_ligne(&n.autorite, 1, 200) || n.session_libelle.as_deref().is_some_and(|s| !texte_ligne(s, 1, 120)) {
-            return Err(refus(RefusMetier::Invalide, "Examen (code), autorité (200 caractères) ou session (120 caractères) invalide."));
+        if !codes_ok
+            || !texte_ligne(&n.autorite, 1, 200)
+            || n.session_libelle
+                .as_deref()
+                .is_some_and(|s| !texte_ligne(s, 1, 120))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Examen (code), autorité (200 caractères) ou session (120 caractères) invalide.",
+            ));
         }
         if n.mesures.is_empty() || n.mesures.len() > 30 {
-            return Err(refus(RefusMetier::Invalide, "Une décision porte de 1 à 30 mesures."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une décision porte de 1 à 30 mesures.",
+            ));
         }
         if n.valable_jusqu_au.is_some_and(|v| v < n.decide_le) {
-            return Err(refus(RefusMetier::Invalide, "La décision ne peut pas expirer avant d'être rendue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La décision ne peut pas expirer avant d'être rendue.",
+            ));
         }
-        if n.mesures.iter().any(|m| !["accordee", "refusee"].contains(&m.statut.as_str()) || m.valeur.is_some_and(|v| !v.is_finite() || v <= 0.0)) {
-            return Err(refus(RefusMetier::Invalide, "Statut ou valeur de mesure invalide."));
+        if n.mesures.iter().any(|m| {
+            !["accordee", "refusee"].contains(&m.statut.as_str())
+                || m.valeur.is_some_and(|v| !v.is_finite() || v <= 0.0)
+        }) {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Statut ou valeur de mesure invalide.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, n.eleve_id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, n.eleve_id)
+            .await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_amenagement_decision (id, etablissement_id, eleve_id, examen_code, session_libelle, autorite, decide_le, valable_jusqu_au, saisie_par)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
@@ -146,7 +191,12 @@ impl PgEnt {
         for m in &n.mesures {
             let r: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_exa_mesure_ref WHERE etablissement_id = $1 AND code = $2 AND archive_le IS NULL")
                 .bind(etab).bind(&m.code).fetch_optional(&mut *tx).await.map_err(db)?;
-            let r = r.ok_or_else(|| refus(RefusMetier::Invalide, "Mesure inconnue du référentiel (ajoutez-la d'abord, avec son motif)."))?;
+            let r = r.ok_or_else(|| {
+                refus(
+                    RefusMetier::Invalide,
+                    "Mesure inconnue du référentiel (ajoutez-la d'abord, avec son motif).",
+                )
+            })?;
             sqlx::query("INSERT INTO ent_exa_amenagement_mesure (id, etablissement_id, decision_id, mesure_ref_id, valeur, statut) VALUES ($1, $2, $3, $4, $5::float8::numeric(6,4), $6)")
                 .bind(Uuid::new_v4()).bind(etab).bind(id).bind(r).bind(m.valeur).bind(&m.statut).execute(&mut *tx).await.map_err(erreur_garde)?;
         }
@@ -163,14 +213,33 @@ impl PgEnt {
     }
 
     /// Les décisions d'un élève, de la plus récente à la plus ancienne.
-    pub async fn examens_decisions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<DecisionVue>, EntDbError> {
+    pub async fn examens_decisions_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<DecisionVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
+            .await?;
         let l: Vec<LigneDecision> = sqlx::query_as(&format!("{SELECT_DECISION} WHERE d.etablissement_id = $1 AND d.eleve_id = $2 ORDER BY d.decide_le DESC, d.saisie_le DESC LIMIT 50"))
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(l.len());
-        for (id, eleve_id, examen_code, session_libelle, autorite, decide_le, valable_jusqu_au, recours_depose_le, recours_issue, remplacee) in l {
+        for (
+            id,
+            eleve_id,
+            examen_code,
+            session_libelle,
+            autorite,
+            decide_le,
+            valable_jusqu_au,
+            recours_depose_le,
+            recours_issue,
+            remplacee,
+        ) in l
+        {
             let m: Vec<(String, Option<f64>, String)> = sqlx::query_as(
                 "SELECT r.code, m.valeur::float8, m.statut FROM ent_exa_amenagement_mesure m JOIN ent_exa_mesure_ref r ON r.etablissement_id = m.etablissement_id AND r.id = m.mesure_ref_id
                   WHERE m.etablissement_id = $1 AND m.decision_id = $2 ORDER BY r.code")
@@ -178,24 +247,56 @@ impl PgEnt {
             // EXA-485 : chaque lecture d'une décision d'aménagement est journalisée (lecteur, date), jamais le contenu.
             sqlx::query("INSERT INTO ent_exa_amenagement_lecture (id, etablissement_id, decision_id, lecteur_id) VALUES ($1, $2, $3, $4)")
                 .bind(Uuid::new_v4()).bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
-            v.push(DecisionVue { id, eleve_id, examen_code, session_libelle, autorite, decide_le, valable_jusqu_au, recours_depose_le, recours_issue, remplacee,
-                                 mesures: m.into_iter().map(|(code, valeur, statut)| MesureDecisionVue { code, valeur, statut }).collect() });
+            v.push(DecisionVue {
+                id,
+                eleve_id,
+                examen_code,
+                session_libelle,
+                autorite,
+                decide_le,
+                valable_jusqu_au,
+                recours_depose_le,
+                recours_issue,
+                remplacee,
+                mesures: m
+                    .into_iter()
+                    .map(|(code, valeur, statut)| MesureDecisionVue {
+                        code,
+                        valeur,
+                        statut,
+                    })
+                    .collect(),
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Recours (EXA-153) : dépôt, puis issue ; chacun une fois. Un recours « annulée » retire la décision de l'application.
-    pub async fn examens_decision_recours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, r: Recours) -> Result<(), EntDbError> {
+    pub async fn examens_decision_recours_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        r: Recours,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
-        if r.issue.as_deref().is_some_and(|i| !["maintenue", "modifiee", "annulee"].contains(&i)) {
-            return Err(refus(RefusMetier::Invalide, "L'issue est maintenue, modifiée ou annulée."));
+        if r.issue
+            .as_deref()
+            .is_some_and(|i| !["maintenue", "modifiee", "annulee"].contains(&i))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'issue est maintenue, modifiée ou annulée.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, depose, issue): (Uuid, Option<NaiveDate>, Option<String>) = sqlx::query_as(
             "SELECT eleve_id, recours_depose_le, recours_issue FROM ent_exa_amenagement_decision WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
+            .await?;
         if issue.is_some() || (depose.is_some() && depose != Some(r.depose_le)) {
             return Err(refus(RefusMetier::Conflit, "Le recours est déjà instruit."));
         }
@@ -208,7 +309,13 @@ impl PgEnt {
 
     /// Calcule les mesures appliquées aux candidats d'une épreuve prévue (EXA-155, R-EX13) ; remplace le calcul précédent.
     /// Rend le nombre de candidats qui ont au moins une mesure. À refaire avant de placer.
-    pub async fn examens_mesures_appliquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<i64, EntDbError> {
+    pub async fn examens_mesures_appliquer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+    ) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (debut, etat): (chrono::DateTime<chrono::Utc>, String) = sqlx::query_as("SELECT debut, etat FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
@@ -252,10 +359,23 @@ impl PgEnt {
     }
 
     /// Mesures appliquées par candidat (gestion seulement ; jamais le motif ni la décision, R-EX12).
-    pub async fn examens_mesures_appliquees_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<ApplicationVue>, EntDbError> {
+    pub async fn examens_mesures_appliquees_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+    ) -> Result<Vec<ApplicationVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(epreuve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !ok {
             return Err(introuvable());
         }
@@ -270,13 +390,26 @@ impl PgEnt {
         let mut v: Vec<ApplicationVue> = Vec::new();
         for (candidat_id, eleve_id, nom, prenom, code, valeur, source) in l {
             if v.last().map(|a| a.candidat_id) != Some(candidat_id) {
-                if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
+                if self
+                    .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
+                    .await?
+                {
                     continue;
                 }
-                v.push(ApplicationVue { candidat_id, eleve_id, nom, prenom, mesures: vec![] });
+                v.push(ApplicationVue {
+                    candidat_id,
+                    eleve_id,
+                    nom,
+                    prenom,
+                    mesures: vec![],
+                });
             }
             if let Some(a) = v.last_mut().filter(|a| a.candidat_id == candidat_id) {
-                a.mesures.push(MesureAppliqueeVue { code, valeur, source });
+                a.mesures.push(MesureAppliqueeVue {
+                    code,
+                    valeur,
+                    source,
+                });
             }
         }
         tx.commit().await.map_err(db)?;

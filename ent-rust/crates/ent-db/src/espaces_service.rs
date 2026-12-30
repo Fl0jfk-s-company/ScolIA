@@ -98,15 +98,20 @@ fn lire_espace_ligne(r: &sqlx::postgres::PgRow) -> EspaceLigne {
 /// Un élève est reconnu par son compte d'élève (`ent_eleve_compte`), **jamais par `ent_personne.user_id`** : cette colonne
 /// ouvre les routes « soi » des responsables et des personnels (coordonnées, consentements, accords personnels). Sa fiche ne
 /// porte donc pas de compte ; elle se crée à la première utilisation, une seule fois (index unique par élève).
-pub(crate) async fn personne_du_compte(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
+pub(crate) async fn personne_du_compte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<Uuid, EntDbError> {
     const SANS_FICHE: &str = "Votre compte n'a pas de fiche de personnel dans cet établissement : contactez l'administrateur.";
-    let eleve: Option<Uuid> =
-        sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(user)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?;
+    let eleve: Option<Uuid> = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+    )
+    .bind(etab)
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     let Some(eleve_id) = eleve else {
         let p: Option<Uuid> = sqlx::query_scalar(
             "SELECT p.id FROM ent_personne p
@@ -121,8 +126,12 @@ pub(crate) async fn personne_du_compte(conn: &mut PgConnection, etab: Uuid, user
     };
     const FICHE_ELEVE: &str =
         "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL";
-    let existante: Option<Uuid> =
-        sqlx::query_scalar(FICHE_ELEVE).bind(etab).bind(eleve_id).fetch_optional(&mut *conn).await.map_err(db)?;
+    let existante: Option<Uuid> = sqlx::query_scalar(FICHE_ELEVE)
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     if let Some(id) = existante {
         return Ok(id);
     }
@@ -159,7 +168,11 @@ pub(crate) fn exiger_personnel(role: &str) -> Result<(), EntDbError> {
 }
 
 /// Jour de l'établissement à l'instant donné (fuseau de l'établissement, jamais l'UTC).
-pub(crate) async fn jour_a(conn: &mut PgConnection, etab: Uuid, maintenant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_a(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
         .bind(etab)
         .bind(maintenant)
@@ -179,7 +192,12 @@ pub(crate) async fn ligne_espace(
           WHERE e.etablissement_id = $1 AND e.id = $2 AND e.etat <> 'efface'{}",
         if verrou { " FOR UPDATE OF e" } else { "" }
     );
-    let r = sqlx::query(&sql).bind(etab).bind(espace).fetch_optional(&mut *conn).await.map_err(db)?;
+    let r = sqlx::query(&sql)
+        .bind(etab)
+        .bind(espace)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     Ok(r.as_ref().map(lire_espace_ligne))
 }
 
@@ -214,7 +232,10 @@ pub(crate) async fn role_dans_espace(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let role = roles.iter().filter_map(|r| RoleEspace::depuis_code(r)).max();
+    let role = roles
+        .iter()
+        .filter_map(|r| RoleEspace::depuis_code(r))
+        .max();
     match role {
         // Élève mis en lecture seule par un animateur (modération, §9.4) : il lit toujours, il ne dépose plus.
         Some(r) if !r.est_animateur() => {
@@ -227,7 +248,11 @@ pub(crate) async fn role_dans_espace(
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-            Ok(Some(if gele.is_some() { RoleEspace::Lecteur } else { r }))
+            Ok(Some(if gele.is_some() {
+                RoleEspace::Lecteur
+            } else {
+                r
+            }))
         }
         autre => Ok(autre),
     }
@@ -242,8 +267,12 @@ pub(crate) async fn exiger_membre(
     jour: NaiveDate,
     verrou: bool,
 ) -> Result<(EspaceLigne, RoleEspace), EntDbError> {
-    let e = ligne_espace(conn, etab, espace, verrou).await?.ok_or_else(introuvable)?;
-    let r = role_dans_espace(conn, etab, &e, personne, jour).await?.ok_or_else(introuvable)?;
+    let e = ligne_espace(conn, etab, espace, verrou)
+        .await?
+        .ok_or_else(introuvable)?;
+    let r = role_dans_espace(conn, etab, &e, personne, jour)
+        .await?
+        .ok_or_else(introuvable)?;
     Ok((e, r))
 }
 
@@ -251,7 +280,9 @@ pub(crate) fn exiger_role(role: RoleEspace, min: RoleEspace) -> Result<(), EntDb
     if role >= min {
         Ok(())
     } else {
-        Err(interdit("Votre rôle dans cet espace ne permet pas cette action."))
+        Err(interdit(
+            "Votre rôle dans cet espace ne permet pas cette action.",
+        ))
     }
 }
 
@@ -286,7 +317,8 @@ pub(crate) async fn exiger_collegue_actif(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    ok.map(|_| ()).ok_or_else(|| invalide("Cette personne n'est pas un personnel actif de l'établissement."))
+    ok.map(|_| ())
+        .ok_or_else(|| invalide("Cette personne n'est pas un personnel actif de l'établissement."))
 }
 
 // ───────────────────────── Journal, événements, avis ─────────────────────────
@@ -467,14 +499,22 @@ pub(crate) fn description_propre(d: Option<String>) -> Result<Option<String>, En
     match d.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() > 500 => Err(invalide("La description est trop longue.")),
-        Some(s) if s.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) => {
+        Some(s)
+            if s.chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t')) =>
+        {
             Err(invalide("La description contient un caractère interdit."))
         }
         Some(s) => Ok(Some(s)),
     }
 }
 
-fn choix_catalogue(v: Option<&str>, catalogue: &[&str], defaut: &'static str, msg: &'static str) -> Result<String, EntDbError> {
+fn choix_catalogue(
+    v: Option<&str>,
+    catalogue: &[&str],
+    defaut: &'static str,
+    msg: &'static str,
+) -> Result<String, EntDbError> {
     match v {
         None => Ok(defaut.to_string()),
         Some(x) if catalogue.contains(&x) => Ok(x.to_string()),
@@ -482,7 +522,11 @@ fn choix_catalogue(v: Option<&str>, catalogue: &[&str], defaut: &'static str, ms
     }
 }
 
-pub(crate) async fn quota_du_profil(conn: &mut PgConnection, etab: Uuid, type_espace: &str) -> Result<i64, EntDbError> {
+pub(crate) async fn quota_du_profil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_espace: &str,
+) -> Result<i64, EntDbError> {
     let reglage: Option<i64> = sqlx::query_scalar(
         "SELECT octets FROM ent_espace_quota_profil WHERE etablissement_id = $1 AND profil = $2",
     )
@@ -551,7 +595,8 @@ impl PgEnt {
         user: Uuid,
         role: &str,
     ) -> Result<(TenantTx<'_>, Moi), EntDbError> {
-        self.exiger_action_etab(etab, user, role, Action::EspacesUtiliser).await?;
+        self.exiger_action_etab(etab, user, role, Action::EspacesUtiliser)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let personne = personne_du_compte(&mut tx, etab, user).await?;
         Ok((tx, Moi { user, personne }))
@@ -559,7 +604,13 @@ impl PgEnt {
 
     /// Mes espaces (ETR-110, ETR-111) : l'espace personnel s'il existe, puis les espaces libres où je suis membre,
     /// du plus récemment actif au plus ancien. **Aucune écriture** : l'espace personnel s'ouvre par une commande.
-    pub async fn espaces_lister(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<EspaceResume>, EntDbError> {
+    pub async fn espaces_lister(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<EspaceResume>, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         // `ent_espace_membres_a` est la seule source des droits, mais l'évaluer pour chaque espace de l'établissement coûte une
@@ -650,7 +701,13 @@ impl PgEnt {
     }
 
     /// Ouvre mon espace personnel (idempotent) : une seule fois par personne (index unique d'ancrage).
-    pub async fn espaces_ouvrir_mon_espace(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<EspaceResume, EntDbError> {
+    pub async fn espaces_ouvrir_mon_espace(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EspaceResume, EntDbError> {
         exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
@@ -694,11 +751,31 @@ impl PgEnt {
             .await
             .map_err(db)?;
             occupation_assurer(&mut tx, etab, id).await?;
-            journaliser(&mut tx, etab, Some(id), None, Some(moi.personne), "espace.cree", Some("personnel"), maintenant).await?;
-            publier_evenement(&mut tx, etab, "espaces.cree", id, Some(user), json!({ "espace_id": id, "type": "personnel" })).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(id),
+                None,
+                Some(moi.personne),
+                "espace.cree",
+                Some("personnel"),
+                maintenant,
+            )
+            .await?;
+            publier_evenement(
+                &mut tx,
+                etab,
+                "espaces.cree",
+                id,
+                Some(user),
+                json!({ "espace_id": id, "type": "personnel" }),
+            )
+            .await?;
             id
         };
-        let e = ligne_espace(&mut tx, etab, id, false).await?.ok_or_else(introuvable)?;
+        let e = ligne_espace(&mut tx, etab, id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let r = resume(&mut tx, etab, &e, RoleEspace::Animateur, moi.personne, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -714,11 +791,22 @@ impl PgEnt {
         n: NouvelEspace,
         maintenant: DateTime<Utc>,
     ) -> Result<EspaceResume, EntDbError> {
-        self.exiger_action_etab(etab, user, role, Action::EspacesCreer).await?;
+        self.exiger_action_etab(etab, user, role, Action::EspacesCreer)
+            .await?;
         let libelle = nom_propre(&n.libelle, NOM_MAX).map_err(invalide)?;
         let description = description_propre(n.description)?;
-        let couleur = choix_catalogue(n.couleur_code.as_deref(), COULEURS, "bleu", "Couleur inconnue.")?;
-        let icone = choix_catalogue(n.icone_code.as_deref(), ICONES, "dossier", "Icône inconnue.")?;
+        let couleur = choix_catalogue(
+            n.couleur_code.as_deref(),
+            COULEURS,
+            "bleu",
+            "Couleur inconnue.",
+        )?;
+        let icone = choix_catalogue(
+            n.icone_code.as_deref(),
+            ICONES,
+            "dossier",
+            "Icône inconnue.",
+        )?;
         if n.membres.len() as i64 >= MEMBRES_AJOUTES_MAX {
             return Err(invalide("Trop de membres pour un espace."));
         }
@@ -740,7 +828,9 @@ impl PgEnt {
         let mut vus = std::collections::BTreeSet::new();
         for m in &n.membres {
             if m.personne_id == moi.personne || !vus.insert(m.personne_id) {
-                return Err(invalide("Un collègue ne peut être ajouté qu'une fois, et vous êtes déjà membre."));
+                return Err(invalide(
+                    "Un collègue ne peut être ajouté qu'une fois, et vous êtes déjà membre.",
+                ));
             }
             exiger_collegue_actif(&mut tx, etab, m.personne_id, jour).await?;
         }
@@ -780,12 +870,32 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(id), None, Some(moi.personne), "espace.cree", Some("libre_personnels"), maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.cree", id, Some(user), json!({ "espace_id": id, "type": "libre_personnels" })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(id),
+            None,
+            Some(moi.personne),
+            "espace.cree",
+            Some("libre_personnels"),
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.cree",
+            id,
+            Some(user),
+            json!({ "espace_id": id, "type": "libre_personnels" }),
+        )
+        .await?;
         for m in &n.membres {
             ajouter_membre_interne(&mut tx, etab, id, moi, m, jour, maintenant).await?;
         }
-        let e = ligne_espace(&mut tx, etab, id, false).await?.ok_or_else(introuvable)?;
+        let e = ligne_espace(&mut tx, etab, id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let r = resume(&mut tx, etab, &e, RoleEspace::Animateur, moi.personne, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -813,9 +923,23 @@ impl PgEnt {
             Some(l) => nom_propre(&l, NOM_MAX).map_err(invalide)?,
             None => e.libelle.clone(),
         };
-        let description = if m.description.is_some() { description_propre(m.description)? } else { e.description.clone() };
-        let couleur = choix_catalogue(m.couleur_code.as_deref().or(Some(e.couleur_code.as_str())), COULEURS, "bleu", "Couleur inconnue.")?;
-        let icone = choix_catalogue(m.icone_code.as_deref().or(Some(e.icone_code.as_str())), ICONES, "dossier", "Icône inconnue.")?;
+        let description = if m.description.is_some() {
+            description_propre(m.description)?
+        } else {
+            e.description.clone()
+        };
+        let couleur = choix_catalogue(
+            m.couleur_code.as_deref().or(Some(e.couleur_code.as_str())),
+            COULEURS,
+            "bleu",
+            "Couleur inconnue.",
+        )?;
+        let icone = choix_catalogue(
+            m.icone_code.as_deref().or(Some(e.icone_code.as_str())),
+            ICONES,
+            "dossier",
+            "Icône inconnue.",
+        )?;
         sqlx::query(
             "UPDATE ent_espace SET libelle = $3, description = $4, couleur_code = $5, icone_code = $6, modifie_le = $7
               WHERE etablissement_id = $1 AND id = $2",
@@ -830,15 +954,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.modifie", None, maintenant).await?;
-        let e2 = ligne_espace(&mut tx, etab, espace_id, false).await?.ok_or_else(introuvable)?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.modifie",
+            None,
+            maintenant,
+        )
+        .await?;
+        let e2 = ligne_espace(&mut tx, etab, espace_id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let res = resume(&mut tx, etab, &e2, r, moi.personne, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(res)
     }
 
     /// Détail d'un espace et de ses membres (ETR-110) : réservé aux membres (un non-membre : introuvable).
-    pub async fn espaces_detail(&self, etab: Uuid, user: Uuid, role: &str, espace_id: Uuid, maintenant: DateTime<Utc>) -> Result<EspaceDetail, EntDbError> {
+    pub async fn espaces_detail(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EspaceDetail, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (e, r) = exiger_membre(&mut tx, etab, espace_id, moi.personne, jour, false).await?;
@@ -890,7 +1033,16 @@ impl PgEnt {
             if q.chars().count() < 2 {
                 return Err(invalide("Saisissez au moins deux caractères."));
             }
-            let echappe: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
+            let echappe: String = q
+                .chars()
+                .flat_map(|c| {
+                    if matches!(c, '%' | '_' | '\\') {
+                        vec!['\\', c]
+                    } else {
+                        vec![c]
+                    }
+                })
+                .collect();
             format!("%{echappe}%")
         };
         let l = sqlx::query(
@@ -916,7 +1068,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.iter().map(|r| Collegue { personne_id: r.get(0), nom_affiche: r.get(1), fonction: r.get(2) }).collect())
+        Ok(l.iter()
+            .map(|r| Collegue {
+                personne_id: r.get(0),
+                nom_affiche: r.get(1),
+                fonction: r.get(2),
+            })
+            .collect())
     }
 
     /// Ajoute un membre nominatif à un espace libre (ETR-153) : animateur ; agent actif de l'établissement ; avis neutre.
@@ -935,7 +1093,9 @@ impl PgEnt {
         exiger_role(r, RoleEspace::Animateur)?;
         exiger_ouvert(&e)?;
         if e.type_espace != "libre_personnels" {
-            return Err(conflit("Les membres de cet espace ne se gèrent pas à la main."));
+            return Err(conflit(
+                "Les membres de cet espace ne se gèrent pas à la main.",
+            ));
         }
         exiger_collegue_actif(&mut tx, etab, m.personne_id, jour).await?;
         ajouter_membre_interne(&mut tx, etab, espace_id, moi, &m, jour, maintenant).await?;
@@ -960,17 +1120,48 @@ impl PgEnt {
         if personne_id != moi.personne {
             exiger_role(r, RoleEspace::Animateur)?;
         }
-        retirer_membre_interne(&mut tx, etab, &e, personne_id, moi.personne, if personne_id == moi.personne { "quitte" } else { "retire" }, jour, maintenant).await?;
+        retirer_membre_interne(
+            &mut tx,
+            etab,
+            &e,
+            personne_id,
+            moi.personne,
+            if personne_id == moi.personne {
+                "quitte"
+            } else {
+                "retire"
+            },
+            jour,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Quitter un espace libre (ETR-155).
-    pub async fn espaces_quitter(&self, etab: Uuid, user: Uuid, role: &str, espace_id: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+    pub async fn espaces_quitter(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (e, _) = exiger_membre(&mut tx, etab, espace_id, moi.personne, jour, true).await?;
-        retirer_membre_interne(&mut tx, etab, &e, moi.personne, moi.personne, "quitte", jour, maintenant).await?;
+        retirer_membre_interne(
+            &mut tx,
+            etab,
+            &e,
+            moi.personne,
+            moi.personne,
+            "quitte",
+            jour,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -992,7 +1183,9 @@ impl PgEnt {
         exiger_role(r, RoleEspace::Animateur)?;
         exiger_ouvert(&e)?;
         if e.type_espace != "libre_personnels" {
-            return Err(conflit("L'animation de cet espace ne se transfère pas à la main."));
+            return Err(conflit(
+                "L'animation de cet espace ne se transfère pas à la main.",
+            ));
         }
         if vers_personne == moi.personne {
             return Err(invalide("Choisissez une autre personne."));
@@ -1001,20 +1194,67 @@ impl PgEnt {
         // La personne devient animatrice : ajoutée si elle n'est pas membre, promue sinon (remplacement de la ligne).
         let actuel = role_dans_espace(&mut tx, etab, &e, vers_personne, jour).await?;
         if actuel.is_some() {
-            changer_role_interne(&mut tx, etab, espace_id, vers_personne, RoleEspace::Animateur, moi.personne, jour, maintenant).await?;
+            changer_role_interne(
+                &mut tx,
+                etab,
+                espace_id,
+                vers_personne,
+                RoleEspace::Animateur,
+                moi.personne,
+                jour,
+                maintenant,
+            )
+            .await?;
         } else {
-            let nv = NouveauMembre { personne_id: vers_personne, role: RoleEspace::Animateur };
+            let nv = NouveauMembre {
+                personne_id: vers_personne,
+                role: RoleEspace::Animateur,
+            };
             ajouter_membre_interne(&mut tx, etab, espace_id, moi, &nv, jour, maintenant).await?;
         }
-        changer_role_interne(&mut tx, etab, espace_id, moi.personne, RoleEspace::Contributeur, moi.personne, jour, maintenant).await?;
-        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "espace.animation_transferee", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.animation_transferee", espace_id, Some(user), json!({ "espace_id": espace_id })).await?;
+        changer_role_interne(
+            &mut tx,
+            etab,
+            espace_id,
+            moi.personne,
+            RoleEspace::Contributeur,
+            moi.personne,
+            jour,
+            maintenant,
+        )
+        .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            None,
+            Some(moi.personne),
+            "espace.animation_transferee",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.animation_transferee",
+            espace_id,
+            Some(user),
+            json!({ "espace_id": espace_id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Nombre d'invitations non vues (badge, ETR-152) : membre ajouté par un autre, ou partage reçu. **Lecture seule.**
-    pub async fn espaces_invitations_non_vues(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<InvitationsNonVues, EntDbError> {
+    pub async fn espaces_invitations_non_vues(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<InvitationsNonVues, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let n: i64 = sqlx::query_scalar(
@@ -1107,7 +1347,13 @@ impl PgEnt {
     }
 
     /// Mon quota et ce qui l'occupe (ETR-260, NX32-18) : par espace, par famille de format, versions et corbeille comprises.
-    pub async fn espaces_quota(&self, etab: Uuid, user: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<QuotaEspace>, EntDbError> {
+    pub async fn espaces_quota(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<QuotaEspace>, EntDbError> {
         let mes = self.espaces_lister(etab, user, role, maintenant).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
@@ -1125,9 +1371,12 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let mut familles: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+            let mut familles: std::collections::BTreeMap<String, i64> =
+                std::collections::BTreeMap::new();
             for r in &l {
-                *familles.entry(famille_de_type(&r.get::<String, _>(0)).to_string()).or_default() += r.get::<i64, _>(1);
+                *familles
+                    .entry(famille_de_type(&r.get::<String, _>(0)).to_string())
+                    .or_default() += r.get::<i64, _>(1);
             }
             out.push(QuotaEspace {
                 espace_id: e.id,
@@ -1155,10 +1404,14 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<LigneJournal>, EntDbError> {
         // Droit de direction lu avant d'ouvrir la transaction (le moteur de droits passe par le pool).
-        let droit_journal = self.a_action_etablissement(etab, user, role, Action::EspacesJournalLire).await?;
+        let droit_journal = self
+            .a_action_etablissement(etab, user, role, Action::EspacesJournalLire)
+            .await?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let e = ligne_espace(&mut tx, etab, espace_id, false).await?.ok_or_else(introuvable)?;
+        let e = ligne_espace(&mut tx, etab, espace_id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let mon_role = role_dans_espace(&mut tx, etab, &e, moi.personne, jour).await?;
         let autorise = mon_role == Some(RoleEspace::Animateur)
             || (e.type_espace != "personnel" && droit_journal);
@@ -1182,7 +1435,13 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.iter()
-            .map(|r| LigneJournal { le: r.get(0), acteur_nom: r.get(1), action_code: r.get(2), detail_code: r.get(3), element_id: r.get(4) })
+            .map(|r| LigneJournal {
+                le: r.get(0),
+                acteur_nom: r.get(1),
+                action_code: r.get(2),
+                detail_code: r.get(3),
+                element_id: r.get(4),
+            })
             .collect())
     }
 }
@@ -1209,7 +1468,9 @@ pub(crate) async fn ajouter_membre_interne(
     .await
     .map_err(db)?;
     if actifs >= MEMBRES_AJOUTES_MAX {
-        return Err(conflit("Cet espace a atteint le nombre maximal de membres."));
+        return Err(conflit(
+            "Cet espace a atteint le nombre maximal de membres.",
+        ));
     }
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -1230,13 +1491,25 @@ pub(crate) async fn ajouter_membre_interne(
     match r {
         Ok(_) => {}
         // Exclusion de chevauchement (23P01) ou unicité : déjà membre.
-        Err(sqlx::Error::Database(d)) if matches!(d.code().as_deref(), Some("23P01") | Some("23505")) => {
+        Err(sqlx::Error::Database(d))
+            if matches!(d.code().as_deref(), Some("23P01") | Some("23505")) =>
+        {
             return Err(conflit("Cette personne est déjà membre de l'espace."));
         }
         Err(e) => return Err(db(e)),
     }
     toucher_activite(conn, etab, espace, maintenant).await?;
-    journaliser(conn, etab, Some(espace), None, Some(moi.personne), "membre.ajoute", Some(m.role.code()), maintenant).await?;
+    journaliser(
+        conn,
+        etab,
+        Some(espace),
+        None,
+        Some(moi.personne),
+        "membre.ajoute",
+        Some(m.role.code()),
+        maintenant,
+    )
+    .await?;
     let evt = publier_evenement(
         conn,
         etab,
@@ -1273,7 +1546,9 @@ pub(crate) async fn changer_role_interne(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((id, vu)) = courant else { return Err(introuvable()) };
+    let Some((id, vu)) = courant else {
+        return Err(introuvable());
+    };
     sqlx::query(
         "UPDATE ent_espace_membre_ajoute SET retire_le = $3, retire_par_personne_id = $4, retire_motif_code = 'role_change'
           WHERE etablissement_id = $1 AND id = $2",
@@ -1330,7 +1605,9 @@ pub(crate) async fn retirer_membre_interne(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((id, role)) = cible else { return Err(introuvable()) };
+    let Some((id, role)) = cible else {
+        return Err(introuvable());
+    };
     if role == "animateur" {
         let autres: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_espace_membre_ajoute
@@ -1362,7 +1639,25 @@ pub(crate) async fn retirer_membre_interne(
     .map_err(db)?;
     // Les partages que cette personne avait reçus *à titre personnel* ne sont pas touchés : ils sont indépendants de l'espace.
     toucher_activite(conn, etab, espace.id, maintenant).await?;
-    journaliser(conn, etab, Some(espace.id), None, Some(par), "membre.retire", Some(motif), maintenant).await?;
-    publier_evenement(conn, etab, "espaces.membre_retire", id, None, json!({ "espace_id": espace.id, "personne_id": personne })).await?;
+    journaliser(
+        conn,
+        etab,
+        Some(espace.id),
+        None,
+        Some(par),
+        "membre.retire",
+        Some(motif),
+        maintenant,
+    )
+    .await?;
+    publier_evenement(
+        conn,
+        etab,
+        "espaces.membre_retire",
+        id,
+        None,
+        json!({ "espace_id": espace.id, "personne_id": personne }),
+    )
+    .await?;
     Ok(())
 }

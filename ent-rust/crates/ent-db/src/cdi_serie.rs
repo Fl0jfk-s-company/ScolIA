@@ -74,7 +74,12 @@ pub struct SerieBilan {
 
 /// Fin de l'attribution de l'exemplaire rendu et clôture de la série si c'était le dernier. Appelée par le retour,
 /// dans sa transaction.
-pub(crate) async fn apres_retour(c: &mut PgConnection, etab: Uuid, serie: Uuid, exemplaire: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn apres_retour(
+    c: &mut PgConnection,
+    etab: Uuid,
+    serie: Uuid,
+    exemplaire: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE ent_pret_serie_attribution SET au = now(), eleve_id = NULL
           WHERE etablissement_id = $1 AND serie_id = $2 AND exemplaire_id = $3 AND au IS NULL",
@@ -130,11 +135,23 @@ enum PorteeSerie {
 }
 
 impl PgEnt {
-    async fn portee_serie(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<PorteeSerie, EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::CdiPreter).await? {
+    async fn portee_serie(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<PorteeSerie, EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::CdiPreter)
+            .await?
+        {
             return Ok(PorteeSerie::Comptoir);
         }
-        if Role::parse(role) == Some(Role::Prof) && self.a_action_etablissement(etab, acteur, role, Action::CdiLire).await? {
+        if Role::parse(role) == Some(Role::Prof)
+            && self
+                .a_action_etablissement(etab, acteur, role, Action::CdiLire)
+                .await?
+        {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let moi = personne_de(&mut tx, etab, acteur).await?;
             return Ok(PorteeSerie::Professeur(moi));
@@ -144,14 +161,35 @@ impl PgEnt {
 
     /// CDI-157 : prête une série de classe à un professeur, au comptoir. Même notice pour tous les exemplaires, tous
     /// disponibles ; le maximum personnel ne s'applique pas à une série, mais un retard bloque (dérogation possible).
-    pub async fn cdi_serie_preter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, p: PreterSerie) -> Result<SerieVue, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
-        let motif = match p.derogation_motif.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    pub async fn cdi_serie_preter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        p: PreterSerie,
+    ) -> Result<SerieVue, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
+        let motif = match p
+            .derogation_motif
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             None => None,
             Some(m) if texte_ligne(m, 3, 300) => Some(m.to_string()),
-            Some(_) => return Err(invalide("motif de dérogation : 3 à 300 caractères sur une ligne")),
+            Some(_) => {
+                return Err(invalide(
+                    "motif de dérogation : 3 à 300 caractères sur une ligne",
+                ))
+            }
         };
-        let mut codes: Vec<String> = p.codes_barres.iter().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect();
+        let mut codes: Vec<String> = p
+            .codes_barres
+            .iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
         codes.sort();
         codes.dedup();
         if codes.is_empty() || codes.len() > SERIE_MAX_EXEMPLAIRES {
@@ -178,15 +216,33 @@ impl PgEnt {
             return Err(introuvable());
         }
         let notice: Option<Uuid> = lignes[0].get("notice_id");
-        let notice = notice.ok_or_else(|| invalide("une série se prête sur une notice : exemplaire sans notice"))?;
-        if lignes.iter().any(|l| l.get::<Option<Uuid>, _>("notice_id") != Some(notice)) {
-            return Err(conflit("tous les exemplaires d'une série sont de la même notice"));
+        let notice = notice.ok_or_else(|| {
+            invalide("une série se prête sur une notice : exemplaire sans notice")
+        })?;
+        if lignes
+            .iter()
+            .any(|l| l.get::<Option<Uuid>, _>("notice_id") != Some(notice))
+        {
+            return Err(conflit(
+                "tous les exemplaires d'une série sont de la même notice",
+            ));
         }
-        let nature = lignes[0].get::<Option<String>, _>("nature_code").and_then(|n| domain_eleve::NatureNotice::parse(&n));
-        let (pretable, duree) = regle_effective(&mut tx, etab, cat.id, cat.duree_jours, nature).await?;
+        let nature = lignes[0]
+            .get::<Option<String>, _>("nature_code")
+            .and_then(|n| domain_eleve::NatureNotice::parse(&n));
+        let (pretable, duree) =
+            regle_effective(&mut tx, etab, cat.id, cat.duree_jours, nature).await?;
         for l in &lignes {
-            let statut = StatutExemplaire::parse(&l.get::<String, _>("statut")).ok_or_else(|| invalide("statut inconnu"))?;
-            if let Some(m) = refus_pret(statut, pretable, i32::MAX, 0, en_retard as i32, motif.is_some()) {
+            let statut = StatutExemplaire::parse(&l.get::<String, _>("statut"))
+                .ok_or_else(|| invalide("statut inconnu"))?;
+            if let Some(m) = refus_pret(
+                statut,
+                pretable,
+                i32::MAX,
+                0,
+                en_retard as i32,
+                motif.is_some(),
+            ) {
                 return Err(conflit(m));
             }
         }
@@ -200,7 +256,12 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let echeance = crate::cdi_calendrier::echeance_ouverte(&mut tx, etab, domain_eleve::echeance_pret(aujourdhui, duree)).await?;
+        let echeance = crate::cdi_calendrier::echeance_ouverte(
+            &mut tx,
+            etab,
+            domain_eleve::echeance_pret(aujourdhui, duree),
+        )
+        .await?;
         for l in &lignes {
             let exemplaire: Uuid = l.get("id");
             let pret = Uuid::new_v4();
@@ -227,18 +288,48 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some("disponible"), Some("en_pret"), acteur, None).await?;
-            fait_pret(&mut tx, etab, Some(pret), exemplaire, "ouverture", acteur, None).await?;
+            journaliser_exemplaire(
+                &mut tx,
+                etab,
+                exemplaire,
+                "statut",
+                Some("disponible"),
+                Some("en_pret"),
+                acteur,
+                None,
+            )
+            .await?;
+            fait_pret(
+                &mut tx,
+                etab,
+                Some(pret),
+                exemplaire,
+                "ouverture",
+                acteur,
+                None,
+            )
+            .await?;
             if let Some(m) = &motif {
-                fait_pret(&mut tx, etab, Some(pret), exemplaire, "derogation", acteur, Some(m)).await?;
+                fait_pret(
+                    &mut tx,
+                    etab,
+                    Some(pret),
+                    exemplaire,
+                    "derogation",
+                    acteur,
+                    Some(m),
+                )
+                .await?;
             }
         }
-        let vue = sqlx::query(&format!("{SELECT_SERIE} WHERE s.etablissement_id = $1 AND s.id = $2"))
-            .bind(etab)
-            .bind(serie)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let vue = sqlx::query(&format!(
+            "{SELECT_SERIE} WHERE s.etablissement_id = $1 AND s.id = $2"
+        ))
+        .bind(etab)
+        .bind(serie)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(serie_depuis(&vue))
     }
@@ -331,7 +422,12 @@ impl PgEnt {
     }
 
     /// Les séries de l'acteur : toutes pour le comptoir, les siennes pour un professeur ; les ouvertes d'abord.
-    pub async fn cdi_series_pretees_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SerieVue>, EntDbError> {
+    pub async fn cdi_series_pretees_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<SerieVue>, EntDbError> {
         let portee = self.portee_serie(etab, acteur, role).await?;
         let prof: Option<Uuid> = match portee {
             PorteeSerie::Comptoir => None,
@@ -352,14 +448,22 @@ impl PgEnt {
     }
 
     /// Charge la série en vérifiant la portée de l'acteur : la série d'un autre professeur est « introuvable » (R-CDI22).
-    async fn serie_visible(&self, tx: &mut PgConnection, etab: Uuid, portee: &PorteeSerie, serie: Uuid) -> Result<SerieVue, EntDbError> {
-        let r = sqlx::query(&format!("{SELECT_SERIE} WHERE s.etablissement_id = $1 AND s.id = $2"))
-            .bind(etab)
-            .bind(serie)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+    async fn serie_visible(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        portee: &PorteeSerie,
+        serie: Uuid,
+    ) -> Result<SerieVue, EntDbError> {
+        let r = sqlx::query(&format!(
+            "{SELECT_SERIE} WHERE s.etablissement_id = $1 AND s.id = $2"
+        ))
+        .bind(etab)
+        .bind(serie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if let PorteeSerie::Professeur(moi) = portee {
             let prof: Uuid = sqlx::query_scalar("SELECT professeur_personne_id FROM ent_pret_serie WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -376,11 +480,21 @@ impl PgEnt {
 
     /// CDI-158 : attribue (ou réattribue) un exemplaire encore prêté à un élève. Un professeur n'attribue qu'aux élèves
     /// de ses cours (D-022) ; le comptoir attribue à tout élève de l'établissement.
-    pub async fn cdi_serie_attribuer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, serie: Uuid, a: AttribuerExemplaire) -> Result<SerieVue, EntDbError> {
+    pub async fn cdi_serie_attribuer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        serie: Uuid,
+        a: AttribuerExemplaire,
+    ) -> Result<SerieVue, EntDbError> {
         let portee = self.portee_serie(etab, acteur, role).await?;
         if matches!(portee, PorteeSerie::Professeur(_)) {
             // Même règle que partout : les élèves que l'acteur peut suivre (None = tous).
-            if let Some(ok) = self.eleves_autorises(etab, acteur, role, Action::SuiviEleve).await? {
+            if let Some(ok) = self
+                .eleves_autorises(etab, acteur, role, Action::SuiviEleve)
+                .await?
+            {
                 if !ok.contains(&a.eleve_id) {
                     return Err(introuvable());
                 }
@@ -388,12 +502,14 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.serie_visible(&mut tx, etab, &portee, serie).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(a.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(a.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -432,7 +548,13 @@ impl PgEnt {
     }
 
     /// CDI-159 : bilan d'une série, avec les exemplaires manquants et, pour chacun, l'élève attributaire.
-    pub async fn cdi_serie_bilan_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, serie: Uuid) -> Result<SerieBilan, EntDbError> {
+    pub async fn cdi_serie_bilan_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        serie: Uuid,
+    ) -> Result<SerieBilan, EntDbError> {
         let portee = self.portee_serie(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let vue = self.serie_visible(&mut tx, etab, &portee, serie).await?;
@@ -462,6 +584,9 @@ impl PgEnt {
                 eleve_prenom: r.get("prenom"),
             })
             .collect();
-        Ok(SerieBilan { serie: vue, manquants })
+        Ok(SerieBilan {
+            serie: vue,
+            manquants,
+        })
     }
 }

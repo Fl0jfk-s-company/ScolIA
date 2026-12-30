@@ -28,12 +28,26 @@ impl PgEnt {
         self.exiger_stage(etab, a.user_id, a.role, Action::StagesPeriodesGerer)
             .await?;
         let (objet, texte) = (objet.trim(), texte.trim());
-        if objet.is_empty() || objet.chars().count() > 160 || texte.is_empty() || texte.chars().count() > 4000 {
-            return Err(crate::sante_s1::refus(RefusMetier::Invalide, "Indiquez un objet (160 caractères) et un message (4 000 caractères)."));
+        if objet.is_empty()
+            || objet.chars().count() > 160
+            || texte.is_empty()
+            || texte.chars().count() > 4000
+        {
+            return Err(crate::sante_s1::refus(
+                RefusMetier::Invalide,
+                "Indiquez un objet (160 caractères) et un message (4 000 caractères).",
+            ));
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        let existe: bool = sqlx::query_scalar("SELECT true FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab).bind(periode).fetch_optional(&mut *tx).await.map_err(ecriture)?.unwrap_or(false);
+        let existe: bool = sqlx::query_scalar(
+            "SELECT true FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(periode)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?
+        .unwrap_or(false);
         if !existe {
             return Err(introuvable());
         }
@@ -46,7 +60,10 @@ impl PgEnt {
               ORDER BY 1")
             .bind(etab).bind(periode).fetch_all(&mut *tx).await.map_err(ecriture)?;
         if tuteurs.is_empty() {
-            return Err(crate::sante_s1::refus(RefusMetier::Conflit, "Aucun tuteur à prévenir : aucun stage signé sur cette période."));
+            return Err(crate::sante_s1::refus(
+                RefusMetier::Conflit,
+                "Aucun tuteur à prévenir : aucun stage signé sur cette période.",
+            ));
         }
         // Double clic, page relancée pendant un envoi long : le même message ne repart pas dans l'heure.
         let deja: bool = sqlx::query_scalar(
@@ -54,11 +71,17 @@ impl PgEnt {
                               AND destinataires > 0 AND cree_le > now() - interval '1 hour')")
             .bind(etab).bind(periode).bind(objet).bind(texte).fetch_one(&mut *tx).await.map_err(ecriture)?;
         if deja {
-            return Err(crate::sante_s1::refus(RefusMetier::Conflit, "Ce message vient déjà d'être envoyé aux tuteurs de cette période."));
+            return Err(crate::sante_s1::refus(
+                RefusMetier::Conflit,
+                "Ce message vient déjà d'être envoyé aux tuteurs de cette période.",
+            ));
         }
         // La trace précède l'envoi ; le nombre est ensuite ramené à ce qui est vraiment parti.
         let trace = Uuid::new_v4();
-        let prevus = tuteurs.iter().filter(|(_, a)| a.as_deref().is_some_and(|x| x.contains('@'))).count();
+        let prevus = tuteurs
+            .iter()
+            .filter(|(_, a)| a.as_deref().is_some_and(|x| x.contains('@')))
+            .count();
         sqlx::query("INSERT INTO ent_stage_message (id, etablissement_id, periode_id, objet, texte, destinataires, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(trace).bind(etab).bind(periode).bind(objet).bind(texte).bind(prevus as i32).bind(a.user_id)
             .execute(&mut *tx).await.map_err(ecriture)?;
@@ -68,7 +91,10 @@ impl PgEnt {
         let mut envoyes = 0;
         for (_, adresse) in &tuteurs {
             if let Some(adresse) = adresse.as_deref().filter(|x| x.contains('@')) {
-                if self.courriel(adresse, objet, corps.clone(), Vec::new()).await {
+                if self
+                    .courriel(adresse, objet, corps.clone(), Vec::new())
+                    .await
+                {
                     envoyes += 1;
                 }
             }
@@ -78,6 +104,9 @@ impl PgEnt {
             .bind(etab).bind(trace).bind(envoyes as i32)
             .execute(&mut *tx).await.map_err(ecriture)?;
         fin(tx).await?;
-        Ok(EnvoiGroupe { envoyes, non_envoyes: tuteurs.len() - envoyes })
+        Ok(EnvoiGroupe {
+            envoyes,
+            non_envoyes: tuteurs.len() - envoyes,
+        })
     }
 }

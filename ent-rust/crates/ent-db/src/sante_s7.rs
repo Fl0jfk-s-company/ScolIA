@@ -20,8 +20,8 @@ use uuid::Uuid;
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::sante_s2::exiger_n1;
-use crate::sante_s7_pays::{self, NumerosPays};
 use crate::sante_s2c::{self as s2c, du_catalogue, FicheUrgenceV2, SOIGNANTS};
+use crate::sante_s7_pays::{self, NumerosPays};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages_repo::PARTICIPANT_ACCEPTE;
@@ -219,8 +219,15 @@ pub struct RendreTrousse {
 
 impl PgEnt {
     /// Qui agit sur le volet santé de cette sortie : encadrant (porteur, responsable, encadrant) ou cercle de soins.
-    async fn s7_acces(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid,
-                      ecriture: bool) -> Result<(Acces, SortieLigne), EntDbError> {
+    async fn s7_acces(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+        ecriture: bool,
+    ) -> Result<(Acces, SortieLigne), EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -266,8 +273,12 @@ impl PgEnt {
     /// soins voit tout le monde. L'encadrement ne voit que les élèves acceptés par la direction : ceux d'une classe ou
     /// d'un groupe qu'elle a validé, ou l'élève qu'elle a accepté (audit du 2026-12-22, 03-02 : ajouter un élève à sa
     /// propre sortie n'ouvre pas sa santé).
-    async fn s7_participants(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid, acces: Acces)
-        -> Result<(Vec<Uuid>, usize), EntDbError> {
+    async fn s7_participants(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sortie_id: Uuid,
+        acces: Acces,
+    ) -> Result<(Vec<Uuid>, usize), EntDbError> {
         let tous: Vec<(Uuid, bool)> = sqlx::query_as(&format!(
             "SELECT p.eleve_id,
                     {PARTICIPANT_ACCEPTE}
@@ -280,14 +291,21 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let total = tous.len();
-        let ouverts: Vec<Uuid> =
-            tous.into_iter().filter(|(_, ok)| *ok || acces == Acces::Cercle).map(|(e, _)| e).collect();
+        let ouverts: Vec<Uuid> = tous
+            .into_iter()
+            .filter(|(_, ok)| *ok || acces == Acces::Cercle)
+            .map(|(e, _)| e)
+            .collect();
         let en_attente = total - ouverts.len();
         Ok((ouverts, en_attente))
     }
 
     /// Les participants et les fiches fusionnées qui les concernent (consignes et trousses restées sur l'ancienne fiche).
-    async fn s7_avec_dossiers(conn: &mut PgConnection, etab: Uuid, participants: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
+    async fn s7_avec_dossiers(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        participants: &[Uuid],
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let mut tous = participants.to_vec();
         for e in participants {
             for d in s2c::dossiers_de(conn, etab, *e).await? {
@@ -299,7 +317,11 @@ impl PgEnt {
         Ok(tous)
     }
 
-    async fn s7_volet_clos(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid) -> Result<bool, EntDbError> {
+    async fn s7_volet_clos(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sortie_id: Uuid,
+    ) -> Result<bool, EntDbError> {
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_san_sortie_volet WHERE etablissement_id = $1 AND sortie_id = $2)")
             .bind(etab)
             .bind(sortie_id)
@@ -310,8 +332,12 @@ impl PgEnt {
 
     /// V4 (VOY-191) : nombre de trousses des élèves **présents au départ** qui n'ont pas été cochées « emportée ». Un nombre,
     /// jamais un nom ni un diagnostic : le service des voyages n'ouvre aucune table de santé (R-S42).
-    pub(crate) async fn s7_trousses_non_emportees(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid, presents: &[Uuid])
-        -> Result<i64, EntDbError> {
+    pub(crate) async fn s7_trousses_non_emportees(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sortie_id: Uuid,
+        presents: &[Uuid],
+    ) -> Result<i64, EntDbError> {
         let dossiers = Self::s7_avec_dossiers(conn, etab, presents).await?;
         sqlx::query_scalar(
             "SELECT count(*) FROM ent_san_trousse t
@@ -328,8 +354,13 @@ impl PgEnt {
     }
 
     /// Alertes de PAI de la sortie, avec la décision en vigueur (la dernière fait foi), sans diagnostic.
-    async fn s7_alertes(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid, forme: &str, dossiers: &[Uuid])
-        -> Result<Vec<AlerteDeSortie>, EntDbError> {
+    async fn s7_alertes(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sortie_id: Uuid,
+        forme: &str,
+        dossiers: &[Uuid],
+    ) -> Result<Vec<AlerteDeSortie>, EntDbError> {
         let pai: Vec<(Uuid, String, String, String, Option<String>)> = sqlx::query_as(
             "SELECT p.eleve_id, e.nom, e.prenom, v.sorties,
                     (SELECT d.decision FROM ent_san_sortie_pai_decision d
@@ -351,15 +382,26 @@ impl PgEnt {
         Ok(pai
             .into_iter()
             .filter_map(|(eleve_id, nom, prenom, sorties, decision)| {
-                regles_sortie::alerte(forme, &sorties)
-                    .map(|(nature, libelle)| AlerteDeSortie { eleve_id, nom, prenom, nature, libelle, decision })
+                regles_sortie::alerte(forme, &sorties).map(|(nature, libelle)| AlerteDeSortie {
+                    eleve_id,
+                    nom,
+                    prenom,
+                    nature,
+                    libelle,
+                    decision,
+                })
             })
             .collect())
     }
 
     /// Premiers secours saisis pendant la sortie, du plus ancien au plus récent. `ouverts` : dossiers lisibles par
     /// l'encadrement (même règle que le reste du récapitulatif) ; `None` pour le cercle de soins.
-    async fn s7_secours(conn: &mut PgConnection, etab: Uuid, sortie_id: Uuid, ouverts: Option<&[Uuid]>) -> Result<Vec<SecoursDeSortie>, EntDbError> {
+    async fn s7_secours(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        sortie_id: Uuid,
+        ouverts: Option<&[Uuid]>,
+    ) -> Result<Vec<SecoursDeSortie>, EntDbError> {
         sqlx::query_as(
             "SELECT x.id, x.eleve_id, e.nom, e.prenom, x.mesures, x.survenu_le, x.famille_prevenue
                FROM ent_san_sortie_secours x JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
@@ -375,18 +417,28 @@ impl PgEnt {
     }
 
     /// Récapitulatif santé d'une sortie (SAN-220, SAN-221) : trousses, consignes « sorties », alertes de PAI.
-    pub async fn sante_sortie_recapitulatif_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<RecapSortie, EntDbError> {
+    pub async fn sante_sortie_recapitulatif_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<RecapSortie, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, false).await?;
+        let (acces, s) = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, false)
+            .await?;
         if matches!(s.etat.as_str(), "brouillon" | "refusee" | "annulee")
             || (s.etat == "soumise" && acces == Acces::Encadrant)
         {
-            return Err(refus(RefusMetier::Conflit,
-                "Le volet santé s'ouvre quand la direction a validé la sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé s'ouvre quand la direction a validé la sortie.",
+            ));
         }
         let jour = s2c::jour_etab(&mut tx, etab).await?;
-        let (participants, en_attente_direction) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
+        let (participants, en_attente_direction) =
+            Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
         let dossiers = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
         let mut trousses: Vec<TrousseDeSortie> = sqlx::query_as(
             "SELECT t.id AS trousse_id, t.eleve_id, e.nom, e.prenom, t.lieu, t.peremption, t.etat,
@@ -427,35 +479,69 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for c in &mut consignes {
-            c.libelle = du_catalogue(&c.code).map(|e| e.libelle).unwrap_or("Consigne").to_string();
+            c.libelle = du_catalogue(&c.code)
+                .map(|e| e.libelle)
+                .unwrap_or("Consigne")
+                .to_string();
         }
         let alertes = Self::s7_alertes(&mut tx, etab, sortie_id, &s.forme, &dossiers).await?;
-        let premiers_secours = Self::s7_secours(&mut tx, etab, sortie_id, (acces == Acces::Encadrant).then_some(dossiers.as_slice())).await?;
+        let premiers_secours = Self::s7_secours(
+            &mut tx,
+            etab,
+            sortie_id,
+            (acces == Acces::Encadrant).then_some(dossiers.as_slice()),
+        )
+        .await?;
         let volet_clos = Self::s7_volet_clos(&mut tx, etab, sortie_id).await?;
         tx.commit().await.map_err(db)?;
         // Fail-closed : la trace précède la réponse.
         for e in &participants {
-            self.tracer_acces_sante(etab, acteur, role, Some(*e), "trousses").await?;
+            self.tracer_acces_sante(etab, acteur, role, Some(*e), "trousses")
+                .await?;
         }
         let numeros_pays = s.pays.as_deref().and_then(sante_s7_pays::numeros);
-        Ok(RecapSortie { sortie_id, titre: s.titre, forme: s.forme, participants: participants.len(),
-                         en_attente_direction, trousses, consignes,
-                         alertes, premiers_secours, numeros_pays, volet_clos })
+        Ok(RecapSortie {
+            sortie_id,
+            titre: s.titre,
+            forme: s.forme,
+            participants: participants.len(),
+            en_attente_direction,
+            trousses,
+            consignes,
+            alertes,
+            premiers_secours,
+            numeros_pays,
+            volet_clos,
+        })
     }
 
     /// Cocher « trousse emportée » (SAN-222) : l'encadrant, sortie prête ou en cours, trousse d'un participant.
-    pub async fn sante_sortie_trousse_emporter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid,
-                                                         trousse_id: Uuid) -> Result<TrousseSortieVue, EntDbError> {
+    pub async fn sante_sortie_trousse_emporter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+        trousse_id: Uuid,
+    ) -> Result<TrousseSortieVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        let (acces, s) = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, true)
+            .await?;
         if acces != Acces::Encadrant {
             return Err(EntDbError::Forbidden);
         }
         if !matches!(s.etat.as_str(), "prete" | "en_cours") {
-            return Err(refus(RefusMetier::Conflit, "Les trousses se cochent quand la sortie est prête ou en cours."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les trousses se cochent quand la sortie est prête ou en cours.",
+            ));
         }
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé de cette sortie est clos.",
+            ));
         }
         let (participants, _) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
         let participants = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
@@ -473,7 +559,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if etat != "presente" {
-            return Err(refus(RefusMetier::Conflit, "Cette trousse n'est pas à l'infirmerie : déjà emportée ou manquante."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette trousse n'est pas à l'infirmerie : déjà emportée ou manquante.",
+            ));
         }
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_san_sortie_trousse WHERE etablissement_id = $1 AND sortie_id = $2 AND trousse_id = $3)",
@@ -485,7 +574,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(refus(RefusMetier::Conflit, "Cette trousse a déjà été emportée par cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette trousse a déjà été emportée par cette sortie.",
+            ));
         }
         sqlx::query("UPDATE ent_san_trousse SET etat = 'sortie', maj_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -493,7 +585,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::trousse_journal(&mut tx, etab, trousse_id, "etat", Some("sortie"), None, None, acteur).await?;
+        s2c::trousse_journal(
+            &mut tx,
+            etab,
+            trousse_id,
+            "etat",
+            Some("sortie"),
+            None,
+            None,
+            acteur,
+        )
+        .await?;
         sqlx::query("INSERT INTO ent_san_sortie_trousse (id, etablissement_id, sortie_id, trousse_id, emportee_par)
                      VALUES ($1, $2, $3, $4, $5)")
             .bind(Uuid::new_v4())
@@ -504,21 +606,44 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::TROUSSE_SORTIE, sortie_id, Some(eleve_id), Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::TROUSSE_SORTIE,
+            sortie_id,
+            Some(eleve_id),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(TrousseSortieVue { trousse_id, eleve_id, etat: "sortie".into(),
-                              perimee_a_la_sortie: peremption.is_some_and(|p| p < s.fin.date_naive()) })
+        Ok(TrousseSortieVue {
+            trousse_id,
+            eleve_id,
+            etat: "sortie".into(),
+            perimee_a_la_sortie: peremption.is_some_and(|p| p < s.fin.date_naive()),
+        })
     }
 
     /// Rendre une trousse emportée (SAN-225) : à l'infirmerie (`presente`) ou `manquante` ; l'encadrant ou le cercle.
-    pub async fn sante_sortie_trousse_rendre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid,
-                                                       trousse_id: Uuid, r: RendreTrousse)
-        -> Result<TrousseSortieVue, EntDbError> {
+    pub async fn sante_sortie_trousse_rendre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+        trousse_id: Uuid,
+        r: RendreTrousse,
+    ) -> Result<TrousseSortieVue, EntDbError> {
         if !matches!(r.etat.as_str(), "presente" | "manquante") {
-            return Err(refus(RefusMetier::Invalide, "État de retour : présente ou manquante."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "État de retour : présente ou manquante.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let _ = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        let _ = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, true)
+            .await?;
         // Contre-revue S7-min (constat 2) : une trousse emportée se rend quel que soit l'état de la sortie (annulée,
         // repassée en préparation) : sinon elle resterait « sortie » pour toujours.
         let eleve: Option<(Uuid, String)> = sqlx::query_as(
@@ -533,20 +658,28 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (eleve, etat_actuel) = eleve.ok_or(refus(RefusMetier::Conflit, "Cette trousse n'est pas emportée par cette sortie, ou déjà rendue."))?;
+        let (eleve, etat_actuel) = eleve.ok_or(refus(
+            RefusMetier::Conflit,
+            "Cette trousse n'est pas emportée par cette sortie, ou déjà rendue.",
+        ))?;
         if etat_actuel != "sortie" {
-            return Err(refus(RefusMetier::Conflit, "L'infirmerie a déjà changé l'état de cette trousse."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'infirmerie a déjà changé l'état de cette trousse.",
+            ));
         }
-        sqlx::query("UPDATE ent_san_sortie_trousse SET rendue_le = now(), rendue_par = $4, rendue_etat = $5
-                      WHERE etablissement_id = $1 AND sortie_id = $2 AND trousse_id = $3")
-            .bind(etab)
-            .bind(sortie_id)
-            .bind(trousse_id)
-            .bind(acteur)
-            .bind(&r.etat)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_san_sortie_trousse SET rendue_le = now(), rendue_par = $4, rendue_etat = $5
+                      WHERE etablissement_id = $1 AND sortie_id = $2 AND trousse_id = $3",
+        )
+        .bind(etab)
+        .bind(sortie_id)
+        .bind(trousse_id)
+        .bind(acteur)
+        .bind(&r.etat)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query("UPDATE ent_san_trousse SET etat = $3, maj_le = now() WHERE etablissement_id = $1 AND id = $2 AND etat = 'sortie'")
             .bind(etab)
             .bind(trousse_id)
@@ -554,19 +687,52 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::trousse_journal(&mut tx, etab, trousse_id, "etat", Some(&r.etat), None, None, acteur).await?;
-        s2c::evenement(&mut tx, etab, types::TROUSSE_SORTIE, sortie_id, Some(eleve), Some(acteur)).await?;
+        s2c::trousse_journal(
+            &mut tx,
+            etab,
+            trousse_id,
+            "etat",
+            Some(&r.etat),
+            None,
+            None,
+            acteur,
+        )
+        .await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::TROUSSE_SORTIE,
+            sortie_id,
+            Some(eleve),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(TrousseSortieVue { trousse_id, eleve_id: eleve, etat: r.etat, perimee_a_la_sortie: false })
+        Ok(TrousseSortieVue {
+            trousse_id,
+            eleve_id: eleve,
+            etat: r.etat,
+            perimee_a_la_sortie: false,
+        })
     }
 
     /// Fiches d'urgence hors ligne (SAN-223) : la fiche minimale de chaque participant, pour l'encadrant seulement.
-    pub async fn sante_sortie_fiches_hors_ligne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<FichesHorsLigne, EntDbError> {
-        let (s, participants) = self.s7_fiches_ouvertes(etab, acteur, role, sortie_id).await?;
+    pub async fn sante_sortie_fiches_hors_ligne_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<FichesHorsLigne, EntDbError> {
+        let (s, participants) = self
+            .s7_fiches_ouvertes(etab, acteur, role, sortie_id)
+            .await?;
         let mut fiches = Vec::with_capacity(participants.len());
         for eleve in &participants {
-            fiches.push(self.sante_fiche_urgence_sortie(etab, acteur, role, *eleve).await?);
+            fiches.push(
+                self.sante_fiche_urgence_sortie(etab, acteur, role, *eleve)
+                    .await?,
+            );
         }
         let efface_apres = s.fin + Duration::hours(EFFACEMENT_HEURES);
         let numeros_pays = s.pays.as_deref().and_then(sante_s7_pays::numeros);
@@ -582,13 +748,25 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::FICHES_HORS_LIGNE, sortie_id, None, Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::FICHES_HORS_LIGNE,
+            sortie_id,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(FichesHorsLigne {
             sortie_id,
             titre: s.titre,
             efface_apres,
-            note_pays: (s.destination == "etranger").then_some(if numeros_pays.is_some() { NOTE_PAYS_VERIFIER } else { NOTE_PAYS }),
+            note_pays: (s.destination == "etranger").then_some(if numeros_pays.is_some() {
+                NOTE_PAYS_VERIFIER
+            } else {
+                NOTE_PAYS
+            }),
             numeros_pays,
             fiches,
         })
@@ -596,9 +774,16 @@ impl PgEnt {
 
     /// Contacts d'urgence seuls (nom, joignables autorisés, consigne de la direction) : mêmes conditions que les
     /// fiches hors ligne, **sans aucune donnée de santé**. Un accès par élève est journalisé avant la réponse.
-    pub async fn sante_sortie_contacts_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<ContactsSortie, EntDbError> {
-        let (_, participants) = self.s7_fiches_ouvertes(etab, acteur, role, sortie_id).await?;
+    pub async fn sante_sortie_contacts_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<ContactsSortie, EntDbError> {
+        let (_, participants) = self
+            .s7_fiches_ouvertes(etab, acteur, role, sortie_id)
+            .await?;
         let mut fiches = Vec::with_capacity(participants.len());
         for eleve_id in participants {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -611,11 +796,15 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            let (interdites, sans_cible) = crate::sante_s2b::interdictions(&mut tx, etab, eleve_id, jour).await?;
+            let (interdites, sans_cible) =
+                crate::sante_s2b::interdictions(&mut tx, etab, eleve_id, jour).await?;
             tx.commit().await.map_err(db)?;
-            let joignables = self.s2b_joignables(etab, eleve_id, jour, &interdites).await?;
+            let joignables = self
+                .s2b_joignables(etab, eleve_id, jour, &interdites)
+                .await?;
             // Fail-closed : la trace précède la réponse.
-            self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "fiche_urgence").await?;
+            self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "fiche_urgence")
+                .await?;
             fiches.push(ContactsEleve {
                 nom,
                 prenom,
@@ -629,36 +818,61 @@ impl PgEnt {
 
     /// Conditions communes aux fiches et aux contacts : encadrant, sortie prête ou en cours, volet santé ouvert,
     /// aucun élève en attente de l'accord de la direction.
-    async fn s7_fiches_ouvertes(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<(SortieLigne, Vec<Uuid>), EntDbError> {
+    async fn s7_fiches_ouvertes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<(SortieLigne, Vec<Uuid>), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        let (acces, s) = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, true)
+            .await?;
         if acces != Acces::Encadrant {
             return Err(EntDbError::Forbidden);
         }
         if !matches!(s.etat.as_str(), "prete" | "en_cours") {
-            return Err(refus(RefusMetier::Conflit, "Les fiches se remettent quand la sortie est prête ou en cours."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les fiches se remettent quand la sortie est prête ou en cours.",
+            ));
         }
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos : les fiches sont effacées."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé de cette sortie est clos : les fiches sont effacées.",
+            ));
         }
         let (p, en_attente) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
         // Partir avec une fiche manquante serait pire que d'attendre : la direction tranche d'abord.
         if en_attente > 0 {
-            return Err(refus(RefusMetier::Conflit,
-                "Des élèves ajoutés hors des classes validées attendent l'accord de la direction."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Des élèves ajoutés hors des classes validées attendent l'accord de la direction.",
+            ));
         }
         tx.commit().await.map_err(db)?;
         Ok((s, p))
     }
 
     /// Clore le volet santé de la sortie (SAN-225) : toutes les trousses emportées sont rendues ; les fiches s'effacent.
-    pub async fn sante_sortie_cloturer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<RecapSortie, EntDbError> {
+    pub async fn sante_sortie_cloturer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<RecapSortie, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        let (_, s) = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, true)
+            .await?;
         if !matches!(s.etat.as_str(), "rentree" | "close") {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé se clôt au retour de la sortie (rentrée)."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé se clôt au retour de la sortie (rentrée).",
+            ));
         }
         let restantes: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_san_sortie_trousse WHERE etablissement_id = $1 AND sortie_id = $2 AND rendue_le IS NULL",
@@ -669,10 +883,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if restantes > 0 {
-            return Err(refus(RefusMetier::Conflit, "Des trousses emportées ne sont pas rendues."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Des trousses emportées ne sont pas rendues.",
+            ));
         }
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est déjà clos."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé de cette sortie est déjà clos.",
+            ));
         }
         sqlx::query("INSERT INTO ent_san_sortie_volet (id, etablissement_id, sortie_id, clos_par) VALUES ($1, $2, $3, $4)")
             .bind(Uuid::new_v4())
@@ -682,16 +902,33 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::SORTIE_CLOSE, sortie_id, None, Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::SORTIE_CLOSE,
+            sortie_id,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        self.sante_sortie_recapitulatif_for_actor(etab, acteur, role, sortie_id).await
+        self.sante_sortie_recapitulatif_for_actor(etab, acteur, role, sortie_id)
+            .await
     }
 
     /// Qui décide de la participation quand un PAI conditionne la sortie (VOY-196) : l'infirmerie (cercle de soins) ou la
     /// direction. L'encadrant ne décide pas ; il lit la décision dans les alertes du récapitulatif.
-    async fn s7_acces_decision(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<SortieLigne, EntDbError> {
-        let r = Role::parse(role).filter(|r| r.is_staff()).ok_or(EntDbError::Forbidden)?;
+    async fn s7_acces_decision(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<SortieLigne, EntDbError> {
+        let r = Role::parse(role)
+            .filter(|r| r.is_staff())
+            .ok_or(EntDbError::Forbidden)?;
         exiger_n1(conn, etab).await?;
         let s: Option<SortieLigne> = sqlx::query_as(
             "SELECT titre, forme, destination, pays, debut, fin, etat FROM ent_sortie
@@ -711,28 +948,55 @@ impl PgEnt {
 
     /// Décider de la participation d'un élève dont le PAI conditionne la sortie (VOY-196). La décision est ajoutée (la
     /// dernière fait foi), sans cause ; le porteur la lit dans l'alerte du récapitulatif, jamais le motif.
-    pub async fn sante_sortie_pai_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid,
-                                                    d: DecisionPai) -> Result<DecisionPaiVue, EntDbError> {
+    pub async fn sante_sortie_pai_decider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+        d: DecisionPai,
+    ) -> Result<DecisionPaiVue, EntDbError> {
         if !DECISIONS_PAI.contains(&d.decision.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Décision : participe, participe sous conditions ou ne participe pas."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Décision : participe, participe sous conditions ou ne participe pas.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self.s7_acces_decision(&mut tx, etab, acteur, role, sortie_id).await?;
-        if !matches!(s.etat.as_str(), "preparation" | "a_signer" | "ouverte" | "prete" | "en_cours") {
-            return Err(refus(RefusMetier::Conflit, "La participation se décide tant que la sortie n'est pas terminée."));
+        let s = self
+            .s7_acces_decision(&mut tx, etab, acteur, role, sortie_id)
+            .await?;
+        if !matches!(
+            s.etat.as_str(),
+            "preparation" | "a_signer" | "ouverte" | "prete" | "en_cours"
+        ) {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La participation se décide tant que la sortie n'est pas terminée.",
+            ));
         }
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé de cette sortie est clos.",
+            ));
         }
         // Tous les participants : seule leur présence à la sortie est lue ici, aucune donnée de santé n'est rendue.
-        let (participants, _) = Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
+        let (participants, _) =
+            Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
         let dossiers = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
         if !dossiers.contains(&d.eleve_id) {
-            return Err(refus(RefusMetier::Conflit, "Cet élève ne participe pas à cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cet élève ne participe pas à cette sortie.",
+            ));
         }
         let alertes = Self::s7_alertes(&mut tx, etab, sortie_id, &s.forme, &dossiers).await?;
         if !alertes.iter().any(|a| a.eleve_id == d.eleve_id) {
-            return Err(refus(RefusMetier::Conflit, "Aucun PAI ne conditionne cette sortie pour cet élève."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun PAI ne conditionne cette sortie pour cet élève.",
+            ));
         }
         let decide_le: DateTime<Utc> = sqlx::query_scalar(
             "INSERT INTO ent_san_sortie_pai_decision (id, etablissement_id, sortie_id, eleve_id, decision, decide_par)
@@ -747,35 +1011,68 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::PAI_DECISION, sortie_id, Some(d.eleve_id), Some(acteur)).await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::PAI_DECISION,
+            sortie_id,
+            Some(d.eleve_id),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(d.eleve_id), "pai").await?;
-        Ok(DecisionPaiVue { eleve_id: d.eleve_id, decision: d.decision, decide_le })
+        self.tracer_acces_sante(etab, acteur, role, Some(d.eleve_id), "pai")
+            .await?;
+        Ok(DecisionPaiVue {
+            eleve_id: d.eleve_id,
+            decision: d.decision,
+            decide_le,
+        })
     }
 
     /// Saisir un premier secours pendant la sortie (VOY-193, SAN-224) : l'encadrant, sortie en cours, participant de la
     /// sortie. Mesures par codes (aucun texte médical libre), heure du geste, famille prévenue ou non.
-    pub async fn sante_sortie_secours_saisir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid,
-                                                       n: SaisirSecours) -> Result<SecoursDeSortie, EntDbError> {
-        let mesures = crate::sante_s2::regles::mesures(&n.mesures).map_err(|m| refus(RefusMetier::Invalide, m))?;
+    pub async fn sante_sortie_secours_saisir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+        n: SaisirSecours,
+    ) -> Result<SecoursDeSortie, EntDbError> {
+        let mesures = crate::sante_s2::regles::mesures(&n.mesures)
+            .map_err(|m| refus(RefusMetier::Invalide, m))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        let (acces, s) = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, true)
+            .await?;
         if acces != Acces::Encadrant {
             return Err(EntDbError::Forbidden);
         }
         if s.etat != "en_cours" {
-            return Err(refus(RefusMetier::Conflit, "Un premier secours se saisit pendant la sortie (en cours)."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Un premier secours se saisit pendant la sortie (en cours).",
+            ));
         }
         if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le volet santé de cette sortie est clos.",
+            ));
         }
         // Tous les participants : seule leur présence à la sortie est lue ici, aucune donnée de santé n'est rendue.
-        let (participants, _) = Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
+        let (participants, _) =
+            Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
         if !participants.contains(&n.eleve_id) {
-            return Err(refus(RefusMetier::Conflit, "Cet élève ne participe pas à cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cet élève ne participe pas à cette sortie.",
+            ));
         }
-        let survenu_le = crate::sante_s2::regles::heure_declaree(Utc::now(), n.survenu_le, Some(s.debut))
-            .map_err(|m| refus(RefusMetier::Invalide, m))?;
+        let survenu_le =
+            crate::sante_s2::regles::heure_declaree(Utc::now(), n.survenu_le, Some(s.debut))
+                .map_err(|m| refus(RefusMetier::Invalide, m))?;
         let id = Uuid::new_v4();
         let mesures: Vec<String> = mesures.into_iter().map(String::from).collect();
         sqlx::query(
@@ -793,26 +1090,53 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        s2c::evenement(&mut tx, etab, types::SECOURS_SORTIE, sortie_id, Some(n.eleve_id), Some(acteur)).await?;
-        let (nom, prenom): (String, String) = sqlx::query_as("SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(n.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::SECOURS_SORTIE,
+            sortie_id,
+            Some(n.eleve_id),
+            Some(acteur),
+        )
+        .await?;
+        let (nom, prenom): (String, String) = sqlx::query_as(
+            "SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(n.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(n.eleve_id), "mouvements").await?;
-        Ok(SecoursDeSortie { id, eleve_id: n.eleve_id, nom, prenom, mesures, survenu_le, famille_prevenue: n.famille_prevenue })
+        self.tracer_acces_sante(etab, acteur, role, Some(n.eleve_id), "mouvements")
+            .await?;
+        Ok(SecoursDeSortie {
+            id,
+            eleve_id: n.eleve_id,
+            nom,
+            prenom,
+            mesures,
+            survenu_le,
+            famille_prevenue: n.famille_prevenue,
+        })
     }
 
     /// Trousses de PAI encore à emporter (VOY-191) : le départ ne se clôt pas tant qu'il en reste. Un **nombre** seulement.
     /// L'appel de départ du lot V3 le consulte par ce port ; aucun service de voyages ne lit une table de santé (R-S42).
-    pub async fn sante_sortie_trousses_a_emporter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
-        -> Result<TrousseAEmporter, EntDbError> {
+    pub async fn sante_sortie_trousses_a_emporter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) -> Result<TrousseAEmporter, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let _ = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, false).await?;
+        let _ = self
+            .s7_acces(&mut tx, etab, acteur, role, sortie_id, false)
+            .await?;
         // Tous les participants : seule leur présence à la sortie est lue ici, aucune donnée de santé n'est rendue.
-        let (participants, _) = Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
+        let (participants, _) =
+            Self::s7_participants(&mut tx, etab, sortie_id, Acces::Cercle).await?;
         let dossiers = Self::s7_avec_dossiers(&mut tx, etab, &participants).await?;
         let a_emporter: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_san_trousse t
@@ -839,12 +1163,25 @@ mod tests {
 
     #[test]
     fn alertes_de_pai_sans_diagnostic() {
-        assert_eq!(alerte("voyage", "sans_nuitee").map(|a| a.0), Some("nuitee_non_prevue"));
+        assert_eq!(
+            alerte("voyage", "sans_nuitee").map(|a| a.0),
+            Some("nuitee_non_prevue")
+        );
         assert_eq!(alerte("sans_nuitee", "sans_nuitee"), None);
         assert_eq!(alerte("voyage", "avec_nuitee"), None);
-        assert_eq!(alerte("sans_nuitee", "avec_conditions").map(|a| a.0), Some("conditions_a_verifier"));
-        assert_eq!(alerte("voyage", "a_preciser").map(|a| a.0), Some("pai_a_preciser"));
-        for (forme, s) in [("voyage", "sans_nuitee"), ("voyage", "avec_conditions"), ("voyage", "a_preciser")] {
+        assert_eq!(
+            alerte("sans_nuitee", "avec_conditions").map(|a| a.0),
+            Some("conditions_a_verifier")
+        );
+        assert_eq!(
+            alerte("voyage", "a_preciser").map(|a| a.0),
+            Some("pai_a_preciser")
+        );
+        for (forme, s) in [
+            ("voyage", "sans_nuitee"),
+            ("voyage", "avec_conditions"),
+            ("voyage", "a_preciser"),
+        ] {
             let t = alerte(forme, s).unwrap().1;
             assert!(crate::sante_s2c::lint::mot_medical(t).is_none(), "{t}");
         }
@@ -859,7 +1196,12 @@ mod tests {
             let nom = e.file_name().to_string_lossy().to_string();
             if nom.starts_with("voyages") || nom == "sortie_repo.rs" {
                 let t = std::fs::read_to_string(e.path()).unwrap();
-                assert!(!t.contains("ent_san_") && !t.contains("sante_fiche") && !t.contains("sante_trousse"), "{nom}");
+                assert!(
+                    !t.contains("ent_san_")
+                        && !t.contains("sante_fiche")
+                        && !t.contains("sante_trousse"),
+                    "{nom}"
+                );
                 vus += 1;
             }
         }

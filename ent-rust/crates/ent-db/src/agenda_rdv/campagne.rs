@@ -107,7 +107,9 @@ pub(crate) fn decalages_creneaux(
         depuis_pause += duree_min;
     }
     if v.len() > MAX_CRENEAUX_PAR_HOTE {
-        return Err(invalide("trop de créneaux pour un hôte : réduisez la plage"));
+        return Err(invalide(
+            "trop de créneaux pour un hôte : réduisez la plage",
+        ));
     }
     Ok(v)
 }
@@ -121,7 +123,12 @@ fn fenetre_ouverte(c: &LigneCampagne, maintenant: DateTime<Utc>) -> bool {
 impl PgEnt {
     pub(super) async fn campagne_droit(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
         if self
-            .a_action_etablissement(a.etablissement_id, a.user_id, a.role, Action::AgendaCampagnesGerer)
+            .a_action_etablissement(
+                a.etablissement_id,
+                a.user_id,
+                a.role,
+                Action::AgendaCampagnesGerer,
+            )
             .await?
         {
             Ok(())
@@ -225,15 +232,17 @@ impl PgEnt {
             .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(campagne, hote_nom, eleve_nom, salle, modalite, debut, fin)| LigneSoiree {
-                campagne,
-                hote_nom,
-                eleve_nom,
-                salle,
-                modalite,
-                debut,
-                fin,
-            })
+            .map(
+                |(campagne, hote_nom, eleve_nom, salle, modalite, debut, fin)| LigneSoiree {
+                    campagne,
+                    hote_nom,
+                    eleve_nom,
+                    salle,
+                    modalite,
+                    debut,
+                    fin,
+                },
+            )
             .collect())
     }
 
@@ -323,7 +332,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier("cet hôte fait déjà partie de la campagne"));
+            return Err(EntDbError::ConflitDossier(
+                "cet hôte fait déjà partie de la campagne",
+            ));
         }
         let v = campagne_vue(&mut tx, e, id).await?;
         tx.commit().await.map_err(db)?;
@@ -364,7 +375,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if hotes.is_empty() {
-            return Err(EntDbError::ConflitDossier("aucun hôte dans la campagne pour ce choix"));
+            return Err(EntDbError::ConflitDossier(
+                "aucun hôte dans la campagne pour ce choix",
+            ));
         }
         let tz = tz_sql("$1");
         let sql = format!(
@@ -398,7 +411,10 @@ impl PgEnt {
             for d in &decalages {
                 let local = g.jour.and_time(g.heure_debut) + Duration::minutes(*d);
                 let fin_locale = local + Duration::minutes(i64::from(c.duree_min));
-                if occupe.iter().any(|(deb, fin)| *deb < fin_locale && *fin > local) {
+                if occupe
+                    .iter()
+                    .any(|(deb, fin)| *deb < fin_locale && *fin > local)
+                {
                     continue;
                 }
                 let r = sqlx::query(&sql)
@@ -536,7 +552,9 @@ impl PgEnt {
                 ));
             }
             if c.fermeture_le.is_some_and(|f| f <= Utc::now()) {
-                return Err(EntDbError::ConflitDossier("la date de fermeture est déjà passée"));
+                return Err(EntDbError::ConflitDossier(
+                    "la date de fermeture est déjà passée",
+                ));
             }
         }
         sqlx::query(
@@ -642,7 +660,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for user in hotes {
-                let Some(role) = role_de(&mut tx, e, user).await? else { continue };
+                let Some(role) = role_de(&mut tx, e, user).await? else {
+                    continue;
+                };
                 if self
                     .autoriser_eleve(e, user, &role, Action::AgendaRdvProposer, eleve_id)
                     .await?
@@ -673,7 +693,9 @@ impl PgEnt {
         self.campagne_initiative(&mut tx, a, eleve_id).await?;
         let c = charger_campagne(&mut tx, e, id, false).await?;
         if !fenetre_ouverte(&c, Utc::now()) {
-            return Err(EntDbError::ConflitDossier("les réservations de cette campagne ne sont pas ouvertes"));
+            return Err(EntDbError::ConflitDossier(
+                "les réservations de cette campagne ne sont pas ouvertes",
+            ));
         }
         let hotes: Vec<(Uuid, Uuid, Option<String>, Option<String>, String)> = sqlx::query_as(
             "SELECT h.id, h.user_id, u.display_name, s.libelle, h.modalite
@@ -689,7 +711,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie = vec![];
         for (hote_id, user, nom, salle, modalite) in hotes {
-            let Some(role) = role_de(&mut tx, e, user).await? else { continue };
+            let Some(role) = role_de(&mut tx, e, user).await? else {
+                continue;
+            };
             if !self
                 .autoriser_eleve(e, user, &role, Action::AgendaRdvProposer, eleve_id)
                 .await?
@@ -754,16 +778,21 @@ impl PgEnt {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let initiative = self.campagne_initiative(&mut tx, a, r.eleve_id).await?;
-        let Some((campagne_id, hote_id, debut, fin, bloque)): Option<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, bool)> =
-            sqlx::query_as(
-                "SELECT campagne_id, hote_id, debut, fin, bloque FROM ent_agenda_campagne_creneau
+        let Some((campagne_id, hote_id, debut, fin, bloque)): Option<(
+            Uuid,
+            Uuid,
+            DateTime<Utc>,
+            DateTime<Utc>,
+            bool,
+        )> = sqlx::query_as(
+            "SELECT campagne_id, hote_id, debut, fin, bloque FROM ent_agenda_campagne_creneau
                   WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(e)
-            .bind(creneau_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
+        )
+        .bind(e)
+        .bind(creneau_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
         else {
             return Err(introuvable());
         };
@@ -784,13 +813,21 @@ impl PgEnt {
             .map_err(db)?;
         let c = charger_campagne(&mut tx, e, campagne_id, false).await?;
         if !fenetre_ouverte(&c, Utc::now()) {
-            return Err(EntDbError::ConflitDossier("les réservations de cette campagne ne sont pas ouvertes"));
+            return Err(EntDbError::ConflitDossier(
+                "les réservations de cette campagne ne sont pas ouvertes",
+            ));
         }
         let Some(hote_role) = role_de(&mut tx, e, hote_user).await? else {
             return Err(introuvable());
         };
         if !self
-            .autoriser_eleve(e, hote_user, &hote_role, Action::AgendaRdvProposer, r.eleve_id)
+            .autoriser_eleve(
+                e,
+                hote_user,
+                &hote_role,
+                Action::AgendaRdvProposer,
+                r.eleve_id,
+            )
             .await?
         {
             return Err(introuvable());
@@ -818,7 +855,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if actif {
-                return Err(EntDbError::ConflitDossier("ce créneau vient d'être pris : choisissez-en un autre"));
+                return Err(EntDbError::ConflitDossier(
+                    "ce créneau vient d'être pris : choisissez-en un autre",
+                ));
             }
         }
         // Place proposée à quelqu'un de la liste d'attente : réservée à cette personne jusqu'au délai (AGD-208).
@@ -835,7 +874,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if retenue {
-            return Err(EntDbError::ConflitDossier("ce créneau est proposé à une autre famille"));
+            return Err(EntDbError::ConflitDossier(
+                "ce créneau est proposé à une autre famille",
+            ));
         }
         if c.un_par_hote {
             let (n,): (i64,) = sqlx::query_as(&format!(
@@ -911,7 +952,11 @@ impl PgEnt {
             });
         }
         for u in &participants {
-            let role = if initiative == "eleve" && *u == a.user_id { "eleve" } else { "responsable" };
+            let role = if initiative == "eleve" && *u == a.user_id {
+                "eleve"
+            } else {
+                "responsable"
+            };
             inserer_participant(&mut tx, e, id, *u, role, false, a.user_id).await?;
         }
         for u in &informes {
@@ -943,15 +988,48 @@ impl PgEnt {
         fait(&mut tx, e, id, "confirme", Some(a.user_id), None).await?;
         let l = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(&mut tx, e, &l, "agenda.rdv_confirme", a.user_id).await?;
-        aviser(&mut tx, e, &l, evt, hote_user, false, "rendezvous_confirme", "Rendez-vous confirmé",
-            &format!("Un rendez-vous est réservé dans la campagne « {} ».", c.nom), &["push"]).await?;
+        aviser(
+            &mut tx,
+            e,
+            &l,
+            evt,
+            hote_user,
+            false,
+            "rendezvous_confirme",
+            "Rendez-vous confirmé",
+            &format!("Un rendez-vous est réservé dans la campagne « {} ».", c.nom),
+            &["push"],
+        )
+        .await?;
         for u in participants.iter().filter(|u| **u != a.user_id) {
-            aviser(&mut tx, e, &l, evt, *u, true, "rendezvous_confirme", "Rendez-vous confirmé",
-                "Un rendez-vous concernant votre enfant a été réservé dans votre foyer.", &["push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l,
+                evt,
+                *u,
+                true,
+                "rendezvous_confirme",
+                "Rendez-vous confirmé",
+                "Un rendez-vous concernant votre enfant a été réservé dans votre foyer.",
+                &["push"],
+            )
+            .await?;
         }
         for u in &informes {
-            aviser(&mut tx, e, &l, evt, *u, true, "rendezvous_autre_parent_informe", "Rendez-vous réservé",
-                "Un rendez-vous concernant votre enfant a été réservé.", &["push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l,
+                evt,
+                *u,
+                true,
+                "rendezvous_autre_parent_informe",
+                "Rendez-vous réservé",
+                "Un rendez-vous concernant votre enfant a été réservé.",
+                &["push"],
+            )
+            .await?;
         }
         let rel = super::Rel::Participant { informe: false };
         let vue = self.rdv_vue(&mut tx, e, &l, &rel, a.user_id).await?;
@@ -967,8 +1045,9 @@ async fn campagne_vue(
     id: Uuid,
 ) -> Result<CampagneVue, EntDbError> {
     let c = charger_campagne(conn, etab, id, false).await?;
-    let hotes: Vec<(Uuid, Option<String>, Option<String>, String, i64, i64)> = sqlx::query_as(&format!(
-        "SELECT h.user_id, u.display_name, s.libelle, h.modalite,
+    let hotes: Vec<(Uuid, Option<String>, Option<String>, String, i64, i64)> =
+        sqlx::query_as(&format!(
+            "SELECT h.user_id, u.display_name, s.libelle, h.modalite,
                 count(c.id) FILTER (WHERE NOT c.bloque),
                 count(c.id) FILTER (WHERE {ACTIF})
            FROM ent_agenda_campagne_hote h
@@ -978,12 +1057,12 @@ async fn campagne_vue(
                   ON c.etablissement_id = h.etablissement_id AND c.hote_id = h.id
           WHERE h.etablissement_id = $1 AND h.campagne_id = $2
           GROUP BY h.id, u.display_name, s.libelle ORDER BY u.display_name, h.id"
-    ))
-    .bind(etab)
-    .bind(id)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
     let (total, reserves, bloques): (i64, i64, i64) = sqlx::query_as(&format!(
         "SELECT count(*) FILTER (WHERE NOT c.bloque), count(*) FILTER (WHERE {ACTIF}),
                 count(*) FILTER (WHERE c.bloque)
@@ -1006,22 +1085,22 @@ async fn campagne_vue(
         un_par_hote: c.un_par_hote,
         hotes: hotes
             .into_iter()
-            .map(|(user_id, nom, salle_libelle, modalite, creneaux, reserves)| HoteCampagneVue {
-                user_id,
-                nom,
-                salle_libelle,
-                modalite,
-                creneaux,
-                reserves,
-            })
+            .map(
+                |(user_id, nom, salle_libelle, modalite, creneaux, reserves)| HoteCampagneVue {
+                    user_id,
+                    nom,
+                    salle_libelle,
+                    modalite,
+                    creneaux,
+                    reserves,
+                },
+            )
             .collect(),
         creneaux_total: total,
         creneaux_reserves: reserves,
         creneaux_bloques: bloques,
     })
 }
-
-
 
 impl PgEnt {
     // ───── AGD-151 (aide) : à qui puis-je demander un rendez-vous pour cet enfant ? ──────────────
@@ -1056,7 +1135,11 @@ impl PgEnt {
                 .autoriser_eleve(e, user, &role, Action::AgendaRdvProposer, eleve_id)
                 .await?
             {
-                sortie.push(HoteRdvVue { user_id: user, nom, role });
+                sortie.push(HoteRdvVue {
+                    user_id: user,
+                    nom,
+                    role,
+                });
                 if sortie.len() >= 100 {
                     break;
                 }
@@ -1083,7 +1166,9 @@ impl PgEnt {
         self.campagne_initiative(&mut tx, a, i.eleve_id).await?;
         let c = charger_campagne(&mut tx, e, campagne_id, false).await?;
         if !fenetre_ouverte(&c, Utc::now()) {
-            return Err(EntDbError::ConflitDossier("les réservations de cette campagne ne sont pas ouvertes"));
+            return Err(EntDbError::ConflitDossier(
+                "les réservations de cette campagne ne sont pas ouvertes",
+            ));
         }
         let hote: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_agenda_campagne_hote
@@ -1095,10 +1180,20 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some(hote_id) = hote else { return Err(introuvable()) };
-        let Some(role) = role_de(&mut tx, e, i.hote_user_id).await? else { return Err(introuvable()) };
+        let Some(hote_id) = hote else {
+            return Err(introuvable());
+        };
+        let Some(role) = role_de(&mut tx, e, i.hote_user_id).await? else {
+            return Err(introuvable());
+        };
         if !self
-            .autoriser_eleve(e, i.hote_user_id, &role, Action::AgendaRdvProposer, i.eleve_id)
+            .autoriser_eleve(
+                e,
+                i.hote_user_id,
+                &role,
+                Action::AgendaRdvProposer,
+                i.eleve_id,
+            )
             .await?
         {
             return Err(introuvable());
@@ -1115,7 +1210,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if libres > 0 {
-            return Err(EntDbError::ConflitDossier("des créneaux sont encore libres chez cet enseignant : réservez-en un"));
+            return Err(EntDbError::ConflitDossier(
+                "des créneaux sont encore libres chez cet enseignant : réservez-en un",
+            ));
         }
         let (deja,): (i64,) = sqlx::query_as(&format!(
             "SELECT count(*) FROM ent_agenda_campagne_creneau c
@@ -1129,7 +1226,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja > 0 && c.un_par_hote {
-            return Err(EntDbError::ConflitDossier("cet enfant a déjà un rendez-vous avec cet enseignant"));
+            return Err(EntDbError::ConflitDossier(
+                "cet enfant a déjà un rendez-vous avec cet enseignant",
+            ));
         }
         let id = Uuid::new_v4();
         let ins = sqlx::query(
@@ -1145,9 +1244,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(err) = ins {
-            let doublon = err.as_database_error().and_then(|d| d.code()).is_some_and(|c| c == "23505");
+            let doublon = err
+                .as_database_error()
+                .and_then(|d| d.code())
+                .is_some_and(|c| c == "23505");
             return Err(if doublon {
-                EntDbError::ConflitDossier("cet enfant est déjà en liste d'attente chez cet enseignant")
+                EntDbError::ConflitDossier(
+                    "cet enfant est déjà en liste d'attente chez cet enseignant",
+                )
             } else {
                 db(err)
             });
@@ -1158,7 +1262,10 @@ impl PgEnt {
     }
 
     /// Mes inscriptions en attente (celles de la personne connectée seulement).
-    pub async fn agenda_campagne_attentes(&self, a: &Acteur<'_>) -> Result<Vec<AttenteVue>, EntDbError> {
+    pub async fn agenda_campagne_attentes(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<AttenteVue>, EntDbError> {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
@@ -1178,7 +1285,11 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn agenda_campagne_attente_retirer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn agenda_campagne_attente_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let r = sqlx::query(
@@ -1260,7 +1371,9 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                let Some((cid, debut)) = creneau else { continue };
+                let Some((cid, debut)) = creneau else {
+                    continue;
+                };
                 let jusqua = (maintenant + Duration::hours(DELAI_ATTENTE_HEURES)).min(debut);
                 sqlx::query(
                     "UPDATE ent_agenda_campagne_attente
@@ -1314,7 +1427,11 @@ impl PgEnt {
     }
 }
 
-async fn attente_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<AttenteVue, EntDbError> {
+async fn attente_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<AttenteVue, EntDbError> {
     let (campagne_id, hote_user_id, hote_nom, eleve_id, statut, creneau_id, debut, fin, jusqua): (
         Uuid,
         Uuid,
@@ -1382,6 +1499,9 @@ mod tests {
         assert!(decalages_creneaux(h(18, 0), h(17, 0), 10).is_err());
         assert!(decalages_creneaux(h(6, 0), h(19, 0), 10).is_err());
         assert!(decalages_creneaux(h(8, 0), h(9, 0), 0).is_err());
-        assert!(decalages_creneaux(h(8, 0), h(20, 0), 5).is_err(), "plus de 60 créneaux");
+        assert!(
+            decalages_creneaux(h(8, 0), h(20, 0), 5).is_err(),
+            "plus de 60 créneaux"
+        );
     }
 }

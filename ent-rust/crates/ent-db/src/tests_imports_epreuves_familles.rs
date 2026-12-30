@@ -91,7 +91,8 @@ fn aucun_droit(l: &Lien) -> bool {
 }
 
 const ELEVES: &str = "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1";
-const PERSONNES: &str = "SELECT count(*) FROM ent_personne WHERE etablissement_id = $1 AND source = 'reprise'";
+const PERSONNES: &str =
+    "SELECT count(*) FROM ent_personne WHERE etablissement_id = $1 AND source = 'reprise'";
 const LIENS: &str = "SELECT count(*) FROM ent_eleve_lien WHERE etablissement_id = $1";
 
 #[tokio::test]
@@ -103,7 +104,9 @@ async fn fratrie_memes_responsables_dans_le_fichier_puis_plus_tard() {
     let etab = c.etablissement_id;
     let s = suffixe();
     let avant = compter(&ent, PERSONNES, etab).await;
-    let parents = format!("Morel;Anne;anne-{s}@exemple.test;mere;oui;Morel;Paul;paul-{s}@exemple.test;pere;oui");
+    let parents = format!(
+        "Morel;Anne;anne-{s}@exemple.test;mere;oui;Morel;Paul;paul-{s}@exemple.test;pere;oui"
+    );
     importer(
         &ent,
         &c,
@@ -111,7 +114,9 @@ async fn fratrie_memes_responsables_dans_le_fichier_puis_plus_tard() {
     )
     .await;
     // Lot suivant, e-mail en majuscules : mêmes fiches.
-    let majuscules = format!("MOREL;ANNE;ANNE-{s}@EXEMPLE.TEST;mere;oui;Morel;Paul;paul-{s}@exemple.test;pere;oui");
+    let majuscules = format!(
+        "MOREL;ANNE;ANNE-{s}@EXEMPLE.TEST;mere;oui;Morel;Paul;paul-{s}@exemple.test;pere;oui"
+    );
     importer(&ent, &c, &format!("Morel{s};Zoé;01/04/2016;{majuscules}\n")).await;
     let nom = format!("Morel{s}");
     let (lea, tom, zoe) = (
@@ -162,8 +167,18 @@ async fn defaut_fratrie_parent_ecrit_sans_accent() {
     let etab = c.etablissement_id;
     let s = suffixe();
     let avant = compter(&ent, PERSONNES, etab).await;
-    importer(&ent, &c, &format!("Petit{s};Léa;01/04/2014;Petit;Hélène;h-{s}@exemple.test;mere;oui;;;;;\n")).await;
-    importer(&ent, &c, &format!("Petit{s};Tom;01/04/2015;PETIT;HELENE;h-{s}@exemple.test;mere;oui;;;;;\n")).await;
+    importer(
+        &ent,
+        &c,
+        &format!("Petit{s};Léa;01/04/2014;Petit;Hélène;h-{s}@exemple.test;mere;oui;;;;;\n"),
+    )
+    .await;
+    importer(
+        &ent,
+        &c,
+        &format!("Petit{s};Tom;01/04/2015;PETIT;HELENE;h-{s}@exemple.test;mere;oui;;;;;\n"),
+    )
+    .await;
     assert_eq!(compter(&ent, PERSONNES, etab).await, avant + 1);
 }
 
@@ -175,7 +190,9 @@ async fn meme_email_deux_parents_prenoms_differents() {
     };
     let etab = c.etablissement_id;
     let s = suffixe();
-    let parents = format!("Blanc;Anne;famille-{s}@exemple.test;mere;oui;Blanc;Paul;famille-{s}@exemple.test;pere;oui");
+    let parents = format!(
+        "Blanc;Anne;famille-{s}@exemple.test;mere;oui;Blanc;Paul;famille-{s}@exemple.test;pere;oui"
+    );
     importer(
         &ent,
         &c,
@@ -266,7 +283,10 @@ async fn defaut_contact_non_legal_aucun_droit() {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    assert!(ouvertes.is_empty(), "rubriques ouvertes au contact non légal : {ouvertes:?}");
+    assert!(
+        ouvertes.is_empty(),
+        "rubriques ouvertes au contact non légal : {ouvertes:?}"
+    );
     // Saisi par erreur, il se retire : ces fermetures ne sont pas une décision de l'établissement.
     // Le retrait d'un lien passe par un compte rattaché : on en rattache un.
     // La colonne `user_id` du lien suit la fiche personne (déclencheur).
@@ -305,7 +325,9 @@ async fn un_seul_responsable_ou_aucun() {
     let lot = importer(
         &ent,
         &c,
-        &format!("Seul{s};Léa;01/04/2014;Seul;Anne;;mere;oui;;;;;\nSeul{s};Tom;01/04/2015;;;;;;;;;;\n"),
+        &format!(
+            "Seul{s};Léa;01/04/2014;Seul;Anne;;mere;oui;;;;;\nSeul{s};Tom;01/04/2015;;;;;;;;;;\n"
+        ),
     )
     .await;
     assert_eq!(lot.nb_creees, 2);
@@ -337,7 +359,9 @@ async fn choix_parents_separes_meme_foyer_et_un_seul_payeur() {
     assert_eq!(anne.foyer_id, paul.foyer_id);
     assert!(anne.est_payeur && !paul.est_payeur);
     for p in [anne, paul] {
-        assert!(p.autorite_parentale && p.peut_voir_notes && p.peut_voir_vs && p.peut_justifier_absence);
+        assert!(
+            p.autorite_parentale && p.peut_voir_notes && p.peut_voir_vs && p.peut_justifier_absence
+        );
         assert!(!p.peut_autoriser_sorties);
     }
 }
@@ -353,8 +377,18 @@ async fn defaut_famille_recomposee_nouveau_conjoint_dans_le_foyer_de_l_ex() {
     let etab = c.etablissement_id;
     let s = suffixe();
     let anne = format!("Roy;Anne;a-{s}@exemple.test;mere;oui");
-    importer(&ent, &c, &format!("Roy{s};Léa;01/04/2012;{anne};Roy;Paul;p-{s}@exemple.test;pere;oui\n")).await;
-    importer(&ent, &c, &format!("Lang{s};Tom;01/04/2018;{anne};Lang;Marc;m-{s}@exemple.test;pere;oui\n")).await;
+    importer(
+        &ent,
+        &c,
+        &format!("Roy{s};Léa;01/04/2012;{anne};Roy;Paul;p-{s}@exemple.test;pere;oui\n"),
+    )
+    .await;
+    importer(
+        &ent,
+        &c,
+        &format!("Lang{s};Tom;01/04/2018;{anne};Lang;Marc;m-{s}@exemple.test;pere;oui\n"),
+    )
+    .await;
     let lea = liens(&ent, etab, &format!("Roy{s}"), "Léa").await;
     let tom = liens(&ent, etab, &format!("Lang{s}"), "Tom").await;
     assert_eq!(de(&tom, "Anne").personne_id, de(&lea, "Anne").personne_id);
@@ -362,7 +396,12 @@ async fn defaut_famille_recomposee_nouveau_conjoint_dans_le_foyer_de_l_ex() {
     assert_eq!((lea.len(), tom.len()), (2, 2));
     assert_ne!(de(&tom, "Marc").foyer_id, de(&lea, "Paul").foyer_id);
     // Troisième enfant : le nouveau couple reste dans son foyer, sans en créer un autre.
-    importer(&ent, &c, &format!("Lang{s};Zoé;01/04/2020;{anne};Lang;Marc;m-{s}@exemple.test;pere;oui\n")).await;
+    importer(
+        &ent,
+        &c,
+        &format!("Lang{s};Zoé;01/04/2020;{anne};Lang;Marc;m-{s}@exemple.test;pere;oui\n"),
+    )
+    .await;
     let zoe = liens(&ent, etab, &format!("Lang{s}"), "Zoé").await;
     assert_eq!(de(&zoe, "Anne").foyer_id, de(&tom, "Anne").foyer_id);
     assert_eq!(de(&zoe, "Marc").foyer_id, de(&tom, "Marc").foyer_id);
@@ -378,7 +417,12 @@ async fn choix_enfant_majeur() {
     };
     let etab = c.etablissement_id;
     let s = suffixe();
-    importer(&ent, &c, &format!("Maj{s};Léa;01/04/2000;Maj;Anne;a-{s}@exemple.test;mere;oui;;;;;\n")).await;
+    importer(
+        &ent,
+        &c,
+        &format!("Maj{s};Léa;01/04/2000;Maj;Anne;a-{s}@exemple.test;mere;oui;;;;;\n"),
+    )
+    .await;
     let l = liens(&ent, etab, &format!("Maj{s}"), "Léa").await;
     assert_eq!(l.len(), 1);
     assert!(l[0].peut_voir_notes && l[0].peut_voir_vs && l[0].peut_justifier_absence);
@@ -398,9 +442,16 @@ async fn relance_ne_reelargit_ni_ne_rouvre() {
     let nom = format!("Rel{s}");
     let avant = liens(&ent, etab, &nom, "Léa").await;
     let (d, dr) = dir(&c);
-    ent.suspendre_lien_for_actor(etab, d, dr, de(&avant, "Paul").lien_id, "Décision de justice", None)
-        .await
-        .unwrap();
+    ent.suspendre_lien_for_actor(
+        etab,
+        d,
+        dr,
+        de(&avant, "Paul").lien_id,
+        "Décision de justice",
+        None,
+    )
+    .await
+    .unwrap();
     let anne = de(&avant, "Anne");
     ent.modifier_lien_for_actor(
         etab,
@@ -437,7 +488,9 @@ async fn relance_ne_reelargit_ni_ne_rouvre() {
     );
     let lot = previsualiser(&ent, &c, &sans_colonne, true).await;
     let (a, ar) = adm(&c);
-    ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .unwrap();
     assert_eq!(liens(&ent, etab, &nom, "Léa").await, retires);
     assert!(de(&retires, "Paul").suspendu);
     assert_eq!(compter(&ent, ELEVES, etab).await, eleves);
@@ -508,8 +561,22 @@ async fn defaut_meme_ine_majuscules_accentuees() {
     ent.appliquer_import_for_actor(c.etablissement_id, a, ar, lot.id)
         .await
         .unwrap();
-    let lot = previsualiser(&ent, &c, &csv.replace(&format!("Lefèvre{s};Éloïse"), &format!("Lefèvre{s};Éloïse").to_uppercase()), false).await;
-    assert_eq!((lot.nb_existantes, lot.nb_rejets), (1, 0), "{:?}", lot.lignes);
+    let lot = previsualiser(
+        &ent,
+        &c,
+        &csv.replace(
+            &format!("Lefèvre{s};Éloïse"),
+            &format!("Lefèvre{s};Éloïse").to_uppercase(),
+        ),
+        false,
+    )
+    .await;
+    assert_eq!(
+        (lot.nb_existantes, lot.nb_rejets),
+        (1, 0),
+        "{:?}",
+        lot.lignes
+    );
 }
 
 /// SIECLE de bout en bout : contact non légal sans droit dans le lien, fratrie partagée,
@@ -549,7 +616,9 @@ async fn siecle_fratrie_contact_non_legal_et_relance() {
     let csv = ent_echanges::siecle::vers_csv_scolia(&lecture.eleves);
     let (a, ar) = adm(&c);
     let lot = previsualiser(&ent, &c, &csv, false).await;
-    ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .unwrap();
     let nom = format!("Sie{s}");
     let lea = liens(&ent, etab, &nom, "Léa").await;
     let tom = liens(&ent, etab, &nom, "Tom").await;
@@ -558,7 +627,10 @@ async fn siecle_fratrie_contact_non_legal_et_relance() {
         assert!(de(enfant, "Anne").autorite_parentale);
     }
     assert_eq!(de(&lea, "Anne").personne_id, de(&tom, "Anne").personne_id);
-    assert_eq!(de(&lea, "Josette").personne_id, de(&tom, "Josette").personne_id);
+    assert_eq!(
+        de(&lea, "Josette").personne_id,
+        de(&tom, "Josette").personne_id
+    );
     let relance = previsualiser(&ent, &c, &csv, false).await;
     assert_eq!((relance.nb_existantes, relance.nb_a_creer), (2, 0));
 }

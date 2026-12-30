@@ -51,7 +51,11 @@ const SELECTION: &str = "SELECT p.id, p.source_id, s.numero AS source_numero, s.
    LEFT JOIN ent_cg_fournisseur_banque bs ON bs.etablissement_id = p.etablissement_id AND bs.id = p.banque_source_id \
    LEFT JOIN ent_cg_fournisseur_banque bc ON bc.etablissement_id = p.etablissement_id AND bc.id = p.banque_cible_id";
 
-fn vers_dto(l: LigneFusion, actor: Uuid, bilan: Option<FusionFournisseursDto>) -> PropositionFusionDto {
+fn vers_dto(
+    l: LigneFusion,
+    actor: Uuid,
+    bilan: Option<FusionFournisseursDto>,
+) -> PropositionFusionDto {
     PropositionFusionDto {
         id: l.id,
         source_id: l.source_id,
@@ -98,7 +102,8 @@ impl PgEnt {
         b: &FusionnerFournisseursBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionFusionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
+            .await?;
         let motif = motif_borne(&b.motif)?;
         if source == b.cible_id {
             return Err(refus("un fournisseur ne fusionne pas avec lui-même"));
@@ -118,7 +123,9 @@ impl PgEnt {
         if deja {
             return Err(conflit("une fusion de cette fiche attend déjà sa décision"));
         }
-        let deux = parametres(&mut tx, etab, entite).await?.fusion_deux_personnes;
+        let deux = parametres(&mut tx, etab, entite)
+            .await?
+            .fusion_deux_personnes;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_cg_fournisseur_fusion (id, etablissement_id, source_id, cible_id, motif, banque_source_id, banque_cible_id, \
@@ -137,13 +144,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "fournisseur_fusion_proposee", Some(source), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "fournisseur_fusion_proposee",
+            Some(source),
+            None,
+            maintenant,
+        )
+        .await?;
         let bilan = if deux {
             None
         } else {
             let bilan = appliquer(&mut tx, etab, source, b.cible_id, maintenant).await?;
             decider(&mut tx, etab, id, "confirmee", actor, None, maintenant).await?;
-            geste(&mut tx, etab, actor, "fournisseur_fusionne", Some(source), None, maintenant).await?;
+            geste(
+                &mut tx,
+                etab,
+                actor,
+                "fournisseur_fusionne",
+                Some(source),
+                None,
+                maintenant,
+            )
+            .await?;
             Some(bilan)
         };
         let dto = vers_dto(lire(&mut tx, etab, id).await?, actor, bilan);
@@ -152,7 +177,12 @@ impl PgEnt {
     }
 
     /// Fusions qui attendent leur décision, la plus ancienne d'abord.
-    pub async fn cg_fusions_a_decider_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<PropositionFusionDto>, EntDbError> {
+    pub async fn cg_fusions_a_decider_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<PropositionFusionDto>, EntDbError> {
         self.lire_fournisseurs(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<LigneFusion> =
@@ -175,7 +205,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionFusionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider).await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         // Verrous des fiches d'abord, puis la proposition : même ordre qu'à la proposition.
@@ -183,7 +214,9 @@ impl PgEnt {
         verrouiller(&mut tx, vue.source_id, vue.cible_id).await?;
         let p = proposition(&mut tx, etab, id).await?;
         if crate::individu::meme_individu(&mut tx, etab, p.propose_par, actor).await? {
-            return Err(conflit("la fusion se confirme par une autre personne que celle qui l'a proposée (R-CG23)"));
+            return Err(conflit(
+                "la fusion se confirme par une autre personne que celle qui l'a proposée (R-CG23)",
+            ));
         }
         fusion_possible(&mut tx, etab, entite, vue.source_id, vue.cible_id).await?;
         if banque_validee(&mut tx, etab, vue.source_id).await? != p.banque_source
@@ -195,7 +228,16 @@ impl PgEnt {
         }
         let bilan = appliquer(&mut tx, etab, vue.source_id, vue.cible_id, maintenant).await?;
         decider(&mut tx, etab, id, "confirmee", actor, None, maintenant).await?;
-        geste(&mut tx, etab, actor, "fournisseur_fusionne", Some(vue.source_id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "fournisseur_fusionne",
+            Some(vue.source_id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = vers_dto(lire(&mut tx, etab, id).await?, actor, Some(bilan));
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -211,9 +253,19 @@ impl PgEnt {
         b: &MotifBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionFusionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider).await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider)
+            .await?;
         let motif = motif_borne(&b.motif)?;
-        self.cg_clore_fusion(etab, actor, id, "refusee", Some(motif), "fournisseur_fusion_refusee", maintenant).await
+        self.cg_clore_fusion(
+            etab,
+            actor,
+            id,
+            "refusee",
+            Some(motif),
+            "fournisseur_fusion_refusee",
+            maintenant,
+        )
+        .await
     }
 
     /// Retire une fusion proposée (`fournisseurs.gerer`) : son auteur s'est trompé, ou elle n'a plus lieu d'être.
@@ -225,8 +277,18 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionFusionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
-        self.cg_clore_fusion(etab, actor, id, "annulee", None, "fournisseur_fusion_annulee", maintenant).await
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
+            .await?;
+        self.cg_clore_fusion(
+            etab,
+            actor,
+            id,
+            "annulee",
+            None,
+            "fournisseur_fusion_annulee",
+            maintenant,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -244,7 +306,16 @@ impl PgEnt {
         proposition(&mut tx, etab, id).await?;
         decider(&mut tx, etab, id, etat, actor, motif, maintenant).await?;
         let l = lire(&mut tx, etab, id).await?;
-        geste(&mut tx, etab, actor, action, Some(l.source_id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            action,
+            Some(l.source_id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(vers_dto(l, actor, None))
     }
@@ -257,7 +328,11 @@ struct Proposition {
 }
 
 /// Proposition encore à décider, verrouillée.
-async fn proposition(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Proposition, EntDbError> {
+async fn proposition(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Proposition, EntDbError> {
     let (etat, propose_par, banque_source, banque_cible): (String, Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
         "SELECT etat, propose_par_user_id, banque_source_id, banque_cible_id FROM ent_cg_fournisseur_fusion \
           WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -271,17 +346,23 @@ async fn proposition(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Pr
     if etat != "proposee" {
         return Err(conflit("cette fusion est déjà décidée"));
     }
-    Ok(Proposition { propose_par, banque_source, banque_cible })
+    Ok(Proposition {
+        propose_par,
+        banque_source,
+        banque_cible,
+    })
 }
 
 async fn lire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneFusion, EntDbError> {
-    sqlx::query_as(&format!("{SELECTION} WHERE p.etablissement_id = $1 AND p.id = $2"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    sqlx::query_as(&format!(
+        "{SELECTION} WHERE p.etablissement_id = $1 AND p.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
 async fn decider(
@@ -323,7 +404,11 @@ async fn verrouiller(conn: &mut PgConnection, source: Uuid, cible: Uuid) -> Resu
     Ok(())
 }
 
-async fn banque_validee(conn: &mut PgConnection, etab: Uuid, fournisseur: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn banque_validee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    fournisseur: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     sqlx::query_scalar("SELECT id FROM ent_cg_fournisseur_banque WHERE etablissement_id = $1 AND fournisseur_id = $2 AND etat = 'valide'")
         .bind(etab)
         .bind(fournisseur)
@@ -333,7 +418,13 @@ async fn banque_validee(conn: &mut PgConnection, etab: Uuid, fournisseur: Uuid) 
 }
 
 /// La fusion peut-elle se faire maintenant ? Vérifié à la proposition, puis à la confirmation.
-async fn fusion_possible(conn: &mut PgConnection, etab: Uuid, entite: Uuid, source: Uuid, cible: Uuid) -> Result<(), EntDbError> {
+async fn fusion_possible(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    source: Uuid,
+    cible: Uuid,
+) -> Result<(), EntDbError> {
     if etat_fiche(conn, etab, entite, source).await? == "fusionne" {
         return Err(conflit("fiche déjà fusionnée"));
     }
@@ -349,7 +440,9 @@ async fn fusion_possible(conn: &mut PgConnection, etab: Uuid, entite: Uuid, sour
     .await
     .map_err(db)?;
     if en_attente {
-        return Err(conflit("un IBAN est en attente de validation sur la fiche : le refuser ou le valider d'abord"));
+        return Err(conflit(
+            "un IBAN est en attente de validation sur la fiche : le refuser ou le valider d'abord",
+        ));
     }
     // Une facture approuvée l'a été pour ce fournisseur et son IBAN : la fusion attend son paiement.
     let approuvee: bool = sqlx::query_scalar(
@@ -397,7 +490,12 @@ async fn appliquer(
     })
 }
 
-async fn etat_fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<String, EntDbError> {
+async fn etat_fiche(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    id: Uuid,
+) -> Result<String, EntDbError> {
     sqlx::query_scalar("SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE")
         .bind(etab)
         .bind(id)
@@ -410,7 +508,13 @@ async fn etat_fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid)
 
 /// Rattache à la fiche qui absorbe les lignes d'une table portant `fournisseur_id` ; rend leur nombre. Requêtes écrites en dur
 /// (aucun nom de table dynamique).
-async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uuid, cible: Uuid) -> Result<i64, EntDbError> {
+async fn rattacher(
+    conn: &mut PgConnection,
+    table: &str,
+    etab: Uuid,
+    source: Uuid,
+    cible: Uuid,
+) -> Result<i64, EntDbError> {
     let sql = match table {
         "ent_cg_demande" => "UPDATE ent_cg_demande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
         "ent_cg_demande_recurrente" => {
@@ -422,6 +526,13 @@ async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uui
         "ent_cg_catalogue_article" => "UPDATE ent_cg_catalogue_article SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
         _ => return Err(refus("table de rattachement inconnue")),
     };
-    let n = sqlx::query(sql).bind(etab).bind(source).bind(cible).execute(conn).await.map_err(db)?.rows_affected();
+    let n = sqlx::query(sql)
+        .bind(etab)
+        .bind(source)
+        .bind(cible)
+        .execute(conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
     Ok(i64::try_from(n).unwrap_or(i64::MAX))
 }

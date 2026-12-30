@@ -20,7 +20,14 @@ use std::collections::{BTreeSet, HashSet};
 use uuid::Uuid;
 
 pub const MOTIFS: [&str; 5] = ["intemperies", "epidemie", "travaux", "securite", "autre"];
-pub const MOYENS: [&str; 6] = ["visio", "message", "telephone", "visite", "sur_place", "autre"];
+pub const MOYENS: [&str; 6] = [
+    "visio",
+    "message",
+    "telephone",
+    "visite",
+    "sur_place",
+    "autre",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Perimetre {
@@ -108,7 +115,11 @@ pub fn lundi(jour: NaiveDate) -> NaiveDate {
     jour - Duration::days(i64::from(jour.weekday().num_days_from_monday()))
 }
 
-async fn activation_par_id(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Activation, EntDbError> {
+async fn activation_par_id(
+    c: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Activation, EntDbError> {
     sqlx::query_as(
         "SELECT id, scenario_type, motif_code, debut, fin, desactivee_le FROM ent_continuite_activation \
           WHERE etablissement_id = $1 AND id = $2",
@@ -121,7 +132,11 @@ async fn activation_par_id(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result
     .ok_or(EntDbError::Domain(DomainError::NotFound))
 }
 
-async fn perimetres_de(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<Perimetre>, EntDbError> {
+async fn perimetres_de(
+    c: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Vec<Perimetre>, EntDbError> {
     let l: Vec<(String, Option<Uuid>)> = sqlx::query_as(
         "SELECT type, cible_id FROM ent_continuite_activation_perimetre WHERE etablissement_id = $1 AND activation_id = $2",
     )
@@ -130,7 +145,12 @@ async fn perimetres_de(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec
     .fetch_all(c)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(type_perimetre, cible_id)| Perimetre { type_perimetre, cible_id }).collect())
+    Ok(l.into_iter()
+        .map(|(type_perimetre, cible_id)| Perimetre {
+            type_perimetre,
+            cible_id,
+        })
+        .collect())
 }
 
 /// Élèves d'un périmètre au `jour`.
@@ -143,7 +163,9 @@ pub(crate) async fn eleves_du_perimetre(
     let mut out = BTreeSet::new();
     for p in perimetres {
         let cibles: Vec<Uuid> = p.cible_id.into_iter().collect();
-        out.extend(crate::campagnes::eleves_de_audience(c, etab, &p.type_perimetre, &cibles, jour).await?);
+        out.extend(
+            crate::campagnes::eleves_de_audience(c, etab, &p.type_perimetre, &cibles, jour).await?,
+        );
     }
     Ok(out)
 }
@@ -154,9 +176,19 @@ async fn classes_du_perimetre(
     perimetres: &[Perimetre],
     annee: Uuid,
 ) -> Result<Vec<(Uuid, String)>, EntDbError> {
-    let tout = perimetres.iter().any(|p| p.type_perimetre == "etablissement");
-    let niveaux: Vec<Uuid> = perimetres.iter().filter(|p| p.type_perimetre == "niveau").filter_map(|p| p.cible_id).collect();
-    let classes: Vec<Uuid> = perimetres.iter().filter(|p| p.type_perimetre == "classe").filter_map(|p| p.cible_id).collect();
+    let tout = perimetres
+        .iter()
+        .any(|p| p.type_perimetre == "etablissement");
+    let niveaux: Vec<Uuid> = perimetres
+        .iter()
+        .filter(|p| p.type_perimetre == "niveau")
+        .filter_map(|p| p.cible_id)
+        .collect();
+    let classes: Vec<Uuid> = perimetres
+        .iter()
+        .filter(|p| p.type_perimetre == "classe")
+        .filter_map(|p| p.cible_id)
+        .collect();
     sqlx::query_as(
         "SELECT id, libelle FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 \
             AND ($3 OR niveau_id = ANY($4) OR id = ANY($5)) ORDER BY lower(libelle), id",
@@ -200,22 +232,30 @@ fn fenetre(debut: NaiveDate, fin: Option<NaiveDate>) -> (NaiveDate, NaiveDate) {
 fn controler_demande(d: &DemandeActivation) -> Result<(), EntDbError> {
     let perimetres_ok = !d.perimetres.is_empty()
         && d.perimetres.len() <= 100
-        && d.perimetres.iter().all(|p| match p.type_perimetre.as_str() {
-            "etablissement" => p.cible_id.is_none(),
-            "niveau" | "classe" => p.cible_id.is_some(),
-            _ => false,
-        });
+        && d.perimetres
+            .iter()
+            .all(|p| match p.type_perimetre.as_str() {
+                "etablissement" => p.cible_id.is_none(),
+                "niveau" | "classe" => p.cible_id.is_some(),
+                _ => false,
+            });
     if !TYPES_SCENARIO.contains(&d.scenario.as_str())
         || !MOTIFS.contains(&d.motif.as_str())
         || d.fin.is_some_and(|f| f < d.debut)
         || !perimetres_ok
     {
-        return Err(EntDbError::SaisieInvalide("activation : scénario, motif, dates ou périmètre invalides"));
+        return Err(EntDbError::SaisieInvalide(
+            "activation : scénario, motif, dates ou périmètre invalides",
+        ));
     }
     Ok(())
 }
 
-async fn valider_cibles(c: &mut PgConnection, etab: Uuid, perimetres: &[Perimetre]) -> Result<(), EntDbError> {
+async fn valider_cibles(
+    c: &mut PgConnection,
+    etab: Uuid,
+    perimetres: &[Perimetre],
+) -> Result<(), EntDbError> {
     for p in perimetres {
         let cibles: Vec<Uuid> = p.cible_id.into_iter().collect();
         crate::campagnes::valider_audience(c, etab, &p.type_perimetre, &cibles).await?;
@@ -223,7 +263,12 @@ async fn valider_cibles(c: &mut PgConnection, etab: Uuid, perimetres: &[Perimetr
     Ok(())
 }
 
-async fn inserer_perimetres(c: &mut PgConnection, etab: Uuid, id: Uuid, perimetres: &[Perimetre]) -> Result<(), EntDbError> {
+async fn inserer_perimetres(
+    c: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    perimetres: &[Perimetre],
+) -> Result<(), EntDbError> {
     for p in perimetres {
         sqlx::query(
             "INSERT INTO ent_continuite_activation_perimetre (id, etablissement_id, activation_id, type, cible_id) VALUES ($1,$2,$3,$4,$5)",
@@ -241,7 +286,11 @@ async fn inserer_perimetres(c: &mut PgConnection, etab: Uuid, id: Uuid, perimetr
 }
 
 /// Activations en cours au `jour`.
-async fn actives(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<Activation>, EntDbError> {
+async fn actives(
+    c: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<Activation>, EntDbError> {
     sqlx::query_as(
         "SELECT id, scenario_type, motif_code, debut, fin, desactivee_le FROM ent_continuite_activation \
           WHERE etablissement_id = $1 AND desactivee_le IS NULL AND debut <= $2 AND (fin IS NULL OR fin >= $2) ORDER BY decide_le",
@@ -262,7 +311,10 @@ pub(crate) async fn eleve_en_continuite(
 ) -> Result<bool, EntDbError> {
     for a in actives(c, etab, jour).await? {
         let p = perimetres_de(c, etab, a.id).await?;
-        if eleves_du_perimetre(c, etab, &p, jour).await?.contains(&eleve) {
+        if eleves_du_perimetre(c, etab, &p, jour)
+            .await?
+            .contains(&eleve)
+        {
             return Ok(true);
         }
     }
@@ -276,7 +328,9 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Option<HashSet<Uuid>>, EntDbError> {
-        let p = self.eleves_autorises(etab, acteur, role, Action::ContinuiteSuivre).await?;
+        let p = self
+            .eleves_autorises(etab, acteur, role, Action::ContinuiteSuivre)
+            .await?;
         if p.as_ref().is_some_and(|s| s.is_empty()) {
             return Err(EntDbError::Forbidden);
         }
@@ -292,13 +346,18 @@ impl PgEnt {
         d: &DemandeActivation,
         maintenant: DateTime<Utc>,
     ) -> Result<ApercuActivation, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         controler_demande(d)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         valider_cibles(&mut tx, etab, &d.perimetres).await?;
         let annee = annee_en_cours(&mut tx, etab, date_paris(maintenant)).await?;
         let eleves = eleves_du_perimetre(&mut tx, etab, &d.perimetres, d.debut).await?;
-        let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &d.perimetres, annee).await?.into_iter().map(|c| c.0).collect();
+        let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &d.perimetres, annee)
+            .await?
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
         let (du, au) = fenetre(d.debut, d.fin);
         let seances = seances_des_classes(&mut tx, etab, &classes, du, au).await?;
         let plan_valide: bool = sqlx::query_scalar(
@@ -328,7 +387,8 @@ impl PgEnt {
         confirme: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         if !confirme {
             return Err(conflit("activation à confirmer après lecture de l'aperçu"));
         }
@@ -387,9 +447,13 @@ impl PgEnt {
             motif: motif.into(),
             debut: jour,
             fin: Some(jour),
-            perimetres: vec![Perimetre { type_perimetre: "etablissement".into(), cible_id: None }],
+            perimetres: vec![Perimetre {
+                type_perimetre: "etablissement".into(),
+                cible_id: None,
+            }],
         };
-        self.continuite_activer_a(etab, acteur, role, &d, confirme, maintenant).await
+        self.continuite_activer_a(etab, acteur, role, &d, confirme, maintenant)
+            .await
     }
 
     /// VIS-223 : prolonger ou changer le périmètre d'une activation en cours ou à venir.
@@ -403,7 +467,8 @@ impl PgEnt {
         perimetres: Option<&[Perimetre]>,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         if a.desactivee_le.is_some() {
@@ -437,7 +502,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_continuite(&mut tx, etab, None, Some(id), acteur, "modifiee", maintenant).await?;
+        journal_continuite(
+            &mut tx,
+            etab,
+            None,
+            Some(id),
+            acteur,
+            "modifiee",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -450,7 +524,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_continuite_activation SET desactivee_le = $3, desactivee_par = $4, updated_at = $3 \
@@ -468,7 +543,16 @@ impl PgEnt {
             activation_par_id(&mut tx, etab, id).await?;
             return Err(conflit("cette activation est déjà terminée"));
         }
-        journal_continuite(&mut tx, etab, None, Some(id), acteur, "desactivee", maintenant).await?;
+        journal_continuite(
+            &mut tx,
+            etab,
+            None,
+            Some(id),
+            acteur,
+            "desactivee",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -504,12 +588,17 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<Vec<SeanceProposee>, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         let p = perimetres_de(&mut tx, etab, id).await?;
         let annee = annee_en_cours(&mut tx, etab, a.debut).await?;
-        let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &p, annee).await?.into_iter().map(|c| c.0).collect();
+        let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &p, annee)
+            .await?
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
         let (du, au) = fenetre(a.debut, a.fin);
         let v = seances_des_classes(&mut tx, etab, &classes, du, au).await?;
         tx.commit().await.map_err(db)?;
@@ -534,8 +623,14 @@ impl PgEnt {
         let mut out = Vec::new();
         for a in actives(&mut tx, etab, jour).await? {
             let p = perimetres_de(&mut tx, etab, a.id).await?;
-            let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &p, annee).await?.into_iter().map(|c| c.0).collect();
-            let fin = a.fin.map_or(jour + Duration::days(6), |f| f.min(jour + Duration::days(6)));
+            let classes: Vec<Uuid> = classes_du_perimetre(&mut tx, etab, &p, annee)
+                .await?
+                .into_iter()
+                .map(|c| c.0)
+                .collect();
+            let fin = a.fin.map_or(jour + Duration::days(6), |f| {
+                f.min(jour + Duration::days(6))
+            });
             let v: Vec<SeanceProposee> = sqlx::query_as(
                 "SELECT id, jour, heure_debut, heure_fin, classe, matiere_libelle FROM ent_edt_seance \
                   WHERE etablissement_id = $1 AND classe_id = ANY($2) AND jour BETWEEN $3 AND $4 AND statut <> 'annulee' \
@@ -564,11 +659,14 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<u64, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         if a.scenario_type != "hybride_demi_groupes" || a.desactivee_le.is_some() {
-            return Err(conflit("les demi-groupes concernent un scénario hybride en cours"));
+            return Err(conflit(
+                "les demi-groupes concernent un scénario hybride en cours",
+            ));
         }
         let p = perimetres_de(&mut tx, etab, id).await?;
         let annee = annee_en_cours(&mut tx, etab, a.debut).await?;
@@ -611,7 +709,8 @@ impl PgEnt {
         eleve: Uuid,
         code: &str,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         if !matches!(code, "A" | "B") {
             return Err(EntDbError::SaisieInvalide("demi-groupe : A ou B"));
         }
@@ -642,7 +741,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<String, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -650,7 +750,9 @@ impl PgEnt {
             "distance_totale" | "classe_fermee" => "l'enseignement se poursuit à distance",
             _ => "les élèves sont accueillis par groupes, le reste du temps à distance",
         };
-        let jusqu_au = a.fin.map_or(String::from("jusqu'à nouvel avis"), |f| format!("jusqu'au {}", f.format("%d/%m/%Y")));
+        let jusqu_au = a.fin.map_or(String::from("jusqu'à nouvel avis"), |f| {
+            format!("jusqu'au {}", f.format("%d/%m/%Y"))
+        });
         Ok(format!(
             "Madame, Monsieur,\n\nÀ partir du {} et {jusqu_au}, {mode}. Les travaux et les classes virtuelles sont indiqués dans \
              ScolIA. La caméra n'est jamais obligatoire. Si votre enfant n'a pas d'équipement, signalez-le dans ScolIA.\n",
@@ -683,7 +785,10 @@ impl PgEnt {
             return Err(conflit("la continuité n'est pas active aujourd'hui"));
         }
         let p = perimetres_de(&mut tx, etab, id).await?;
-        if !eleves_du_perimetre(&mut tx, etab, &p, jour).await?.contains(&eleve) {
+        if !eleves_du_perimetre(&mut tx, etab, &p, jour)
+            .await?
+            .contains(&eleve)
+        {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
         sqlx::query(
@@ -745,7 +850,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<LigneTableau>, EntDbError> {
         let jour = date_paris(maintenant);
-        let (eleves, joints, a) = self.continuite_suivi_semaine(etab, acteur, role, id, jour).await?;
+        let (eleves, joints, a) = self
+            .continuite_suivi_semaine(etab, acteur, role, id, jour)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT c.id, c.libelle, f.eleve_id FROM ent_affectation f JOIN ent_classe c ON c.id = f.classe_id \
@@ -762,7 +869,13 @@ impl PgEnt {
         let mut out: Vec<LigneTableau> = Vec::new();
         for (classe_id, classe, eleve) in lignes {
             if out.last().is_none_or(|l| l.classe_id != classe_id) {
-                out.push(LigneTableau { classe_id, classe, effectif: 0, contactes: 0, non_joints: 0 });
+                out.push(LigneTableau {
+                    classe_id,
+                    classe,
+                    effectif: 0,
+                    contactes: 0,
+                    non_joints: 0,
+                });
             }
             let l = out.last_mut().expect("ligne ajoutée juste avant");
             l.effectif += 1;
@@ -784,12 +897,18 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<EleveNomme>, EntDbError> {
-        let (eleves, joints, _) = self.continuite_suivi_semaine(etab, acteur, role, id, date_paris(maintenant)).await?;
+        let (eleves, joints, _) = self
+            .continuite_suivi_semaine(etab, acteur, role, id, date_paris(maintenant))
+            .await?;
         let restants: Vec<Uuid> = eleves.into_iter().filter(|e| !joints.contains(e)).collect();
         self.continuite_nommer(etab, &restants).await
     }
 
-    async fn continuite_nommer(&self, etab: Uuid, eleves: &[Uuid]) -> Result<Vec<EleveNomme>, EntDbError> {
+    async fn continuite_nommer(
+        &self,
+        etab: Uuid,
+        eleves: &[Uuid],
+    ) -> Result<Vec<EleveNomme>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as(
             "SELECT id AS eleve_id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY lower(nom), lower(prenom), id",
@@ -804,8 +923,17 @@ impl PgEnt {
     }
 
     /// La liste prioritaire est tenue par le CPE et la direction : portée « établissement » exigée.
-    async fn continuite_exiger_priorite(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.continuite_portee_suivi(etab, acteur, role).await?.is_some() {
+    async fn continuite_exiger_priorite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .continuite_portee_suivi(etab, acteur, role)
+            .await?
+            .is_some()
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -857,7 +985,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn continuite_prioritaires_a(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EleveNomme>, EntDbError> {
+    pub async fn continuite_prioritaires_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EleveNomme>, EntDbError> {
         self.continuite_exiger_priorite(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_continuite_prioritaire WHERE etablissement_id = $1 AND fin IS NULL")
@@ -870,14 +1003,24 @@ impl PgEnt {
     }
 
     /// Élève(s) « de » la personne : ses enfants rattachés (responsable) ou elle-même.
-    async fn continuite_mes_eleves(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Uuid>, EntDbError> {
+    async fn continuite_mes_eleves(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let sql = match Role::parse(role) {
             Some(Role::Parent) => "SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2",
             Some(Role::Eleve) => "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
             _ => return Err(EntDbError::Forbidden),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_scalar(sql).bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+        let v = sqlx::query_scalar(sql)
+            .bind(etab)
+            .bind(acteur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -891,7 +1034,11 @@ impl PgEnt {
         eleve: Uuid,
         sans: bool,
     ) -> Result<(), EntDbError> {
-        if !self.continuite_mes_eleves(etab, acteur, role).await?.contains(&eleve) {
+        if !self
+            .continuite_mes_eleves(etab, acteur, role)
+            .await?
+            .contains(&eleve)
+        {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -900,17 +1047,33 @@ impl PgEnt {
         } else {
             "DELETE FROM ent_continuite_sans_equipement WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL"
         };
-        sqlx::query(sql).bind(etab).bind(eleve).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query(sql)
+            .bind(etab)
+            .bind(eleve)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)
     }
 
     /// VIS-222, VIS-270 : élèves du périmètre déclarés sans équipement (liste d'accueil ; l'appel reste au socle 12).
-    pub async fn continuite_accueil_a(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<EleveNomme>, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+    pub async fn continuite_accueil_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<EleveNomme>, EntDbError> {
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         let p = perimetres_de(&mut tx, etab, id).await?;
-        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut).await?.into_iter().collect();
+        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut)
+            .await?
+            .into_iter()
+            .collect();
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT eleve_id FROM ent_continuite_sans_equipement WHERE etablissement_id = $1 AND eleve_id = ANY($2)",
         )
@@ -924,12 +1087,22 @@ impl PgEnt {
     }
 
     /// VIS-221 : prêts de matériel non rendus des élèves du périmètre (lecture du socle 44).
-    pub async fn continuite_prets_a(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<PretOuvert>, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver).await?;
+    pub async fn continuite_prets_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<PretOuvert>, EntDbError> {
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteActiver)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
         let p = perimetres_de(&mut tx, etab, id).await?;
-        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut).await?.into_iter().collect();
+        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut)
+            .await?
+            .into_iter()
+            .collect();
         let v = sqlx::query_as(
             "SELECT p.eleve_id, b.etiquette, b.libelle, p.retour_prevu FROM ent_materiel_pret p \
                JOIN ent_materiel_bien b ON b.etablissement_id = p.etablissement_id AND b.id = p.bien_id \
@@ -954,10 +1127,13 @@ impl PgEnt {
         texte: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<(i32, i32), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
+            .await?;
         let texte = texte.trim();
         if texte.is_empty() || texte.chars().count() > 8000 {
-            return Err(EntDbError::SaisieInvalide("bilan : texte requis (8 000 caractères au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "bilan : texte requis (8 000 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = activation_par_id(&mut tx, etab, id).await?;
@@ -965,7 +1141,10 @@ impl PgEnt {
             return Err(conflit("le bilan se rédige après la désactivation"));
         }
         let p = perimetres_de(&mut tx, etab, id).await?;
-        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut).await?.into_iter().collect();
+        let eleves: Vec<Uuid> = eleves_du_perimetre(&mut tx, etab, &p, a.debut)
+            .await?
+            .into_iter()
+            .collect();
         let (non_joints, materiel): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM unnest($3::uuid[]) e(id) WHERE NOT EXISTS (SELECT 1 FROM ent_continuite_contact c \
                        WHERE c.etablissement_id = $1 AND c.activation_id = $2 AND c.eleve_id = e.id)), \

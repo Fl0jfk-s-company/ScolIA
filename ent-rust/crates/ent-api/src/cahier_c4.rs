@@ -32,7 +32,10 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c4/apercu", post(apercu))
         .route("/cahier/c4/charge", get(charge))
         .route("/cahier/c4/classes/{id}/calendrier", get(calendrier))
-        .route("/cahier/c4/travaux/{id}/alerte-ignoree", post(alerte_ignoree))
+        .route(
+            "/cahier/c4/travaux/{id}/alerte-ignoree",
+            post(alerte_ignoree),
+        )
         .route("/cahier/c4/alertes", get(alertes))
 }
 
@@ -50,7 +53,9 @@ struct ChargeQuery {
 }
 
 async fn reperes(State(s): State<AppState>, session: EntSession) -> Res<Json<ReperesDto>> {
-    Ok(Json(s.ent.cdt_reperes(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent.cdt_reperes(&acteur(&session)).await.map_err(map_db)?,
+    ))
 }
 
 async fn reperes_regler(
@@ -58,7 +63,12 @@ async fn reperes_regler(
     session: EntSession,
     Json(b): Json<PositionBody>,
 ) -> Res<Json<ReperesDto>> {
-    Ok(Json(s.ent.cdt_reperes_regler(&acteur(&session), &b.position).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_reperes_regler(&acteur(&session), &b.position)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn apercu(
@@ -66,11 +76,25 @@ async fn apercu(
     session: EntSession,
     Json(b): Json<ApercuBody>,
 ) -> Res<Json<ApercuChargeDto>> {
-    Ok(Json(s.ent.cdt_charge_apercu(&acteur(&session), b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_charge_apercu(&acteur(&session), b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn charge(State(s): State<AppState>, session: EntSession, Query(q): Query<ChargeQuery>) -> Res<Json<ChargeEleveDto>> {
-    Ok(Json(s.ent.cdt_charge_eleve(&acteur(&session), q.eleve_id, q.du, q.au).await.map_err(map_db)?))
+async fn charge(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<ChargeQuery>,
+) -> Res<Json<ChargeEleveDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_charge_eleve(&acteur(&session), q.eleve_id, q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn calendrier(
@@ -79,7 +103,12 @@ async fn calendrier(
     Path(id): Path<Uuid>,
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<CalendrierClasseDto>> {
-    Ok(Json(s.ent.cdt_calendrier_classe(&acteur(&session), id, q.du, q.au).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_calendrier_classe(&acteur(&session), id, q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn alerte_ignoree(
@@ -87,9 +116,23 @@ async fn alerte_ignoree(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<AlerteChargeDto>>> {
-    Ok(Json(s.ent.cdt_alerte_ignorer(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_alerte_ignorer(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn alertes(State(s): State<AppState>, session: EntSession, Query(q): Query<PeriodeQuery>) -> Res<Json<AlertesIgnoreesDto>> {
-    Ok(Json(s.ent.cdt_alertes_ignorees(&acteur(&session), q.du, q.au).await.map_err(map_db)?))
+async fn alertes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<PeriodeQuery>,
+) -> Res<Json<AlertesIgnoreesDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_alertes_ignorees(&acteur(&session), q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
 }

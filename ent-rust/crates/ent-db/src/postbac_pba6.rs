@@ -47,7 +47,10 @@ impl LieuAttendu {
     }
     /// L'appel attend-il l'élève (R-PBA10) ? Seul « en entreprise » et « congé » le dispensent.
     pub fn attendu_en_centre(self) -> bool {
-        matches!(self, Self::NonApprenti | Self::SansCalendrier | Self::Centre)
+        matches!(
+            self,
+            Self::NonApprenti | Self::SansCalendrier | Self::Centre
+        )
     }
 }
 
@@ -80,7 +83,9 @@ pub fn rythme_en_semaines(
     depart_centre: bool,
 ) -> Result<Vec<(NaiveDate, &'static str)>, EntDbError> {
     if semaines_centre == 0 || semaines_entreprise == 0 {
-        return Err(refus("un rythme compte au moins une semaine en centre et une en entreprise"));
+        return Err(refus(
+            "un rythme compte au moins une semaine en centre et une en entreprise",
+        ));
     }
     if au < du || (au - du).num_days() as usize > JOURS_MAX {
         return Err(refus("période du calendrier invalide ou trop longue"));
@@ -93,7 +98,11 @@ pub fn rythme_en_semaines(
         if !matches!(j.weekday(), Weekday::Sat | Weekday::Sun) {
             let semaine = (j - lundi0).num_days() / 7;
             let rang = semaine.rem_euclid(cycle) as u32;
-            let en_centre = if depart_centre { rang < semaines_centre } else { rang >= semaines_entreprise };
+            let en_centre = if depart_centre {
+                rang < semaines_centre
+            } else {
+                rang >= semaines_entreprise
+            };
             v.push((j, if en_centre { "centre" } else { "entreprise" }));
         }
         j += Duration::days(1);
@@ -133,17 +142,25 @@ pub struct OptionsAlternance {
 impl PgEnt {
     /// Le calendrier d'alternance **de l'apprenti connecté** (son compte est rattaché à l'élève) sur une période de 93 jours au plus :
     /// lieu de chaque jour publié (exceptions individuelles comprises). Aucun droit de catalogue ; un compte sans élève obtient une liste vide.
-    pub async fn mon_calendrier_alternance(&self, etab: Uuid, user: Uuid, du: NaiveDate, au: NaiveDate) -> Result<Vec<(NaiveDate, String)>, EntDbError> {
+    pub async fn mon_calendrier_alternance(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<(NaiveDate, String)>, EntDbError> {
         if au < du || (au - du).num_days() > 92 {
             return Err(refus("période de 93 jours au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleves: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(user)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let eleves: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut v = Vec::new();
         for (e,) in eleves {
             v.extend(crate::postbac_pba7::lieux_sur(&mut tx, etab, e, du, au).await?);
@@ -153,8 +170,16 @@ impl PgEnt {
         Ok(v)
     }
 
-    async fn alternance_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageCalendrier).await? {
+    async fn alternance_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ApprentissageCalendrier)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -227,7 +252,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n > 0 {
-            return Err(conflit("ce groupe a déjà un calendrier cette année : créer une nouvelle version"));
+            return Err(conflit(
+                "ce groupe a déjà un calendrier cette année : créer une nouvelle version",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -306,7 +333,13 @@ impl PgEnt {
     }
 
     /// PBA-172 : publie la version en préparation (non vide). Elle est figée et remplace la précédente.
-    pub async fn alternance_publier(&self, etab: Uuid, acteur: Uuid, role: &str, calendrier: Uuid) -> Result<(), EntDbError> {
+    pub async fn alternance_publier(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        calendrier: Uuid,
+    ) -> Result<(), EntDbError> {
         self.alternance_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_alternance_jour WHERE etablissement_id = $1 AND calendrier_id = $2")
@@ -334,7 +367,13 @@ impl PgEnt {
     }
 
     /// Ouvre la version suivante (copie des jours) d'un calendrier publié, pour le corriger.
-    pub async fn alternance_nouvelle_version(&self, etab: Uuid, acteur: Uuid, role: &str, calendrier: Uuid) -> Result<Uuid, EntDbError> {
+    pub async fn alternance_nouvelle_version(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        calendrier: Uuid,
+    ) -> Result<Uuid, EntDbError> {
         self.alternance_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c: Option<(Uuid, Uuid, String)> = sqlx::query_as(
@@ -345,7 +384,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (groupe, annee, libelle) = c.ok_or_else(|| conflit("calendrier introuvable ou pas encore publié"))?;
+        let (groupe, annee, libelle) =
+            c.ok_or_else(|| conflit("calendrier introuvable ou pas encore publié"))?;
         let (max,): (i32,) = sqlx::query_as(
             "SELECT COALESCE(max(version), 0) FROM ent_alternance_calendrier WHERE etablissement_id = $1 AND groupe_id = $2 AND annee_id = $3",
         )
@@ -418,7 +458,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !dans_un_groupe {
-            return Err(refus("l'élève n'est dans aucun groupe doté d'un calendrier publié à cette date"));
+            return Err(refus(
+                "l'élève n'est dans aucun groupe doté d'un calendrier publié à cette date",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_alternance_exception (id, etablissement_id, eleve_id, jour, lieu, motif, cree_par_user_id) \
@@ -444,7 +486,12 @@ impl PgEnt {
     }
 
     /// Où l'élève est attendu un jour donné (R-PBA10, R-PBA3).
-    pub async fn alternance_lieu_a(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<LieuAttendu, EntDbError> {
+    pub async fn alternance_lieu_a(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<LieuAttendu, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let statut: Option<(String,)> = sqlx::query_as(
             "SELECT statut FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 AND du <= $3 AND (au IS NULL OR au > $3)",
@@ -483,7 +530,8 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        Ok(l.map(|(l,)| LieuAttendu::depuis(&l)).unwrap_or(LieuAttendu::SansCalendrier))
+        Ok(l.map(|(l,)| LieuAttendu::depuis(&l))
+            .unwrap_or(LieuAttendu::SansCalendrier))
     }
 
     /// PBA-173 : part des jours en centre d'un calendrier (congés exclus), à comparer au seuil (25 % par défaut, R-PBA14 ; le
@@ -511,8 +559,17 @@ impl PgEnt {
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-        let pourcent = if t == 0 { 0.0 } else { c as f64 * 100.0 / t as f64 };
-        Ok(TauxCentre { jours_centre: c, jours_total: t, pourcent, sous_le_seuil: pourcent < seuil })
+        let pourcent = if t == 0 {
+            0.0
+        } else {
+            c as f64 * 100.0 / t as f64
+        };
+        Ok(TauxCentre {
+            jours_centre: c,
+            jours_total: t,
+            pourcent,
+            sous_le_seuil: pourcent < seuil,
+        })
     }
 
     /// Lit un calendrier et ses jours.

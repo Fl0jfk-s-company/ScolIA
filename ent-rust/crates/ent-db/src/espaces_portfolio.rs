@@ -13,7 +13,8 @@ use crate::espaces::{LienTelechargement, RoleEspace};
 use crate::espaces_casier::eleves_de_l_espace;
 use crate::espaces_contenu::acces_element;
 use crate::espaces_service::{
-    avertir_sur, conflit, exiger_personnel, interdit, introuvable, invalide, jour_a, journaliser, publier_evenement, Moi,
+    avertir_sur, conflit, exiger_personnel, interdit, introuvable, invalide, jour_a, journaliser,
+    publier_evenement, Moi,
 };
 use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
@@ -67,13 +68,19 @@ enum Lecteur {
     Famille,
 }
 
-fn verifier_fiche(f: &FichePortfolio) -> Result<(String, Option<String>, Option<String>), EntDbError> {
+fn verifier_fiche(
+    f: &FichePortfolio,
+) -> Result<(String, Option<String>, Option<String>), EntDbError> {
     let titre = f.titre.trim().to_string();
     if titre.is_empty() || titre.chars().count() > 200 {
         return Err(invalide("Donnez un titre (200 caractères au plus)."));
     }
     let court = |v: &Option<String>, max: usize, m: &'static str| {
-        let v = v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        let v = v
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string);
         if v.as_ref().is_some_and(|v| v.chars().count() > max) {
             Err(invalide(m))
         } else {
@@ -83,17 +90,27 @@ fn verifier_fiche(f: &FichePortfolio) -> Result<(String, Option<String>, Option<
     if !VISIBILITES.contains(&f.visibilite.as_str()) {
         return Err(invalide("Visibilité inconnue."));
     }
-    Ok((titre, court(&f.matiere, 80, "La matière dépasse 80 caractères.")?, court(&f.reflexion, 1000, "Le texte dépasse 1 000 caractères.")?))
+    Ok((
+        titre,
+        court(&f.matiere, 80, "La matière dépasse 80 caractères.")?,
+        court(&f.reflexion, 1000, "Le texte dépasse 1 000 caractères.")?,
+    ))
 }
 
-async fn eleve_du_compte(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
-    sqlx::query_scalar::<_, Uuid>("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-        .bind(etab)
-        .bind(user)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(|| interdit("Le portfolio est celui d'un élève."))
+async fn eleve_du_compte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<Uuid, EntDbError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+    )
+    .bind(etab)
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| interdit("Le portfolio est celui d'un élève."))
 }
 
 /// Verse un élément dont l'élève est auteur ou coauteur : version courante figée.
@@ -119,7 +136,9 @@ async fn verser(
     .await
     .map_err(db)?;
     if el.auteur != moi.personne && !auteur {
-        return Err(interdit("On ne verse que ses propres travaux (seul ou à plusieurs)."));
+        return Err(interdit(
+            "On ne verse que ses propres travaux (seul ou à plusieurs).",
+        ));
     }
     let version = el
         .version_courante
@@ -169,11 +188,26 @@ async fn verser(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    journaliser(conn, etab, Some(esp.id), Some(element), Some(moi.personne), "portfolio.verse", None, maintenant).await?;
+    journaliser(
+        conn,
+        etab,
+        Some(esp.id),
+        Some(element),
+        Some(moi.personne),
+        "portfolio.verse",
+        None,
+        maintenant,
+    )
+    .await?;
     Ok(id)
 }
 
-async fn elements_de(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, lecteur: Lecteur) -> Result<Vec<PortfolioElement>, EntDbError> {
+async fn elements_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    lecteur: Lecteur,
+) -> Result<Vec<PortfolioElement>, EntDbError> {
     let l = sqlx::query(
         "SELECT p.id, p.element_id, p.titre, p.matiere, p.reflexion, p.visibilite, p.ajoute_le FROM ent_portfolio_element p
           WHERE p.etablissement_id = $1 AND p.eleve_id = $2 AND p.retire_le IS NULL
@@ -235,7 +269,11 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-                if !lie || eleve_majeur_le(&mut tx, etab, e, jour).await?.unwrap_or(true) {
+                if !lie
+                    || eleve_majeur_le(&mut tx, etab, e, jour)
+                        .await?
+                        .unwrap_or(true)
+                {
                     return Err(introuvable());
                 }
                 Ok((e, Lecteur::Famille))
@@ -245,8 +283,15 @@ impl PgEnt {
                 let espaces = self.espaces_lister(etab, user, role, maintenant).await?;
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let jour = jour_a(&mut tx, etab, maintenant).await?;
-                for esp in espaces.iter().filter(|x| x.role == RoleEspace::Animateur && matches!(x.type_espace.as_str(), "cours" | "groupe" | "classe")) {
-                    if eleves_de_l_espace(&mut tx, etab, esp.id, jour).await?.iter().any(|x| x.eleve_id == e) {
+                for esp in espaces.iter().filter(|x| {
+                    x.role == RoleEspace::Animateur
+                        && matches!(x.type_espace.as_str(), "cours" | "groupe" | "classe")
+                }) {
+                    if eleves_de_l_espace(&mut tx, etab, esp.id, jour)
+                        .await?
+                        .iter()
+                        .any(|x| x.eleve_id == e)
+                    {
                         return Ok((e, Lecteur::Professeur));
                     }
                 }
@@ -265,7 +310,9 @@ impl PgEnt {
         eleve: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<Portfolio, EntDbError> {
-        let (eleve, lecteur) = self.portfolio_lecteur(etab, user, role, eleve, maintenant).await?;
+        let (eleve, lecteur) = self
+            .portfolio_lecteur(etab, user, role, eleve, maintenant)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let elements = elements_de(&mut tx, etab, eleve, lecteur).await?;
         let propositions = if lecteur == Lecteur::Eleve {
@@ -287,7 +334,10 @@ impl PgEnt {
         } else {
             Vec::new()
         };
-        Ok(Portfolio { elements, propositions })
+        Ok(Portfolio {
+            elements,
+            propositions,
+        })
     }
 
     /// ETR-220 : verser un de mes travaux.
@@ -303,8 +353,19 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let eleve = eleve_du_compte(&mut tx, etab, user).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let id = verser(&mut tx, etab, eleve, moi, element_id, &fiche, jour, maintenant).await?;
-        publier_evenement(&mut tx, etab, "portfolio.verse", id, Some(user), json!({ "portfolio_id": id })).await?;
+        let id = verser(
+            &mut tx, etab, eleve, moi, element_id, &fiche, jour, maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "portfolio.verse",
+            id,
+            Some(user),
+            json!({ "portfolio_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -381,7 +442,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        publier_evenement(&mut tx, etab, "portfolio.retire", id, Some(user), json!({ "portfolio_id": id })).await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "portfolio.retire",
+            id,
+            Some(user),
+            json!({ "portfolio_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -398,15 +467,20 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         exiger_personnel(role)?;
-        let message = message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
+        let message = message
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
         if message.as_ref().is_some_and(|m| m.chars().count() > 300) {
             return Err(invalide("Le mot dépasse 300 caractères."));
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (_, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (_, esp, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         if !acces.anime() {
-            return Err(interdit("Seul un animateur de l'espace propose un versement."));
+            return Err(interdit(
+                "Seul un animateur de l'espace propose un versement.",
+            ));
         }
         let personne: Uuid = sqlx::query_scalar(
             "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL",
@@ -418,9 +492,20 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // L'élève doit pouvoir lire le document : sinon la proposition dévoilerait son nom.
-        acces_element(&mut tx, etab, element_id, Moi { user: moi.user, personne }, jour, false, false)
-            .await
-            .map_err(|_| invalide("Cet élève n'a pas accès à ce document."))?;
+        acces_element(
+            &mut tx,
+            etab,
+            element_id,
+            Moi {
+                user: moi.user,
+                personne,
+            },
+            jour,
+            false,
+            false,
+        )
+        .await
+        .map_err(|_| invalide("Cet élève n'a pas accès à ce document."))?;
         let id = Uuid::new_v4();
         let cree = sqlx::query(
             "INSERT INTO ent_portfolio_proposition (id, etablissement_id, eleve_id, element_id, par_personne_id, message, cree_le)
@@ -441,8 +526,28 @@ impl PgEnt {
         if cree == 0 {
             return Ok(());
         }
-        let ev = publier_evenement(&mut tx, etab, "portfolio.propose", id, Some(user), json!({ "proposition_id": id, "espace_id": esp.id })).await?;
-        avertir_sur(&mut tx, etab, personne, "portfolio.propose", "Un travail mérite votre portfolio", "Ouvrez votre portfolio dans ENT.", id, ev, maintenant, &[]).await?;
+        let ev = publier_evenement(
+            &mut tx,
+            etab,
+            "portfolio.propose",
+            id,
+            Some(user),
+            json!({ "proposition_id": id, "espace_id": esp.id }),
+        )
+        .await?;
+        avertir_sur(
+            &mut tx,
+            etab,
+            personne,
+            "portfolio.propose",
+            "Un travail mérite votre portfolio",
+            "Ouvrez votre portfolio dans ENT.",
+            id,
+            ev,
+            maintenant,
+            &[],
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -508,7 +613,15 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                publier_evenement(&mut tx, etab, "portfolio.verse", id, Some(user), json!({ "portfolio_id": id })).await?;
+                publier_evenement(
+                    &mut tx,
+                    etab,
+                    "portfolio.verse",
+                    id,
+                    Some(user),
+                    json!({ "portfolio_id": id }),
+                )
+                .await?;
             }
         }
         tx.commit().await.map_err(db)?;
@@ -525,9 +638,15 @@ impl PgEnt {
         eleve: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<LienTelechargement, EntDbError> {
-        let (eleve, lecteur) = self.portfolio_lecteur(etab, user, role, eleve, maintenant).await?;
+        let (eleve, lecteur) = self
+            .portfolio_lecteur(etab, user, role, eleve, maintenant)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !elements_de(&mut tx, etab, eleve, lecteur).await?.iter().any(|e| e.id == id) {
+        if !elements_de(&mut tx, etab, eleve, lecteur)
+            .await?
+            .iter()
+            .any(|e| e.id == id)
+        {
             return Err(introuvable());
         }
         let l = sqlx::query(
@@ -548,13 +667,21 @@ impl PgEnt {
         let lien = self
             .presigner()
             .issue(
-                &LinkSpec { key: cle, user_id: user, etablissement_id: etab, disposition: Disposition::Attachment, filename: nom.clone(), mime },
+                &LinkSpec {
+                    key: cle,
+                    user_id: user,
+                    etablissement_id: etab,
+                    disposition: Disposition::Attachment,
+                    filename: nom.clone(),
+                    mime,
+                },
                 maintenant.timestamp(),
             )
             .map_err(|_| conflit("Le téléchargement est momentanément indisponible."))?;
         Ok(LienTelechargement {
             url: lien.url,
-            expire_le: DateTime::from_timestamp(lien.expires_at, 0).unwrap_or(maintenant + Duration::seconds(60)),
+            expire_le: DateTime::from_timestamp(lien.expires_at, 0)
+                .unwrap_or(maintenant + Duration::seconds(60)),
             nom,
         })
     }

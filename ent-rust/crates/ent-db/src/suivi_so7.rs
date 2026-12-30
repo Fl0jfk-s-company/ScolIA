@@ -120,7 +120,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "veille", "titulaires_lus", Some(situation), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "veille",
+            "titulaires_lus",
+            Some(situation),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
     }
@@ -145,7 +155,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "veille", "veille_actions_lues", Some(situation), None).await?;
+        Self::suivi_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            "veille",
+            "veille_actions_lues",
+            Some(situation),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
     }

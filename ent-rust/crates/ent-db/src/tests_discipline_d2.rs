@@ -18,9 +18,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<PgEnt> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-    })
-    .await;
+    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some(ent)
 }
 
@@ -658,15 +656,51 @@ async fn d2_retenue_planifiee_pointee_sans_absence() {
         .expect("préavis court décidé par la vie scolaire");
 
     // Rappel de la veille : coupé par l'établissement, rien ne part ; rétabli, il part (la veille exacte seulement).
-    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "discipline.rappels_retenue", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
-    assert_eq!(ent.discipline_rappels_retenue_systeme(etab).await.unwrap(), 0, "automatisme coupé");
-    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "discipline.rappels_retenue", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
+    ent.regler_automatisme_for_actor(
+        etab,
+        cast.direction.user_id,
+        "direction",
+        "discipline.rappels_retenue",
+        &ent_types::automatismes::ReglerAutomatismeBody {
+            actif: Some(false),
+            params: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ent.discipline_rappels_retenue_systeme(etab).await.unwrap(),
+        0,
+        "automatisme coupé"
+    );
+    ent.regler_automatisme_for_actor(
+        etab,
+        cast.direction.user_id,
+        "direction",
+        "discipline.rappels_retenue",
+        &ent_types::automatismes::ReglerAutomatismeBody {
+            actif: Some(true),
+            params: vec![],
+        },
+    )
+    .await
+    .unwrap();
     let rappels = ent.discipline_rappels_retenue_systeme(etab).await.unwrap();
     if demain == ent.aujourdhui_etablissement(etab).await.unwrap() + Duration::days(1) {
         assert!(rappels >= 1, "rappel de la veille");
         // La famille doit avoir le droit « vie scolaire » pour recevoir le rappel.
-        sqlx::query("UPDATE ent_eleve_lien SET peut_voir_vs = true WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.unwrap();
-        ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() }).distribuer_tout().await.unwrap();
+        sqlx::query("UPDATE ent_eleve_lien SET peut_voir_vs = true WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ent.distributeur(crate::outbox::ConfigDistribution {
+            etablissement: Some(etab),
+            ..Default::default()
+        })
+        .distribuer_tout()
+        .await
+        .unwrap();
         let avis: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'retenue_rappel' AND created_at > now() - interval '5 minutes'")
             .bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
         assert!(avis >= 1, "la famille reçoit le rappel");
@@ -1479,7 +1513,13 @@ async fn d2_l_eleve_voit_ses_punitions_si_l_etablissement_le_coche() {
     ent.discipline_donner_punitions_for_actor(
         prof.0,
         prof.1,
-        donner(&cast, devoir, vec![(lea, "Bavardages répétés en cours.")], Some("Fiche d'exercices."), None),
+        donner(
+            &cast,
+            devoir,
+            vec![(lea, "Bavardages répétés en cours.")],
+            Some("Fiche d'exercices."),
+            None,
+        ),
     )
     .await
     .expect("punition donnée");
@@ -1513,7 +1553,10 @@ async fn d2_l_eleve_voit_ses_punitions_si_l_etablissement_le_coche() {
     let (compte_lea, compte_tom) = (comptes[0], comptes[1]);
 
     // Réglage éteint (valeur de départ) : rien ne change, l'élève est refusé.
-    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea).await));
+    assert!(interdit(
+        ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea)
+            .await
+    ));
 
     let regler = |actif: bool| {
         sqlx::query(
@@ -1536,19 +1579,34 @@ async fn d2_l_eleve_voit_ses_punitions_si_l_etablissement_le_coche() {
     assert_eq!(vues[0].motif, "Bavardages répétés en cours.");
     assert!(!vues[0].contestable && !vues[0].contestation_en_cours);
     let json = serde_json::to_string(&vues).unwrap();
-    assert!(!json.contains("trois rappels"), "pas de motif interne : {json}");
+    assert!(
+        !json.contains("trois rappels"),
+        "pas de motif interne : {json}"
+    );
     // Jamais celles d'un autre élève, même réglage coché ; ni un autre rôle sans lien.
-    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_tom, "eleve", lea).await));
-    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", tom).await));
+    assert!(interdit(
+        ent.discipline_punitions_famille_for_actor(etab, compte_tom, "eleve", lea)
+            .await
+    ));
+    assert!(interdit(
+        ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", tom)
+            .await
+    ));
     // Le parent garde son accès inchangé.
     assert_eq!(
-        ent.discipline_punitions_famille_for_actor(etab, cast.parent_lea.user_id, "parent", lea).await.expect("parent").len(),
+        ent.discipline_punitions_famille_for_actor(etab, cast.parent_lea.user_id, "parent", lea)
+            .await
+            .expect("parent")
+            .len(),
         1
     );
 
     // Décoché de nouveau : refusé comme avant.
     regler(false).await.unwrap();
-    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea).await));
+    assert!(interdit(
+        ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea)
+            .await
+    ));
 }
 
 // ─── T9. La famille est prévenue (manque 13/D2) ─────────────────────────────────────────────────────────────
@@ -1569,7 +1627,13 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
     ent.discipline_donner_punitions_for_actor(
         prof.0,
         prof.1,
-        donner(&cast, devoir, vec![(lea, "Leçon non apprise.")], Some("Exercice 2."), None),
+        donner(
+            &cast,
+            devoir,
+            vec![(lea, "Leçon non apprise.")],
+            Some("Exercice 2."),
+            None,
+        ),
     )
     .await
     .expect("devoir");
@@ -1577,7 +1641,13 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
         .discipline_donner_punitions_for_actor(
             prof.0,
             prof.1,
-            donner(&cast, retenue, vec![(lea, "Travail non fait.")], None, Some(s)),
+            donner(
+                &cast,
+                retenue,
+                vec![(lea, "Travail non fait.")],
+                None,
+                Some(s),
+            ),
         )
         .await
         .expect("retenue datée")[0]
@@ -1598,16 +1668,26 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
     // Le devoir : un avis ; la retenue datée : le seul avis daté.
     assert_eq!(kinds, ["punition", "retenue_planifiee"]);
     // Aucun motif dans les textes, et un rejeu n'ajoute rien.
-    let textes: Vec<String> =
-        sqlx::query_scalar("SELECT titre || ' ' || corps FROM ent_notification WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_all(ent.pool_verif())
-            .await
-            .unwrap();
-    assert!(textes.iter().all(|t| !t.contains("Travail non fait") && !t.contains("Leçon")));
-    ent.discipline_annuler_ou_lever_punition_for_actor(etab, cpe.0, cpe.1, p.id, false, "Erreur d'élève.")
-        .await
-        .expect("annulation");
+    let textes: Vec<String> = sqlx::query_scalar(
+        "SELECT titre || ' ' || corps FROM ent_notification WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(textes
+        .iter()
+        .all(|t| !t.contains("Travail non fait") && !t.contains("Leçon")));
+    ent.discipline_annuler_ou_lever_punition_for_actor(
+        etab,
+        cpe.0,
+        cpe.1,
+        p.id,
+        false,
+        "Erreur d'élève.",
+    )
+    .await
+    .expect("annulation");
     d.distribuer_tout().await.unwrap();
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'punition_annulee'",
@@ -1625,7 +1705,13 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
         .discipline_donner_punitions_for_actor(
             prof.0,
             prof.1,
-            donner(&cast, carnet, vec![(lea, "Oubli de matériel.")], Some("Mot au carnet."), None),
+            donner(
+                &cast,
+                carnet,
+                vec![(lea, "Oubli de matériel.")],
+                Some("Mot au carnet."),
+                None,
+            ),
         )
         .await
         .expect("mot au carnet")[0]
@@ -1638,9 +1724,16 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    ent.discipline_annuler_ou_lever_punition_for_actor(etab, cpe.0, cpe.1, mot.id, false, "Erreur d'élève.")
-        .await
-        .expect("annulation du mot");
+    ent.discipline_annuler_ou_lever_punition_for_actor(
+        etab,
+        cpe.0,
+        cpe.1,
+        mot.id,
+        false,
+        "Erreur d'élève.",
+    )
+    .await
+    .expect("annulation du mot");
     d.distribuer_tout().await.unwrap();
     let apres: i64 = sqlx::query_scalar(compter)
         .bind(etab)

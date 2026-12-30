@@ -41,9 +41,15 @@ pub(crate) struct RevueBilan {
 }
 
 /// Ouvre le savepoint de la revue d'UN objet, juste avant sa première écriture (jamais pour un objet sans écriture).
-pub(super) async fn ouvrir_savepoint_revue(conn: &mut PgConnection, ouvert: &mut bool) -> Result<(), EntDbError> {
+pub(super) async fn ouvrir_savepoint_revue(
+    conn: &mut PgConnection,
+    ouvert: &mut bool,
+) -> Result<(), EntDbError> {
     if !*ouvert {
-        sqlx::query("SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+        sqlx::query("SAVEPOINT revue_objet")
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
         *ouvert = true;
     }
     Ok(())
@@ -68,14 +74,23 @@ pub(super) async fn fin_savepoint_revue(
     }
     match resultat {
         Ok(vrai) => {
-            sqlx::query("RELEASE SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("RELEASE SAVEPOINT revue_objet")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
             if vrai {
                 *comptes += 1;
             }
         }
         Err(e) => {
-            sqlx::query("ROLLBACK TO SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
-            sqlx::query("RELEASE SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("ROLLBACK TO SAVEPOINT revue_objet")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+            sqlx::query("RELEASE SAVEPOINT revue_objet")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
             *echecs += 1;
             tracing::warn!(nature = %nature_erreur(&e), "revue d'internat : un objet n'a pas pu être revu (les autres l'ont été)");
         }
@@ -182,7 +197,10 @@ impl FaitLu {
     /// (`interdiction_auteur` : interdiction OU perte de droit de l'auteur), avec un motif écrit. Une acceptation, une
     /// autorisation de routine, une levée pour une autre cause (désaccord, par exemple) ne couvrent jamais.
     fn couvre_la_chute(&self, correspondant: bool) -> bool {
-        let motif_ecrit = self.motif_texte.as_deref().is_some_and(|t| !t.trim().is_empty());
+        let motif_ecrit = self
+            .motif_texte
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty());
         let motif_chute = matches!(self.motif_code.as_deref(), Some("interdiction_auteur"));
         motif_ecrit
             && motif_chute
@@ -264,7 +282,10 @@ pub(super) async fn comptes_vises_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(lignes.into_iter().filter_map(|(e, u, d)| d.map(|d| ((e, u), d))).collect())
+    Ok(lignes
+        .into_iter()
+        .filter_map(|(e, u, d)| d.map(|d| ((e, u), d)))
+        .collect())
 }
 
 /// **La fonction unique** : pour chaque objet, les auteurs désormais visés dont l'acte tombe. Les objets absents du
@@ -314,7 +335,11 @@ pub(super) async fn actes_qui_tombent_tx(
     let eleves_absence: Vec<Uuid> = objets
         .iter()
         .filter_map(|o| match o {
-            Objet::Absence(a) if a.recupere_par_personne_id.is_none() && a.annonce_qualite != "personnel" => Some(a.eleve_id),
+            Objet::Absence(a)
+                if a.recupere_par_personne_id.is_none() && a.annonce_qualite != "personnel" =>
+            {
+                Some(a.eleve_id)
+            }
             _ => None,
         })
         .collect();
@@ -340,12 +365,20 @@ pub(super) async fn actes_qui_tombent_tx(
         match o {
             Objet::Sortie(s) if s.par_autorisation_annuelle => {
                 if let Some(u) = usages.get(&s.type_code) {
-                    annuel_par_usage.entry(u.clone()).or_default().push(s.eleve_id);
+                    annuel_par_usage
+                        .entry(u.clone())
+                        .or_default()
+                        .push(s.eleve_id);
                 }
             }
-            Objet::Absence(a) if mineurs.contains(&a.eleve_id) && a.recupere_par_personne_id.is_none() => {
+            Objet::Absence(a)
+                if mineurs.contains(&a.eleve_id) && a.recupere_par_personne_id.is_none() =>
+            {
                 if let Some(u) = usages.get("week_end") {
-                    annuel_par_usage.entry(u.clone()).or_default().push(a.eleve_id);
+                    annuel_par_usage
+                        .entry(u.clone())
+                        .or_default()
+                        .push(a.eleve_id);
                 }
             }
             _ => {}
@@ -365,9 +398,16 @@ pub(super) async fn actes_qui_tombent_tx(
         let mut v: Vec<(Uuid, Portee)> = Vec::new();
         match o {
             Objet::Sortie(s) => {
-                let reset = faits_o.iter().filter(|f| f.acte == "accord_remis_a_zero").map(|f| f.cree_le).max();
+                let reset = faits_o
+                    .iter()
+                    .filter(|f| f.acte == "accord_remis_a_zero")
+                    .map(|f| f.cree_le)
+                    .max();
                 let en_vigueur = |f: &FaitLu| reset.is_none_or(|r| f.cree_le > r);
-                for f in faits_o.iter().filter(|f| f.acte == "demande" && f.famille() && en_vigueur(f)) {
+                for f in faits_o
+                    .iter()
+                    .filter(|f| f.acte == "demande" && f.famille() && en_vigueur(f))
+                {
                     if let Some(u) = f.par_user_id {
                         v.push((u, Portee::Demande));
                     }
@@ -376,9 +416,10 @@ pub(super) async fn actes_qui_tombent_tx(
                     v.push((u, Portee::Accord));
                 }
                 if s.avec_personne_id.is_some() {
-                    let dernier = faits_o
-                        .iter()
-                        .rfind(|f| matches!(f.acte.as_str(), "demande" | "accord_titulaire" | "reprise") && f.personne_id.is_some());
+                    let dernier = faits_o.iter().rfind(|f| {
+                        matches!(f.acte.as_str(), "demande" | "accord_titulaire" | "reprise")
+                            && f.personne_id.is_some()
+                    });
                     if let Some(f) = dernier.filter(|f| f.famille()) {
                         if let Some(u) = f.par_user_id {
                             v.push((u, Portee::Personne));
@@ -386,12 +427,20 @@ pub(super) async fn actes_qui_tombent_tx(
                     }
                 }
                 if s.par_autorisation_annuelle {
-                    if let Some(ds) = usages.get(&s.type_code).and_then(|u| deciders.get(&(u.clone(), s.eleve_id))) {
+                    if let Some(ds) = usages
+                        .get(&s.type_code)
+                        .and_then(|u| deciders.get(&(u.clone(), s.eleve_id)))
+                    {
                         v.extend(ds.iter().map(|d| (*d, Portee::Annuel)));
                     }
                 }
                 if s.statut == "partie" {
-                    if let Some(p) = faits_o.iter().filter(|f| f.acte == "depart").filter_map(|f| f.personne_id).next_back() {
+                    if let Some(p) = faits_o
+                        .iter()
+                        .filter(|f| f.acte == "depart")
+                        .filter_map(|f| f.personne_id)
+                        .next_back()
+                    {
                         remis.insert(s.id, p);
                     }
                 }
@@ -403,12 +452,20 @@ pub(super) async fn actes_qui_tombent_tx(
                         v.push((ab.annonce_par_user_id, Portee::Personne));
                     }
                 }
-                for f in faits_o.iter().filter(|f| matches!(f.acte.as_str(), "annonce" | "demande" | "regularisation_demandee") && f.famille()) {
+                for f in faits_o.iter().filter(|f| {
+                    matches!(
+                        f.acte.as_str(),
+                        "annonce" | "demande" | "regularisation_demandee"
+                    ) && f.famille()
+                }) {
                     if let Some(u) = f.par_user_id {
                         v.push((u, Portee::Demande));
                     }
                 }
-                if let Some(ds) = usages.get("week_end").and_then(|u| deciders.get(&(u.clone(), ab.eleve_id))) {
+                if let Some(ds) = usages
+                    .get("week_end")
+                    .and_then(|u| deciders.get(&(u.clone(), ab.eleve_id)))
+                {
                     v.extend(ds.iter().map(|d| (*d, Portee::Annuel)));
                 }
                 if let Some(p) = ab.depart_remis_a_personne_id {
@@ -417,7 +474,10 @@ pub(super) async fn actes_qui_tombent_tx(
             }
             Objet::Correspondant(c) => {
                 v.push((c.designe_par, Portee::Designation));
-                for f in faits_o.iter().filter(|f| f.acte == "designation" && f.famille()) {
+                for f in faits_o
+                    .iter()
+                    .filter(|f| f.acte == "designation" && f.famille())
+                {
                     if let Some(u) = f.par_user_id {
                         v.push((u, Portee::Designation));
                     }
@@ -459,18 +519,25 @@ pub(super) async fn actes_qui_tombent_tx(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        remis_vises = lignes.into_iter().filter_map(|(c, d)| d.map(|d| (c, d))).collect();
+        remis_vises = lignes
+            .into_iter()
+            .filter_map(|(c, d)| d.map(|d| (c, d)))
+            .collect();
     }
     // 6. Les chutes, hors celles qu'une décision du CPE ou de la direction postérieure à l'interdiction couvre.
     let mut sortie: HashMap<Uuid, Chute> = HashMap::new();
     for o in objets {
         let faits_o: &[&FaitLu] = par_cible.get(&o.id()).map(Vec::as_slice).unwrap_or(&[]);
         let couvert_apres = |depuis: DateTime<Utc>| {
-            faits_o.iter().any(|f| f.a >= depuis && f.couvre_la_chute(matches!(o, Objet::Correspondant(_))))
+            faits_o
+                .iter()
+                .any(|f| f.a >= depuis && f.couvre_la_chute(matches!(o, Objet::Correspondant(_))))
         };
         let mut chute = Chute::default();
         for (u, portee) in auteurs.get(&o.id()).map(Vec::as_slice).unwrap_or(&[]) {
-            let Some(depuis) = vises.get(&(o.eleve(), *u)).copied() else { continue };
+            let Some(depuis) = vises.get(&(o.eleve(), *u)).copied() else {
+                continue;
+            };
             if couvert_apres(depuis) {
                 continue;
             }
@@ -541,8 +608,17 @@ pub(super) async fn appliquer_sortie_tx(
         None,
     )
     .await?;
-    evenements_sortie_tx(conn, etab, None, s, types::INTERNAT_SORTIE_DECIDEE, "demandee", "interdiction_auteur", s.statut == "autorisee")
-        .await?;
+    evenements_sortie_tx(
+        conn,
+        etab,
+        None,
+        s,
+        types::INTERNAT_SORTIE_DECIDEE,
+        "demandee",
+        "interdiction_auteur",
+        s.statut == "autorisee",
+    )
+    .await?;
     Ok(true)
 }
 
@@ -566,8 +642,20 @@ pub(super) async fn appliquer_absence_tx(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        fait_tx(conn, etab, Cible::Absence(ab.id), "accord_remis_a_zero", "systeme", None, maintenant, Some("interdiction_auteur"), None, ab.recupere_par_personne_id, None)
-            .await?;
+        fait_tx(
+            conn,
+            etab,
+            Cible::Absence(ab.id),
+            "accord_remis_a_zero",
+            "systeme",
+            None,
+            maintenant,
+            Some("interdiction_auteur"),
+            None,
+            ab.recupere_par_personne_id,
+            None,
+        )
+        .await?;
     }
     if matches!(ab.statut.as_str(), "demandee" | "annoncee" | "acceptee") {
         return bloquer_absence_systeme_tx(conn, etab, ab, "interdiction_auteur", maintenant).await;
@@ -596,8 +684,20 @@ pub(super) async fn appliquer_correspondant_tx(
     if n == 0 {
         return Ok(false);
     }
-    fait_tx(conn, etab, Cible::Correspondant(c.id), "suspension", "systeme", None, maintenant, Some("interdiction_auteur"), None, None, None)
-        .await?;
+    fait_tx(
+        conn,
+        etab,
+        Cible::Correspondant(c.id),
+        "suspension",
+        "systeme",
+        None,
+        maintenant,
+        Some("interdiction_auteur"),
+        None,
+        None,
+        None,
+    )
+    .await?;
     publier(
         conn,
         etab,
@@ -632,13 +732,22 @@ pub(super) async fn suspendre_correspondants_auteur_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let corr: Vec<CorrespondantAuteur> =
-        lignes.into_iter().map(|(id, eleve_id, designe_par)| CorrespondantAuteur { id, eleve_id, designe_par }).collect();
+    let corr: Vec<CorrespondantAuteur> = lignes
+        .into_iter()
+        .map(|(id, eleve_id, designe_par)| CorrespondantAuteur {
+            id,
+            eleve_id,
+            designe_par,
+        })
+        .collect();
     let objets: Vec<Objet<'_>> = corr.iter().map(Objet::Correspondant).collect();
     let chutes = actes_qui_tombent_tx(conn, etab, &objets, jour).await?;
     let mut n = 0;
     for c in corr.iter().filter(|c| chutes.contains_key(&c.id)) {
-        sqlx::query("SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+        sqlx::query("SAVEPOINT revue_objet")
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
         let r = appliquer_correspondant_tx(conn, etab, c, maintenant).await;
         fin_savepoint_revue(conn, true, r, &mut n, echecs).await?;
     }
@@ -705,25 +814,51 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let objets: Vec<Objet<'_>> = sorties.iter().map(Objet::Sortie).chain(absences.iter().map(Objet::Absence)).collect();
+        let objets: Vec<Objet<'_>> = sorties
+            .iter()
+            .map(Objet::Sortie)
+            .chain(absences.iter().map(Objet::Absence))
+            .collect();
         let chutes = actes_qui_tombent_tx(conn, etab, &objets, jour).await?;
         if chutes.is_empty() {
             return Ok(0);
         }
-        let concernes: Vec<Uuid> = objets.iter().filter(|o| chutes.contains_key(&o.id())).map(Objet::eleve).collect();
+        let concernes: Vec<Uuid> = objets
+            .iter()
+            .filter(|o| chutes.contains_key(&o.id()))
+            .map(Objet::eleve)
+            .collect();
         let signales = eleves_deja_signales_tx(conn, etab, &concernes).await?;
         let mut ouverts = 0;
         for o in &objets {
-            let Some(chute) = chutes.get(&o.id()) else { continue };
+            let Some(chute) = chutes.get(&o.id()) else {
+                continue;
+            };
             let eleve = o.eleve();
             if let (Some(depuis), Some(deja)) = (chute.depuis, signales.get(&eleve)) {
                 if *deja >= depuis {
                     continue;
                 }
             }
-            sqlx::query("SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("SAVEPOINT revue_objet")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
             let r: Result<bool, EntDbError> = async {
-                if self.ouvrir_cas_tx(conn, etab, None, None, eleve, nuit, "interdiction_auteur", maintenant).await?.is_none() {
+                if self
+                    .ouvrir_cas_tx(
+                        conn,
+                        etab,
+                        None,
+                        None,
+                        eleve,
+                        nuit,
+                        "interdiction_auteur",
+                        maintenant,
+                    )
+                    .await?
+                    .is_none()
+                {
                     return Ok(false);
                 }
                 let cible = match o {
@@ -731,7 +866,20 @@ impl PgEnt {
                     Objet::Absence(a) => Cible::Absence(a.id),
                     Objet::Correspondant(c) => Cible::Correspondant(c.id),
                 };
-                fait_tx(conn, etab, cible, "signalement", "systeme", None, maintenant, Some("interdiction_auteur"), None, None, None).await?;
+                fait_tx(
+                    conn,
+                    etab,
+                    cible,
+                    "signalement",
+                    "systeme",
+                    None,
+                    maintenant,
+                    Some("interdiction_auteur"),
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
                 Ok(true)
             }
             .await;

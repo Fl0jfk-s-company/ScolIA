@@ -312,8 +312,7 @@ impl PgEnt {
         }
         let (mut surs, mut absents) = (0, 0);
         for e in &miens {
-            let manquant =
-                manquants.contains(e) || (deja.contains(e) && !retrouves.contains(e));
+            let manquant = manquants.contains(e) || (deja.contains(e) && !retrouves.contains(e));
             if manquant && deja.contains(e) {
                 absents += 1;
                 continue;

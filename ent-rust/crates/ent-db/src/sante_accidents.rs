@@ -22,9 +22,23 @@ use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
 const TABLE: &str = "ent_san_accident";
-pub const SOINS: [&str; 8] = ["surveillance", "desinfection_pansement", "froid", "immobilisation", "position_attente",
-    "appel_15", "secours_sur_place", "aucun"];
-pub const SUITES: [&str; 5] = ["en_classe", "retour_domicile", "medecin", "hopital", "a_preciser"];
+pub const SOINS: [&str; 8] = [
+    "surveillance",
+    "desinfection_pansement",
+    "froid",
+    "immobilisation",
+    "position_attente",
+    "appel_15",
+    "secours_sur_place",
+    "aucun",
+];
+pub const SUITES: [&str; 5] = [
+    "en_classe",
+    "retour_domicile",
+    "medecin",
+    "hopital",
+    "a_preciser",
+];
 pub const DECLARATIONS: [&str; 3] = ["a_faire", "faite", "sans_objet"];
 /// Au-delà, on refuse au lieu de tronquer : un registre ou un export d'assurance incomplet ne se voit pas.
 const LIGNES_MAX: i64 = 1000;
@@ -84,8 +98,12 @@ fn invalide(m: &'static str) -> EntDbError {
 
 /// Contrôles de saisie, sans base.
 fn controler(s: &SaisieAccident, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
-    if s.survenu_le > maintenant + Duration::minutes(5) || s.survenu_le < maintenant - Duration::days(400) {
-        return Err(invalide("la date de l'accident est future ou date de plus d'un an"));
+    if s.survenu_le > maintenant + Duration::minutes(5)
+        || s.survenu_le < maintenant - Duration::days(400)
+    {
+        return Err(invalide(
+            "la date de l'accident est future ou date de plus d'un an",
+        ));
     }
     if !texte_ligne(&s.lieu, 2, 120) {
         return Err(invalide("lieu : 2 à 120 caractères, sur une ligne"));
@@ -107,27 +125,47 @@ fn controler(s: &SaisieAccident, maintenant: DateTime<Utc>) -> Result<(), EntDbE
         return Err(invalide("état de la déclaration inconnu"));
     }
     if (s.declaration == "faite") != s.declaration_le.is_some() {
-        return Err(invalide("la date se saisit quand la déclaration à l'assurance est faite, et seulement alors"));
+        return Err(invalide(
+            "la date se saisit quand la déclaration à l'assurance est faite, et seulement alors",
+        ));
     }
-    if s.declaration_le.is_some_and(|d| d < s.survenu_le.date_naive() - Duration::days(1)) {
+    if s.declaration_le
+        .is_some_and(|d| d < s.survenu_le.date_naive() - Duration::days(1))
+    {
         return Err(invalide("la déclaration ne précède pas l'accident"));
     }
-    if s.declaration_le.is_some_and(|d| d > maintenant.date_naive() + Duration::days(1)) {
+    if s.declaration_le
+        .is_some_and(|d| d > maintenant.date_naive() + Duration::days(1))
+    {
         return Err(invalide("la date de déclaration est future"));
     }
-    if s.declaration_reference.as_deref().is_some_and(|r| r.chars().count() > 80 || r.contains(['\r', '\n'])) {
+    if s.declaration_reference
+        .as_deref()
+        .is_some_and(|r| r.chars().count() > 80 || r.contains(['\r', '\n']))
+    {
         return Err(invalide("référence de déclaration trop longue"));
     }
     Ok(())
 }
 
 impl PgEnt {
-    async fn accident_droit(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, actions: &[Action])
-        -> Result<(), EntDbError> {
+    async fn accident_droit(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actions: &[Action],
+    ) -> Result<(), EntDbError> {
         for a in actions {
-            if self.a_action_etablissement_conn(conn, etab, acteur, role, *a).await? {
+            if self
+                .a_action_etablissement_conn(conn, etab, acteur, role, *a)
+                .await?
+            {
                 // Un compte d'infirmerie hors du cercle de soins ne lit pas la santé.
-                if Role::parse(role) == Some(Role::Infirmerie) && !infirmier_du_cercle(conn, etab, acteur).await? {
+                if Role::parse(role) == Some(Role::Infirmerie)
+                    && !infirmier_du_cercle(conn, etab, acteur).await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
                 return Ok(());
@@ -136,14 +174,33 @@ impl PgEnt {
         Err(EntDbError::Forbidden)
     }
 
-    async fn accident_inserer(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, accident: Uuid, version: i32,
-                              s: &SaisieAccident, annule: bool) -> Result<(), EntDbError> {
+    async fn accident_inserer(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        accident: Uuid,
+        version: i32,
+        s: &SaisieAccident,
+        annule: bool,
+    ) -> Result<(), EntDbError> {
         let id = Uuid::new_v4();
         let coffre = self.infirmerie_repo();
-        let circonstances = coffre.champs().sceller(TABLE, "circonstances", id, s.circonstances.trim())?;
-        let temoins = coffre.champs().sceller(TABLE, "temoins", id, s.temoins.trim())?;
-        let complement = coffre.champs().sceller(TABLE, "complement", id, s.complement.trim())?;
-        let reference = s.declaration_reference.as_deref().map(str::trim).filter(|r| !r.is_empty());
+        let circonstances =
+            coffre
+                .champs()
+                .sceller(TABLE, "circonstances", id, s.circonstances.trim())?;
+        let temoins = coffre
+            .champs()
+            .sceller(TABLE, "temoins", id, s.temoins.trim())?;
+        let complement = coffre
+            .champs()
+            .sceller(TABLE, "complement", id, s.complement.trim())?;
+        let reference = s
+            .declaration_reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty());
         sqlx::query(
             "INSERT INTO ent_san_accident (id, etablissement_id, accident_id, version, eleve_id, survenu_le, lieu,
                  circonstances, soins, temoins, suite, complement, declaration, declaration_le, declaration_reference,
@@ -179,30 +236,48 @@ impl PgEnt {
         Ok(())
     }
 
-    const ACCIDENT_SAISIR: [Action; 3] =
-        [Action::SanteRegistreSaisir, Action::SantePremiersSecours, Action::SanteModuleGerer];
+    const ACCIDENT_SAISIR: [Action; 3] = [
+        Action::SanteRegistreSaisir,
+        Action::SantePremiersSecours,
+        Action::SanteModuleGerer,
+    ];
     const ACCIDENT_LIRE: [Action; 2] = [Action::SanteRegistreLire, Action::SanteMouvementsLire];
 
-    pub async fn sante_accident_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, s: SaisieAccident)
-        -> Result<Uuid, EntDbError> {
+    pub async fn sante_accident_declarer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        s: SaisieAccident,
+    ) -> Result<Uuid, EntDbError> {
         self.exiger_module_sante(etab).await?;
         controler(&s, Utc::now())?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_SAISIR).await?;
+        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_SAISIR)
+            .await?;
         let accident = Uuid::new_v4();
-        self.accident_inserer(&mut tx, etab, acteur, accident, 1, &s, false).await?;
+        self.accident_inserer(&mut tx, etab, acteur, accident, 1, &s, false)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(accident)
     }
 
     /// Corrige (ou annule) une fiche : nouvelle version à la suite de `version_lue`. L'élève ne change pas.
-    pub async fn sante_accident_corriger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, accident: Uuid,
-                                                   version_lue: i32, s: SaisieAccident, annule: bool)
-        -> Result<(), EntDbError> {
+    pub async fn sante_accident_corriger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        accident: Uuid,
+        version_lue: i32,
+        s: SaisieAccident,
+        annule: bool,
+    ) -> Result<(), EntDbError> {
         self.exiger_module_sante(etab).await?;
         controler(&s, Utc::now())?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_SAISIR).await?;
+        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_SAISIR)
+            .await?;
         let actuelle: Option<(i32, Uuid)> = sqlx::query_as(
             "SELECT version, eleve_id FROM ent_san_accident WHERE etablissement_id = $1 AND accident_id = $2
               ORDER BY version DESC LIMIT 1",
@@ -216,20 +291,33 @@ impl PgEnt {
             return Err(introuvable());
         };
         if version != version_lue {
-            return Err(refus(RefusMetier::Conflit, "cette fiche a changé entre-temps : rechargez la page"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette fiche a changé entre-temps : rechargez la page",
+            ));
         }
         if s.eleve_id != eleve {
-            return Err(invalide("l'élève d'une fiche ne change pas : annulez-la et déclarez-en une autre"));
+            return Err(invalide(
+                "l'élève d'une fiche ne change pas : annulez-la et déclarez-en une autre",
+            ));
         }
-        self.accident_inserer(&mut tx, etab, acteur, accident, version + 1, &s, annule).await?;
+        self.accident_inserer(&mut tx, etab, acteur, accident, version + 1, &s, annule)
+            .await?;
         tx.commit().await.map_err(db)
     }
 
-    async fn accidents_lus(&self, etab: Uuid, acteur: Uuid, role: &str, du: Option<NaiveDate>, au: Option<NaiveDate>)
-        -> Result<(NaiveDate, NaiveDate, Vec<AccidentVue>), EntDbError> {
+    async fn accidents_lus(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        du: Option<NaiveDate>,
+        au: Option<NaiveDate>,
+    ) -> Result<(NaiveDate, NaiveDate, Vec<AccidentVue>), EntDbError> {
         self.exiger_module_sante(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_LIRE).await?;
+        self.accident_droit(&mut tx, etab, acteur, role, &Self::ACCIDENT_LIRE)
+            .await?;
         let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
             .bind(etab)
             .fetch_one(&mut *tx)
@@ -260,30 +348,51 @@ impl PgEnt {
         if lignes.len() as i64 > LIGNES_MAX {
             return Err(invalide("trop d'accidents sur la période : réduisez-la"));
         }
-        let sante = self.a_action_etablissement_conn(&mut tx, etab, acteur, role, Action::SanteLire).await?;
+        let sante = self
+            .a_action_etablissement_conn(&mut tx, etab, acteur, role, Action::SanteLire)
+            .await?;
         tx.commit().await.map_err(db)?;
         // Élève protégé : retiré de la liste et de l'export d'un tiers sans santé, comme « présents à l'infirmerie ».
         if !sante {
-            self.retirer_eleves_caches(etab, acteur, role, &mut lignes, |x| x.eleve_id).await?;
+            self.retirer_eleves_caches(etab, acteur, role, &mut lignes, |x| x.eleve_id)
+                .await?;
         }
         let coffre = self.infirmerie_repo();
         for l in &mut lignes {
-            l.circonstances = coffre.champs().ouvrir(TABLE, "circonstances", l.id, &l.circonstances)?;
+            l.circonstances =
+                coffre
+                    .champs()
+                    .ouvrir(TABLE, "circonstances", l.id, &l.circonstances)?;
             l.temoins = coffre.champs().ouvrir(TABLE, "temoins", l.id, &l.temoins)?;
-            l.complement = coffre.champs().ouvrir(TABLE, "complement", l.id, &l.complement)?;
+            l.complement = coffre
+                .champs()
+                .ouvrir(TABLE, "complement", l.id, &l.complement)?;
         }
         Ok((du, au, lignes))
     }
 
-    pub async fn sante_accidents_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, du: Option<NaiveDate>,
-                                           au: Option<NaiveDate>) -> Result<Vec<AccidentVue>, EntDbError> {
+    pub async fn sante_accidents_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        du: Option<NaiveDate>,
+        au: Option<NaiveDate>,
+    ) -> Result<Vec<AccidentVue>, EntDbError> {
         let (_, _, lignes) = self.accidents_lus(etab, acteur, role, du, au).await?;
-        self.tracer_acces_sante(etab, acteur, role, None, "registre").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "registre")
+            .await?;
         Ok(lignes)
     }
 
-    pub async fn sante_accidents_export_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, du: Option<NaiveDate>,
-                                                  au: Option<NaiveDate>) -> Result<ExportAccidents, EntDbError> {
+    pub async fn sante_accidents_export_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        du: Option<NaiveDate>,
+        au: Option<NaiveDate>,
+    ) -> Result<ExportAccidents, EntDbError> {
         let (du, au, lignes) = self.accidents_lus(etab, acteur, role, du, au).await?;
         let c = cellule_csv;
         let mut contenu = String::from(
@@ -304,13 +413,21 @@ impl PgEnt {
                 l.declaration.clone(),
                 l.declaration_le.map(|d| d.to_string()).unwrap_or_default(),
                 c(l.declaration_reference.as_deref().unwrap_or("")),
-                if l.annule { "oui".into() } else { String::new() },
+                if l.annule {
+                    "oui".into()
+                } else {
+                    String::new()
+                },
                 l.version.to_string(),
             ];
             contenu.push_str(&champs.join(";"));
             contenu.push('\n');
         }
-        self.tracer_acces_sante(etab, acteur, role, None, "registre_export").await?;
-        Ok(ExportAccidents { nom_fichier: format!("registre-accidents-{du}-{au}.csv"), contenu })
+        self.tracer_acces_sante(etab, acteur, role, None, "registre_export")
+            .await?;
+        Ok(ExportAccidents {
+            nom_fichier: format!("registre-accidents-{du}-{au}.csv"),
+            contenu,
+        })
     }
 }

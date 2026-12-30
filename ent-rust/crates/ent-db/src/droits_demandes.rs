@@ -975,7 +975,9 @@ impl PgEnt {
         role: &str,
         d: DepotConnecte<'_>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_deposer_connecte_brut(etab, acteur, role, d).await?;
+        let v = self
+            .droits_deposer_connecte_brut(etab, acteur, role, d)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1250,7 +1252,9 @@ impl PgEnt {
         role: &str,
         s: SaisieDemande<'_>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_saisir_au_guichet_brut(etab, acteur, role, s).await?;
+        let v = self
+            .droits_saisir_au_guichet_brut(etab, acteur, role, s)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1421,7 +1425,9 @@ impl PgEnt {
         qualification: &str,
         motif: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_qualifier_brut(etab, acteur, role, demande, qualification, motif).await?;
+        let v = self
+            .droits_qualifier_brut(etab, acteur, role, demande, qualification, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1505,7 +1511,18 @@ impl PgEnt {
         note: Option<&str>,
         piece_document_id: Option<Uuid>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_verifier_identite_brut(etab, acteur, role, demande, mode, reussie, note, piece_document_id).await?;
+        let v = self
+            .droits_verifier_identite_brut(
+                etab,
+                acteur,
+                role,
+                demande,
+                mode,
+                reussie,
+                note,
+                piece_document_id,
+            )
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1533,7 +1550,9 @@ impl PgEnt {
             return Err(invalide("référence du mandat écrit, déposé avec la pièce d'identité du mandataire, obligatoire"));
         }
         if !matches!(mode, "piece" | "mandat") && piece_document_id.is_some() {
-            return Err(invalide("une pièce ne se référence qu'aux modes « pièce » et « mandat »"));
+            return Err(invalide(
+                "une pièce ne se référence qu'aux modes « pièce » et « mandat »",
+            ));
         }
         let note = note.and_then(|n| texte(n, 3, 1000));
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -1598,7 +1617,16 @@ impl PgEnt {
         )
         .await?;
         if reussie {
-            exiger_majorite_au_guichet(&mut tx, etab, &qualite, &sujet_type, sujet_id, recue_le, constatee).await?;
+            exiger_majorite_au_guichet(
+                &mut tx,
+                etab,
+                &qualite,
+                &sujet_type,
+                sujet_id,
+                recue_le,
+                constatee,
+            )
+            .await?;
         }
         let compat = qualite_compatible(&qualite, constatee);
         let resultat = match (reussie, compat) {
@@ -1699,7 +1727,8 @@ impl PgEnt {
         role: &str,
         demande: Uuid,
     ) -> Result<Vec<PieceChoisissable>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::DroitsRecevoir).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DroitsRecevoir)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         etat_courant(&mut tx, etab, demande).await?;
         let rows = sqlx::query(
@@ -1723,7 +1752,9 @@ impl PgEnt {
                 id: r.get("id"),
                 deposee_le: r.get("deposee_le"),
                 etat: r.get("etat"),
-                pour_cette_demande: r.get::<Option<bool>, _>("pour_cette_demande").unwrap_or(false),
+                pour_cette_demande: r
+                    .get::<Option<bool>, _>("pour_cette_demande")
+                    .unwrap_or(false),
             })
             .collect())
     }
@@ -1741,7 +1772,9 @@ impl PgEnt {
         accepte: bool,
         motif: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_arbitrer_identite_brut(etab, acteur, role, demande, accepte, motif).await?;
+        let v = self
+            .droits_arbitrer_identite_brut(etab, acteur, role, demande, accepte, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1834,7 +1867,9 @@ impl PgEnt {
         sujet: Option<(&str, Uuid)>,
         demandeur_personne_id: Option<Uuid>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_rapprocher_brut(etab, acteur, role, demande, sujet, demandeur_personne_id).await?;
+        let v = self
+            .droits_rapprocher_brut(etab, acteur, role, demande, sujet, demandeur_personne_id)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -1955,7 +1990,9 @@ impl PgEnt {
         demande: Uuid,
         quoi: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_demander_identite_brut(etab, acteur, role, demande, quoi).await?;
+        let v = self
+            .droits_demander_identite_brut(etab, acteur, role, demande, quoi)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2011,7 +2048,9 @@ impl PgEnt {
         demande: Uuid,
         gestionnaire_personne_id: Option<Uuid>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_affecter_brut(etab, acteur, role, demande, gestionnaire_personne_id).await?;
+        let v = self
+            .droits_affecter_brut(etab, acteur, role, demande, gestionnaire_personne_id)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2088,7 +2127,9 @@ impl PgEnt {
         jusqu_au: NaiveDate,
         motif: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_prolonger_brut(etab, acteur, role, demande, jusqu_au, motif).await?;
+        let v = self
+            .droits_prolonger_brut(etab, acteur, role, demande, jusqu_au, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2206,7 +2247,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         demande: Uuid,
         droit: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_ajouter_droit_brut(etab, acteur, role, demande, droit).await?;
+        let v = self
+            .droits_ajouter_droit_brut(etab, acteur, role, demande, droit)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2274,7 +2317,18 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         motif_code: Option<&str>,
         motif_texte: Option<&str>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_decider_brut(etab, acteur, role, demande, droit, decision, motif_code, motif_texte).await?;
+        let v = self
+            .droits_decider_brut(
+                etab,
+                acteur,
+                role,
+                demande,
+                droit,
+                decision,
+                motif_code,
+                motif_texte,
+            )
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2397,7 +2451,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         informer: bool,
         motif: Option<&str>,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_titulaires_information_brut(etab, acteur, role, demande, informer, motif).await?;
+        let v = self
+            .droits_titulaires_information_brut(etab, acteur, role, demande, informer, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2492,7 +2548,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         demande: Uuid,
         reponse_resume: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_clore_brut(etab, acteur, role, demande, reponse_resume).await?;
+        let v = self
+            .droits_clore_brut(etab, acteur, role, demande, reponse_resume)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2607,7 +2665,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         demande: Uuid,
         motif: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_refuser_brut(etab, acteur, role, demande, motif).await?;
+        let v = self
+            .droits_refuser_brut(etab, acteur, role, demande, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2689,7 +2749,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         demande: Uuid,
         motif: &str,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_rouvrir_brut(etab, acteur, role, demande, motif).await?;
+        let v = self
+            .droits_rouvrir_brut(etab, acteur, role, demande, motif)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -2764,7 +2826,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
         role: &str,
         demande: Uuid,
     ) -> Result<DemandeVue, EntDbError> {
-        let v = self.droits_demande_brut(etab, acteur, role, demande).await?;
+        let v = self
+            .droits_demande_brut(etab, acteur, role, demande)
+            .await?;
         self.epurer_vue(etab, acteur, role, v).await
     }
 
@@ -3002,7 +3066,9 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
             }
             match self.droits_alerter_echeances(etab).await {
                 Ok(n) => total += n,
-                Err(e) => tracing::warn!(error = %e, "alertes d'échéance des demandes de droits non exécutées pour un établissement"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "alertes d'échéance des demandes de droits non exécutées pour un établissement")
+                }
             }
         }
         Ok(total)
@@ -3118,7 +3184,10 @@ pub(crate) fn epurer_pour_traiteur(mut v: DemandeVue) -> DemandeVue {
     }
     for j in &mut v.journal {
         if let Some(d) = j.detail.as_mut() {
-            if d.contains("restreinte") || d.contains("confirmee_sans_autorite") || d.contains("sans_autorite") {
+            if d.contains("restreinte")
+                || d.contains("confirmee_sans_autorite")
+                || d.contains("sans_autorite")
+            {
                 *d = d
                     .replace("restreinte", OPAQUE)
                     .replace("confirmee_sans_autorite", OPAQUE)
@@ -3351,7 +3420,8 @@ pub(crate) async fn exiger_majorite_au_guichet(
         && matches!(qualite, "titulaire_autorite" | "eleve_mineur")
         && constatee != QualiteConstatee::Absente
     {
-        exiger_coherence_qualite(conn, etab, qualite, sujet_type, sujet_id, jour, constatee).await?;
+        exiger_coherence_qualite(conn, etab, qualite, sujet_type, sujet_id, jour, constatee)
+            .await?;
     }
     Ok(())
 }
@@ -3376,7 +3446,8 @@ pub(crate) async fn qualite_toujours_valable(
     .map_err(db)?;
     match sujet {
         Some((sujet_type, sujet_id)) => {
-            qualite_du_sujet_toujours_valable(conn, etab, demande, &sujet_type, sujet_id, jour).await
+            qualite_du_sujet_toujours_valable(conn, etab, demande, &sujet_type, sujet_id, jour)
+                .await
         }
         // Extrait inconnu : la suite du geste répond « introuvable ».
         None => Ok(true),

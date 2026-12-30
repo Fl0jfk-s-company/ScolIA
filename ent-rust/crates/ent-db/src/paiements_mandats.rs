@@ -32,7 +32,10 @@ use uuid::Uuid;
 use crate::champs_chiffres::ChampsSensibles;
 use crate::documents_signature::{lien_defi, nonce_aleatoire, sha256_hex};
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, comptes_payeurs, conflit, db, introuvable, invalide, params_tx, prochain_numero, publier, verrou_foyer};
+use crate::finances::{
+    aujourd_hui, comptes_payeurs, conflit, db, introuvable, invalide, params_tx, prochain_numero,
+    publier, verrou_foyer,
+};
 use crate::outbox::Causalite;
 use crate::passkey_repo::{CounterOutcome, PgPasskeyRepo};
 use crate::service::{EntDbError, PgEnt};
@@ -57,7 +60,14 @@ pub const EVT_MANDAT_CADUC: &str = "paiements.mandat_caduc";
 
 /// Texte exact de l'autorisation, tel que la personne le lit. L'IBAN y figure **masqué** ; son empreinte HMAC entre dans
 /// le haché (`texte_sha256`), de sorte que changer d'IBAN change l'empreinte sans jamais l'afficher.
-pub fn texte_mandat(rum: &str, version: i32, titulaire: &str, iban_masque: &str, creancier: &str, ics: &str) -> String {
+pub fn texte_mandat(
+    rum: &str,
+    version: i32,
+    titulaire: &str,
+    iban_masque: &str,
+    creancier: &str,
+    ics: &str,
+) -> String {
     format!(
         "MANDAT DE PRÉLÈVEMENT SEPA ({TEXTE_VERSION})\n\
          Référence unique du mandat : {rum}\n\
@@ -108,10 +118,19 @@ pub(crate) fn titulaire_valide(t: &str) -> Result<String, EntDbError> {
 }
 
 pub(crate) fn bic_valide(b: &Option<String>) -> Result<Option<String>, EntDbError> {
-    match b.as_deref().map(|s| s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase()) {
+    match b.as_deref().map(|s| {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase()
+    }) {
         None => Ok(None),
         Some(s) if s.is_empty() => Ok(None),
-        Some(s) if (s.len() == 8 || s.len() == 11) && s.chars().all(|c| c.is_ascii_alphanumeric()) => Ok(Some(s)),
+        Some(s)
+            if (s.len() == 8 || s.len() == 11) && s.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            Ok(Some(s))
+        }
         Some(_) => Err(invalide("BIC invalide")),
     }
 }
@@ -158,7 +177,11 @@ struct LigneVersion {
     signataire_user_id: Uuid,
 }
 
-async fn mandat_verrouille(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneMandat, EntDbError> {
+async fn mandat_verrouille(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<LigneMandat, EntDbError> {
     sqlx::query_as::<_, LigneMandat>(&format!(
         "SELECT {COLS_MANDAT} FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
     ))
@@ -170,7 +193,11 @@ async fn mandat_verrouille(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Res
     .ok_or_else(introuvable)
 }
 
-async fn version_en_attente(conn: &mut PgConnection, etab: Uuid, mandat: Uuid) -> Result<Option<LigneVersion>, EntDbError> {
+async fn version_en_attente(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mandat: Uuid,
+) -> Result<Option<LigneVersion>, EntDbError> {
     sqlx::query_as::<_, LigneVersion>(
         "SELECT id, numero, iban, bic, titulaire, iban_empreinte, signataire_user_id FROM ent_fin_mandat_version
           WHERE etablissement_id = $1 AND mandat_id = $2 AND etat = 'en_attente'",
@@ -186,22 +213,43 @@ async fn version_en_attente(conn: &mut PgConnection, etab: Uuid, mandat: Uuid) -
 async fn creancier(conn: &mut PgConnection, etab: Uuid) -> Result<(String, String), EntDbError> {
     let p = params_tx(conn, etab).await?;
     Ok((
-        p.crediteur_nom.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Établissement".to_string()),
-        p.crediteur_ics.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "À RENSEIGNER".to_string()),
+        p.crediteur_nom
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Établissement".to_string()),
+        p.crediteur_ics
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "À RENSEIGNER".to_string()),
     ))
 }
 
 /// `{ICS court}-{série}-{n}` : six derniers caractères alphanumériques de l'ICS, année sur deux chiffres, numéro continu.
-async fn attribuer_rum(conn: &mut PgConnection, etab: Uuid, ics: &str) -> Result<String, EntDbError> {
-    let alnum: String = ics.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
-    let court = if alnum.len() >= 6 { alnum[alnum.len() - 6..].to_string() } else { "SCOLIA".to_string() };
+async fn attribuer_rum(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ics: &str,
+) -> Result<String, EntDbError> {
+    let alnum: String = ics
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let court = if alnum.len() >= 6 {
+        alnum[alnum.len() - 6..].to_string()
+    } else {
+        "SCOLIA".to_string()
+    };
     let n = prochain_numero(conn, etab, "mandat_rum").await?;
     let rum = format!("{court}-{}-{n:07}", aujourd_hui().format("%y"));
     debug_assert!(rum.len() <= 35);
     Ok(rum)
 }
 
-fn dto(l: &LigneMandat, champs: &ChampsSensibles, avenant: bool, utilisable: bool) -> Result<MandatDto, EntDbError> {
+fn dto(
+    l: &LigneMandat,
+    champs: &ChampsSensibles,
+    avenant: bool,
+    utilisable: bool,
+) -> Result<MandatDto, EntDbError> {
     let iban = champs.ouvrir(T_MANDAT, "iban", l.id, &l.iban)?;
     let titulaire = champs.ouvrir(T_MANDAT, "titulaire", l.id, &l.titulaire)?;
     Ok(MandatDto {
@@ -218,7 +266,8 @@ fn dto(l: &LigneMandat, champs: &ChampsSensibles, avenant: bool, utilisable: boo
         avenant_en_attente: avenant,
         ne_sert_plus: l.statut != "actif" || !utilisable,
         // Mandat d'avant le lot P2 : preuve non conservée, à re-signer en ligne (jamais révoqué d'office).
-        a_resigner: l.statut == "actif" && (l.origine == "historique" || l.invitation_resigner_le.is_some()),
+        a_resigner: l.statut == "actif"
+            && (l.origine == "historique" || l.invitation_resigner_le.is_some()),
         preuve_disponible: l.preuve_id.is_some(),
         motif: l.motif_etat.clone(),
         entite_facturation_id: l.entite_facturation_id,
@@ -238,7 +287,12 @@ async fn utilisable(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<boo
     Ok(b)
 }
 
-async fn dto_complet(conn: &mut PgConnection, etab: Uuid, l: &LigneMandat, champs: &ChampsSensibles) -> Result<MandatDto, EntDbError> {
+async fn dto_complet(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: &LigneMandat,
+    champs: &ChampsSensibles,
+) -> Result<MandatDto, EntDbError> {
     let (av,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fin_mandat_version WHERE etablissement_id = $1 AND mandat_id = $2
                            AND etat = 'en_attente' AND numero > 1)",
@@ -252,11 +306,21 @@ async fn dto_complet(conn: &mut PgConnection, etab: Uuid, l: &LigneMandat, champ
     dto(l, champs, av, u)
 }
 
-async fn est_payeur_du_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+async fn est_payeur_du_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     Ok(comptes_payeurs(conn, etab, foyer).await?.contains(&user))
 }
 
-async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+async fn est_lie_au_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     let (b,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                           WHERE l.etablissement_id = $1 AND l.user_id = $3
@@ -274,7 +338,15 @@ async fn est_lie_au_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, user
 }
 
 /// Avis au payeur (mandat à signer, mandat qui expire…) : ENT puis e-mail et push (neutres : `canal_externe_neutre`).
-async fn notifier(conn: &mut PgConnection, etab: Uuid, user: Uuid, event: Uuid, kind: &str, titre: &str, corps: &str) -> Result<(), EntDbError> {
+async fn notifier(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    event: Uuid,
+    kind: &str,
+    titre: &str,
+    corps: &str,
+) -> Result<(), EntDbError> {
     let avis = crate::notif_modules::Avis {
         etablissement_id: etab,
         kind,
@@ -303,21 +375,55 @@ async fn evt(
     for (k, v) in extra {
         p.insert((*k).into(), json!(v));
     }
-    let e = publier(conn, etab, nom, AggregateKind::Facture, mandat, None, serde_json::Value::Object(p), actor, Causalite::default()).await?;
+    let e = publier(
+        conn,
+        etab,
+        nom,
+        AggregateKind::Facture,
+        mandat,
+        None,
+        serde_json::Value::Object(p),
+        actor,
+        Causalite::default(),
+    )
+    .await?;
     Ok(e.id)
 }
 
-fn acte(etab: Uuid, actor: Option<Uuid>, role: &str, chemin: Chemin, action: &str, mandat: Uuid, foyer: Uuid) -> Acte {
-    Acte::new(etab, actor, role, chemin, action, "mandat").objet(mandat).foyer(foyer)
+fn acte(
+    etab: Uuid,
+    actor: Option<Uuid>,
+    role: &str,
+    chemin: Chemin,
+    action: &str,
+    mandat: Uuid,
+    foyer: Uuid,
+) -> Acte {
+    Acte::new(etab, actor, role, chemin, action, "mandat")
+        .objet(mandat)
+        .foyer(foyer)
 }
 
 fn est_famille(role: &str) -> bool {
-    matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve))
+    matches!(
+        ent_auth::Role::parse(role),
+        Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
+    )
 }
 
 impl PgEnt {
-    async fn mandat_staff(&self, etab: Uuid, actor: Uuid, role: &str, ecriture: bool) -> Result<bool, EntDbError> {
-        let action = if ecriture { Action::FacturationGerer } else { Action::FacturationLire };
+    async fn mandat_staff(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        ecriture: bool,
+    ) -> Result<bool, EntDbError> {
+        let action = if ecriture {
+            Action::FacturationGerer
+        } else {
+            Action::FacturationLire
+        };
         Ok(self.fin_exiger(etab, actor, role, action).await.is_ok())
     }
 
@@ -335,7 +441,11 @@ impl PgEnt {
         let iban = iban_valide(&b.iban)?;
         let bic = bic_valide(&b.bic)?;
         let titulaire = titulaire_valide(&b.titulaire)?;
-        if !self.foyer_ids_payeur(etab, actor).await?.contains(&b.foyer_id) {
+        if !self
+            .foyer_ids_payeur(etab, actor)
+            .await?
+            .contains(&b.foyer_id)
+        {
             return Err(EntDbError::Forbidden);
         }
         let champs = ChampsSensibles::depuis_env();
@@ -344,7 +454,9 @@ impl PgEnt {
         let signataire = match b.titulaire_user_id {
             Some(t) if t != actor => {
                 if !est_lie_au_foyer(&mut tx, etab, b.foyer_id, t).await? {
-                    return Err(invalide("le titulaire doit avoir un compte lié au foyer : sinon, mandat papier"));
+                    return Err(invalide(
+                        "le titulaire doit avoir un compte lié au foyer : sinon, mandat papier",
+                    ));
                 }
                 t
             }
@@ -361,18 +473,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if existe {
-            return Err(conflit("un mandat est déjà en cours pour ce payeur : changez de compte par un avenant"));
+            return Err(conflit(
+                "un mandat est déjà en cours pour ce payeur : changez de compte par un avenant",
+            ));
         }
         let (_, ics) = creancier(&mut tx, etab).await?;
         let rum = attribuer_rum(&mut tx, etab, &ics).await?;
         let id = Uuid::new_v4();
         let empreinte = champs.empreinte(USAGE_EMPREINTE, &iban)?;
-        let entite: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let entite: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at,
                                               created_by_user_id, payeur_user_id, signataire_user_id, entite_facturation_id,
@@ -394,11 +509,44 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        inserer_version(&mut tx, &champs, etab, id, 1, &iban, bic.as_deref(), &titulaire, &empreinte, signataire, actor).await?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Famille, "mandat.creer", id, b.foyer_id)
-            .detail("mandat demandé par le payeur (coordonnées bancaires non journalisées)"))
+        inserer_version(
+            &mut tx,
+            &champs,
+            etab,
+            id,
+            1,
+            &iban,
+            bic.as_deref(),
+            &titulaire,
+            &empreinte,
+            signataire,
+            actor,
+        )
         .await?;
-        evt(&mut tx, etab, EVT_MANDAT_CREE, id, b.foyer_id, Some(actor), &[]).await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Famille,
+                "mandat.creer",
+                id,
+                b.foyer_id,
+            )
+            .detail("mandat demandé par le payeur (coordonnées bancaires non journalisées)"),
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_CREE,
+            id,
+            b.foyer_id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         let l = mandat_verrouille(&mut tx, etab, id).await?;
         let d = dto_complet(&mut tx, etab, &l, &champs).await?;
         tx.commit().await.map_err(db)?;
@@ -406,7 +554,11 @@ impl PgEnt {
     }
 
     /// Foyers dont l'acteur est payeur (lien actif, ou élève majeur payeur).
-    pub(crate) async fn foyer_ids_payeur(&self, etab: Uuid, actor: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    pub(crate) async fn foyer_ids_payeur(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         self.foyer_ids_parent(etab, actor).await
     }
 
@@ -433,12 +585,16 @@ impl PgEnt {
         }
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
         if l.statut != "actif" && l.statut != "suspendu" {
-            return Err(conflit("seul un mandat actif ou suspendu fait l'objet d'un avenant"));
+            return Err(conflit(
+                "seul un mandat actif ou suspendu fait l'objet d'un avenant",
+            ));
         }
         let signataire = match b.titulaire_user_id {
             Some(t) if t != actor => {
                 if !est_lie_au_foyer(&mut tx, etab, l.foyer_id, t).await? {
-                    return Err(invalide("le titulaire doit avoir un compte lié au foyer : sinon, mandat papier"));
+                    return Err(invalide(
+                        "le titulaire doit avoir un compte lié au foyer : sinon, mandat papier",
+                    ));
                 }
                 t
             }
@@ -462,11 +618,44 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        inserer_version(&mut tx, &champs, etab, mandat_id, max + 1, &iban, bic.as_deref(), &titulaire, &empreinte, signataire, actor).await?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Famille, "mandat.avenant", mandat_id, l.foyer_id)
-            .detail("avenant demandé (coordonnées bancaires non journalisées)"))
+        inserer_version(
+            &mut tx,
+            &champs,
+            etab,
+            mandat_id,
+            max + 1,
+            &iban,
+            bic.as_deref(),
+            &titulaire,
+            &empreinte,
+            signataire,
+            actor,
+        )
         .await?;
-        evt(&mut tx, etab, EVT_MANDAT_AVENANT, mandat_id, l.foyer_id, Some(actor), &[]).await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Famille,
+                "mandat.avenant",
+                mandat_id,
+                l.foyer_id,
+            )
+            .detail("avenant demandé (coordonnées bancaires non journalisées)"),
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_AVENANT,
+            mandat_id,
+            l.foyer_id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         let d = dto_complet(&mut tx, etab, &l, &champs).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -483,21 +672,32 @@ impl PgEnt {
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, mandat_id).await?;
-        let v = version_en_attente(&mut tx, etab, mandat_id).await?.ok_or_else(|| conflit("aucune version à signer"))?;
+        let v = version_en_attente(&mut tx, etab, mandat_id)
+            .await?
+            .ok_or_else(|| conflit("aucune version à signer"))?;
         if v.signataire_user_id != actor || l.origine == "papier" {
             return Err(EntDbError::Forbidden);
         }
         let (nom, ics) = creancier(&mut tx, etab).await?;
         let iban = champs.ouvrir(T_VERSION, "iban", v.id, &v.iban)?;
         let titulaire = champs.ouvrir(T_VERSION, "titulaire", v.id, &v.titulaire)?;
-        let texte = texte_mandat(&l.rum, v.numero, &titulaire, &domain_eleve::masquer_iban(&iban), &nom, &ics);
+        let texte = texte_mandat(
+            &l.rum,
+            v.numero,
+            &titulaire,
+            &domain_eleve::masquer_iban(&iban),
+            &nom,
+            &ics,
+        );
         let texte_sha = haché_texte(&texte, &v.iban_empreinte);
         let passkeys = PgPasskeyRepo::new(self.pool().clone())
             .list_passkeys(actor)
             .await
             .map_err(|_| EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
         if passkeys.is_empty() {
-            return Err(conflit("aucune passkey enregistrée : enregistrez-en une dans votre espace sécurité"));
+            return Err(conflit(
+                "aucune passkey enregistrée : enregistrez-en une dans votre espace sécurité",
+            ));
         }
         let (rcr, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;
         let options = serde_json::to_value(&rcr).map_err(|_| invalide("défi illisible"))?;
@@ -537,7 +737,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DefiMandatDto { defi_id, options, texte, texte_sha256: texte_sha, intention })
+        Ok(DefiMandatDto {
+            defi_id,
+            options,
+            texte,
+            texte_sha256: texte_sha,
+            intention,
+        })
     }
 
     /// Termine la signature : défi brûlé avant toute vérification, assertion vérifiée (vérification utilisateur
@@ -591,16 +797,24 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
 
         // 2. Vérifier l'assertion (hors transaction) et appliquer le compteur.
-        let etat: ent_auth::PasskeyAuthentication =
-            serde_json::from_str(&etat_txt).map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
-        let resultat = self.passkey_engine()?.finish_authentication(credential, &etat)?;
+        let etat: ent_auth::PasskeyAuthentication = serde_json::from_str(&etat_txt)
+            .map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
+        let resultat = self
+            .passkey_engine()?
+            .finish_authentication(credential, &etat)?;
         match PgPasskeyRepo::new(self.pool().clone())
             .apply_authentication(&resultat)
             .await
             .map_err(|_| EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?
         {
-            CounterOutcome::Regressed { .. } => return Err(EntDbError::Passkey(ent_auth::PasskeyError::PossibleCompromise)),
-            CounterOutcome::Unknown => return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish)),
+            CounterOutcome::Regressed { .. } => {
+                return Err(EntDbError::Passkey(
+                    ent_auth::PasskeyError::PossibleCompromise,
+                ))
+            }
+            CounterOutcome::Unknown => {
+                return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish))
+            }
             CounterOutcome::Updated | CounterOutcome::Unchanged => {}
         }
         let (cid, client, auth, sig) = credential_en_texte(credential)?;
@@ -610,7 +824,9 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, mandat_id).await?;
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
-        let v = version_en_attente(&mut tx, etab, mandat_id).await?.ok_or_else(|| conflit("plus de version à signer"))?;
+        let v = version_en_attente(&mut tx, etab, mandat_id)
+            .await?
+            .ok_or_else(|| conflit("plus de version à signer"))?;
         if v.numero != numero || v.signataire_user_id != actor {
             return Err(conflit("le mandat a changé depuis le défi : recommencez"));
         }
@@ -618,9 +834,18 @@ impl PgEnt {
         let (nom, ics) = creancier(&mut tx, etab).await?;
         let iban = champs.ouvrir(T_VERSION, "iban", v.id, &v.iban)?;
         let titulaire = champs.ouvrir(T_VERSION, "titulaire", v.id, &v.titulaire)?;
-        let texte = texte_mandat(&l.rum, v.numero, &titulaire, &domain_eleve::masquer_iban(&iban), &nom, &ics);
+        let texte = texte_mandat(
+            &l.rum,
+            v.numero,
+            &titulaire,
+            &domain_eleve::masquer_iban(&iban),
+            &nom,
+            &ics,
+        );
         if haché_texte(&texte, &v.iban_empreinte) != texte_sha {
-            return Err(conflit("le texte du mandat a changé depuis le défi : recommencez"));
+            return Err(conflit(
+                "le texte du mandat a changé depuis le défi : recommencez",
+            ));
         }
         let preuve_id = Uuid::new_v4();
         sqlx::query(
@@ -649,11 +874,32 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        appliquer_version_signee(&mut tx, &champs, etab, &l, &v, preuve_id, &iban, &titulaire).await?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Famille, "mandat.signer", mandat_id, l.foyer_id)
-            .detail("mandat signé par passkey (preuve conservée)"))
+        appliquer_version_signee(&mut tx, &champs, etab, &l, &v, preuve_id, &iban, &titulaire)
+            .await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Famille,
+                "mandat.signer",
+                mandat_id,
+                l.foyer_id,
+            )
+            .detail("mandat signé par passkey (preuve conservée)"),
+        )
         .await?;
-        evt(&mut tx, etab, EVT_MANDAT_SIGNE, mandat_id, l.foyer_id, Some(actor), &[("mode", "passkey")]).await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_SIGNE,
+            mandat_id,
+            l.foyer_id,
+            Some(actor),
+            &[("mode", "passkey")],
+        )
+        .await?;
         let l2 = mandat_verrouille(&mut tx, etab, mandat_id).await?;
         let dto = dto_complet(&mut tx, etab, &l2, &champs).await?;
         tx.commit().await.map_err(db)?;
@@ -669,13 +915,15 @@ impl PgEnt {
         role: &str,
         b: &SaisirMandatPapierBody,
     ) -> Result<MandatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let iban = iban_valide(&b.iban)?;
         let bic = bic_valide(&b.bic)?;
         let titulaire = titulaire_valide(&b.titulaire)?;
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
-        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id)
+            .await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
         if !est_payeur_du_foyer(&mut tx, etab, b.foyer_id, b.payeur_user_id).await? {
             return Err(invalide("le mandat est celui d'un payeur du foyer (R-P4)"));
@@ -688,7 +936,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !scan {
-            return Err(invalide("le scan du mandat signé est obligatoire (pièce du coffre)"));
+            return Err(invalide(
+                "le scan du mandat signé est obligatoire (pièce du coffre)",
+            ));
         }
         let (existe,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2
@@ -707,12 +957,13 @@ impl PgEnt {
         let rum = attribuer_rum(&mut tx, etab, &ics).await?;
         let id = Uuid::new_v4();
         let empreinte = champs.empreinte(USAGE_EMPREINTE, &iban)?;
-        let entite: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let entite: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at,
                                               created_by_user_id, payeur_user_id, signataire_user_id, entite_facturation_id,
@@ -734,11 +985,44 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        inserer_version(&mut tx, &champs, etab, id, 1, &iban, bic.as_deref(), &titulaire, &empreinte, b.payeur_user_id, actor).await?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.saisir_papier", id, b.foyer_id)
-            .detail("mandat papier saisi, scan joint (coordonnées bancaires non journalisées)"))
+        inserer_version(
+            &mut tx,
+            &champs,
+            etab,
+            id,
+            1,
+            &iban,
+            bic.as_deref(),
+            &titulaire,
+            &empreinte,
+            b.payeur_user_id,
+            actor,
+        )
         .await?;
-        evt(&mut tx, etab, EVT_MANDAT_CREE, id, b.foyer_id, Some(actor), &[("origine", "papier")]).await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "mandat.saisir_papier",
+                id,
+                b.foyer_id,
+            )
+            .detail("mandat papier saisi, scan joint (coordonnées bancaires non journalisées)"),
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_CREE,
+            id,
+            b.foyer_id,
+            Some(actor),
+            &[("origine", "papier")],
+        )
+        .await?;
         let (double,): (bool,) = sqlx::query_as(
             "SELECT COALESCE((SELECT mandat_papier_double_controle FROM ent_fin_parametres WHERE etablissement_id = $1), true)",
         )
@@ -763,7 +1047,8 @@ impl PgEnt {
         role: &str,
         foyer: Uuid,
     ) -> Result<Vec<PayeurFoyerDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let comptes = comptes_payeurs(&mut tx, etab, foyer).await?;
         let lignes: Vec<(Uuid, String)> = sqlx::query_as(
@@ -788,7 +1073,8 @@ impl PgEnt {
         foyer: Uuid,
         fichier: crate::cahier::FichierDepot,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let valide = self
             .politique_fichiers()
             .valider(
@@ -808,7 +1094,8 @@ impl PgEnt {
         }
         let entite = crate::documents_repo::assurer_entite_etablissement(&mut tx, etab).await?;
         let document = Uuid::new_v4();
-        let cle = ent_object::ObjectStore::key_for(etab, "mandat_papier", document, valide.extension);
+        let cle =
+            ent_object::ObjectStore::key_for(etab, "mandat_papier", document, valide.extension);
         sqlx::query(
             "INSERT INTO ent_doc_document (id, etablissement_id, nature_code, entite_id, sujet_type, sujet_id, \
                     origine, sensibilite, domaine, titre, titre_neutre, etat, verification_publique, version_courante, \
@@ -842,8 +1129,19 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.scan_depose", document, foyer)
-            .detail("scan d'un mandat papier déposé au coffre"))
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "mandat.scan_depose",
+                document,
+                foyer,
+            )
+            .detail("scan d'un mandat papier déposé au coffre"),
+        )
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(document)
@@ -857,7 +1155,8 @@ impl PgEnt {
         role: &str,
         mandat_id: Uuid,
     ) -> Result<MandatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, mandat_id).await?;
@@ -865,9 +1164,12 @@ impl PgEnt {
         if l.statut != "en_attente_controle" || l.origine != "papier" {
             return Err(conflit("ce mandat n'attend pas de contrôle"));
         }
-        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id)
+            .await?;
         if crate::individu::meme_individu_opt(&mut tx, etab, l.saisi_par, actor).await? {
-            return Err(conflit("le contrôle est fait par une autre personne que celle qui a saisi le mandat"));
+            return Err(conflit(
+                "le contrôle est fait par une autre personne que celle qui a saisi le mandat",
+            ));
         }
         let (nom, ics) = creancier(&mut tx, etab).await?;
         activer_papier(&mut tx, &champs, etab, mandat_id, actor, role, &nom, &ics).await?;
@@ -878,43 +1180,100 @@ impl PgEnt {
     }
 
     /// PAY-120 — suspension (litige, décès) par la comptabilité, avec motif.
-    pub async fn suspendre_mandat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, motif: &str) -> Result<MandatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn suspendre_mandat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<MandatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = motif_valide(motif)?;
-        self.changer_etat(etab, actor, role, id, &motif, "suspendu", &["actif"], "mandat.suspendre", Chemin::Finances).await
+        self.changer_etat(
+            etab,
+            actor,
+            role,
+            id,
+            &motif,
+            "suspendu",
+            &["actif"],
+            "mandat.suspendre",
+            Chemin::Finances,
+        )
+        .await
     }
 
     /// Réactivation d'un mandat suspendu (le litige est levé), par la comptabilité, avec motif.
-    pub async fn reactiver_mandat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, motif: &str) -> Result<MandatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn reactiver_mandat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<MandatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = motif_valide(motif)?;
-        self.changer_etat(etab, actor, role, id, &motif, "actif", &["suspendu"], "mandat.reactiver", Chemin::Finances).await
+        self.changer_etat(
+            etab,
+            actor,
+            role,
+            id,
+            &motif,
+            "actif",
+            &["suspendu"],
+            "mandat.reactiver",
+            Chemin::Finances,
+        )
+        .await
     }
 
     /// PAY-118 / PAY-119 — révocation : par le payeur (effet immédiat sur les lots non validés) ou par l'établissement
     /// (motif obligatoire). Les prélèvements **prévus** de ce mandat sont annulés ; les déjà exportés sont comptés.
-    pub async fn revoquer_mandat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, motif: Option<&str>) -> Result<MandatDto, EntDbError> {
+    pub async fn revoquer_mandat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: Option<&str>,
+    ) -> Result<MandatDto, EntDbError> {
         let champs = ChampsSensibles::depuis_env();
         let staff = self.mandat_staff(etab, actor, role, true).await?;
         let motif_txt = if staff {
             motif_valide(motif.unwrap_or(""))?
         } else if est_famille(role) {
-            motif.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).unwrap_or_else(|| "révoqué par le payeur".to_string())
+            motif
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "révoqué par le payeur".to_string())
         } else {
             return Err(EntDbError::Forbidden);
         };
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, id).await?;
         if staff {
-            crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
+            crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id)
+                .await?;
         } else {
             let autorise = l.payeur_user_id == Some(actor)
-                || (l.payeur_user_id.is_none() && est_payeur_du_foyer(&mut tx, etab, l.foyer_id, actor).await?);
+                || (l.payeur_user_id.is_none()
+                    && est_payeur_du_foyer(&mut tx, etab, l.foyer_id, actor).await?);
             if !autorise {
                 return Err(EntDbError::Forbidden);
             }
         }
-        if !["actif", "suspendu", "en_attente_signature", "en_attente_controle"].contains(&l.statut.as_str()) {
+        if ![
+            "actif",
+            "suspendu",
+            "en_attente_signature",
+            "en_attente_controle",
+        ]
+        .contains(&l.statut.as_str())
+        {
             return Err(conflit("ce mandat n'est plus en cours"));
         }
         sqlx::query(
@@ -949,11 +1308,37 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, if staff { Chemin::Finances } else { Chemin::Famille }, "mandat.revoquer", id, l.foyer_id)
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                if staff {
+                    Chemin::Finances
+                } else {
+                    Chemin::Famille
+                },
+                "mandat.revoquer",
+                id,
+                l.foyer_id,
+            )
             .motif(&motif_txt)
-            .detail(&format!("{annules} prélèvement(s) prévu(s) annulé(s), {exportes} déjà exporté(s)")))
+            .detail(&format!(
+                "{annules} prélèvement(s) prévu(s) annulé(s), {exportes} déjà exporté(s)"
+            )),
+        )
         .await?;
-        evt(&mut tx, etab, EVT_MANDAT_ETAT, id, l.foyer_id, Some(actor), &[("statut", "revoke")]).await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_ETAT,
+            id,
+            l.foyer_id,
+            Some(actor),
+            &[("statut", "revoke")],
+        )
+        .await?;
         let l2 = mandat_verrouille(&mut tx, etab, id).await?;
         let d = dto_complet(&mut tx, etab, &l2, &champs).await?;
         tx.commit().await.map_err(db)?;
@@ -976,9 +1361,12 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, id).await?;
         if !depuis.contains(&l.statut.as_str()) {
-            return Err(conflit("changement d'état impossible depuis l'état actuel du mandat"));
+            return Err(conflit(
+                "changement d'état impossible depuis l'état actuel du mandat",
+            ));
         }
-        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id)
+            .await?;
         sqlx::query("UPDATE ent_fac_sepa_mandat SET statut = $3, motif_etat = $4, etat_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -987,8 +1375,21 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, chemin, action, id, l.foyer_id).motif(motif)).await?;
-        evt(&mut tx, etab, EVT_MANDAT_ETAT, id, l.foyer_id, Some(actor), &[("statut", vers)]).await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(etab, Some(actor), role, chemin, action, id, l.foyer_id).motif(motif),
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_ETAT,
+            id,
+            l.foyer_id,
+            Some(actor),
+            &[("statut", vers)],
+        )
+        .await?;
         let l2 = mandat_verrouille(&mut tx, etab, id).await?;
         let d = dto_complet(&mut tx, etab, &l2, &champs).await?;
         tx.commit().await.map_err(db)?;
@@ -997,13 +1398,22 @@ impl PgEnt {
 
     /// PAY-113 / PAY-221 — invitation à (re)signer en ligne sur un compte personnel : mandat historique sans preuve, ou
     /// compte joint d'ex-conjoints. Le mandat reste valable jusqu'à révocation ; le payeur est notifié.
-    pub async fn inviter_a_resigner_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<MandatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn inviter_a_resigner_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<MandatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, id).await?;
         if l.statut != "actif" {
-            return Err(conflit("seul un mandat actif fait l'objet d'une invitation"));
+            return Err(conflit(
+                "seul un mandat actif fait l'objet d'une invitation",
+            ));
         }
         sqlx::query("UPDATE ent_fac_sepa_mandat SET invitation_resigner_le = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -1012,7 +1422,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let e = evt(&mut tx, etab, EVT_MANDAT_INVITATION, id, l.foyer_id, Some(actor), &[]).await?;
+        let e = evt(
+            &mut tx,
+            etab,
+            EVT_MANDAT_INVITATION,
+            id,
+            l.foyer_id,
+            Some(actor),
+            &[],
+        )
+        .await?;
         let destinataires = match l.payeur_user_id {
             Some(p) => vec![p],
             None => comptes_payeurs(&mut tx, etab, l.foyer_id).await?,
@@ -1021,7 +1440,19 @@ impl PgEnt {
             notifier(&mut tx, etab, u, e, "paiements.mandat_invitation", "Signez votre mandat de prélèvement en ligne",
                 "Votre mandat de prélèvement reste valable ; nous vous invitons à le signer en ligne depuis votre espace famille.").await?;
         }
-        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.inviter", id, l.foyer_id)).await?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "mandat.inviter",
+                id,
+                l.foyer_id,
+            ),
+        )
+        .await?;
         let l2 = mandat_verrouille(&mut tx, etab, id).await?;
         let d = dto_complet(&mut tx, etab, &l2, &champs).await?;
         tx.commit().await.map_err(db)?;
@@ -1030,7 +1461,11 @@ impl PgEnt {
 
     /// PAY-121 — caducité : un mandat actif ou suspendu sans collecte depuis 36 mois est rendu caduc, **après un avis
     /// préalable de 30 jours** au payeur. Le jour est **injecté** (jamais l'heure de la machine).
-    pub async fn rendre_mandats_caducs(&self, etab: Uuid, jour: NaiveDate) -> Result<CaducitesDto, EntDbError> {
+    pub async fn rendre_mandats_caducs(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<CaducitesDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Option<Uuid>, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT m.id, m.foyer_id, m.payeur_user_id,
@@ -1048,7 +1483,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = CaducitesDto::default();
         for (id, foyer, payeur, reference, avis) in rows {
-            let Some(echeance) = reference.checked_add_months(Months::new(CADUCITE_MOIS)) else { continue };
+            let Some(echeance) = reference.checked_add_months(Months::new(CADUCITE_MOIS)) else {
+                continue;
+            };
             // Une collecte depuis l'avis le rend caduc : le délai repart.
             let avis_courant = avis.filter(|a| *a >= reference);
             sqlx::query("UPDATE ent_fac_sepa_mandat SET derniere_collecte_le = $3 WHERE etablissement_id = $1 AND id = $2 AND derniere_collecte_le IS DISTINCT FROM $3")
@@ -1083,8 +1520,30 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                    journaliser_tx(&mut tx, &acte(etab, None, "système", Chemin::Systeme, "mandat.caduc", id, foyer).motif("36 mois sans collecte")).await?;
-                    evt(&mut tx, etab, EVT_MANDAT_CADUC, id, foyer, None, &[("statut", "caduc")]).await?;
+                    journaliser_tx(
+                        &mut tx,
+                        &acte(
+                            etab,
+                            None,
+                            "système",
+                            Chemin::Systeme,
+                            "mandat.caduc",
+                            id,
+                            foyer,
+                        )
+                        .motif("36 mois sans collecte"),
+                    )
+                    .await?;
+                    evt(
+                        &mut tx,
+                        etab,
+                        EVT_MANDAT_CADUC,
+                        id,
+                        foyer,
+                        None,
+                        &[("statut", "caduc")],
+                    )
+                    .await?;
                     out.rendus_caducs += 1;
                 }
                 None if jour >= echeance - Duration::days(AVIS_JOURS) => {
@@ -1095,7 +1554,16 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
-                    let e = evt(&mut tx, etab, EVT_MANDAT_ETAT, id, foyer, None, &[("statut", "avis_caducite")]).await?;
+                    let e = evt(
+                        &mut tx,
+                        etab,
+                        EVT_MANDAT_ETAT,
+                        id,
+                        foyer,
+                        None,
+                        &[("statut", "avis_caducite")],
+                    )
+                    .await?;
                     let dest = match payeur {
                         Some(p) => vec![p],
                         None => comptes_payeurs(&mut tx, etab, foyer).await?,
@@ -1115,7 +1583,13 @@ impl PgEnt {
 
     /// PAY-116 / PAY-124 — lecture : le payeur voit **ses** mandats (masqués) ; la comptabilité voit ceux de
     /// l'établissement (filtre foyer facultatif). Un payeur ne voit jamais le mandat de l'autre payeur.
-    pub async fn mandats_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<Vec<MandatDto>, EntDbError> {
+    pub async fn mandats_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Option<Uuid>,
+    ) -> Result<Vec<MandatDto>, EntDbError> {
         let champs = ChampsSensibles::depuis_env();
         let staff = self.mandat_staff(etab, actor, role, false).await?;
         if !staff && !est_famille(role) {
@@ -1157,17 +1631,25 @@ impl PgEnt {
 
     /// PAY-122 — preuve de signature : téléchargeable par le payeur, le signataire ou la comptabilité, **recalculable**
     /// (le texte est reconstruit et comparé à l'empreinte conservée).
-    pub async fn preuve_mandat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<PreuveMandatDto, EntDbError> {
+    pub async fn preuve_mandat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<PreuveMandatDto, EntDbError> {
         let champs = ChampsSensibles::depuis_env();
         let staff = self.mandat_staff(etab, actor, role, false).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let l: LigneMandat = sqlx::query_as(&format!("SELECT {COLS_MANDAT} FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let l: LigneMandat = sqlx::query_as(&format!(
+            "SELECT {COLS_MANDAT} FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if !staff && l.payeur_user_id != Some(actor) && l.signataire_user_id != Some(actor) {
             return Err(introuvable());
         }
@@ -1197,7 +1679,14 @@ impl PgEnt {
         let titulaire = champs.ouvrir(T_VERSION, "titulaire", v.id, &v.titulaire)?;
         let nom: String = p.get("creancier_nom");
         let ics: String = p.get("creancier_ics");
-        let texte = texte_mandat(&l.rum, numero, &titulaire, &domain_eleve::masquer_iban(&iban), &nom, &ics);
+        let texte = texte_mandat(
+            &l.rum,
+            numero,
+            &titulaire,
+            &domain_eleve::masquer_iban(&iban),
+            &nom,
+            &ics,
+        );
         let attendu: String = p.get("texte_sha256");
         Ok(PreuveMandatDto {
             mandat_id: id,
@@ -1309,12 +1798,25 @@ async fn activer_papier(
     ics: &str,
 ) -> Result<(), EntDbError> {
     let l = mandat_verrouille(conn, etab, id).await?;
-    let v = version_en_attente(conn, etab, id).await?.ok_or_else(|| conflit("aucune version à activer"))?;
+    let v = version_en_attente(conn, etab, id)
+        .await?
+        .ok_or_else(|| conflit("aucune version à activer"))?;
     let iban = champs.ouvrir(T_VERSION, "iban", v.id, &v.iban)?;
     let titulaire = champs.ouvrir(T_VERSION, "titulaire", v.id, &v.titulaire)?;
-    let texte = texte_mandat(&l.rum, v.numero, &titulaire, &domain_eleve::masquer_iban(&iban), nom, ics);
+    let texte = texte_mandat(
+        &l.rum,
+        v.numero,
+        &titulaire,
+        &domain_eleve::masquer_iban(&iban),
+        nom,
+        ics,
+    );
     let preuve = Uuid::new_v4();
-    let canal = if l.saisi_par == Some(actor) { "scan papier" } else { "scan papier, contrôlé" };
+    let canal = if l.saisi_par == Some(actor) {
+        "scan papier"
+    } else {
+        "scan papier, contrôlé"
+    };
     sqlx::query(
         "INSERT INTO ent_fin_mandat_preuve (id, etablissement_id, mandat_id, version_numero, mode, signataire_user_id,
                 texte_version, texte_sha256, canal, creancier_nom, creancier_ics)
@@ -1341,15 +1843,43 @@ async fn activer_papier(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-    journaliser_tx(conn, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.activer_papier", id, l.foyer_id)).await?;
-    evt(conn, etab, EVT_MANDAT_SIGNE, id, l.foyer_id, Some(actor), &[("mode", "papier")]).await?;
+    journaliser_tx(
+        conn,
+        &acte(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Finances,
+            "mandat.activer_papier",
+            id,
+            l.foyer_id,
+        ),
+    )
+    .await?;
+    evt(
+        conn,
+        etab,
+        EVT_MANDAT_SIGNE,
+        id,
+        l.foyer_id,
+        Some(actor),
+        &[("mode", "papier")],
+    )
+    .await?;
     Ok(())
 }
 
-fn credential_en_texte(c: &PublicKeyCredential) -> Result<(String, String, String, String), EntDbError> {
+fn credential_en_texte(
+    c: &PublicKeyCredential,
+) -> Result<(String, String, String, String), EntDbError> {
     let v = serde_json::to_value(c).map_err(|_| invalide("assertion illisible"))?;
     let s = |p: &str| v.pointer(p).and_then(|x| x.as_str()).map(str::to_string);
-    match (s("/id"), s("/response/clientDataJSON"), s("/response/authenticatorData"), s("/response/signature")) {
+    match (
+        s("/id"),
+        s("/response/clientDataJSON"),
+        s("/response/authenticatorData"),
+        s("/response/signature"),
+    ) {
         (Some(i), Some(c), Some(d), Some(g)) => Ok((i, c, d, g)),
         _ => Err(invalide("assertion illisible")),
     }
@@ -1376,8 +1906,14 @@ impl PgEnt {
     }
 
     /// PAY-121 — passe de caducité lancée par la comptabilité (le planificateur système appelle `rendre_mandats_caducs`).
-    pub async fn rendre_mandats_caducs_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<CaducitesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn rendre_mandats_caducs_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<CaducitesDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         self.rendre_mandats_caducs(etab, aujourd_hui()).await
     }
 }

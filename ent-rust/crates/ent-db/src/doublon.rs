@@ -17,7 +17,11 @@ const MOYENNES_MAX: usize = 400;
 
 /// Les avis aux familles d'un module en doublon ou en suivi restent à l'outil officiel tant que la direction ne les a pas confiés à
 /// ScolIA (R-MSE9). Seule la vie scolaire avise aujourd'hui les familles seule ; un module en usage réel avise toujours.
-pub(crate) async fn avis_familles_confies_ailleurs(conn: &mut PgConnection, etab: Uuid, nature: &str) -> Result<bool, sqlx::Error> {
+pub(crate) async fn avis_familles_confies_ailleurs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    nature: &str,
+) -> Result<bool, sqlx::Error> {
     let destinee_aux_familles = nature.starts_with("vie_scolaire.")
         && crate::ntf::catalogue::NATURES
             .iter()
@@ -34,7 +38,11 @@ pub(crate) async fn avis_familles_confies_ailleurs(conn: &mut PgConnection, etab
     .await
 }
 
-async fn effectifs(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<LigneScolia>, EntDbError> {
+async fn effectifs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<LigneScolia>, EntDbError> {
     let l: Vec<(Uuid, String, i64)> = sqlx::query_as(
         "SELECT c.id, coalesce(nullif(btrim(c.libelle), ''), c.code),
                 (SELECT count(*) FROM ent_affectation a
@@ -50,11 +58,23 @@ async fn effectifs(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Resu
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(id, libelle, n)| LigneScolia { id, ine: None, libelle, valeurs: vec![Some(n)] }).collect())
+    Ok(l.into_iter()
+        .map(|(id, libelle, n)| LigneScolia {
+            id,
+            ine: None,
+            libelle,
+            valeurs: vec![Some(n)],
+        })
+        .collect())
 }
 
 /// Élèves présents au moins un jour de la période, avec leur état civil : c'est lui que porte l'outil officiel.
-async fn eleves(conn: &mut PgConnection, etab: Uuid, du: NaiveDate, au: NaiveDate) -> Result<Vec<(Uuid, Option<String>, String)>, EntDbError> {
+async fn eleves(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<Vec<(Uuid, Option<String>, String)>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT e.id, upper(nullif(btrim(e.ine), '')), e.nom || ' ' || e.prenom
            FROM ent_eleve e JOIN ent_affectation a ON a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id
@@ -69,10 +89,27 @@ async fn eleves(conn: &mut PgConnection, etab: Uuid, du: NaiveDate, au: NaiveDat
 }
 
 impl PgEnt {
-    pub async fn doublon(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<DoublonVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire).await?;
+    pub async fn doublon(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<DoublonVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (Uuid, String, NaiveDate, NaiveDate, NaiveDate, i32, i32, i64, DateTime<Utc>, String);
+        type L = (
+            Uuid,
+            String,
+            NaiveDate,
+            NaiveDate,
+            NaiveDate,
+            i32,
+            i32,
+            i64,
+            DateTime<Utc>,
+            String,
+        );
         let depots: Vec<L> = sqlx::query_as(
             "SELECT d.id, d.domaine, d.periode_debut, d.periode_fin, d.semaine, d.elements, d.concordants,
                     (SELECT count(*) FROM rep_doublon_ecart e WHERE e.etablissement_id = d.etablissement_id AND e.depot_id = d.id
@@ -104,20 +141,41 @@ impl PgEnt {
         Ok(DoublonVue {
             depots: depots
                 .into_iter()
-                .map(|(id, domaine, periode_debut, periode_fin, semaine, elements, concordants, ecarts_ouverts, depose_le, depose_par)| DepotVue {
+                .map(
+                    |(
+                        id,
+                        domaine,
+                        periode_debut,
+                        periode_fin,
+                        semaine,
+                        elements,
+                        concordants,
+                        ecarts_ouverts,
+                        depose_le,
+                        depose_par,
+                    )| DepotVue {
+                        id,
+                        domaine,
+                        periode_debut,
+                        periode_fin,
+                        semaine,
+                        elements,
+                        concordants,
+                        ecarts_ouverts,
+                        depose_le,
+                        depose_par,
+                    },
+                )
+                .collect(),
+            periodes: periodes
+                .into_iter()
+                .map(|(id, libelle, debut, fin)| PeriodeDoublon {
                     id,
-                    domaine,
-                    periode_debut,
-                    periode_fin,
-                    semaine,
-                    elements,
-                    concordants,
-                    ecarts_ouverts,
-                    depose_le,
-                    depose_par,
+                    libelle,
+                    debut,
+                    fin,
                 })
                 .collect(),
-            periodes: periodes.into_iter().map(|(id, libelle, debut, fin)| PeriodeDoublon { id, libelle, debut, fin }).collect(),
             scolia_avise: regime == "officiel" || avise,
             regime_absences: regime,
         })
@@ -133,7 +191,8 @@ impl PgEnt {
         b: &DeposerDoublon,
         officiel: &[LigneOfficielle],
     ) -> Result<Uuid, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceGerer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceGerer)
+            .await?;
         if b.periode_fin < b.periode_debut || (b.periode_fin - b.periode_debut).num_days() > 366 {
             return Err(refus("la période va d'un jour à un an, dans l'ordre"));
         }
@@ -147,7 +206,10 @@ impl PgEnt {
                 let liste = eleves(&mut tx, etab, b.periode_debut, b.periode_fin).await?;
                 tx.commit().await.map_err(db)?;
                 let mut n: HashMap<Uuid, (i64, i64)> = HashMap::new();
-                for d in self.calculer_demi_journees(etab, None, b.periode_debut, b.periode_fin).await? {
+                for d in self
+                    .calculer_demi_journees(etab, None, b.periode_debut, b.periode_fin)
+                    .await?
+                {
                     if d.compte && d.jour >= b.periode_debut && d.jour <= b.periode_fin {
                         let x = n.entry(d.eleve_id).or_default();
                         x.0 += 1;
@@ -159,7 +221,12 @@ impl PgEnt {
                     .into_iter()
                     .map(|(id, ine, libelle)| {
                         let (a, i) = n.get(&id).copied().unwrap_or_default();
-                        LigneScolia { id, ine, libelle, valeurs: vec![Some(a), Some(i)] }
+                        LigneScolia {
+                            id,
+                            ine,
+                            libelle,
+                            valeurs: vec![Some(a), Some(i)],
+                        }
                     })
                     .collect()
             }
@@ -187,20 +254,36 @@ impl PgEnt {
                     .collect()
             }
             "moyennes" => {
-                let periode = b.periode_id.ok_or(refus("choisissez la période de notes"))?;
+                let periode = b
+                    .periode_id
+                    .ok_or(refus("choisissez la période de notes"))?;
                 if officiel.len() > MOYENNES_MAX {
-                    return Err(refus("400 élèves au plus par tableau de moyennes : déposez un niveau à la fois"));
+                    return Err(refus(
+                        "400 élèves au plus par tableau de moyennes : déposez un niveau à la fois",
+                    ));
                 }
                 let mut out = Vec::with_capacity(officiel.len());
-                let voulus: std::collections::HashSet<String> = officiel.iter().map(|o| cle_nom(&o.libelle)).collect();
-                let ines: std::collections::HashSet<&str> = officiel.iter().filter_map(|o| o.ine.as_deref()).collect();
-                for (id, ine, libelle) in eleves(&mut tx, etab, b.periode_debut, b.periode_fin).await? {
+                let voulus: std::collections::HashSet<String> =
+                    officiel.iter().map(|o| cle_nom(&o.libelle)).collect();
+                let ines: std::collections::HashSet<&str> =
+                    officiel.iter().filter_map(|o| o.ine.as_deref()).collect();
+                for (id, ine, libelle) in
+                    eleves(&mut tx, etab, b.periode_debut, b.periode_fin).await?
+                {
                     // Seuls les élèves du tableau sont calculés : un niveau à la fois ne fait pas apparaître les autres.
-                    if !ine.as_deref().is_some_and(|x| ines.contains(x)) && !voulus.contains(&cle_nom(&libelle)) {
+                    if !ine.as_deref().is_some_and(|x| ines.contains(x))
+                        && !voulus.contains(&cle_nom(&libelle))
+                    {
                         continue;
                     }
-                    let m = crate::evaluations_v1::moyennes_tx(&mut tx, etab, id, periode, false).await?;
-                    out.push(LigneScolia { id, ine, libelle, valeurs: vec![m.generale.affichee_m.map(|x| (x + 5) / 10)] });
+                    let m = crate::evaluations_v1::moyennes_tx(&mut tx, etab, id, periode, false)
+                        .await?;
+                    out.push(LigneScolia {
+                        id,
+                        ine,
+                        libelle,
+                        valeurs: vec![m.generale.affichee_m.map(|x| (x + 5) / 10)],
+                    });
                 }
                 out
             }
@@ -208,12 +291,18 @@ impl PgEnt {
         };
         let r = comparer(&b.domaine, &scolia, officiel);
         if r.ecarts.len() > ECARTS_MAX {
-            return Err(conflit("plus de 2 000 écarts : ce tableau ne correspond sans doute pas à cette période"));
+            return Err(conflit(
+                "plus de 2 000 écarts : ce tableau ne correspond sans doute pas à cette période",
+            ));
         }
         let id = Uuid::new_v4();
-        let aujourdhui: NaiveDate =
-            sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
-        let lundi = aujourdhui - Duration::days(i64::from(aujourdhui.weekday().num_days_from_monday()));
+        let aujourdhui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let lundi =
+            aujourdhui - Duration::days(i64::from(aujourdhui.weekday().num_days_from_monday()));
         sqlx::query(
             "INSERT INTO rep_doublon_depot (id, etablissement_id, domaine, periode_debut, periode_fin, semaine, elements, concordants, depose_par)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
@@ -231,7 +320,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for e in &r.ecarts {
-            let (eleve, classe) = if b.domaine == "effectifs" { (None, e.sujet) } else { (e.sujet, None) };
+            let (eleve, classe) = if b.domaine == "effectifs" {
+                (None, e.sujet)
+            } else {
+                (e.sujet, None)
+            };
             sqlx::query(
                 "INSERT INTO rep_doublon_ecart (id, etablissement_id, depot_id, eleve_id, classe_id, libelle_officiel, indicateur,
                                                 valeur_scolia, valeur_officiel, nature)
@@ -256,17 +349,39 @@ impl PgEnt {
             etab,
             Some(acteur),
             "doublon",
-            &format!("{} comparés à l'outil officiel : {} concordants sur {}", titre_domaine(&b.domaine), r.concordants, r.elements),
+            &format!(
+                "{} comparés à l'outil officiel : {} concordants sur {}",
+                titre_domaine(&b.domaine),
+                r.concordants,
+                r.elements
+            ),
         )
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn doublon_ecarts(&self, etab: Uuid, acteur: Uuid, role: &str, depot: Uuid) -> Result<Vec<EcartVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire).await?;
+    pub async fn doublon_ecarts(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        depot: Uuid,
+    ) -> Result<Vec<EcartVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (Uuid, String, Option<Uuid>, String, Option<String>, Option<String>, String, String, Option<String>);
+        type L = (
+            Uuid,
+            String,
+            Option<Uuid>,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            String,
+            Option<String>,
+        );
         let l: Vec<L> = sqlx::query_as(
             "SELECT x.id, coalesce(e.nom || ' ' || e.prenom, nullif(btrim(c.libelle), ''), c.code, x.libelle_officiel, 'Sans nom'), x.eleve_id,
                     x.indicateur, x.valeur_scolia, x.valeur_officiel, x.nature, x.etat, x.explication
@@ -284,7 +399,11 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         // Un élève que la personne ne peut pas voir reste compté, sans nom ni valeur.
         let mut caches = std::collections::HashSet::new();
-        for e in l.iter().filter_map(|x| x.2).collect::<std::collections::HashSet<_>>() {
+        for e in l
+            .iter()
+            .filter_map(|x| x.2)
+            .collect::<std::collections::HashSet<_>>()
+        {
             match self.exiger_eleve_visible(etab, acteur, role, e).await {
                 Ok(()) => {}
                 Err(EntDbError::Domain(_) | EntDbError::Forbidden) => {
@@ -299,8 +418,8 @@ impl PgEnt {
             }
             x
         });
-        Ok(l
-            .map(|(id, sujet, eleve_id, indicateur, valeur_scolia, valeur_officiel, nature, etat, explication)| EcartVue {
+        Ok(l.map(
+            |(
                 id,
                 sujet,
                 eleve_id,
@@ -310,14 +429,37 @@ impl PgEnt {
                 nature,
                 etat,
                 explication,
-            })
-            .collect())
+            )| EcartVue {
+                id,
+                sujet,
+                eleve_id,
+                indicateur,
+                valeur_scolia,
+                valeur_officiel,
+                nature,
+                etat,
+                explication,
+            },
+        )
+        .collect())
     }
 
     /// Expliquer, signaler à l'équipe ScolIA ou rouvrir un écart. Le signalement ne porte ni nom ni valeur d'élève.
-    pub async fn doublon_traiter(&self, etab: Uuid, acteur: Uuid, role: &str, ecart: Uuid, b: &TraiterEcart) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceGerer).await?;
-        let texte = b.explication.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    pub async fn doublon_traiter(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ecart: Uuid,
+        b: &TraiterEcart,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceGerer)
+            .await?;
+        let texte = b
+            .explication
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if texte.is_some_and(|t| !(3..=500).contains(&t.chars().count())) {
             return Err(refus("l'explication tient en 3 à 500 caractères"));
         }
@@ -338,7 +480,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (etat, indicateur, nature, domaine) = avant.ok_or(domain_eleve::DomainError::NotFound)?;
+        let (etat, indicateur, nature, domaine) =
+            avant.ok_or(domain_eleve::DomainError::NotFound)?;
         if etat == b.etat && b.etat == "signale" {
             return Err(conflit("cet écart est déjà signalé"));
         }
@@ -433,11 +576,23 @@ impl PgEnt {
         let mut scolia = Vec::with_capacity(liste.len());
         for (id, ine, libelle) in liste {
             let m = crate::evaluations_v1::moyennes_tx(&mut tx, etab, id, periode, false).await?;
-            let x = m.matieres.iter().find(|x| x.matiere_id == matiere).and_then(|x| x.moyenne.affichee_m);
-            scolia.push(LigneScolia { id, ine, libelle, valeurs: vec![x.map(|x| (x + 5) / 10)] });
+            let x = m
+                .matieres
+                .iter()
+                .find(|x| x.matiere_id == matiere)
+                .and_then(|x| x.moyenne.affichee_m);
+            scolia.push(LigneScolia {
+                id,
+                ine,
+                libelle,
+                valeurs: vec![x.map(|x| (x + 5) / 10)],
+            });
         }
         let r = comparer("moyennes", &scolia, officiel);
-        let nom = |id: Option<Uuid>| id.and_then(|i| scolia.iter().find(|l| l.id == i)).map(|l| l.libelle.clone());
+        let nom = |id: Option<Uuid>| {
+            id.and_then(|i| scolia.iter().find(|l| l.id == i))
+                .map(|l| l.libelle.clone())
+        };
         Ok(MesNotesComparees {
             elements: r.elements as i64,
             concordants: r.concordants as i64,
@@ -445,7 +600,9 @@ impl PgEnt {
                 .ecarts
                 .iter()
                 .map(|e| EcartMesNotes {
-                    eleve: nom(e.sujet).or_else(|| e.libelle_officiel.clone()).unwrap_or_default(),
+                    eleve: nom(e.sujet)
+                        .or_else(|| e.libelle_officiel.clone())
+                        .unwrap_or_default(),
                     valeur_scolia: e.scolia.clone(),
                     valeur_officiel: e.officiel.clone(),
                     nature: e.nature.into(),

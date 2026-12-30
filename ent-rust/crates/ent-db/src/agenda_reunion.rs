@@ -856,8 +856,8 @@ impl PgEnt {
         if motif.is_some_and(|m| m.chars().count() > 300) {
             return Err(invalide("motif de l'urgence : 300 caractères au plus"));
         }
-        let en_urgence = controler_delai(i64::from(jours_avant), delai, urgence, motif)
-            .map_err(invalide)?;
+        let en_urgence =
+            controler_delai(i64::from(jours_avant), delai, urgence, motif).map_err(invalide)?;
         sqlx::query(
             "UPDATE ent_reunion SET urgence_motif = $3 WHERE etablissement_id = $1 AND id = $2",
         )
@@ -1299,7 +1299,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        suite_afaire(&mut tx, etab, suite, &texte, n.responsable_user_id, n.echeance).await?;
+        suite_afaire(
+            &mut tx,
+            etab,
+            suite,
+            &texte,
+            n.responsable_user_id,
+            n.echeance,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.reunion_lire(etab, acteur, role, id).await
     }
@@ -1382,9 +1390,14 @@ async fn suite_afaire(
             nature: "agenda.suite_reunion",
             objet_id: suite,
             eleve_id: None,
-            valeurs: vec![(crate::afaire::Var::Libelle, texte.chars().take(100).collect())],
+            valeurs: vec![(
+                crate::afaire::Var::Libelle,
+                texte.chars().take(100).collect(),
+            )],
             destinataires: vec![crate::afaire::Destinataire::Compte(responsable)],
-            echeance_le: echeance.and_then(|j| j.and_hms_opt(17, 0, 0)).map(|d| d.and_utc()),
+            echeance_le: echeance
+                .and_then(|j| j.and_hms_opt(17, 0, 0))
+                .map(|d| d.and_utc()),
             version_source: crate::afaire::version_de(maintenant),
             par_compte_id: None,
             maintenant,

@@ -376,7 +376,10 @@ async fn s7_sante_sentinelle_signale_un_declencheur_non_always() {
     // (et lisiblement) au lieu d'attendre indéfiniment, et il ne bloque pas non plus les sessions des autres tests plus de
     // 15 s (`SET LOCAL` : valable pour cette seule transaction, annulée en fin de test ; 15 s depuis la contre-revue T3, M2,
     // commentaire mis à jour au palier des faibles, lot 4).
-    sqlx::query("SET LOCAL lock_timeout = '15s'").execute(&mut *tx).await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '15s'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("ALTER TABLE ent_inscription_decision ENABLE TRIGGER ent_inscription_sentinelle_decision_ins_trg")
         .execute(&mut *tx)
         .await
@@ -391,7 +394,9 @@ async fn s7_sante_sentinelle_signale_un_declencheur_non_always() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let anormaux = crate::migrate::sentinelles_non_toujours_actives(&mut *tx).await.unwrap();
+    let anormaux = crate::migrate::sentinelles_non_toujours_actives(&mut *tx)
+        .await
+        .unwrap();
     assert_eq!(
         anormaux,
         vec![
@@ -453,7 +458,11 @@ async fn s7_alerte_repli_par_le_droit_et_non_par_le_role() {
     let avec_droit = membre(&ent, etab, "cpe").await;
     let echu = membre(&ent, etab, "cpe").await;
     let famille = membre(&ent, etab, "parent").await;
-    for (user, fin) in [(avec_droit, None), (echu, Some("2020-12-31")), (famille, None)] {
+    for (user, fin) in [
+        (avec_droit, None),
+        (echu, Some("2020-12-31")),
+        (famille, None),
+    ] {
         let role = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_role (id, etablissement_id, nom) VALUES ($1, $2, $3)")
             .bind(role)

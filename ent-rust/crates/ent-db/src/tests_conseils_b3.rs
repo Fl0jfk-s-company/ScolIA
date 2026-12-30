@@ -702,7 +702,9 @@ async fn reouverture_d_un_conseil_tenu() {
         dir,
         DIR,
         c.conseil,
-        &ArretEnLotDto { eleve_ids: restants },
+        &ArretEnLotDto {
+            eleve_ids: restants,
+        },
         t(10, 19, 1),
     )
     .await

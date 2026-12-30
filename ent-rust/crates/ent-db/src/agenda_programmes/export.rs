@@ -19,7 +19,15 @@ fn actif(d: &ProgrammeDetail, seance: Uuid, classe: Uuid) -> Option<&Positionnem
 fn par_niveau(d: &ProgrammeDetail) -> Vec<(&OptionLibelle, Vec<&ClasseProgramme>)> {
     d.niveaux
         .iter()
-        .map(|n| (n, d.classes.iter().filter(|c| c.niveau_id == n.id).collect::<Vec<_>>()))
+        .map(|n| {
+            (
+                n,
+                d.classes
+                    .iter()
+                    .filter(|c| c.niveau_id == n.id)
+                    .collect::<Vec<_>>(),
+            )
+        })
         .filter(|(_, c)| !c.is_empty())
         .collect()
 }
@@ -44,7 +52,9 @@ pub(crate) fn csv_couverture(d: &ProgrammeDetail) -> String {
                     Some("modifications_demandees") => "À modifier",
                     Some(_) => "Proposé",
                 };
-                let heure = |h: Option<NaiveTime>| h.map(|h| h.format("%H:%M").to_string()).unwrap_or_default();
+                let heure = |h: Option<NaiveTime>| {
+                    h.map(|h| h.format("%H:%M").to_string()).unwrap_or_default()
+                };
                 let cellules = [
                     niveau.libelle.clone(),
                     c.libelle.clone(),
@@ -53,12 +63,20 @@ pub(crate) fn csv_couverture(d: &ProgrammeDetail) -> String {
                     attendu.to_string(),
                     p.map(|p| p.intervenant_nom.clone()).unwrap_or_default(),
                     statut.to_string(),
-                    p.and_then(|p| p.jour).map(|j| j.format("%d/%m/%Y").to_string()).unwrap_or_default(),
+                    p.and_then(|p| p.jour)
+                        .map(|j| j.format("%d/%m/%Y").to_string())
+                        .unwrap_or_default(),
                     heure(p.and_then(|p| p.heure_debut)),
                     heure(p.and_then(|p| p.heure_fin)),
                     p.and_then(|p| p.lieu.clone()).unwrap_or_default(),
                 ];
-                s.push_str(&cellules.iter().map(|v| cellule_csv(v)).collect::<Vec<_>>().join(";"));
+                s.push_str(
+                    &cellules
+                        .iter()
+                        .map(|v| cellule_csv(v))
+                        .collect::<Vec<_>>()
+                        .join(";"),
+                );
                 s.push_str("\r\n");
             }
         }
@@ -71,10 +89,15 @@ fn comptes(d: &ProgrammeDetail, classes: &[&ClasseProgramme]) -> (usize, usize, 
     d.couverture
         .iter()
         .filter(|x| classes.iter().any(|c| c.id == x.classe_id))
-        .fold((0, 0, 0), |t, x| (t.0 + x.validees, t.1 + x.en_cours, t.2 + x.attendues))
+        .fold((0, 0, 0), |t, x| {
+            (t.0 + x.validees, t.1 + x.en_cours, t.2 + x.attendues)
+        })
 }
 
-fn ligne_comptes(libelle: &str, (validees, attente, attendues): (usize, usize, usize)) -> Vec<String> {
+fn ligne_comptes(
+    libelle: &str,
+    (validees, attente, attendues): (usize, usize, usize),
+) -> Vec<String> {
     vec![
         libelle.to_string(),
         attendues.to_string(),
@@ -102,7 +125,10 @@ pub(crate) fn contenu_bilan(d: &ProgrammeDetail, annee: &str, jour: NaiveDate) -
     let mut synthese = Tableau::new(colonnes("Niveau"));
     let mut details = Vec::new();
     for (niveau, classes) in par_niveau(d) {
-        synthese.lignes.push(Ligne::new(ligne_comptes(&niveau.libelle, comptes(d, &classes))));
+        synthese.lignes.push(Ligne::new(ligne_comptes(
+            &niveau.libelle,
+            comptes(d, &classes),
+        )));
         details.push(Bloc::SousTitre(niveau.libelle.clone()));
         details.push(Bloc::Liste(
             d.seances
@@ -113,13 +139,19 @@ pub(crate) fn contenu_bilan(d: &ProgrammeDetail, annee: &str, jour: NaiveDate) -
                         .iter()
                         .filter(|c| actif(d, s.id, c.id).is_some_and(|p| p.statut == "valide"))
                         .count();
-                    format!("Séance {} : {} (validée pour {n} classe(s) sur {})", s.rang, s.theme, classes.len())
+                    format!(
+                        "Séance {} : {} (validée pour {n} classe(s) sur {})",
+                        s.rang,
+                        s.theme,
+                        classes.len()
+                    )
                 })
                 .collect(),
         ));
         let mut t = Tableau::new(colonnes("Classe"));
         for c in &classes {
-            t.lignes.push(Ligne::new(ligne_comptes(&c.libelle, comptes(d, &[*c]))));
+            t.lignes
+                .push(Ligne::new(ligne_comptes(&c.libelle, comptes(d, &[*c]))));
         }
         details.push(Bloc::Tableau(t));
     }
@@ -129,7 +161,9 @@ pub(crate) fn contenu_bilan(d: &ProgrammeDetail, annee: &str, jour: NaiveDate) -
         ));
     } else {
         let toutes: Vec<&ClasseProgramme> = d.classes.iter().collect();
-        synthese.lignes.push(Ligne::grasse(ligne_comptes("Total", comptes(d, &toutes))));
+        synthese
+            .lignes
+            .push(Ligne::grasse(ligne_comptes("Total", comptes(d, &toutes))));
         blocs.push(Bloc::Tableau(synthese));
         blocs.extend(details);
     }
@@ -165,7 +199,9 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<String, EntDbError> {
-        Ok(csv_couverture(&self.programme_a_exporter(etab, user, role, id).await?))
+        Ok(csv_couverture(
+            &self.programme_a_exporter(etab, user, role, id).await?,
+        ))
     }
 
     pub async fn programme_bilan_pdf(
@@ -185,7 +221,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let annee = annee.map(|(a,)| a).unwrap_or_else(|| "non définie".to_string());
+        let annee = annee
+            .map(|(a,)| a)
+            .unwrap_or_else(|| "non définie".to_string());
         let contenu = contenu_bilan(&d, &annee, domain_eleve::horloge::jour_paris());
         let meta = Meta {
             titre: contenu.titre.clone(),
@@ -209,7 +247,10 @@ mod tests {
             je_parametre: true,
             je_gere: true,
             responsables: vec![],
-            niveaux: vec![OptionLibelle { id: niveau, libelle: "4e".into() }],
+            niveaux: vec![OptionLibelle {
+                id: niveau,
+                libelle: "4e".into(),
+            }],
             seances: vec![SeanceType {
                 id: seance,
                 niveau_id: niveau,
@@ -218,7 +259,11 @@ mod tests {
                 theme: "=HYPERLINK(\"x\")".into(),
                 contrainte: "libre".into(),
             }],
-            classes: vec![ClasseProgramme { id: classe, libelle: "4e B".into(), niveau_id: niveau }],
+            classes: vec![ClasseProgramme {
+                id: classe,
+                libelle: "4e B".into(),
+                niveau_id: niveau,
+            }],
             positionnements: vec![PositionnementVue {
                 id: Uuid::new_v4(),
                 seance_id: seance,
@@ -254,7 +299,11 @@ mod tests {
 
     #[test]
     fn bilan_pdf_sans_nom_de_personne() {
-        let c = contenu_bilan(&detail(), "2026-2027", NaiveDate::from_ymd_opt(2027, 6, 30).unwrap());
+        let c = contenu_bilan(
+            &detail(),
+            "2026-2027",
+            NaiveDate::from_ymd_opt(2027, 6, 30).unwrap(),
+        );
         let pdf = ent_pdf::rendre_document(Meta::default(), &Habillage::simple("Collège"), &c);
         verifier_structure(&pdf);
         let t = texte(&pdf);

@@ -660,7 +660,11 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
-        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
+        let _place = self
+            .places_taches
+            .acquire()
+            .await
+            .expect("sémaphore jamais fermé");
         // Le verrou est lié à la connexion : on la garde jusqu'à la fin du passage.
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -704,7 +708,11 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
-        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
+        let _place = self
+            .places_taches
+            .acquire()
+            .await
+            .expect("sémaphore jamais fermé");
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(cle)

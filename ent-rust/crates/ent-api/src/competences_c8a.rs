@@ -23,7 +23,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -33,27 +36,61 @@ struct Filtre {
     periode_id: Uuid,
 }
 
-async fn pre_controle(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<PreControle>> {
+async fn pre_controle(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<Filtre>,
+) -> Res<Json<PreControle>> {
     st.ent
-        .competences_pre_controle_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
+        .competences_pre_controle_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            f.classe_id,
+            f.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn relancer(State(st): State<AppState>, s: EntSession, Json(f): Json<Filtre>) -> Res<Json<serde_json::Value>> {
+async fn relancer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(f): Json<Filtre>,
+) -> Res<Json<serde_json::Value>> {
     st.ent
-        .competences_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
+        .competences_relancer_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            f.classe_id,
+            f.periode_id,
+        )
         .await
         .map(|n| Json(serde_json::json!({ "personnes": n })))
         .map_err(map_db)
 }
 
-async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<axum::response::Response> {
+async fn exporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<Filtre>,
+) -> Res<axum::response::Response> {
     let csv = st
         .ent
-        .competences_aide_lsu_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
+        .competences_aide_lsu_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            f.classe_id,
+            f.periode_id,
+        )
         .await
         .map_err(map_db)?;
-    crate::routes::attachment_response(csv.into_bytes(), "aide-saisie-lsu.csv", "text/csv; charset=utf-8")
+    crate::routes::attachment_response(
+        csv.into_bytes(),
+        "aide-saisie-lsu.csv",
+        "text/csv; charset=utf-8",
+    )
 }

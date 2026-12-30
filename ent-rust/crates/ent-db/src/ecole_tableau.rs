@@ -12,8 +12,8 @@ use crate::service::{EntDbError, PgEnt};
 use crate::TenantTx;
 
 pub use ent_types::ecole::{
-    AlerteEleveDto as AlerteEleve, ClasseTableauDto as ClasseTableau, EcoleTableauDto as EcoleTableau,
-    TableauEcolesDto as TableauEcoles,
+    AlerteEleveDto as AlerteEleve, ClasseTableauDto as ClasseTableau,
+    EcoleTableauDto as EcoleTableau, TableauEcolesDto as TableauEcoles,
 };
 
 fn db(e: sqlx::Error) -> EntDbError {
@@ -71,15 +71,21 @@ impl PgEnt {
         maintenant: chrono::DateTime<chrono::Utc>,
     ) -> Result<TableauEcoles, EntDbError> {
         let prof = crate::ecole_e5::est_prof(role);
-        let lecture = [Action::AppelFaireTout, Action::AppelCorriger, Action::AssiduiteSuivre]
-            .into_iter()
-            .any(|a| Self::peut_etablissement(role, a));
+        let lecture = [
+            Action::AppelFaireTout,
+            Action::AppelCorriger,
+            Action::AssiduiteSuivre,
+        ]
+        .into_iter()
+        .any(|a| Self::peut_etablissement(role, a));
         if !lecture && !(prof && Self::porte_classe_ouverte(role, Action::AppelFaireTout)) {
             return Err(EntDbError::Forbidden);
         }
         let local = domain_eleve::heure_paris(maintenant);
         let (aujourd_hui, heure) = (local.date(), local.time());
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let profils = sqlx::query(
             "SELECT p.site_id, s.libelle, p.directeur_user_id, p.seuil_signalement, p.mois_signalement,
                     p.heure_limite_matin, p.heure_limite_apres_midi,
@@ -95,7 +101,8 @@ impl PgEnt {
         let mut ecoles = Vec::with_capacity(profils.len());
         for p in &profils {
             let site: Uuid = p.get("site_id");
-            let ses_classes_seules = prof && p.get::<Option<Uuid>, _>("directeur_user_id") != Some(user_id);
+            let ses_classes_seules =
+                prof && p.get::<Option<Uuid>, _>("directeur_user_id") != Some(user_id);
             let jours = domain_eleve::JoursMasque {
                 lun: p.get("ouvert_lun"),
                 mar: p.get("ouvert_mar"),
@@ -105,10 +112,14 @@ impl PgEnt {
                 sam: p.get("ouvert_sam"),
                 dim: p.get("ouvert_dim"),
             };
-            let jours = crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours).await?;
+            let jours =
+                crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours)
+                    .await?;
             let sans_classe = match jour_sans_classe(&mut tx, etablissement_id, site, jour).await? {
                 Some(m) => Some(m),
-                None if !jours.actif_le(jour) => Some("Pas de classe ce jour de la semaine".to_string()),
+                None if !jours.actif_le(jour) => {
+                    Some("Pas de classe ce jour de la semaine".to_string())
+                }
                 None => None,
             };
             let rows = sqlx::query(
@@ -141,7 +152,9 @@ impl PgEnt {
                 if effectif == 0 {
                     continue;
                 }
-                if ses_classes_seules && !Self::tient_la_classe(&mut tx, etablissement_id, user_id, id, jour).await? {
+                if ses_classes_seules
+                    && !Self::tient_la_classe(&mut tx, etablissement_id, user_id, id, jour).await?
+                {
                     continue;
                 }
                 let etat = |cloture: Option<bool>, limite: NaiveTime| match &sans_classe {
@@ -195,7 +208,11 @@ impl PgEnt {
                 while i < lignes.len() && lignes[i].get::<Uuid, _>("eleve_id") == eleve {
                     let r = &lignes[i];
                     if let Some(dj) = DemiJournee::parse(&r.get::<String, _>("demi_journee")) {
-                        absences.push(AbsenceDemiJournee { jour: r.get("jour"), demi_journee: dj, motif: r.get("motif") });
+                        absences.push(AbsenceDemiJournee {
+                            jour: r.get("jour"),
+                            demi_journee: dj,
+                            motif: r.get("motif"),
+                        });
                     }
                     i += 1;
                 }
@@ -236,9 +253,15 @@ mod essais {
         let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
         let lim = h(9, 30);
         assert_eq!(etat_appel(None, lim, j(7), j(7), h(8, 0)), "a_faire");
-        assert_eq!(etat_appel(Some(false), lim, j(7), j(7), h(8, 0)), "en_cours");
+        assert_eq!(
+            etat_appel(Some(false), lim, j(7), j(7), h(8, 0)),
+            "en_cours"
+        );
         assert_eq!(etat_appel(None, lim, j(7), j(7), h(9, 30)), "en_retard");
-        assert_eq!(etat_appel(Some(false), lim, j(7), j(8), h(8, 0)), "en_retard");
+        assert_eq!(
+            etat_appel(Some(false), lim, j(7), j(8), h(8, 0)),
+            "en_retard"
+        );
         assert_eq!(etat_appel(Some(true), lim, j(7), j(8), h(23, 0)), "fait");
         assert_eq!(etat_appel(None, lim, j(8), j(7), h(23, 0)), "a_faire");
     }

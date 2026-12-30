@@ -6,8 +6,8 @@ use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use serde::Serialize;
 
 use super::structure_calendrier::{EvenementSaisie, LigneOfficielle};
-use crate::ref_commun::Acteur;
 use super::*;
+use crate::ref_commun::Acteur;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PeriodeIcs {
@@ -68,14 +68,21 @@ fn moment_ics(v: &str) -> Option<MomentIcs> {
     }
     let utc = v.ends_with('Z');
     let h = NaiveDateTime::parse_from_str(v.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok()?;
-    Some(if utc { MomentIcs::Utc(h) } else { MomentIcs::Local(h) })
+    Some(if utc {
+        MomentIcs::Utc(h)
+    } else {
+        MomentIcs::Local(h)
+    })
 }
 
 /// Lignes repliées : une ligne qui commence par une espace ou une tabulation prolonge la précédente.
 fn deplier(texte: &str) -> Vec<String> {
     let mut lignes: Vec<String> = Vec::new();
     for l in texte.lines() {
-        match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lignes.last_mut()) {
+        match (
+            l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')),
+            lignes.last_mut(),
+        ) {
             (Some(suite), Some(derniere)) => derniere.push_str(suite.trim_end_matches('\r')),
             _ => lignes.push(l.trim_end_matches('\r').to_string()),
         }
@@ -84,12 +91,19 @@ fn deplier(texte: &str) -> Vec<String> {
 }
 
 fn texte_ics(v: &str) -> String {
-    v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim().to_string()
+    v.replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+        .trim()
+        .to_string()
 }
 
 pub fn lire_evenements_ics(texte: &str) -> Vec<EvenementIcs> {
     let mut sortie = Vec::new();
-    let (mut titre, mut description, mut lieu, mut debut, mut fin, mut repete) = (String::new(), None, None, None, None, false);
+    let (mut titre, mut description, mut lieu, mut debut, mut fin, mut repete) =
+        (String::new(), None, None, None, None, false);
     // Les rappels (VALARM) imbriqués dans un événement ont leur propre DESCRIPTION : on les saute.
     let mut rappel = false;
     for l in &deplier(texte) {
@@ -105,7 +119,8 @@ pub fn lire_evenements_ics(texte: &str) -> Vec<EvenementIcs> {
         }
         match cle {
             "BEGIN" if valeur == "VEVENT" => {
-                (titre, description, lieu, debut, fin, repete) = (String::new(), None, None, None, None, false)
+                (titre, description, lieu, debut, fin, repete) =
+                    (String::new(), None, None, None, None, false)
             }
             "SUMMARY" => titre = texte_ics(valeur),
             "DESCRIPTION" => description = Some(texte_ics(valeur)).filter(|v| !v.is_empty()),

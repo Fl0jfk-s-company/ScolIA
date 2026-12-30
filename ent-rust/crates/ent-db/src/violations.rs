@@ -2634,7 +2634,10 @@ pub(crate) async fn instants_locaux(
         .collect())
 }
 
-pub(crate) async fn nom_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<String, EntDbError> {
     let nom: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(&mut *conn)
@@ -2677,7 +2680,10 @@ fn filtre_en_clair(f: &FiltreRegistre<'_>) -> String {
         None => "Toutes les années".to_string(),
     }];
     if let Some(e) = f.etat {
-        morceaux.push(format!("état « {} »", ent_types::rgpd_violations::libelle_etat(e)));
+        morceaux.push(format!(
+            "état « {} »",
+            ent_types::rgpd_violations::libelle_etat(e)
+        ));
     }
     match f.nature_incident {
         Some("violation") => morceaux.push("violations de données seulement".into()),

@@ -46,14 +46,27 @@ type Ligne = (Uuid, Uuid, String, i16, String, DateTime<Utc>, bool);
 
 fn vue(l: Ligne, nb: Option<(i64, i64)>) -> ErratumVue {
     ErratumVue {
-        id: l.0, epreuve_id: l.1, libelle_epreuve: l.2, numero: l.3, texte: l.4, publie_le: l.5, lu: l.6,
-        nb_lus: nb.map(|n| n.0), nb_attendus: nb.map(|n| n.1),
+        id: l.0,
+        epreuve_id: l.1,
+        libelle_epreuve: l.2,
+        numero: l.3,
+        texte: l.4,
+        publie_le: l.5,
+        lu: l.6,
+        nb_lus: nb.map(|n| n.0),
+        nb_attendus: nb.map(|n| n.1),
     }
 }
 
 impl PgEnt {
     /// Vrai si `acteur` est affecté (surveillance ou responsable) à une salle de l'épreuve.
-    async fn exa_affecte_epreuve(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, epreuve: Uuid) -> Result<bool, EntDbError> {
+    async fn exa_affecte_epreuve(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        epreuve: Uuid,
+    ) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_exa_salle s WHERE s.etablissement_id = $1 AND s.epreuve_id = $3 AND (s.responsable_user_id = $2
                  OR EXISTS (SELECT 1 FROM ent_exa_surveillance x WHERE x.etablissement_id = s.etablissement_id AND x.salle_epreuve_id = s.id AND x.user_id = $2)))")
@@ -61,23 +74,39 @@ impl PgEnt {
     }
 
     /// Publie un erratum (gestion). Le texte est limité à 600 caractères ; l'épreuve doit être prévue.
-    pub async fn examens_erratum_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, texte: &str) -> Result<Uuid, EntDbError> {
+    pub async fn examens_erratum_publier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+        texte: &str,
+    ) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let texte = texte.trim();
         if texte.is_empty() || texte.chars().count() > TEXTE_MAX {
-            return Err(refus(RefusMetier::Invalide, "Rédigez l'erratum en 600 caractères au plus."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Rédigez l'erratum en 600 caractères au plus.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Le verrou de l'épreuve sérialise la numérotation.
         let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(epreuve).fetch_optional(&mut *tx).await.map_err(db)?;
         if etat.ok_or_else(introuvable)? != "prevue" {
-            return Err(refus(RefusMetier::Conflit, "L'épreuve n'est plus prévue : aucun erratum."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'épreuve n'est plus prévue : aucun erratum.",
+            ));
         }
         let numero: i16 = sqlx::query_scalar("SELECT (COALESCE(MAX(numero), 0) + 1)::smallint FROM ent_exa_erratum WHERE etablissement_id = $1 AND epreuve_id = $2")
             .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
         if numero > 99 {
-            return Err(refus(RefusMetier::Conflit, "Cent errata publiés : contactez le responsable des examens."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cent errata publiés : contactez le responsable des examens.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_erratum (id, etablissement_id, epreuve_id, numero, texte, publie_par) VALUES ($1, $2, $3, $4, $5, $6)")
@@ -88,14 +117,24 @@ impl PgEnt {
     }
 
     /// Errata d'une épreuve, du plus récent au plus ancien : la gestion (avec le suivi de lecture) ou une personne affectée à l'épreuve.
-    pub async fn examens_errata_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<ErratumVue>, EntDbError> {
+    pub async fn examens_errata_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+    ) -> Result<Vec<ErratumVue>, EntDbError> {
         let gestion = match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => true,
             Err(EntDbError::Forbidden) => false,
             Err(e) => return Err(e),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !gestion && !self.exa_affecte_epreuve(&mut tx, etab, acteur, epreuve).await? {
+        if !gestion
+            && !self
+                .exa_affecte_epreuve(&mut tx, etab, acteur, epreuve)
+                .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let l: Vec<Ligne> = sqlx::query_as(
@@ -104,16 +143,31 @@ impl PgEnt {
                FROM ent_exa_erratum a JOIN ent_exa_epreuve ep ON ep.etablissement_id = a.etablissement_id AND ep.id = a.epreuve_id
               WHERE a.etablissement_id = $1 AND a.epreuve_id = $2 ORDER BY a.numero DESC LIMIT 100")
             .bind(etab).bind(epreuve).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
-        let suivi = if gestion { Some(suivi_lecture(&mut tx, etab, epreuve).await?) } else { None };
+        let suivi = if gestion {
+            Some(suivi_lecture(&mut tx, etab, epreuve).await?)
+        } else {
+            None
+        };
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|x| {
-            let nb = suivi.as_ref().map(|(attendus, lus)| (lus.iter().find(|(id, _)| *id == x.0).map_or(0, |p| p.1), *attendus));
-            vue(x, nb)
-        }).collect())
+        Ok(l.into_iter()
+            .map(|x| {
+                let nb = suivi.as_ref().map(|(attendus, lus)| {
+                    (
+                        lus.iter().find(|(id, _)| *id == x.0).map_or(0, |p| p.1),
+                        *attendus,
+                    )
+                });
+                vue(x, nb)
+            })
+            .collect())
     }
 
     /// Errata reçus en salle : ceux des épreuves où l'on est affecté (épreuves prévues, jusqu'à la veille), les non lus d'abord.
-    pub async fn examens_mes_errata_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<ErratumVue>, EntDbError> {
+    pub async fn examens_mes_errata_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+    ) -> Result<Vec<ErratumVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Ligne> = sqlx::query_as(
             "SELECT a.id, a.epreuve_id, ep.libelle, a.numero, a.texte, a.publie_le,
@@ -132,12 +186,26 @@ impl PgEnt {
     }
 
     /// Accuse réception d'un erratum (personne affectée à l'épreuve). Rejouable : le second accusé ne change rien.
-    pub async fn examens_erratum_lu_for_actor(&self, etab: Uuid, acteur: Uuid, erratum: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_erratum_lu_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        erratum: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let epreuve: Option<Uuid> = sqlx::query_scalar("SELECT epreuve_id FROM ent_exa_erratum WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(erratum).fetch_optional(&mut *tx).await.map_err(db)?;
+        let epreuve: Option<Uuid> = sqlx::query_scalar(
+            "SELECT epreuve_id FROM ent_exa_erratum WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(erratum)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let epreuve = epreuve.ok_or_else(introuvable)?;
-        if !self.exa_affecte_epreuve(&mut tx, etab, acteur, epreuve).await? {
+        if !self
+            .exa_affecte_epreuve(&mut tx, etab, acteur, epreuve)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         sqlx::query("INSERT INTO ent_exa_erratum_lu (id, etablissement_id, erratum_id, user_id) VALUES ($1, $2, $3, $4)
@@ -149,7 +217,11 @@ impl PgEnt {
 }
 
 /// (nombre de personnes attendues, [(erratum, nombre de lectures)]) pour une épreuve.
-async fn suivi_lecture(conn: &mut PgConnection, etab: Uuid, epreuve: Uuid) -> Result<(i64, Vec<(Uuid, i64)>), EntDbError> {
+async fn suivi_lecture(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    epreuve: Uuid,
+) -> Result<(i64, Vec<(Uuid, i64)>), EntDbError> {
     let attendus: i64 = sqlx::query_scalar(
         "SELECT COUNT(DISTINCT p) FROM (
             SELECT s.responsable_user_id AS p FROM ent_exa_salle s WHERE s.etablissement_id = $1 AND s.epreuve_id = $2 AND s.responsable_user_id IS NOT NULL

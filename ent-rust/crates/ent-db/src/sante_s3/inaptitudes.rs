@@ -22,8 +22,18 @@ use super::*;
 pub const NATURES_INAPTITUDE: [&str; 2] = ["totale", "partielle"];
 /// Incapacités fonctionnelles (liste fermée, jamais un nom de maladie, d'organe ou de médicament : R-S4).
 pub const INCAPACITES: [&str; 12] = [
-    "course", "saut", "lancer", "port_de_charge", "effort_prolonge", "effort_intense", "contact", "natation",
-    "sport_collectif", "gymnastique", "station_debout_prolongee", "exposition_chaleur_froid",
+    "course",
+    "saut",
+    "lancer",
+    "port_de_charge",
+    "effort_prolonge",
+    "effort_intense",
+    "contact",
+    "natation",
+    "sport_collectif",
+    "gymnastique",
+    "station_debout_prolongee",
+    "exposition_chaleur_froid",
 ];
 /// Au-delà de cette durée, l'avis du médecin scolaire est demandé (R312-3).
 pub const AVIS_MOIS: u32 = 3;
@@ -115,7 +125,8 @@ struct Brut {
     levee_le: Option<NaiveDate>,
 }
 
-const COLONNES: &str = "i.id, i.eleve_id, e.nom, e.prenom, e.classe, i.nature, i.incapacites, i.du, i.au, i.remise_le,
+const COLONNES: &str =
+    "i.id, i.eleve_id, e.nom, e.prenom, e.classe, i.nature, i.incapacites, i.du, i.au, i.remise_le,
     i.origine, i.avis_demande_le, i.avis_donne_le, i.levee_le";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,7 +150,12 @@ pub mod regles_inaptitude {
     use super::*;
 
     /// État au jour `j` : levée, terminée, à venir ou en cours.
-    pub fn etat(du: NaiveDate, au: NaiveDate, levee_le: Option<NaiveDate>, j: NaiveDate) -> &'static str {
+    pub fn etat(
+        du: NaiveDate,
+        au: NaiveDate,
+        levee_le: Option<NaiveDate>,
+        j: NaiveDate,
+    ) -> &'static str {
         if levee_le.is_some_and(|l| l <= j) {
             "levee"
         } else if au < j {
@@ -153,11 +169,16 @@ pub mod regles_inaptitude {
 
     /// Plus de trois mois (R312-3) : l'avis du médecin scolaire est demandé.
     pub fn avis_requis(du: NaiveDate, au: NaiveDate) -> bool {
-        du.checked_add_months(Months::new(AVIS_MOIS)).is_some_and(|limite| au > limite)
+        du.checked_add_months(Months::new(AVIS_MOIS))
+            .is_some_and(|limite| au > limite)
     }
 
     /// Non-rétroactivité (D312-4) : le début est ramené à la remise ; `None` si plus rien ne s'applique.
-    pub fn debut_effectif(du: NaiveDate, au: NaiveDate, remise: NaiveDate) -> Option<(NaiveDate, bool)> {
+    pub fn debut_effectif(
+        du: NaiveDate,
+        au: NaiveDate,
+        remise: NaiveDate,
+    ) -> Option<(NaiveDate, bool)> {
         let d = du.max(remise);
         (d <= au).then_some((d, d != du))
     }
@@ -196,8 +217,12 @@ async fn reprendre_inaptitudes(conn: &mut PgConnection, etab: Uuid) -> Result<()
 }
 
 /// Élèves, parmi `eleves`, dont une inaptitude à l'EPS s'applique au jour `j` : nature seule, sans motif.
-pub(crate) async fn statuts_au(conn: &mut PgConnection, etab: Uuid, eleves: &[Uuid], j: NaiveDate)
-    -> Result<Vec<StatutInaptitude>, EntDbError> {
+pub(crate) async fn statuts_au(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: &[Uuid],
+    j: NaiveDate,
+) -> Result<Vec<StatutInaptitude>, EntDbError> {
     let l: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT DISTINCT ON (i.eleve_id) i.eleve_id, i.nature FROM ent_san_inaptitude i
           WHERE i.etablissement_id = $1 AND i.eleve_id = ANY ($2) AND i.matiere = 'eps'
@@ -210,12 +235,19 @@ pub(crate) async fn statuts_au(conn: &mut PgConnection, etab: Uuid, eleves: &[Uu
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(eleve_id, nature)| StatutInaptitude { eleve_id, nature }).collect())
+    Ok(l.into_iter()
+        .map(|(eleve_id, nature)| StatutInaptitude { eleve_id, nature })
+        .collect())
 }
 
 /// Le professeur enseigne l'EPS à cet élève (service de l'année × affectation de l'élève) au jour `j`.
-async fn professeur_eps_de(conn: &mut PgConnection, etab: Uuid, prof: Uuid, eleve: Uuid, j: NaiveDate)
-    -> Result<bool, EntDbError> {
+async fn professeur_eps_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    prof: Uuid,
+    eleve: Uuid,
+    j: NaiveDate,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM ent_service_enseignement s
@@ -242,33 +274,58 @@ impl PgEnt {
     /// Trace d'une écriture déjà validée : un échec est journalisé sans masquer le succès (un réessai du client
     /// créerait un doublon) ; les lectures, elles, restent fermées sur échec de la trace (R-S8).
     async fn tracer_ecriture(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) {
-        if let Err(e) = self.tracer_acces_sante(etab, acteur, role, Some(eleve), "consignes").await {
+        if let Err(e) = self
+            .tracer_acces_sante(etab, acteur, role, Some(eleve), "consignes")
+            .await
+        {
             tracing::warn!(%etab, "inaptitude : trace d'écriture non posée ({e})");
         }
     }
 
     /// Qui lit les inaptitudes de cet élève, et comment.
-    async fn s4_vue_eleve(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid,
-                          j: NaiveDate) -> Result<Vue, EntDbError> {
+    async fn s4_vue_eleve(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+        j: NaiveDate,
+    ) -> Result<Vue, EntDbError> {
         let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         if !r.is_staff() {
             return Err(EntDbError::Forbidden);
         }
-        if self.s3_soignant(conn, etab, acteur, role, &SOIGNANTS).await? {
+        if self
+            .s3_soignant(conn, etab, acteur, role, &SOIGNANTS)
+            .await?
+        {
             return Ok(Vue::Cercle);
         }
         if professeur_eps_de(conn, etab, acteur, eleve, j).await? {
             return Ok(Vue::Professeur);
         }
         if r == Role::Direction {
-            let autorises = self.eleves_autorises_conn(conn, etab, acteur, role, ent_auth::Action::AccompagnementGerer).await?;
+            let autorises = self
+                .eleves_autorises_conn(
+                    conn,
+                    etab,
+                    acteur,
+                    role,
+                    ent_auth::Action::AccompagnementGerer,
+                )
+                .await?;
             let visible = match &autorises {
                 Some(ens) => ens.contains(&eleve),
                 None => true,
             };
             if visible {
                 let profil = self.profil_champs_conn(conn, etab, acteur, role).await?;
-                if !self.proteges_caches_conn(conn, etab, role, &profil, &[eleve]).await?.contains(&eleve) {
+                if !self
+                    .proteges_caches_conn(conn, etab, role, &profil, &[eleve])
+                    .await?
+                    .contains(&eleve)
+                {
                     return Ok(Vue::Direction);
                 }
             }
@@ -277,15 +334,23 @@ impl PgEnt {
     }
 
     /// Enregistrer une inaptitude d'après un certificat, ou en remplacer une (SAN-240, SAN-245).
-    pub async fn sante_inaptitude_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                        e: EnregistrerInaptitude) -> Result<ResultatInaptitude, EntDbError> {
+    pub async fn sante_inaptitude_enregistrer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        e: EnregistrerInaptitude,
+    ) -> Result<ResultatInaptitude, EntDbError> {
         if !NATURES_INAPTITUDE.contains(&e.nature.as_str()) {
             return Err(invalide("Nature : totale ou partielle."));
         }
         let mut incapacites: Vec<String> = e.incapacites.clone();
         incapacites.sort();
         incapacites.dedup();
-        if incapacites.iter().any(|c| !INCAPACITES.contains(&c.as_str())) {
+        if incapacites
+            .iter()
+            .any(|c| !INCAPACITES.contains(&c.as_str()))
+        {
             return Err(invalide("Incapacité inconnue : choisissez dans la liste."));
         }
         if (e.nature == "partielle") == incapacites.is_empty() {
@@ -298,7 +363,9 @@ impl PgEnt {
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         let remise = e.remise_le.unwrap_or(j);
         if remise > j || remise < j - Duration::days(REMISE_TOLERANCE_JOURS) {
-            return Err(invalide("La remise du certificat date d'aujourd'hui, ou de sept jours au plus."));
+            return Err(invalide(
+                "La remise du certificat date d'aujourd'hui, ou de sept jours au plus.",
+            ));
         }
         // Une saisie à la fois par élève : pas de chevauchement par deux écritures simultanées.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
@@ -307,7 +374,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let (du, ecartee) = regles_inaptitude::debut_effectif(e.du, e.au, remise)
-            .ok_or(conflit("Ce certificat est périmé : rien ne s'applique à partir de sa remise (non rétroactif)."))?;
+            .ok_or(conflit(
+            "Ce certificat est périmé : rien ne s'applique à partir de sa remise (non rétroactif).",
+        ))?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
         )
@@ -329,9 +398,13 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let fin_annee = fin_annee.ok_or(conflit("Aucune année scolaire ne couvre le début de cette inaptitude."))?;
+        let fin_annee = fin_annee.ok_or(conflit(
+            "Aucune année scolaire ne couvre le début de cette inaptitude.",
+        ))?;
         if e.au > fin_annee {
-            return Err(invalide("Une inaptitude ne dépasse pas la fin de l'année scolaire."));
+            return Err(invalide(
+                "Une inaptitude ne dépasse pas la fin de l'année scolaire.",
+            ));
         }
         reprendre_inaptitudes(&mut tx, etab).await?;
         if let Some(r) = e.remplace_id {
@@ -349,7 +422,9 @@ impl PgEnt {
                         return Err(conflit("Cette inaptitude est terminée : saisissez le nouveau certificat sans remplacement."));
                     }
                 }
-                Some((eleve, Some(_), _)) if eleve == e.eleve_id => return Err(conflit("Cette inaptitude est déjà levée.")),
+                Some((eleve, Some(_), _)) if eleve == e.eleve_id => {
+                    return Err(conflit("Cette inaptitude est déjà levée."))
+                }
                 _ => return Err(introuvable()),
             }
             sqlx::query("UPDATE ent_san_inaptitude SET levee_le = $3, levee_par = $4 WHERE etablissement_id = $1 AND id = $2")
@@ -416,13 +491,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let type_name = if e.remplace_id.is_some() { types::INAPTITUDE_MODIFIEE } else { types::INAPTITUDE_ENREGISTREE };
+        let type_name = if e.remplace_id.is_some() {
+            types::INAPTITUDE_MODIFIEE
+        } else {
+            types::INAPTITUDE_ENREGISTREE
+        };
         evenement(&mut tx, etab, type_name, id, e.eleve_id,
                   serde_json::json!({ "id": id, "nature": e.nature, "du": du.to_string(), "au": e.au.to_string() }),
                   Some(acteur)).await?;
         if avis {
-            evenement(&mut tx, etab, types::AVIS_DEMANDE, id, e.eleve_id, serde_json::json!({ "id": id }), Some(acteur))
-                .await?;
+            evenement(
+                &mut tx,
+                etab,
+                types::AVIS_DEMANDE,
+                id,
+                e.eleve_id,
+                serde_json::json!({ "id": id }),
+                Some(acteur),
+            )
+            .await?;
         }
         let brut: Brut = sqlx::query_as(&format!(
             "SELECT {COLONNES} FROM ent_san_inaptitude i JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id
@@ -434,12 +521,21 @@ impl PgEnt {
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.tracer_ecriture(etab, acteur, role, e.eleve_id).await;
-        Ok(ResultatInaptitude { inaptitude: en_vue(brut, Vue::Cercle, j), periode_passee_ecartee: ecartee, avis_demande: avis })
+        Ok(ResultatInaptitude {
+            inaptitude: en_vue(brut, Vue::Cercle, j),
+            periode_passee_ecartee: ecartee,
+            avis_demande: avis,
+        })
     }
 
     /// Lever une inaptitude (SAN-245) : effective dès aujourd'hui, datée, une fois.
-    pub async fn sante_inaptitude_lever_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<InaptitudeVue, EntDbError> {
+    pub async fn sante_inaptitude_lever_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<InaptitudeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         let ligne: Option<(Uuid, Option<NaiveDate>, NaiveDate)> = sqlx::query_as(
@@ -462,8 +558,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        evenement(&mut tx, etab, types::INAPTITUDE_MODIFIEE, id, eleve, serde_json::json!({ "id": id, "levee": true }),
-                  Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::INAPTITUDE_MODIFIEE,
+            id,
+            eleve,
+            serde_json::json!({ "id": id, "levee": true }),
+            Some(acteur),
+        )
+        .await?;
         let brut = brut_de(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         self.tracer_ecriture(etab, acteur, role, eleve).await;
@@ -472,17 +576,28 @@ impl PgEnt {
 
     /// Inaptitudes d'un élève (SAN-242) : le cercle (tout), le professeur d'EPS de l'élève (celles qui s'appliquent ou
     /// s'appliqueront), la direction (nature et dates). Tracé avant d'être servi.
-    pub async fn sante_inaptitudes_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<Vec<InaptitudeVue>, EntDbError> {
+    pub async fn sante_inaptitudes_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<InaptitudeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_n1(&mut tx, etab).await?;
         let j = jour(&mut tx, etab).await?;
-        let v = self.s4_vue_eleve(&mut tx, etab, acteur, role, eleve_id, j).await?;
+        let v = self
+            .s4_vue_eleve(&mut tx, etab, acteur, role, eleve_id, j)
+            .await?;
         if v == Vue::Cercle {
             reprendre_inaptitudes(&mut tx, etab).await?;
         }
         // Hors cercle : ni les terminées ni les levées (le professeur ne lit que ce qui l'organise).
-        let filtre = if v == Vue::Cercle { "" } else { " AND i.au >= $3 AND (i.levee_le IS NULL OR i.levee_le > $3)" };
+        let filtre = if v == Vue::Cercle {
+            ""
+        } else {
+            " AND i.au >= $3 AND (i.levee_le IS NULL OR i.levee_le > $3)"
+        };
         let l: Vec<Brut> = sqlx::query_as(&format!(
             "SELECT {COLONNES} FROM ent_san_inaptitude i JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id
               AND e.id = i.eleve_id WHERE i.etablissement_id = $1 AND i.eleve_id = $2{filtre} ORDER BY i.du, i.cree_le"))
@@ -493,15 +608,29 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id),
-                                if v == Vue::Direction { "pai_organisation" } else { "consignes" }).await?;
+        self.tracer_acces_sante(
+            etab,
+            acteur,
+            role,
+            Some(eleve_id),
+            if v == Vue::Direction {
+                "pai_organisation"
+            } else {
+                "consignes"
+            },
+        )
+        .await?;
         Ok(l.into_iter().map(|b| en_vue(b, v, j)).collect())
     }
 
     /// Liste des inaptitudes de l'année scolaire en cours (SAN-246) : le cercle (tout) ou la direction (ses élèves,
     /// nature et dates) ; les inaptitudes levées n'y figurent pas.
-    pub async fn sante_inaptitudes_annee_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<InaptitudeVue>, EntDbError> {
+    pub async fn sante_inaptitudes_annee_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<InaptitudeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = jour(&mut tx, etab).await?;
         let (cercle, autorises) = self.s3b_lecteur(&mut tx, etab, acteur, role, false).await?;
@@ -520,19 +649,41 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let l = self.s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |b| b.eleve_id).await?;
+        let l = self
+            .s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |b| {
+                b.eleve_id
+            })
+            .await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, if cercle { "consignes" } else { "pai_organisation" }).await?;
+        self.tracer_acces_sante(
+            etab,
+            acteur,
+            role,
+            None,
+            if cercle {
+                "consignes"
+            } else {
+                "pai_organisation"
+            },
+        )
+        .await?;
         let v = if cercle { Vue::Cercle } else { Vue::Direction };
         Ok(l.into_iter().map(|b| en_vue(b, v, j)).collect())
     }
 
     /// File du médecin : inaptitudes de plus de trois mois dont l'avis n'est pas donné (SAN-237, SAN-244).
-    pub async fn sante_inaptitudes_avis_a_donner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<InaptitudeVue>, EntDbError> {
+    pub async fn sante_inaptitudes_avis_a_donner_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<InaptitudeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
-        if !self.s3_soignant(&mut tx, etab, acteur, role, &["medecin"]).await? {
+        if !self
+            .s3_soignant(&mut tx, etab, acteur, role, &["medecin"])
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         reprendre_inaptitudes(&mut tx, etab).await?;
@@ -547,16 +698,25 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "consignes").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes")
+            .await?;
         Ok(l.into_iter().map(|b| en_vue(b, Vue::Cercle, j)).collect())
     }
 
     /// Avis du médecin sur une inaptitude de plus de trois mois : donné une fois.
-    pub async fn sante_inaptitude_avis_donner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<InaptitudeVue, EntDbError> {
+    pub async fn sante_inaptitude_avis_donner_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<InaptitudeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
-        if !self.s3_soignant(&mut tx, etab, acteur, role, &["medecin"]).await? {
+        if !self
+            .s3_soignant(&mut tx, etab, acteur, role, &["medecin"])
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let eleve: Uuid = sqlx::query_scalar(
@@ -569,15 +729,26 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(conflit("Aucun avis à donner pour cette inaptitude."))?;
-        sqlx::query("UPDATE ent_san_inaptitude SET avis_donne_le = now(), avis_donne_par = $3
-                      WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        evenement(&mut tx, etab, types::AVIS_DONNE, id, eleve, serde_json::json!({ "id": id }), Some(acteur)).await?;
+        sqlx::query(
+            "UPDATE ent_san_inaptitude SET avis_donne_le = now(), avis_donne_par = $3
+                      WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        evenement(
+            &mut tx,
+            etab,
+            types::AVIS_DONNE,
+            id,
+            eleve,
+            serde_json::json!({ "id": id }),
+            Some(acteur),
+        )
+        .await?;
         let brut = brut_de(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         self.tracer_ecriture(etab, acteur, role, eleve).await;
@@ -586,8 +757,12 @@ impl PgEnt {
 
     /// Port vers 12 (appel), 21 (notes) et 38 : élèves « dispensés d'EPS » au jour `j`, sans motif ni incapacités.
     /// L'appelant (socle consommateur) a déjà contrôlé le droit de lire ces élèves ; niveau N-1 exigé.
-    pub async fn sante_inaptitude_statuts_au(&self, etab: Uuid, eleves: &[Uuid], j: NaiveDate)
-        -> Result<Vec<StatutInaptitude>, EntDbError> {
+    pub async fn sante_inaptitude_statuts_au(
+        &self,
+        etab: Uuid,
+        eleves: &[Uuid],
+        j: NaiveDate,
+    ) -> Result<Vec<StatutInaptitude>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_n1(&mut tx, etab).await?;
         reprendre_inaptitudes(&mut tx, etab).await?;
@@ -620,10 +795,22 @@ mod tests {
     #[test]
     fn non_retroactive() {
         // CS-30 : certificat d'un an daté de septembre, remis en mars : à partir de la remise.
-        assert_eq!(debut_effectif(d("2026-09-01"), d("2027-06-30"), d("2027-03-10")), Some((d("2027-03-10"), true)));
-        assert_eq!(debut_effectif(d("2027-03-10"), d("2027-06-30"), d("2027-03-10")), Some((d("2027-03-10"), false)));
-        assert_eq!(debut_effectif(d("2027-04-01"), d("2027-06-30"), d("2027-03-10")), Some((d("2027-04-01"), false)));
-        assert_eq!(debut_effectif(d("2026-09-01"), d("2027-01-31"), d("2027-03-10")), None);
+        assert_eq!(
+            debut_effectif(d("2026-09-01"), d("2027-06-30"), d("2027-03-10")),
+            Some((d("2027-03-10"), true))
+        );
+        assert_eq!(
+            debut_effectif(d("2027-03-10"), d("2027-06-30"), d("2027-03-10")),
+            Some((d("2027-03-10"), false))
+        );
+        assert_eq!(
+            debut_effectif(d("2027-04-01"), d("2027-06-30"), d("2027-03-10")),
+            Some((d("2027-04-01"), false))
+        );
+        assert_eq!(
+            debut_effectif(d("2026-09-01"), d("2027-01-31"), d("2027-03-10")),
+            None
+        );
     }
 
     #[test]
@@ -636,16 +823,36 @@ mod tests {
 
     #[test]
     fn etats() {
-        assert_eq!(etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-11-01")), "en_cours");
-        assert_eq!(etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-09-01")), "a_venir");
-        assert_eq!(etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-12-02")), "terminee");
-        assert_eq!(etat(d("2026-10-01"), d("2026-12-01"), Some(d("2026-11-01")), d("2026-11-01")), "levee");
+        assert_eq!(
+            etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-11-01")),
+            "en_cours"
+        );
+        assert_eq!(
+            etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-09-01")),
+            "a_venir"
+        );
+        assert_eq!(
+            etat(d("2026-10-01"), d("2026-12-01"), None, d("2026-12-02")),
+            "terminee"
+        );
+        assert_eq!(
+            etat(
+                d("2026-10-01"),
+                d("2026-12-01"),
+                Some(d("2026-11-01")),
+                d("2026-11-01")
+            ),
+            "levee"
+        );
     }
 
     #[test]
     fn incapacites_sans_maladie() {
         for c in INCAPACITES {
-            assert!(crate::sante_s2c::lint::mot_medical(&c.replace('_', " ")).is_none(), "{c}");
+            assert!(
+                crate::sante_s2c::lint::mot_medical(&c.replace('_', " ")).is_none(),
+                "{c}"
+            );
         }
     }
 }

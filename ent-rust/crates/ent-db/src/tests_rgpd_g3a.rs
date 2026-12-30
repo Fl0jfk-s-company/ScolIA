@@ -21,9 +21,7 @@ const ADF: &str = "administratif";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-    })
-    .await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -1467,9 +1465,16 @@ async fn g3a_alerte_avant_echeance_idempotente() {
         .await
         .expect("saisie");
     let v = if v.echeance_effective < cible {
-        ent.droits_prolonger(etab, dir, DIR, v.id, cible, "prolongation pour caler l'échéance à J+10")
-            .await
-            .expect("prolongation jusqu'à J+10")
+        ent.droits_prolonger(
+            etab,
+            dir,
+            DIR,
+            v.id,
+            cible,
+            "prolongation pour caler l'échéance à J+10",
+        )
+        .await
+        .expect("prolongation jusqu'à J+10")
     } else {
         v
     };

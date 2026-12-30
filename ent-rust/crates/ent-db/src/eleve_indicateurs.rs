@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use domain_eleve::{
-    contrat_tuile, indicateur_catalogue, indicateurs_de_l_evenement, ContratTuile, DefIndicateur, DomainError, Gravite,
-    RaisonTuile, CATALOGUE_INDICATEURS, CONTRATS_TUILES, EVENEMENTS_ECOUTES,
+    contrat_tuile, indicateur_catalogue, indicateurs_de_l_evenement, ContratTuile, DefIndicateur,
+    DomainError, Gravite, RaisonTuile, CATALOGUE_INDICATEURS, CONTRATS_TUILES, EVENEMENTS_ECOUTES,
 };
 use ent_auth::{Action, Role};
 use sqlx::PgConnection;
@@ -48,7 +48,12 @@ fn eleves_de(evt: &EvenementDistribue) -> Vec<Uuid> {
     let e = evt.event();
     let mut v: Vec<Uuid> = e.eleve_id.into_iter().collect();
     for cle in ["absorbe_id", "conserve_id"] {
-        if let Some(id) = e.payload.get(cle).and_then(|x| x.as_str()).and_then(|s| s.parse::<Uuid>().ok()) {
+        if let Some(id) = e
+            .payload
+            .get(cle)
+            .and_then(|x| x.as_str())
+            .and_then(|s| s.parse::<Uuid>().ok())
+        {
             v.push(id);
         }
     }
@@ -64,8 +69,10 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-    let codes: Vec<String> =
-        indicateurs_de_l_evenement(&evt.event().type_name).iter().map(|d| d.code.to_string()).collect();
+    let codes: Vec<String> = indicateurs_de_l_evenement(&evt.event().type_name)
+        .iter()
+        .map(|d| d.code.to_string())
+        .collect();
     if codes.is_empty() {
         return Ok(());
     }
@@ -91,7 +98,11 @@ impl Consommateur for Indicateurs {
         EVENEMENTS_ECOUTES
     }
 
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(traiter(tx, evt))
     }
 }
@@ -142,20 +153,33 @@ pub struct SyntheseEleve {
 /// avoir), la majorité (elle laisserait deviner la naissance) et la protection (fin prévue de la mesure).
 /// La date reste dans la projection et dans les tables sources, jamais dans la réponse.
 fn sans_date(def: &DefIndicateur) -> bool {
-    def.domaine == "classe" || matches!(def.code, "majeur" | "majorite_proche" | "confidentialite_renforcee")
+    def.domaine == "classe"
+        || matches!(
+            def.code,
+            "majeur" | "majorite_proche" | "confidentialite_renforcee"
+        )
 }
 
 /// UNE seule décision de visibilité d'une pastille, pour la synthèse (actions détenues **sur l'élève**),
 /// les listes de travail et les compteurs (actions détenues **sur l'établissement**) : la tuile du domaine
 /// est ouverte, le module santé est actif quand le fait en vient, et une action de la pastille est détenue.
-pub(crate) fn pastille_permise(def: &DefIndicateur, a_action: &dyn Fn(&str) -> bool, sante_active: bool) -> bool {
-    let tuile_ouverte = contrat_tuile(def.domaine).is_some_and(|c| tuile_permise(c, a_action, sante_active));
+pub(crate) fn pastille_permise(
+    def: &DefIndicateur,
+    a_action: &dyn Fn(&str) -> bool,
+    sante_active: bool,
+) -> bool {
+    let tuile_ouverte =
+        contrat_tuile(def.domaine).is_some_and(|c| tuile_permise(c, a_action, sante_active));
     let module_ok = !(def.domaine == "sante" || def.module_sante) || sante_active;
     tuile_ouverte && module_ok && def.actions_requises.iter().any(|a| a_action(a))
 }
 
 /// Une tuile est ouverte si une de ses actions est détenue (et le module santé actif pour la santé).
-pub(crate) fn tuile_permise(c: &ContratTuile, a_action: &dyn Fn(&str) -> bool, sante_active: bool) -> bool {
+pub(crate) fn tuile_permise(
+    c: &ContratTuile,
+    a_action: &dyn Fn(&str) -> bool,
+    sante_active: bool,
+) -> bool {
     (c.domaine != "sante" || sante_active) && c.actions_requises.iter().any(|a| a_action(a))
 }
 
@@ -178,7 +202,11 @@ fn actions_du_contrat() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = CATALOGUE_INDICATEURS
         .iter()
         .flat_map(|d| d.actions_requises.iter().copied())
-        .chain(CONTRATS_TUILES.iter().flat_map(|c| c.actions_requises.iter().copied()))
+        .chain(
+            CONTRATS_TUILES
+                .iter()
+                .flat_map(|c| c.actions_requises.iter().copied()),
+        )
         .collect();
     v.sort_unstable();
     v.dedup();
@@ -204,7 +232,10 @@ impl PgEnt {
                 continue;
             };
             let ailleurs = droits.iter().any(|d| accorde(d.action, action));
-            let sur_eleve = ailleurs && self.autoriser_eleve(etab, acteur, role, action, eleve).await?;
+            let sur_eleve = ailleurs
+                && self
+                    .autoriser_eleve(etab, acteur, role, action, eleve)
+                    .await?;
             out.insert(code, DroitAction { sur_eleve });
         }
         Ok(out)
@@ -226,8 +257,12 @@ impl PgEnt {
         }
         // L'accueil n'a pas l'annuaire mais lit « maintenant » : il atteint la synthèse (seule la
         // tuile « scolarité », donc la pastille `interne`, s'ouvre pour lui).
-        if !self.autoriser_eleve(etab, acteur, role, Action::ElevesAnnuaire, eleve).await?
-            && !self.autoriser_eleve(etab, acteur, role, Action::EdtMaintenantLire, eleve).await?
+        if !self
+            .autoriser_eleve(etab, acteur, role, Action::ElevesAnnuaire, eleve)
+            .await?
+            && !self
+                .autoriser_eleve(etab, acteur, role, Action::EdtMaintenantLire, eleve)
+                .await?
         {
             return Err(DomainError::NotFound.into());
         }
@@ -266,8 +301,16 @@ impl PgEnt {
                 .pour(eleve)
                 .ouvert(domain_eleve::GroupeChamps::Sensible)
         {
-            self.tracer_consultation(etab, acteur, role, Some(eleve), "synthese_protegee", "Synthèse d'une fiche protégée", false)
-                .await?;
+            self.tracer_consultation(
+                etab,
+                acteur,
+                role,
+                Some(eleve),
+                "synthese_protegee",
+                "Synthèse d'une fiche protégée",
+                false,
+            )
+            .await?;
         }
         let droits = self.droits_du_contrat(etab, acteur, role, eleve).await?;
         let sur_eleve = |a: &str| droits.get(a).is_some_and(|d| d.sur_eleve);
@@ -294,7 +337,8 @@ impl PgEnt {
         if pastilles.iter().any(|p| p.code == "pai_actif") {
             pastilles.retain(|p| p.code != "protocole");
         }
-        pastilles.sort_by(|a, b| (a.gravite, a.libelle, a.code).cmp(&(b.gravite, b.libelle, b.code)));
+        pastilles
+            .sort_by(|a, b| (a.gravite, a.libelle, a.code).cmp(&(b.gravite, b.libelle, b.code)));
         let mut tuiles: Vec<TuileVue> = CONTRATS_TUILES
             .iter()
             .map(|c: &ContratTuile| {
@@ -310,9 +354,14 @@ impl PgEnt {
                     domaine: c.domaine,
                     libelle: c.libelle,
                     rang: c.rang,
-                    lien: (etat == EtatTuile::Visible).then(|| c.lien.replace("{eleve}", &eleve.to_string())),
+                    lien: (etat == EtatTuile::Visible)
+                        .then(|| c.lien.replace("{eleve}", &eleve.to_string())),
                     pastilles: if visible {
-                        pastilles.iter().filter(|p| p.domaine == c.domaine).cloned().collect()
+                        pastilles
+                            .iter()
+                            .filter(|p| p.domaine == c.domaine)
+                            .cloned()
+                            .collect()
                     } else {
                         Vec::new()
                     },
@@ -321,11 +370,26 @@ impl PgEnt {
             })
             .collect();
         tuiles.sort_by_key(|t| t.rang);
-        if pastilles.iter().any(|p| matches!(p.domaine, "sante" | "protection")) {
-            self.tracer_consultation(etab, acteur, role, Some(eleve), "pastilles_sensibles", "Consultation de pastilles sensibles", false)
-                .await?;
+        if pastilles
+            .iter()
+            .any(|p| matches!(p.domaine, "sante" | "protection"))
+        {
+            self.tracer_consultation(
+                etab,
+                acteur,
+                role,
+                Some(eleve),
+                "pastilles_sensibles",
+                "Consultation de pastilles sensibles",
+                false,
+            )
+            .await?;
         }
-        Ok(SyntheseEleve { eleve_id: eleve, pastilles, tuiles })
+        Ok(SyntheseEleve {
+            eleve_id: eleve,
+            pastilles,
+            tuiles,
+        })
     }
 
     /// Les pastilles visibles d'un élève (sans les tuiles) : mêmes droits et mêmes refus que la
@@ -337,7 +401,10 @@ impl PgEnt {
         acteur: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<PastilleVue>, EntDbError> {
-        Ok(self.synthese_eleve_pour_acteur(role, etab, acteur, eleve).await?.pastilles)
+        Ok(self
+            .synthese_eleve_pour_acteur(role, etab, acteur, eleve)
+            .await?
+            .pastilles)
     }
 
     /// Élèves portant une pastille (liste de travail : « sans INE », « PAI en cours »…). Il faut
@@ -351,12 +418,15 @@ impl PgEnt {
         code: &str,
         limite: i64,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        let def = indicateur_catalogue(code).ok_or(EntDbError::SaisieInvalide("pastille inconnue"))?;
+        let def =
+            indicateur_catalogue(code).ok_or(EntDbError::SaisieInvalide("pastille inconnue"))?;
         if !Role::parse(role).is_some_and(Role::is_staff) {
             return Err(EntDbError::Forbidden);
         }
         // Même décision que la synthèse (`pastille_permise`), sur l'établissement entier.
-        let detenues = self.actions_etablissement_du_contrat(etab, acteur, role).await?;
+        let detenues = self
+            .actions_etablissement_du_contrat(etab, acteur, role)
+            .await?;
         let sante_active = self.module_sante_actif(etab).await?;
         if !pastille_permise(def, &|a| detenues.contains(a), sante_active) {
             return Err(EntDbError::Forbidden);
@@ -376,8 +446,16 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         let ids: Vec<Uuid> = l.into_iter().map(|(id,)| id).collect();
-        self.tracer_consultation(etab, acteur, role, None, &format!("liste_pastille:{code}"), "Consultation d'une liste par pastille", false)
-            .await?;
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            None,
+            &format!("liste_pastille:{code}"),
+            "Consultation d'une liste par pastille",
+            false,
+        )
+        .await?;
         Ok(ids)
     }
 
@@ -395,7 +473,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut out = Vec::new();
-        let detenues = self.actions_etablissement_du_contrat(etab, acteur, role).await?;
+        let detenues = self
+            .actions_etablissement_du_contrat(etab, acteur, role)
+            .await?;
         let sante_active = self.module_sante_actif(etab).await?;
         for def in CATALOGUE_INDICATEURS {
             if !pastille_permise(def, &|a| detenues.contains(a), sante_active) {
@@ -445,12 +525,13 @@ impl PgEnt {
         jour: Option<NaiveDate>,
     ) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let n: i64 = sqlx::query_scalar("SELECT ent_eleve_indicateurs_recalculer($1, NULL, $2, NULL, $3)")
-            .bind(etab)
-            .bind(codes)
-            .bind(jour)
-            .fetch_one(&mut *tx)
-            .await?;
+        let n: i64 =
+            sqlx::query_scalar("SELECT ent_eleve_indicateurs_recalculer($1, NULL, $2, NULL, $3)")
+                .bind(etab)
+                .bind(codes)
+                .bind(jour)
+                .fetch_one(&mut *tx)
+                .await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -458,11 +539,21 @@ impl PgEnt {
     /// Tâche quotidienne : recalcule, pour tous les établissements, les pastilles qui dépendent de la
     /// date (échéance d'un PAI, majorité, mobilité, mesure à terme). Idempotente.
     pub async fn recalcul_nocturne_indicateurs(&self) -> Result<i64, EntDbError> {
-        let codes: Vec<String> =
-            CATALOGUE_INDICATEURS.iter().filter(|d| d.depend_du_temps).map(|d| d.code.to_string()).collect();
+        let codes: Vec<String> = CATALOGUE_INDICATEURS
+            .iter()
+            .filter(|d| d.depend_du_temps)
+            .map(|d| d.code.to_string())
+            .collect();
         let mut total = 0;
-        for etab in crate::tenant_tx::etablissements_systeme(self.pool(), ContexteSysteme::TacheNocturneEleves).await? {
-            total += self.reconstruire_indicateurs(etab, Some(&codes), None).await?;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::TacheNocturneEleves,
+        )
+        .await?
+        {
+            total += self
+                .reconstruire_indicateurs(etab, Some(&codes), None)
+                .await?;
         }
         Ok(total)
     }

@@ -103,7 +103,15 @@ impl PgEnt {
             .map_err(db)?;
         let engagements = engagements_agent_tx(&mut tx, etab, agent_id, jour, true).await?;
         let fonctions = fonctions_tx(&mut tx, etab, agent_id).await?;
-        type LigneDiscipline = (Uuid, Option<Uuid>, Option<String>, bool, NaiveDate, Option<NaiveDate>, Option<String>);
+        type LigneDiscipline = (
+            Uuid,
+            Option<Uuid>,
+            Option<String>,
+            bool,
+            NaiveDate,
+            Option<NaiveDate>,
+            Option<String>,
+        );
         let disciplines: Vec<AgentDisciplineDto> = sqlx::query_as::<_, LigneDiscipline>(
             "SELECT d.id, d.matiere_id, d.code_discipline_poste, d.principale, d.du, d.au, m.libelle
                FROM ent_agent_discipline d
@@ -233,7 +241,14 @@ impl PgEnt {
                     Err(EntDbError::Forbidden) => false,
                     Err(e) => return Err(e),
                 };
-                Some(AccesAgentDto { user_id, profil, etat, date_fin, passkeys, gerable })
+                Some(AccesAgentDto {
+                    user_id,
+                    profil,
+                    etat,
+                    date_fin,
+                    passkeys,
+                    gerable,
+                })
             }
         };
         Ok(FicheAgentDto {
@@ -1308,8 +1323,14 @@ impl PgEnt {
         )
         .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(db)?;
         for table in ["ent_agent_anniversaire", "ent_anniversaire_retrait"] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE etablissement_id = $1 AND agent_id = $2"))
-                .bind(etab).bind(source.id).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query(&format!(
+                "DELETE FROM {table} WHERE etablissement_id = $1 AND agent_id = $2"
+            ))
+            .bind(etab)
+            .bind(source.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         // Liste d'arrivée : ce qui était coché sur l'une ou l'autre fiche le reste.
         sqlx::query(
@@ -1318,9 +1339,18 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND agent_id = $2
              ON CONFLICT DO NOTHING",
         )
-        .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(db)?;
+        .bind(etab)
+        .bind(source.id)
+        .bind(cible.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query("DELETE FROM ent_arrivee_fait WHERE etablissement_id = $1 AND agent_id = $2")
-            .bind(etab).bind(source.id).execute(&mut *tx).await.map_err(db)?;
+            .bind(etab)
+            .bind(source.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         // Les références (référent, « remplace ») pointent désormais l'agent conservé.
         sqlx::query("UPDATE ent_agent_engagement SET referent_agent_id = $3 WHERE etablissement_id = $1 AND referent_agent_id = $2")
             .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(ecriture)?;

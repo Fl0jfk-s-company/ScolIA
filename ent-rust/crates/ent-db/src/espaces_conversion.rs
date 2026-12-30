@@ -13,10 +13,13 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 /// Formats bureautiques qu'un moteur aura à convertir en aperçu.
-const CONVERTIBLES: [&str; 9] = ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "doc", "xls"];
+const CONVERTIBLES: [&str; 9] = [
+    "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "doc", "xls",
+];
 
 pub fn convertible(nom: &str) -> bool {
-    nom.rsplit_once('.').is_some_and(|(_, e)| CONVERTIBLES.contains(&e.to_ascii_lowercase().as_str()))
+    nom.rsplit_once('.')
+        .is_some_and(|(_, e)| CONVERTIBLES.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,18 +55,32 @@ fn peut_regler(role: &str) -> bool {
 }
 
 async fn mode(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<ModeConversion, EntDbError> {
-    let c: Option<String> = sqlx::query_scalar("SELECT conversion FROM ent_bureautique_reglage WHERE etablissement_id = $1")
-        .bind(etab)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?;
-    Ok(if c.as_deref() == Some("simulee") { ModeConversion::Simulee } else { ModeConversion::Eteinte })
+    let c: Option<String> = sqlx::query_scalar(
+        "SELECT conversion FROM ent_bureautique_reglage WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(if c.as_deref() == Some("simulee") {
+        ModeConversion::Simulee
+    } else {
+        ModeConversion::Eteinte
+    })
 }
 
 impl PgEnt {
-    pub async fn bureautique_reglage(&self, etab: Uuid, user: Uuid, role: &str) -> Result<ReglageBureautique, EntDbError> {
+    pub async fn bureautique_reglage(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<ReglageBureautique, EntDbError> {
         let (mut tx, _) = self.espaces_debut(etab, user, role).await?;
-        Ok(ReglageBureautique { conversion: mode(&mut tx, etab).await?, peut_regler: peut_regler(role) })
+        Ok(ReglageBureautique {
+            conversion: mode(&mut tx, etab).await?,
+            peut_regler: peut_regler(role),
+        })
     }
 
     /// Activer ou éteindre : direction et administration seulement.
@@ -104,14 +121,29 @@ impl PgEnt {
     ) -> Result<ResultatConversion, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         if mode(&mut tx, etab).await? == ModeConversion::Eteinte {
-            return Err(conflit("La conversion de documents n'est pas activée dans votre établissement."));
+            return Err(conflit(
+                "La conversion de documents n'est pas activée dans votre établissement.",
+            ));
         }
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, esp, _) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         if !convertible(&el.nom) {
-            return Err(invalide("Ce type de fichier n'a pas besoin d'être converti."));
+            return Err(invalide(
+                "Ce type de fichier n'a pas besoin d'être converti.",
+            ));
         }
-        journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.conversion_simulee", None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(esp.id),
+            Some(el.id),
+            Some(moi.personne),
+            "element.conversion_simulee",
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ResultatConversion {
             message: "Mode simulé : le moteur de conversion n'est pas encore installé. Aucun document n'a été converti ni envoyé.",

@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    annee_valide, aujourd_hui, conflit, db, depuis_pour_facturer, introuvable, invalide, params_tx, texte,
-    verrou_foyer, AvoirAFaire, LigneAFacturer, LigneExistante,
+    annee_valide, aujourd_hui, conflit, db, depuis_pour_facturer, introuvable, invalide, params_tx,
+    texte, verrou_foyer, AvoirAFaire, LigneAFacturer, LigneExistante,
 };
 use crate::finances_calcul::{self as calcul, TarifCandidat};
 use crate::outbox::Causalite;
@@ -83,10 +83,15 @@ pub(crate) async fn foyers_sans_accord(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(foyers.iter().copied().filter(|f| !donnes.contains(f)).collect())
+    Ok(foyers
+        .iter()
+        .copied()
+        .filter(|f| !donnes.contains(f))
+        .collect())
 }
 
-const SQL_NOM_FOYER: &str = "COALESCE(NULLIF(btrim(fo.libelle), ''), 'Foyer ' || left(fo.id::text, 8))";
+const SQL_NOM_FOYER: &str =
+    "COALESCE(NULLIF(btrim(fo.libelle), ''), 'Foyer ' || left(fo.id::text, 8))";
 
 /// Ce que l'année coûterait à chaque foyer pour cet élève, sans rien poser. `None` : le calcul n'aboutit pas.
 async fn annee_par_foyer(
@@ -96,8 +101,16 @@ async fn annee_par_foyer(
     eleve: Uuid,
 ) -> Result<Option<BTreeMap<Uuid, i64>>, EntDbError> {
     let mut sp = conn.begin().await.map_err(db)?;
-    let lignes =
-        crate::finances::lignes_annuelles(&mut sp, etab, annee, eleve, None, None, &format!("annuel:{annee}")).await?;
+    let lignes = crate::finances::lignes_annuelles(
+        &mut sp,
+        etab,
+        annee,
+        eleve,
+        None,
+        None,
+        &format!("annuel:{annee}"),
+    )
+    .await?;
     sp.rollback().await.map_err(db)?;
     Ok(lignes.ok().map(|l| {
         let mut t = BTreeMap::new();
@@ -153,9 +166,9 @@ pub(crate) async fn baisse_de_l_eleve(
     sp.rollback().await.map_err(db)?;
     let apres = annee_par_foyer(conn, etab, annee, eleve).await?;
     let gestes = gestes_sans_direction(conn, etab, annee, eleve).await?;
-    Ok(grille.zip(apres).map(|(g, a)| {
-        (g.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
-    }))
+    Ok(grille
+        .zip(apres)
+        .map(|(g, a)| (g.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)))
 }
 
 /// Baisse annuelle que représentent, pour un élève, les réductions du catalogue qui lui sont accordées (celle qu'on vient de
@@ -182,9 +195,9 @@ pub(crate) async fn baisse_des_reductions(
     sp.rollback().await.map_err(db)?;
     let avec = annee_par_foyer(conn, etab, annee, eleve).await?;
     let gestes = gestes_sans_direction(conn, etab, annee, eleve).await?;
-    Ok(sans.zip(avec).map(|(s, a)| {
-        (s.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
-    }))
+    Ok(sans
+        .zip(avec)
+        .map(|(s, a)| (s.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)))
 }
 
 async fn gestes_sans_direction(
@@ -227,7 +240,9 @@ pub(crate) async fn annee_du_foyer(
     }
     let mut total = 0;
     for e in eleves {
-        let Some(t) = annee_par_foyer(conn, etab, annee, e).await? else { return Ok(None) };
+        let Some(t) = annee_par_foyer(conn, etab, annee, e).await? else {
+            return Ok(None);
+        };
         total += t.get(&foyer).copied().unwrap_or(0);
     }
     Ok(Some(total))
@@ -293,7 +308,9 @@ async fn ecarts_eleve(
     )
     .await?;
     sp.rollback().await.map_err(db)?;
-    let Ok(attendues) = attendues else { return Ok(Vec::new()) };
+    let Ok(attendues) = attendues else {
+        return Ok(Vec::new());
+    };
     let mut voulu: BTreeMap<(Uuid, Uuid), i64> = BTreeMap::new();
     for l in attendues {
         if let Some(a) = l.article_id {
@@ -320,12 +337,17 @@ impl PgEnt {
         annee: &str,
         eleve: Uuid,
     ) -> Result<Vec<TarifRetenuDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         annee_valide(annee)?;
         let mut tx = self.fin_tx(etab).await?;
-        let fiche = crate::finances::eleve_facturable(&mut tx, etab, eleve).await?.ok_or_else(introuvable)?;
+        let fiche = crate::finances::eleve_facturable(&mut tx, etab, eleve)
+            .await?
+            .ok_or_else(introuvable)?;
         let p = params_tx(&mut tx, etab).await?;
-        let cal = p.calendrier(annee).ok_or_else(|| invalide("année scolaire invalide"))?;
+        let cal = p
+            .calendrier(annee)
+            .ok_or_else(|| invalide("année scolaire invalide"))?;
         let (an, mois) = cal.mois(0);
         let debut = chrono::NaiveDate::from_ymd_opt(an, mois, 1).expect("date valide");
         let jour = aujourd_hui().max(debut);
@@ -463,26 +485,35 @@ impl PgEnt {
         role: &str,
         b: &TarifForceBody,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReductions).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, b.eleve_id).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReductions)
+            .await?;
+        self.exiger_pas_de_conflit(etab, actor, role, b.eleve_id)
+            .await?;
         annee_valide(&b.annee_scolaire)?;
         if !(1..=100_000_000).contains(&b.montant_annuel_centimes) {
-            return Err(invalide("montant hors limites (pour la gratuité, accordez un geste de 100 %)"));
+            return Err(invalide(
+                "montant hors limites (pour la gratuité, accordez un geste de 100 %)",
+            ));
         }
         let motif = texte(&b.motif, 300, "motif obligatoire (3 à 300 caractères)")?;
         if motif.chars().count() < 3 {
             return Err(invalide("motif obligatoire (3 à 300 caractères)"));
         }
-        let direction = self.a_action_etablissement(etab, actor, role, Action::FacturationVoter).await?;
+        let direction = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        crate::finances::eleve_facturable(&mut tx, etab, b.eleve_id).await?.ok_or_else(introuvable)?;
-        let _: (i32,) = sqlx::query_as("SELECT 1 FROM ent_fin_article WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(b.article_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
+        crate::finances::eleve_facturable(&mut tx, etab, b.eleve_id)
+            .await?
             .ok_or_else(introuvable)?;
+        let _: (i32,) =
+            sqlx::query_as("SELECT 1 FROM ent_fin_article WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(b.article_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or_else(introuvable)?;
         sqlx::query(
             "UPDATE ent_fin_tarif_force SET retire_le = now(), retire_par = $5
               WHERE etablissement_id = $1 AND annee_scolaire = $2 AND eleve_id = $3 AND article_id = $4 AND retire_le IS NULL",
@@ -513,19 +544,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !direction {
-            let baisse = baisse_de_l_eleve(&mut tx, etab, &b.annee_scolaire, b.eleve_id, actor).await?;
+            let baisse =
+                baisse_de_l_eleve(&mut tx, etab, &b.annee_scolaire, b.eleve_id, actor).await?;
             // La transaction abandonnée ne laisse rien de la correction refusée.
             exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "tarif.forcer", "tarif")
-                .objet(id)
-                .montant(b.montant_annuel_centimes)
-                .motif(&motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "tarif.forcer",
+                "tarif",
+            )
+            .objet(id)
+            .montant(b.montant_annuel_centimes)
+            .motif(&motif),
         )
         .await?;
-        crate::finances_auto::rafraichir_brouillons(&mut tx, etab, &b.annee_scolaire, Some(actor)).await?;
+        crate::finances_auto::rafraichir_brouillons(&mut tx, etab, &b.annee_scolaire, Some(actor))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -538,7 +578,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReductions).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReductions)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let (annee,): (String,) = sqlx::query_as(
             "UPDATE ent_fin_tarif_force SET retire_le = now(), retire_par = $3
@@ -553,7 +594,15 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "tarif.forcage_retirer", "tarif").objet(id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "tarif.forcage_retirer",
+                "tarif",
+            )
+            .objet(id),
         )
         .await?;
         crate::finances_auto::rafraichir_brouillons(&mut tx, etab, &annee, Some(actor)).await?;
@@ -569,7 +618,8 @@ impl PgEnt {
         role: &str,
         annee: &str,
     ) -> Result<Vec<EcartDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         annee_valide(annee)?;
         let mut tx = self.fin_tx(etab).await?;
         let eleves: Vec<(Uuid, String)> = sqlx::query_as(
@@ -586,14 +636,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let articles: HashMap<Uuid, String> =
-            sqlx::query_as::<_, (Uuid, String)>("SELECT id, libelle FROM ent_fin_article WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?
-                .into_iter()
-                .collect();
+        let articles: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id, libelle FROM ent_fin_article WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
         let foyers: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(&format!(
             "SELECT fo.id, {SQL_NOM_FOYER} FROM ent_foyer fo WHERE fo.etablissement_id = $1"
         ))
@@ -615,7 +666,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for (eleve, nom) in eleves {
-            for (article, foyer, facture, attendu, a_la_main) in ecarts_eleve(&mut tx, etab, annee, eleve).await? {
+            for (article, foyer, facture, attendu, a_la_main) in
+                ecarts_eleve(&mut tx, etab, annee, eleve).await?
+            {
                 out.push(EcartDto {
                     eleve_id: eleve,
                     eleve: nom.clone(),
@@ -647,7 +700,8 @@ impl PgEnt {
         role: &str,
         b: &RegularisationsBody,
     ) -> Result<i64, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         annee_valide(&b.annee_scolaire)?;
         if b.ecarts.is_empty() || b.ecarts.len() > 500 {
             return Err(invalide("entre 1 et 500 régularisations"));
@@ -656,19 +710,28 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let mut faites = 0;
         for c in &b.ecarts {
-            crate::finances::eleve_facturable(&mut tx, etab, c.eleve_id).await?.ok_or_else(introuvable)?;
+            crate::finances::eleve_facturable(&mut tx, etab, c.eleve_id)
+                .await?
+                .ok_or_else(introuvable)?;
             verrou_foyer(&mut tx, etab, c.foyer_id).await?;
             let trouve = ecarts_eleve(&mut tx, etab, annee, c.eleve_id)
                 .await?
                 .into_iter()
                 .find(|e| e.0 == c.article_id && e.1 == c.foyer_id);
             let Some((_, _, facture, attendu, a_la_main)) = trouve else {
-                return Err(conflit("la liste a changé : relancez la recherche des écarts"));
+                return Err(conflit(
+                    "la liste a changé : relancez la recherche des écarts",
+                ));
             };
             if a_la_main {
-                return Err(conflit("cet article porte déjà une autre régularisation : à calculer à la main"));
+                return Err(conflit(
+                    "cet article porte déjà une autre régularisation : à calculer à la main",
+                ));
             }
-            let prefixe = format!("regul:{annee}:{}:{}:{}", c.eleve_id, c.article_id, c.foyer_id);
+            let prefixe = format!(
+                "regul:{annee}:{}:{}:{}",
+                c.eleve_id, c.article_id, c.foyer_id
+            );
             crate::finances_auto::retirer_lignes_brouillon(
                 &mut tx,
                 etab,
@@ -746,7 +809,9 @@ impl PgEnt {
                 let mut reste = -ecart;
                 let mut avoirs: Vec<AvoirAFaire> = Vec::new();
                 for id in &origines {
-                    let Some(o) = existantes.get(id) else { continue };
+                    let Some(o) = existantes.get(id) else {
+                        continue;
+                    };
                     let part = reste.min(o.total - o.deja_credite);
                     if part <= 0 {
                         continue;
@@ -757,7 +822,11 @@ impl PgEnt {
                         eleve_id: Some(c.eleve_id),
                         credit: part,
                         libelle: libelle.clone(),
-                        source_cle: if avoirs.is_empty() { cle.clone() } else { format!("{cle}:{}", avoirs.len() + 1) },
+                        source_cle: if avoirs.is_empty() {
+                            cle.clone()
+                        } else {
+                            format!("{cle}:{}", avoirs.len() + 1)
+                        },
                         periode: None,
                     });
                     if reste == 0 {
@@ -765,7 +834,9 @@ impl PgEnt {
                     }
                 }
                 if reste != 0 {
-                    return Err(conflit("le montant à rendre dépasse ce qui reste facturé : à calculer à la main"));
+                    return Err(conflit(
+                        "le montant à rendre dépasse ce qui reste facturé : à calculer à la main",
+                    ));
                 }
                 crate::finances::inserer_avoirs(
                     &mut tx,
@@ -782,8 +853,15 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "tarifs.regulariser", "facture")
-                .detail(&format!("{faites} régularisations en brouillon")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "tarifs.regulariser",
+                "facture",
+            )
+            .detail(&format!("{faites} régularisations en brouillon")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -797,7 +875,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<AccordCreditDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let demande = accord_demande(&mut tx, etab).await?;
         let lignes: Vec<(Uuid, String)> = sqlx::query_as(&format!(
@@ -812,7 +891,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(foyer_id, foyer)| AccordCreditDto { foyer_id, foyer, donne: true, demande })
+            .map(|(foyer_id, foyer)| AccordCreditDto {
+                foyer_id,
+                foyer,
+                donne: true,
+                demande,
+            })
             .collect())
     }
 
@@ -824,21 +908,34 @@ impl PgEnt {
         role: &str,
         b: &AccordCreditBody,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let _: (i32,) = sqlx::query_as("SELECT 1 FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(b.foyer_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let _: (i32,) =
+            sqlx::query_as("SELECT 1 FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(b.foyer_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or_else(introuvable)?;
         poser_accord(&mut tx, etab, b.foyer_id, actor, b.donne, true).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "credits.accord", "foyer")
-                .foyer(b.foyer_id)
-                .detail(if b.donne { "accord noté" } else { "accord retiré" }),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "credits.accord",
+                "foyer",
+            )
+            .foyer(b.foyer_id)
+            .detail(if b.donne {
+                "accord noté"
+            } else {
+                "accord retiré"
+            }),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -846,7 +943,11 @@ impl PgEnt {
     }
 
     /// Accord des foyers dont l'utilisateur est payeur.
-    pub async fn mes_accords_credit(&self, etab: Uuid, user: Uuid) -> Result<Vec<AccordCreditDto>, EntDbError> {
+    pub async fn mes_accords_credit(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<AccordCreditDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let demande = accord_demande(&mut tx, etab).await?;
         let foyers = foyers_payeurs(&mut tx, etab, user).await?;
@@ -863,7 +964,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(foyer_id, foyer, donne)| AccordCreditDto { foyer_id, foyer, donne, demande })
+            .map(|(foyer_id, foyer, donne)| AccordCreditDto {
+                foyer_id,
+                foyer,
+                donne,
+                demande,
+            })
             .collect())
     }
 
@@ -875,15 +981,29 @@ impl PgEnt {
         b: &AccordCreditBody,
     ) -> Result<(), EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        if !foyers_payeurs(&mut tx, etab, user).await?.contains(&b.foyer_id) {
+        if !foyers_payeurs(&mut tx, etab, user)
+            .await?
+            .contains(&b.foyer_id)
+        {
             return Err(introuvable());
         }
         poser_accord(&mut tx, etab, b.foyer_id, user, b.donne, false).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(user), "payeur", Chemin::Finances, "credits.accord", "foyer")
-                .foyer(b.foyer_id)
-                .detail(if b.donne { "accord donné" } else { "accord retiré" }),
+            &Acte::new(
+                etab,
+                Some(user),
+                "payeur",
+                Chemin::Finances,
+                "credits.accord",
+                "foyer",
+            )
+            .foyer(b.foyer_id)
+            .detail(if b.donne {
+                "accord donné"
+            } else {
+                "accord retiré"
+            }),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -891,7 +1011,11 @@ impl PgEnt {
     }
 }
 
-pub(crate) async fn foyers_payeurs(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn foyers_payeurs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND NOT ancien
           UNION SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2 AND payeur",

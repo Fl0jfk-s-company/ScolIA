@@ -75,7 +75,10 @@ pub fn libelle_niveau(niveau: &str) -> String {
 
 /// Rang d'affichage : de la maternelle à la terminale, puis les autres (post-bac) par ordre alphabétique.
 fn rang_niveau_scolaire(niveau: &str) -> usize {
-    const ORDRE: [&str; 16] = ["tps", "ps", "ms", "gs", "cp", "ce1", "ce2", "cm1", "cm2", "6e", "5e", "4e", "3e", "2nde", "1re", "tle"];
+    const ORDRE: [&str; 16] = [
+        "tps", "ps", "ms", "gs", "cp", "ce1", "ce2", "cm1", "cm2", "6e", "5e", "4e", "3e", "2nde",
+        "1re", "tle",
+    ];
     let n = niveau.trim().to_ascii_lowercase();
     ORDRE.iter().position(|x| *x == n).unwrap_or(ORDRE.len())
 }
@@ -204,7 +207,11 @@ pub fn par_niveau(classes: &[StatClasse]) -> Vec<StatNiveau> {
             )),
         }
     }
-    v.sort_by(|a, b| rang_niveau_scolaire(&a.0).cmp(&rang_niveau_scolaire(&b.0)).then_with(|| a.0.cmp(&b.0)));
+    v.sort_by(|a, b| {
+        rang_niveau_scolaire(&a.0)
+            .cmp(&rang_niveau_scolaire(&b.0))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     v.into_iter()
         .map(|(niveau, effectif, abs, nj, attendus)| StatNiveau {
             niveau,
@@ -349,7 +356,8 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<AbsencesPeriode, EntDbError> {
-        self.exiger_lecture_assiduite_as11b(etab, acteur, role).await?;
+        self.exiger_lecture_assiduite_as11b(etab, acteur, role)
+            .await?;
         periode_ok(du, au, STATISTIQUES_JOURS_MAX)?;
         let l = self
             .absences_periode_lignes(etab, Some(eleve), None, du, au)
@@ -367,7 +375,8 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<AbsencesPeriode>, EntDbError> {
-        self.exiger_lecture_assiduite_as11b(etab, acteur, role).await?;
+        self.exiger_lecture_assiduite_as11b(etab, acteur, role)
+            .await?;
         periode_ok(du, au, STATISTIQUES_JOURS_MAX)?;
         let classe = classe.trim();
         if classe.is_empty() {

@@ -74,11 +74,22 @@ impl PgEnt {
             semaines,
             lignes: lignes
                 .into_iter()
-                .map(|(cours_id, public, cours, dues_min, faites_min, placees_min, profs)| {
-                    let mut intervenants: Vec<String> = profs.iter().filter_map(|p| noms.get(p).cloned()).collect();
-                    intervenants.sort();
-                    LigneHeuresAnnuellesDto { cours_id, public, cours, intervenants, dues_min, faites_min, placees_min }
-                })
+                .map(
+                    |(cours_id, public, cours, dues_min, faites_min, placees_min, profs)| {
+                        let mut intervenants: Vec<String> =
+                            profs.iter().filter_map(|p| noms.get(p).cloned()).collect();
+                        intervenants.sort();
+                        LigneHeuresAnnuellesDto {
+                            cours_id,
+                            public,
+                            cours,
+                            intervenants,
+                            dues_min,
+                            faites_min,
+                            placees_min,
+                        }
+                    },
+                )
                 .collect(),
         })
     }
@@ -95,11 +106,13 @@ mod tests {
         };
         let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
         let etab = cast.etablissement_id;
-        let (classe, annee): (Uuid, Uuid) = sqlx::query_as("SELECT id, annee_id FROM ent_classe WHERE etablissement_id = $1 ORDER BY code LIMIT 1")
-            .bind(etab)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+        let (classe, annee): (Uuid, Uuid) = sqlx::query_as(
+            "SELECT id, annee_id FROM ent_classe WHERE etablissement_id = $1 ORDER BY code LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
         let cours = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, classe_id, heures_hebdo, semaines, ouvert_le) VALUES ($1,$2,$3,'Atelier',$4,3,'A',ent_aujourdhui())")
             .bind(cours)
@@ -109,13 +122,30 @@ mod tests {
             .execute(ent.pool_verif())
             .await
             .unwrap();
-        let dir = Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: "direction" };
-        let c = ent.edt_heures_annuelles(&dir, annee, Some(30)).await.unwrap();
+        let dir = Acteur {
+            etablissement_id: etab,
+            user_id: cast.direction.user_id,
+            role: "direction",
+        };
+        let c = ent
+            .edt_heures_annuelles(&dir, annee, Some(30))
+            .await
+            .unwrap();
         let l = c.lignes.iter().find(|l| l.cours_id == cours).unwrap();
         // 3 h par semaine, une semaine sur deux, 30 semaines : 45 h.
         assert_eq!((c.semaines, l.dues_min, l.placees_min), (30, 2700, 0));
-        assert!(ent.edt_heures_annuelles(&dir, annee, Some(0)).await.is_err());
-        let parent = Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: "parent" };
-        assert!(ent.edt_heures_annuelles(&parent, annee, None).await.is_err());
+        assert!(ent
+            .edt_heures_annuelles(&dir, annee, Some(0))
+            .await
+            .is_err());
+        let parent = Acteur {
+            etablissement_id: etab,
+            user_id: cast.parent_lea.user_id,
+            role: "parent",
+        };
+        assert!(ent
+            .edt_heures_annuelles(&parent, annee, None)
+            .await
+            .is_err());
     }
 }

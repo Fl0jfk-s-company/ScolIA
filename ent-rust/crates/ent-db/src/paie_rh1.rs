@@ -818,7 +818,8 @@ impl PgEnt {
                 titre: "Votre demande de changement d'IBAN n'est pas retenue",
                 corps: "Le motif est dans « Mon espace salarié ».",
             };
-            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, demande, maintenant).await?;
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, demande, maintenant)
+                .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(DemandeIbanDto {

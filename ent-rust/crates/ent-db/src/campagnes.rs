@@ -30,6 +30,7 @@ use crate::notifications::{
 };
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
 use ent_events::{AggregateKind, MetierEventDraft};
@@ -38,7 +39,6 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub mod types_com {
     pub const CAMPAGNE_LANCEE: &str = "campagne.lancee";
@@ -228,7 +228,12 @@ pub(crate) async fn valider_audience(
         "classe" => "ent_classe",
         _ => "ent_groupe",
     };
-    let distincts: Vec<Uuid> = cible_ids.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+    let distincts: Vec<Uuid> = cible_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let (n,): (i64,) = sqlx::query_as(&format!(
         "SELECT count(*) FROM {table} WHERE etablissement_id = $1 AND id = ANY($2)"
     ))
@@ -238,7 +243,9 @@ pub(crate) async fn valider_audience(
     .await
     .map_err(db)?;
     if n as usize != distincts.len() {
-        return Err(EntDbError::SaisieInvalide("cible inconnue dans cet établissement"));
+        return Err(EntDbError::SaisieInvalide(
+            "cible inconnue dans cet établissement",
+        ));
     }
     Ok(())
 }
@@ -261,7 +268,21 @@ pub(crate) async fn responsables_de(
     etab: Uuid,
     eleves: &[Uuid],
 ) -> Result<Vec<Responsable>, EntDbError> {
-    type Ligne = (Uuid, Option<String>, Uuid, i64, String, Option<String>, bool, bool, bool, String, Option<i16>, Option<i16>, bool);
+    type Ligne = (
+        Uuid,
+        Option<String>,
+        Uuid,
+        i64,
+        String,
+        Option<String>,
+        bool,
+        bool,
+        bool,
+        String,
+        Option<i16>,
+        Option<i16>,
+        bool,
+    );
     let rows: Vec<Ligne> = sqlx::query_as(
         "SELECT r.user_id, u.display_name, r.eleve_id, r.nb, u.email, u.telephone,
                 COALESCE(p.canal_email, true), COALESCE(p.canal_sms, false),
@@ -302,11 +323,17 @@ pub(crate) async fn responsables_de(
         .into_iter()
         .map(|l| Responsable {
             user_id: l.0,
-            nom: l.1.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "(sans nom)".into()),
+            nom: l
+                .1
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| "(sans nom)".into()),
             eleve_id: l.2,
             nb_eleves: l.3 as i32,
             a_email: !l.4.trim().is_empty(),
-            a_telephone: l.5.as_deref().is_some_and(|t| !ent_sms::normalize_phone(t).is_empty()),
+            a_telephone: l
+                .5
+                .as_deref()
+                .is_some_and(|t| !ent_sms::normalize_phone(t).is_empty()),
             pref: Preferences {
                 email: l.6,
                 sms: l.7,
@@ -437,8 +464,14 @@ impl PgEnt {
         let titre = nettoyer(&n.titre, 200, "titre invalide")?;
         let corps = nettoyer(&n.corps, 5000, "texte invalide")?;
         let canaux: BTreeSet<String> = n.canaux.iter().map(|c| c.trim().to_string()).collect();
-        if canaux.is_empty() || canaux.iter().any(|c| !["email", "sms", "push"].contains(&c.as_str())) {
-            return Err(EntDbError::SaisieInvalide("canaux invalides (email, sms, push)"));
+        if canaux.is_empty()
+            || canaux
+                .iter()
+                .any(|c| !["email", "sms", "push"].contains(&c.as_str()))
+        {
+            return Err(EntDbError::SaisieInvalide(
+                "canaux invalides (email, sms, push)",
+            ));
         }
         let mut cibles: Vec<Uuid> = n.cible_ids.clone();
         cibles.sort();
@@ -446,7 +479,9 @@ impl PgEnt {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if AUDIENCES_REGIME.contains(&n.audience.as_str()) {
             if !cibles.is_empty() {
-                return Err(EntDbError::SaisieInvalide("cette audience n'a pas de cible"));
+                return Err(EntDbError::SaisieInvalide(
+                    "cette audience n'a pas de cible",
+                ));
             }
         } else {
             valider_audience(&mut conn, etab, &n.audience, &cibles).await?;
@@ -535,7 +570,9 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier("la campagne n'est plus annulable"));
+            return Err(EntDbError::ConflitDossier(
+                "la campagne n'est plus annulable",
+            ));
         }
         self.campagne_visible(etab, acteur, role, id).await
     }
@@ -556,7 +593,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !matches!(c.statut.as_str(), "brouillon" | "apercu") {
-            return Err(EntDbError::ConflitDossier("la campagne n'est plus modifiable"));
+            return Err(EntDbError::ConflitDossier(
+                "la campagne n'est plus modifiable",
+            ));
         }
         let calcul = self.calculer_destinataires(etab, acteur, role, &c).await?;
         let voulus: Vec<&str> = c.canaux.iter().map(String::as_str).collect();
@@ -583,7 +622,11 @@ impl PgEnt {
             let plafonds = plafonds_de(&mut conn, etab).await?;
             let deja = sms_du_jour(&mut conn, etab).await?;
             let longueur = format!("{} : {}", c.titre, c.corps).chars().count();
-            let segments = if longueur <= 160 { 1 } else { longueur.div_ceil(153) };
+            let segments = if longueur <= 160 {
+                1
+            } else {
+                longueur.div_ceil(153)
+            };
             let restant = (i64::from(plafonds.sms_par_jour) - deja).max(0);
             Some(EstimationSms {
                 destinataires: nb_sms,
@@ -649,9 +692,15 @@ impl PgEnt {
             "apercu" => {}
             "lancee" => return Err(EntDbError::ConflitDossier("campagne déjà lancée")),
             "brouillon" => {
-                return Err(EntDbError::SaisieInvalide("aperçu des destinataires requis avant le lancement"))
+                return Err(EntDbError::SaisieInvalide(
+                    "aperçu des destinataires requis avant le lancement",
+                ))
             }
-            _ => return Err(EntDbError::ConflitDossier("la campagne n'est plus lançable")),
+            _ => {
+                return Err(EntDbError::ConflitDossier(
+                    "la campagne n'est plus lançable",
+                ))
+            }
         }
         // Recalcul : les droits et les liens sont relus MAINTENANT.
         let calcul = self.calculer_destinataires(etab, acteur, role, &c).await?;
@@ -689,7 +738,11 @@ impl PgEnt {
         match statut.as_ref().map(|s| s.0.as_str()) {
             Some("apercu") => {}
             Some("lancee") => return Err(EntDbError::ConflitDossier("campagne déjà lancée")),
-            _ => return Err(EntDbError::ConflitDossier("la campagne n'est plus lançable")),
+            _ => {
+                return Err(EntDbError::ConflitDossier(
+                    "la campagne n'est plus lançable",
+                ))
+            }
         }
         let plafonds = plafonds_de(&mut tx, etab).await?;
         let (lancees_jour,): (i64,) = sqlx::query_as(
@@ -703,7 +756,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if lancees_jour >= i64::from(plafonds.campagnes_par_jour) {
-            return Err(EntDbError::ConflitDossier("plafond de campagnes du jour atteint"));
+            return Err(EntDbError::ConflitDossier(
+                "plafond de campagnes du jour atteint",
+            ));
         }
         if nb_sms > 0 {
             if !conf.confirme_sms {
@@ -712,7 +767,9 @@ impl PgEnt {
                 ));
             }
             if nb_sms as i64 > i64::from(plafonds.sms_par_campagne) {
-                return Err(EntDbError::ConflitDossier("plafond de SMS par campagne dépassé"));
+                return Err(EntDbError::ConflitDossier(
+                    "plafond de SMS par campagne dépassé",
+                ));
             }
             let deja = sms_du_jour(&mut tx, etab).await?;
             if deja + nb_sms as i64 > i64::from(plafonds.sms_par_jour) {
@@ -795,7 +852,11 @@ impl PgEnt {
             eleve_id: None,
             domaine: "communication".into(),
             action: "campagne_lancee".into(),
-            libelle: format!("Campagne « {} » lancée ({} destinataires)", c.titre, calcul.responsables.len()),
+            libelle: format!(
+                "Campagne « {} » lancée ({} destinataires)",
+                c.titre,
+                calcul.responsables.len()
+            ),
             payload: json!({
                 "campagne_id": id,
                 "audience": c.audience,
@@ -823,7 +884,12 @@ impl PgEnt {
         self.exiger_action_quelconque(etab, acteur, role, Action::CampagnesLancer)
             .await?;
         let c = self.campagne_visible(etab, acteur, role, id).await?;
-        let motif: String = motif.trim().chars().filter(|c| !c.is_control()).take(300).collect();
+        let motif: String = motif
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(300)
+            .collect();
         if motif.is_empty() {
             return Err(EntDbError::SaisieInvalide("motif du retrait obligatoire"));
         }
@@ -842,7 +908,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier("la campagne n'est pas lancée ou déjà retirée"));
+            return Err(EntDbError::ConflitDossier(
+                "la campagne n'est pas lancée ou déjà retirée",
+            ));
         }
         sqlx::query(
             "DELETE FROM ent_notification
@@ -933,13 +1001,21 @@ mod tests {
         let b: BTreeSet<Uuid> = [Uuid::from_u128(10)].into();
         let c = camp();
         assert_eq!(empreinte_de(&c, &a), empreinte_de(&c, &a));
-        assert_ne!(empreinte_de(&c, &a), empreinte_de(&c, &b), "un destinataire en moins");
+        assert_ne!(
+            empreinte_de(&c, &a),
+            empreinte_de(&c, &b),
+            "un destinataire en moins"
+        );
         let mut d = camp();
         d.corps = "Jeudi 19 h".into();
         assert_ne!(empreinte_de(&c, &a), empreinte_de(&d, &a), "texte modifié");
         let mut e = camp();
         e.canaux = vec!["sms".into(), "email".into()];
-        assert_eq!(empreinte_de(&c, &a), empreinte_de(&e, &a), "ordre des canaux indifférent");
+        assert_eq!(
+            empreinte_de(&c, &a),
+            empreinte_de(&e, &a),
+            "ordre des canaux indifférent"
+        );
     }
 
     #[test]

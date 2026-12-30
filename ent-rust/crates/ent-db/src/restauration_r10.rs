@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use domain_eleve::{
-    charge_qr_repas, empreinte_badge, geste_self_dans_les_temps, verifier_qr_repas, CauseFinBadge, CausePassage,
-    DomainError, RepasActiviteKind, StatutDroit,
+    charge_qr_repas, empreinte_badge, geste_self_dans_les_temps, verifier_qr_repas, CauseFinBadge,
+    CausePassage, DomainError, RepasActiviteKind, StatutDroit,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -36,7 +36,11 @@ pub struct ReglageSelfMobile {
 
 impl Default for ReglageSelfMobile {
     fn default() -> Self {
-        Self { qr_appli_actif: true, hors_ligne_actif: true, photo_sur_carte: true }
+        Self {
+            qr_appli_actif: true,
+            hors_ligne_actif: true,
+            photo_sur_carte: true,
+        }
     }
 }
 
@@ -234,7 +238,10 @@ impl PgEnt {
         Ok((0..JOURS_QR)
             .map(|i| {
                 let jour = aujourdhui + Duration::days(i);
-                QrJour { jour, charge: charge_qr_repas(secret, eleve, jour) }
+                QrJour {
+                    jour,
+                    charge: charge_qr_repas(secret, eleve, jour),
+                }
             })
             .collect())
     }
@@ -260,10 +267,18 @@ impl PgEnt {
         let mut eleves: BTreeMap<Uuid, EleveSecours> = BTreeMap::new();
         let activites = self.repas.list_activites(etab).await?;
         for kind in [RepasActiviteKind::Midi, RepasActiviteKind::Soir] {
-            let Some(a) = activites.iter().find(|a| a.actif && a.kind == kind) else { continue };
+            let Some(a) = activites.iter().find(|a| a.actif && a.kind == kind) else {
+                continue;
+            };
             let (libelle, ouverture) = self.repas_service(etab, a.id).await?;
-            services.push(ServiceSecours { kind: kind.as_str().to_string(), libelle });
-            for e in self.repas_eleves_du_jour(etab, a.id, jour, ouverture).await? {
+            services.push(ServiceSecours {
+                kind: kind.as_str().to_string(),
+                libelle,
+            });
+            for e in self
+                .repas_eleves_du_jour(etab, a.id, jour, ouverture)
+                .await?
+            {
                 let statut = match e.statut {
                     StatutDroit::Du => "du",
                     StatutDroit::NonDu => "non_du",
@@ -326,11 +341,15 @@ impl PgEnt {
         if reglage_mobile.qr_appli_actif {
             let secret = self.repas_qr_secret(etab).await?;
             for (id, e) in eleves.iter_mut() {
-                e.empreintes.push(empreinte_badge(etab, &charge_qr_repas(secret, *id, jour)));
+                e.empreintes
+                    .push(empreinte_badge(etab, &charge_qr_repas(secret, *id, jour)));
             }
         }
 
-        let consignes = match self.consignes_du_jour_repas_for_actor(etab, role, acteur).await {
+        let consignes = match self
+            .consignes_du_jour_repas_for_actor(etab, role, acteur)
+            .await
+        {
             Ok(Ok(liste)) => {
                 for ligne in liste {
                     if let Some(e) = eleves.get_mut(&ligne.eleve_id) {
@@ -344,7 +363,10 @@ impl PgEnt {
             Err(_) => ConsignesSecours::Indisponibles,
         };
 
-        for id in self.eleves_caches_au_tiers(etab, acteur, role, &ids).await? {
+        for id in self
+            .eleves_caches_au_tiers(etab, acteur, role, &ids)
+            .await?
+        {
             if let Some(e) = eleves.get_mut(&id) {
                 e.nom = None;
                 e.prenom = None;
@@ -352,7 +374,8 @@ impl PgEnt {
             }
         }
         let mut eleves: Vec<EleveSecours> = eleves.into_values().collect();
-        eleves.sort_by(|a, b| (&a.nom, &a.prenom, a.eleve_id).cmp(&(&b.nom, &b.prenom, b.eleve_id)));
+        eleves
+            .sort_by(|a, b| (&a.nom, &a.prenom, a.eleve_id).cmp(&(&b.nom, &b.prenom, b.eleve_id)));
 
         // Minuit à Paris, fin du jour de la liste.
         let fin = (jour + Duration::days(1))
@@ -393,10 +416,20 @@ impl PgEnt {
                 "geste trop ancien ou daté du futur : à saisir sur le web par le responsable",
             ));
         }
-        let apres_coup = (domain_eleve::horloge::date_paris(geste) < domain_eleve::horloge::date_paris(maintenant))
-            .then_some(CausePassage::PanneLecteur);
+        let apres_coup = (domain_eleve::horloge::date_paris(geste)
+            < domain_eleve::horloge::date_paris(maintenant))
+        .then_some(CausePassage::PanneLecteur);
         let c = self
-            .self_passage_interne(etab, role, acteur, code, eleve_choisi, kind, geste, apres_coup)
+            .self_passage_interne(
+                etab,
+                role,
+                acteur,
+                code,
+                eleve_choisi,
+                kind,
+                geste,
+                apres_coup,
+            )
             .await?;
         let cache = self
             .eleves_caches_au_tiers(etab, acteur, role, &[c.eleve_id])
@@ -425,7 +458,10 @@ impl PgEnt {
         Self::exiger_restauration(role)?;
         let classe = classe.trim();
         if classe.is_empty() || classe.chars().count() > 40 {
-            return Err(EntDbError::Refus(RefusMetier::Invalide, "indiquez une classe"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Invalide,
+                "indiquez une classe",
+            ));
         }
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -446,7 +482,9 @@ impl PgEnt {
         .map_err(db)?;
         drop(tx);
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
-        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers(etab, acteur, role, &ids)
+            .await?;
         let photo_voulue = self.repas_reglage_mobile(etab).await?.photo_sur_carte;
         let mut lot = LotCartes::default();
         for (id, nom, prenom, classe, a_carte, depuis) in lignes {
@@ -454,7 +492,8 @@ impl PgEnt {
                 continue;
             }
             // Un remplacement déjà fait aujourd'hui n'est pas refait au lot suivant.
-            let fait_ce_jour = depuis.is_some_and(|d| domain_eleve::horloge::date_paris(d) == aujourdhui);
+            let fait_ce_jour =
+                depuis.is_some_and(|d| domain_eleve::horloge::date_paris(d) == aujourdhui);
             if a_carte && (!remplacer || fait_ce_jour) {
                 lot.deja_cartes += 1;
                 continue;
@@ -464,7 +503,8 @@ impl PgEnt {
                 continue;
             }
             let emis = if a_carte {
-                self.badge_remplacer_for_actor(etab, role, acteur, id, CauseFinBadge::Remplace).await
+                self.badge_remplacer_for_actor(etab, role, acteur, id, CauseFinBadge::Remplace)
+                    .await
             } else {
                 self.badge_emettre_for_actor(etab, role, acteur, id).await
             };
@@ -480,8 +520,18 @@ impl PgEnt {
             };
             // Une photo illisible ou refusée donne une carte sans photo, jamais un échec du lot.
             let photo = photo_voulue
-                && matches!(self.photo_cle_for_actor(etab, acteur, role, id).await, Ok(Some(_)));
-            lot.cartes.push(CarteLot { eleve_id: id, nom, prenom, classe, code: emis.code, photo });
+                && matches!(
+                    self.photo_cle_for_actor(etab, acteur, role, id).await,
+                    Ok(Some(_))
+                );
+            lot.cartes.push(CarteLot {
+                eleve_id: id,
+                nom,
+                prenom,
+                classe,
+                code: emis.code,
+                photo,
+            });
         }
         Ok(lot)
     }

@@ -1173,7 +1173,11 @@ async fn famille_detail_limite_au_lien_parent_enfant() {
         .voyage_participants_ajouter(&c.a(c.prof, Role::Prof), b.id, vec![c.eleves[0]])
         .await
         .unwrap();
-    let e = c.ent.voyage_famille_detail(&parent, b.id).await.unwrap_err();
+    let e = c
+        .ent
+        .voyage_famille_detail(&parent, b.id)
+        .await
+        .unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
     // Identifiant inconnu : même réponse.
     let e = c

@@ -7,15 +7,13 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
-use ent_db::{
-    DemandeJoursVue, DuplicationMenus, JourRepas, JoursRepasEleve, ResultatReservation,
-};
+use ent_db::{DemandeJoursVue, DuplicationMenus, JourRepas, JoursRepasEleve, ResultatReservation};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
 

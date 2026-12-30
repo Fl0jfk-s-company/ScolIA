@@ -24,8 +24,8 @@ use uuid::Uuid;
 use crate::cahier::Cible;
 use crate::cahier_c3::{lundi_de, LecteurC3};
 use crate::charge_calcul::{
-    calculer, distribution, evaluations_semaine, est_long, mediane, reperes, reperes_de, reperes_depasses_echeance, Echeance, Genre,
-    Groupe, JoursOuvres, Position,
+    calculer, distribution, est_long, evaluations_semaine, mediane, reperes, reperes_de,
+    reperes_depasses_echeance, Echeance, Genre, Groupe, JoursOuvres, Position,
 };
 use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -88,7 +88,10 @@ async fn position_de(tx: &mut PgConnection, etab: Uuid) -> Result<Position, EntD
     .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
-    Ok(code.as_deref().map(Position::depuis).unwrap_or(Position::Normal))
+    Ok(code
+        .as_deref()
+        .map(Position::depuis)
+        .unwrap_or(Position::Normal))
 }
 
 /// Élèves du cours (public à `jour`) avec leur classe d'affectation et le code de son niveau.
@@ -119,7 +122,12 @@ async fn eleves_des_cours(
 }
 
 /// Élèves d'une classe (affectation en cours) avec le code de son niveau.
-async fn eleves_de_classe(tx: &mut PgConnection, etab: Uuid, classe: Uuid, jour: NaiveDate) -> Result<Vec<EleveRow>, EntDbError> {
+async fn eleves_de_classe(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    classe: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<EleveRow>, EntDbError> {
     sqlx::query_as(
         "SELECT a.eleve_id, a.classe_id, n.code AS niveau
            FROM ent_affectation a
@@ -175,7 +183,10 @@ async fn echeances_des_eleves(
     .fetch_all(&mut *tx)
     .await
     .map_err(db)?;
-    let annoncees: HashSet<(Uuid, Uuid)> = rows.iter().filter_map(|r| r.evaluation_id.map(|e| (r.eleve_id, e))).collect();
+    let annoncees: HashSet<(Uuid, Uuid)> = rows
+        .iter()
+        .filter_map(|r| r.evaluation_id.map(|e| (r.eleve_id, e)))
+        .collect();
     let mut out: Vec<Echeance> = rows
         .into_iter()
         .map(|r| {
@@ -183,8 +194,16 @@ async fn echeances_des_eleves(
             Echeance {
                 eleve_id: r.eleve_id,
                 jour: r.jour,
-                genre: if eval { Genre::Evaluation } else { Genre::Travail },
-                minutes: if eval { 0 } else { i32::from(r.minutes.unwrap_or(0)) },
+                genre: if eval {
+                    Genre::Evaluation
+                } else {
+                    Genre::Travail
+                },
+                minutes: if eval {
+                    0
+                } else {
+                    i32::from(r.minutes.unwrap_or(0))
+                },
                 donne_le: r.donne_le,
                 nature: r.nature,
                 classe_id: r.classe_id,
@@ -212,7 +231,12 @@ async fn echeances_des_eleves(
 }
 
 /// Jours ouvrés de l'établissement dans [du, au] (week-ends, vacances, fermetures et fériés exclus).
-async fn jours_ouvres(tx: &mut PgConnection, etab: Uuid, du: NaiveDate, au: NaiveDate) -> Result<JoursOuvres, EntDbError> {
+async fn jours_ouvres(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<JoursOuvres, EntDbError> {
     let jours: Vec<(NaiveDate,)> = sqlx::query_as(
         "SELECT d::date FROM generate_series($2::date, $3::date, interval '1 day') AS d
           WHERE NOT ent_cdt_jour_ferme($1, d::date) ORDER BY 1",
@@ -235,18 +259,34 @@ impl PgEnt {
     /// élève, responsable).
     pub async fn cdt_reperes(&self, a: &Acteur<'_>) -> Result<ReperesDto, EntDbError> {
         self.cdt_exiger_lecture_charge(a).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         Ok(reperes_de(position_de(&mut tx, a.etablissement_id).await?))
     }
 
     /// Choisit la position des repères de l'établissement (S20-10) : direction. La position vaut pour l'année courante.
-    pub async fn cdt_reperes_regler(&self, a: &Acteur<'_>, position: &str) -> Result<ReperesDto, EntDbError> {
-        self.exiger_action_etab(a.etablissement_id, a.user_id, a.role, Action::CahierParametrer).await?;
+    pub async fn cdt_reperes_regler(
+        &self,
+        a: &Acteur<'_>,
+        position: &str,
+    ) -> Result<ReperesDto, EntDbError> {
+        self.exiger_action_etab(
+            a.etablissement_id,
+            a.user_id,
+            a.role,
+            Action::CahierParametrer,
+        )
+        .await?;
         if !Position::valide(position) {
             return Err(invalide("position inconnue : souple, normal ou strict"));
         }
-        let annee = self.referentiel_annee_courante_assuree(a.etablissement_id).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let annee = self
+            .referentiel_annee_courante_assuree(a.etablissement_id)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdt_reglage (id, etablissement_id, annee_id, repere_charge, modifie_par_user_id)
              VALUES ($1, $2, $3, $4, $5)
@@ -263,7 +303,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         Ok(reperes_de(position_de(&mut tx, a.etablissement_id).await?))
     }
 
@@ -272,8 +314,13 @@ impl PgEnt {
         match Role::parse(a.role) {
             Some(Role::Eleve | Role::Parent) => Ok(()),
             Some(r) if r.is_staff() => {
-                let droits = self.droits_effectifs(a.etablissement_id, a.user_id, a.role).await?;
-                if droits.iter().any(|d| matches!(d.action, Action::CahierLire | Action::CahierEcrire)) {
+                let droits = self
+                    .droits_effectifs(a.etablissement_id, a.user_id, a.role)
+                    .await?;
+                if droits
+                    .iter()
+                    .any(|d| matches!(d.action, Action::CahierLire | Action::CahierEcrire))
+                {
                     Ok(())
                 } else {
                     Err(EntDbError::Forbidden)
@@ -286,7 +333,11 @@ impl PgEnt {
     /// CDT charge, vue du professeur **au moment de donner** : ce que ses élèves réels ont déjà ce jour-là, le soir d'avant,
     /// sur la semaine ; l'alerte éventuelle (un repère dépassé *à cause* de ce travail) ; deux dates alternatives calculées.
     /// Droit : saisie dans chacun des cours, à la date de l'action. Aucun nom, aucun titre, aucune matière hors classe.
-    pub async fn cdt_charge_apercu(&self, a: &Acteur<'_>, b: ApercuBody) -> Result<ApercuChargeDto, EntDbError> {
+    pub async fn cdt_charge_apercu(
+        &self,
+        a: &Acteur<'_>,
+        b: ApercuBody,
+    ) -> Result<ApercuChargeDto, EntDbError> {
         let etab = a.etablissement_id;
         if b.cours_ids.is_empty() || b.cours_ids.len() > 20 {
             return Err(invalide("indiquez entre 1 et 20 cours"));
@@ -304,9 +355,15 @@ impl PgEnt {
         // Échéance : le jour donné, ou la prochaine séance du premier cours (résolue ici, jamais par le client).
         let echeance_jour = match (b.echeance_jour, b.prochaine_seance) {
             (Some(j), _) => j,
-            (None, true) => self.cdt_prochaine_seance(etab, cours[0], aujourdhui).await?.ok_or_else(|| {
-                EntDbError::Refus(RefusMetier::Conflit, "aucune séance à venir pour ce cours : choisissez une date")
-            })?,
+            (None, true) => self
+                .cdt_prochaine_seance(etab, cours[0], aujourdhui)
+                .await?
+                .ok_or_else(|| {
+                    EntDbError::Refus(
+                        RefusMetier::Conflit,
+                        "aucune séance à venir pour ce cours : choisissez une date",
+                    )
+                })?,
             (None, false) => return Err(invalide("indiquez l'échéance")),
         };
         if echeance_jour <= aujourdhui {
@@ -315,15 +372,28 @@ impl PgEnt {
         let (duree, evaluation) = {
             let code = b.nature.as_deref().unwrap_or("travail");
             let eval = nature_est_evaluation(code);
-            let defaut: Option<i16> = if eval { None } else { self.cdt_duree_nature(etab, code).await? };
-            (if eval { 0 } else { i32::from(b.duree_estimee_min.or(defaut).unwrap_or(0)).max(0) }, eval)
+            let defaut: Option<i16> = if eval {
+                None
+            } else {
+                self.cdt_duree_nature(etab, code).await?
+            };
+            (
+                if eval {
+                    0
+                } else {
+                    i32::from(b.duree_estimee_min.or(defaut).unwrap_or(0)).max(0)
+                },
+                eval,
+            )
         };
         let horizon = echeance_jour + Duration::days(HORIZON_PROPOSITIONS_JOURS);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let position = position_de(&mut tx, etab).await?;
         let eleves = eleves_des_cours(&mut tx, etab, &cours, aujourdhui).await?;
         if eleves.len() > MAX_ELEVES_APERCU {
-            return Err(invalide("trop d'élèves pour un aperçu : réduisez le nombre de cours"));
+            return Err(invalide(
+                "trop d'élèves pour un aperçu : réduisez le nombre de cours",
+            ));
         }
         // Classes des cours demandés : seules leurs échéances montrent leur matière (§11.1).
         let classes_cours: HashSet<Uuid> = {
@@ -340,15 +410,42 @@ impl PgEnt {
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
         let base_du = lundi_de(aujourdhui);
         let base = Base {
-            echeances: echeances_des_eleves(&mut tx, etab, &ids, base_du, horizon + Duration::days(7), aujourdhui).await?,
-            ouvres: jours_ouvres(&mut tx, etab, base_du - Duration::days(7), horizon + Duration::days(14)).await?,
+            echeances: echeances_des_eleves(
+                &mut tx,
+                etab,
+                &ids,
+                base_du,
+                horizon + Duration::days(7),
+                aujourdhui,
+            )
+            .await?,
+            ouvres: jours_ouvres(
+                &mut tx,
+                etab,
+                base_du - Duration::days(7),
+                horizon + Duration::days(14),
+            )
+            .await?,
             eleves,
         };
-        Ok(apercu(&base, &classes_cours, position, aujourdhui, echeance_jour, duree, evaluation))
+        Ok(apercu(
+            &base,
+            &classes_cours,
+            position,
+            aujourdhui,
+            echeance_jour,
+            duree,
+            evaluation,
+        ))
     }
 
     /// Jour de la prochaine séance (non annulée) d'un cours, après `apres`.
-    async fn cdt_prochaine_seance(&self, etab: Uuid, cours: Uuid, apres: NaiveDate) -> Result<Option<NaiveDate>, EntDbError> {
+    async fn cdt_prochaine_seance(
+        &self,
+        etab: Uuid,
+        cours: Uuid,
+        apres: NaiveDate,
+    ) -> Result<Option<NaiveDate>, EntDbError> {
         sqlx::query_scalar(
             "SELECT min(s.jour) FROM ent_edt_seance s
               WHERE s.etablissement_id = $1 AND s.jour > $3 AND s.statut <> 'annulee'
@@ -406,8 +503,22 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let repere = reperes(position, Groupe::depuis_niveau(niveau.as_deref()));
-        let echeances = echeances_des_eleves(&mut tx, etab, &[eleve], lundi_de(du), au + Duration::days(7), aujourdhui).await?;
-        let ouvres = jours_ouvres(&mut tx, etab, lundi_de(du) - Duration::days(14), au + Duration::days(14)).await?;
+        let echeances = echeances_des_eleves(
+            &mut tx,
+            etab,
+            &[eleve],
+            lundi_de(du),
+            au + Duration::days(7),
+            aujourdhui,
+        )
+        .await?;
+        let ouvres = jours_ouvres(
+            &mut tx,
+            etab,
+            lundi_de(du) - Duration::days(14),
+            au + Duration::days(14),
+        )
+        .await?;
         let charge = calculer(&echeances, &ouvres);
         let vide = BTreeMap::new();
         let jours = charge.get(&eleve).unwrap_or(&vide);
@@ -419,8 +530,15 @@ impl PgEnt {
                     jour: j,
                     nb_evaluations: c.nb_evaluations,
                     nb_travaux: c.nb_travaux,
-                    minutes_soir_precedent: ouvres.veille(j).and_then(|v| jours.get(&v)).map(|x| x.minutes_soir).unwrap_or(0),
-                    au_dessus: reperes_depasses_echeance(jours, &ouvres, j, &repere).into_iter().map(String::from).collect(),
+                    minutes_soir_precedent: ouvres
+                        .veille(j)
+                        .and_then(|v| jours.get(&v))
+                        .map(|x| x.minutes_soir)
+                        .unwrap_or(0),
+                    au_dessus: reperes_depasses_echeance(jours, &ouvres, j, &repere)
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
                 });
             }
             j += Duration::days(1);
@@ -477,10 +595,19 @@ impl PgEnt {
         let position = position_de(&mut tx, etab).await?;
         let eleves = eleves_de_classe(&mut tx, etab, classe_id, aujourdhui).await?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
-        let echeances = echeances_des_eleves(&mut tx, etab, &ids, du, au + Duration::days(7), aujourdhui).await?;
-        let ouvres = jours_ouvres(&mut tx, etab, du - Duration::days(14), au + Duration::days(14)).await?;
+        let echeances =
+            echeances_des_eleves(&mut tx, etab, &ids, du, au + Duration::days(7), aujourdhui)
+                .await?;
+        let ouvres = jours_ouvres(
+            &mut tx,
+            etab,
+            du - Duration::days(14),
+            au + Duration::days(14),
+        )
+        .await?;
         let charge = calculer(&echeances, &ouvres);
-        let groupes: HashMap<Uuid, Groupe> = eleves.iter().map(|e| (e.eleve_id, groupe_de(e))).collect();
+        let groupes: HashMap<Uuid, Groupe> =
+            eleves.iter().map(|e| (e.eleve_id, groupe_de(e))).collect();
         // Lignes du jour : les échéances **de la classe** (matière et titre), dédoublonnées entre élèves.
         #[derive(FromRow)]
         struct Ligne {
@@ -512,7 +639,9 @@ impl PgEnt {
         let mut par_jour: BTreeMap<NaiveDate, Vec<LigneClasseDto>> = BTreeMap::new();
         for l in lignes_travaux {
             let eval = l.evaluation || nature_est_evaluation(&l.code);
-            let long = l.minutes.is_some_and(|m| est_long(i32::from(m), l.jour, l.jour));
+            let long = l
+                .minutes
+                .is_some_and(|m| est_long(i32::from(m), l.jour, l.jour));
             if !eval && !long && l.minutes.is_none_or(|m| i32::from(m) <= 90) {
                 // Calendrier : évaluations et travaux longs seulement (les travaux courts restent dans le cahier).
                 continue;
@@ -566,14 +695,22 @@ impl PgEnt {
             let mut eval_max = 0;
             let mut soirs = Vec::new();
             for (eleve, g) in &groupes {
-                let Some(jours_eleve) = charge.get(eleve) else { continue };
+                let Some(jours_eleve) = charge.get(eleve) else {
+                    continue;
+                };
                 let r = reperes(position, *g);
                 if !reperes_depasses_echeance(jours_eleve, &ouvres, j, &r).is_empty() {
                     au_dessus += 1;
                 }
                 let c = jours_eleve.get(&j).copied().unwrap_or_default();
                 eval_max = eval_max.max(c.nb_evaluations);
-                soirs.push(ouvres.veille(j).and_then(|v| jours_eleve.get(&v)).map(|x| x.minutes_soir).unwrap_or(0));
+                soirs.push(
+                    ouvres
+                        .veille(j)
+                        .and_then(|v| jours_eleve.get(&v))
+                        .map(|x| x.minutes_soir)
+                        .unwrap_or(0),
+                );
             }
             if !lignes.is_empty() || au_dessus > 0 || eval_max > 0 {
                 jours.push(JourClasseDto {
@@ -598,7 +735,11 @@ impl PgEnt {
 
     /// Le professeur passe outre l'alerte pour ce travail : le serveur **recalcule** l'alerte (il ne croit jamais les valeurs
     /// du client) et compte la dérogation, une fois par repère. Sans alerte réelle : rien n'est compté (conflit).
-    pub async fn cdt_alerte_ignorer(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<AlerteChargeDto>, EntDbError> {
+    pub async fn cdt_alerte_ignorer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<Vec<AlerteChargeDto>, EntDbError> {
         let etab = a.etablissement_id;
         let t = self.cdt_charger_travail(a, travail_id).await?;
         // Seul l'auteur du travail déroge pour lui-même (la direction ne déroge pas à sa place).
@@ -626,14 +767,35 @@ impl PgEnt {
         let eleves = eleves_des_cours(&mut tx, etab, &[t.cours_id], aujourdhui).await?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
         let horizon = echeance_jour + Duration::days(HORIZON_PROPOSITIONS_JOURS);
-        let mut echeances = echeances_des_eleves(&mut tx, etab, &ids, lundi_de(aujourdhui), horizon + Duration::days(7), aujourdhui).await?;
-        let ouvres = jours_ouvres(&mut tx, etab, lundi_de(aujourdhui) - Duration::days(7), horizon + Duration::days(14)).await?;
+        let mut echeances = echeances_des_eleves(
+            &mut tx,
+            etab,
+            &ids,
+            lundi_de(aujourdhui),
+            horizon + Duration::days(7),
+            aujourdhui,
+        )
+        .await?;
+        let ouvres = jours_ouvres(
+            &mut tx,
+            etab,
+            lundi_de(aujourdhui) - Duration::days(7),
+            horizon + Duration::days(14),
+        )
+        .await?;
         // Retire UNE échéance de ce travail par élève (même jour, même durée, même nature) : la base « sans lui ».
         let eval = nature_est_evaluation(&nature_code);
-        let minutes = if eval { 0 } else { i32::from(duree.unwrap_or(0)) };
+        let minutes = if eval {
+            0
+        } else {
+            i32::from(duree.unwrap_or(0))
+        };
         for e in &ids {
             if let Some(i) = echeances.iter().position(|x| {
-                x.eleve_id == *e && x.jour == echeance_jour && x.minutes == minutes && (x.genre == Genre::Evaluation) == eval
+                x.eleve_id == *e
+                    && x.jour == echeance_jour
+                    && x.minutes == minutes
+                    && (x.genre == Genre::Evaluation) == eval
             }) {
                 echeances.remove(i);
             }
@@ -644,9 +806,20 @@ impl PgEnt {
             ouvres,
             eleves,
         };
-        let r = apercu(&base, &classes_cours, position, aujourdhui, echeance_jour, minutes, eval);
+        let r = apercu(
+            &base,
+            &classes_cours,
+            position,
+            aujourdhui,
+            echeance_jour,
+            minutes,
+            eval,
+        );
         if r.alertes.is_empty() {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "aucune alerte de charge pour ce travail"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "aucune alerte de charge pour ce travail",
+            ));
         }
         for al in &r.alertes {
             sqlx::query(
@@ -669,12 +842,19 @@ impl PgEnt {
 
     /// Alertes ignorées sur une période (jour de création du travail) : **comptées** par classe pour la direction et le PP,
     /// jamais nominatives ; un professeur retrouve les siennes (titre, repère, valeur).
-    pub async fn cdt_alertes_ignorees(&self, a: &Acteur<'_>, du: NaiveDate, au: NaiveDate) -> Result<AlertesIgnoreesDto, EntDbError> {
+    pub async fn cdt_alertes_ignorees(
+        &self,
+        a: &Acteur<'_>,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<AlertesIgnoreesDto, EntDbError> {
         if au < du || (au - du).num_days() > 366 {
             return Err(invalide("période invalide"));
         }
         let etab = a.etablissement_id;
-        let direction = self.a_action_etablissement(etab, a.user_id, a.role, Action::CahierLire).await?;
+        let direction = self
+            .a_action_etablissement(etab, a.user_id, a.role, Action::CahierLire)
+            .await?;
         let prof = self.cahier_droit_ecrire_global(a).await?;
         if !direction && !prof {
             return Err(EntDbError::Forbidden);
@@ -700,7 +880,12 @@ impl PgEnt {
             let total = rows.iter().map(|(_, n)| *n as i32).sum();
             (
                 total,
-                rows.into_iter().map(|(classe, n)| AlertesParClasseDto { classe, nb: n as i32 }).collect(),
+                rows.into_iter()
+                    .map(|(classe, n)| AlertesParClasseDto {
+                        classe,
+                        nb: n as i32,
+                    })
+                    .collect(),
             )
         } else {
             (0, Vec::new())
@@ -732,13 +917,15 @@ impl PgEnt {
             par_classe,
             mes_alertes: mes
                 .into_iter()
-                .map(|(travail_id, titre, repere, valeur, seuil)| MonAlerteIgnoreeDto {
-                    travail_id,
-                    titre,
-                    repere,
-                    valeur,
-                    seuil,
-                })
+                .map(
+                    |(travail_id, titre, repere, valeur, seuil)| MonAlerteIgnoreeDto {
+                        travail_id,
+                        titre,
+                        repere,
+                        valeur,
+                        seuil,
+                    },
+                )
                 .collect(),
         })
     }
@@ -754,14 +941,22 @@ fn apercu(
     duree: i32,
     evaluation: bool,
 ) -> ApercuChargeDto {
-    let groupes: HashMap<Uuid, Groupe> = base.eleves.iter().map(|e| (e.eleve_id, groupe_de(e))).collect();
+    let groupes: HashMap<Uuid, Groupe> = base
+        .eleves
+        .iter()
+        .map(|e| (e.eleve_id, groupe_de(e)))
+        .collect();
     let nouveau = |jour: NaiveDate| -> Vec<Echeance> {
         base.eleves
             .iter()
             .map(|e| Echeance {
                 eleve_id: e.eleve_id,
                 jour,
-                genre: if evaluation { Genre::Evaluation } else { Genre::Travail },
+                genre: if evaluation {
+                    Genre::Evaluation
+                } else {
+                    Genre::Travail
+                },
                 minutes: duree,
                 donne_le: aujourdhui,
                 nature: String::new(),
@@ -780,12 +975,18 @@ fn apercu(
         let mut out = Vec::new();
         for e in &base.eleves {
             let r = reperes(position, groupes[&e.eleve_id]);
-            let (j0, j1) = (avant.get(&e.eleve_id).unwrap_or(&vide), apres.get(&e.eleve_id).unwrap_or(&vide));
+            let (j0, j1) = (
+                avant.get(&e.eleve_id).unwrap_or(&vide),
+                apres.get(&e.eleve_id).unwrap_or(&vide),
+            );
             let mut v: Vec<(&'static str, i32, i32)> = Vec::new();
             // Soirs touchés : tous ceux dont la durée augmente (travail long réparti) ; le pire soir au-dessus du repère.
             let pire_soir = j1
                 .iter()
-                .filter(|(j, c)| c.minutes_soir > j0.get(j).map(|x| x.minutes_soir).unwrap_or(0) && c.minutes_soir > r.minutes_soir)
+                .filter(|(j, c)| {
+                    c.minutes_soir > j0.get(j).map(|x| x.minutes_soir).unwrap_or(0)
+                        && c.minutes_soir > r.minutes_soir
+                })
                 .map(|(_, c)| c.minutes_soir)
                 .max();
             if let Some(m) = pire_soir {
@@ -811,7 +1012,11 @@ fn apercu(
     let dep = depassements(echeance);
     let mut alertes: Vec<AlerteChargeDto> = Vec::new();
     for repere in [REPERE_MINUTES, REPERE_EVALUATIONS, REPERE_SEMAINE] {
-        let concernes: Vec<&(&'static str, i32, i32)> = dep.iter().flat_map(|(_, v)| v.iter()).filter(|x| x.0 == repere).collect();
+        let concernes: Vec<&(&'static str, i32, i32)> = dep
+            .iter()
+            .flat_map(|(_, v)| v.iter())
+            .filter(|x| x.0 == repere)
+            .collect();
         if concernes.is_empty() {
             continue;
         }
@@ -823,25 +1028,42 @@ fn apercu(
         });
     }
     // Soir du travail : veille ouvrée de l'échéance ; durée cumulée AVEC le travail à donner (travail court).
-    let soir = base.ouvres.veille(echeance).unwrap_or(echeance - Duration::days(1));
+    let soir = base
+        .ouvres
+        .veille(echeance)
+        .unwrap_or(echeance - Duration::days(1));
     let mut tous = base.echeances.clone();
     tous.extend(nouveau(echeance));
     let apres = calculer(&tous, &base.ouvres);
     let minutes_soir: Vec<i32> = base
         .eleves
         .iter()
-        .map(|e| apres.get(&e.eleve_id).and_then(|j| j.get(&soir)).map(|c| c.minutes_soir).unwrap_or(0))
+        .map(|e| {
+            apres
+                .get(&e.eleve_id)
+                .and_then(|j| j.get(&soir))
+                .map(|c| c.minutes_soir)
+                .unwrap_or(0)
+        })
         .collect();
-    let evaluations_ce_jour = distribution(
-        base.eleves
-            .iter()
-            .map(|e| avant.get(&e.eleve_id).and_then(|j| j.get(&echeance)).map(|c| c.nb_evaluations).unwrap_or(0)),
-    );
+    let evaluations_ce_jour = distribution(base.eleves.iter().map(|e| {
+        avant
+            .get(&e.eleve_id)
+            .and_then(|j| j.get(&echeance))
+            .map(|c| c.nb_evaluations)
+            .unwrap_or(0)
+    }));
     // Autres échéances du jour : natures et nombres ; la matière seulement pour la classe d'un cours demandé.
     let mut autres: BTreeMap<(String, String, Option<String>), HashSet<Uuid>> = BTreeMap::new();
     for e in base.echeances.iter().filter(|e| e.jour == echeance) {
-        let matiere = e.classe_id.filter(|c| classes_cours.contains(c)).map(|_| e.matiere.clone());
-        autres.entry((e.genre.code().to_string(), e.nature.clone(), matiere)).or_default().insert(e.eleve_id);
+        let matiere = e
+            .classe_id
+            .filter(|c| classes_cours.contains(c))
+            .map(|_| e.matiere.clone());
+        autres
+            .entry((e.genre.code().to_string(), e.nature.clone(), matiere))
+            .or_default()
+            .insert(e.eleve_id);
     }
     let autres_echeances = autres
         .into_iter()
@@ -859,7 +1081,11 @@ fn apercu(
     if !alertes.is_empty() {
         let limite = echeance + Duration::days(HORIZON_PROPOSITIONS_JOURS);
         let mut candidats: Vec<(i32, i32, i64, DateProposeeDto)> = Vec::new();
-        for jour in base.ouvres.iter_apres(aujourdhui).take_while(|j| *j <= limite) {
+        for jour in base
+            .ouvres
+            .iter_apres(aujourdhui)
+            .take_while(|j| *j <= limite)
+        {
             if jour == echeance {
                 continue;
             }
@@ -871,13 +1097,23 @@ fn apercu(
             let med = mediane(
                 base.eleves
                     .iter()
-                    .map(|e| ap.get(&e.eleve_id).and_then(|j| j.get(&veille)).map(|c| c.minutes_soir).unwrap_or(0))
+                    .map(|e| {
+                        ap.get(&e.eleve_id)
+                            .and_then(|j| j.get(&veille))
+                            .map(|c| c.minutes_soir)
+                            .unwrap_or(0)
+                    })
                     .collect(),
             );
             let emax = base
                 .eleves
                 .iter()
-                .map(|e| ap.get(&e.eleve_id).and_then(|j| j.get(&jour)).map(|c| c.nb_evaluations).unwrap_or(0))
+                .map(|e| {
+                    ap.get(&e.eleve_id)
+                        .and_then(|j| j.get(&jour))
+                        .map(|c| c.nb_evaluations)
+                        .unwrap_or(0)
+                })
                 .max()
                 .unwrap_or(0);
             let distance = (jour - echeance).num_days().abs();

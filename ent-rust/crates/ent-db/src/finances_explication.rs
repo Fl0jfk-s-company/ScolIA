@@ -55,7 +55,10 @@ mod tests {
             explication_ligne(Some("remise:2030-11-04_2030-11-08:x"), Some("restauration"), d, f),
             "Remise d'ordre : jours non pris (fermeture, stage ou voyage) pour la période du 04/11/2030 au 08/11/2030."
         );
-        assert!(explication_ligne(Some("annuel:2030-2031:e:bourse:b:f"), None, None, None).starts_with("Bourse"));
+        assert!(
+            explication_ligne(Some("annuel:2030-2031:e:bourse:b:f"), None, None, None)
+                .starts_with("Bourse")
+        );
         assert!(explication_ligne(None, None, None, None).starts_with("Ligne saisie"));
     }
 }

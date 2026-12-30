@@ -74,7 +74,13 @@ type LigneCr = (
 type LigneAction = (Uuid, String, String, NaiveDate, Option<DateTime<Utc>>);
 
 fn alerte_dto(l: LigneAlerte) -> AlerteDto {
-    AlerteDto { id: l.0, kind: l.1, exercice: l.2, declenchee_le: l.3, levee_le: l.4 }
+    AlerteDto {
+        id: l.0,
+        kind: l.1,
+        exercice: l.2,
+        declenchee_le: l.3,
+        levee_le: l.4,
+    }
 }
 
 fn action_dto(l: LigneAction, jour: NaiveDate) -> ActionSecuriteDto {
@@ -99,7 +105,10 @@ fn verifier_saisie(b: &CompteRenduSaisieDto) -> Result<(), EntDbError> {
         return Err(refus("50 actions au plus"));
     }
     for a in &b.actions {
-        let (l, r) = (a.libelle.trim().chars().count(), a.responsable.trim().chars().count());
+        let (l, r) = (
+            a.libelle.trim().chars().count(),
+            a.responsable.trim().chars().count(),
+        );
         if !(1..=500).contains(&l) || !(1..=200).contains(&r) {
             return Err(refus("chaque action a un libellé et un responsable"));
         }
@@ -124,7 +133,9 @@ impl PgEnt {
             return Err(DomainError::NotFound.into());
         };
         if l.4.is_none() {
-            return Err(conflit("l'alerte est encore ouverte : levez-la avant le compte rendu"));
+            return Err(conflit(
+                "l'alerte est encore ouverte : levez-la avant le compte rendu",
+            ));
         }
         Ok(alerte_dto(l))
     }
@@ -136,8 +147,10 @@ impl PgEnt {
         a: &AlerteDto,
     ) -> Result<(i32, i32, i32, i32, i32), EntDbError> {
         let zones = self.presents_par_zone_ppms_a(etab, a.declenchee_le).await?;
-        let internes: usize =
-            zones.iter().map(|z| z.presents.len() + z.a_chercher.len() + z.infirmerie.len()).sum();
+        let internes: usize = zones
+            .iter()
+            .map(|z| z.presents.len() + z.a_chercher.len() + z.infirmerie.len())
+            .sum();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (en_classe,): (i64,) = sqlx::query_as(
             "SELECT count(DISTINCT li.eleve_id) FROM ent_appel_ligne li \
@@ -171,7 +184,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok((en_classe as i32, internes as i32, visiteurs as i32, securite as i32, manquants as i32))
+        Ok((
+            en_classe as i32,
+            internes as i32,
+            visiteurs as i32,
+            securite as i32,
+            manquants as i32,
+        ))
     }
 
     /// Compte rendu d'une alerte levée, ou brouillon pré-rempli (droit `accueil.alerte`).
@@ -183,7 +202,8 @@ impl PgEnt {
         alerte_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<CompteRenduDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
+            .await?;
         let alerte = self.alerte_ac5(etab, alerte_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cr: Option<LigneCr> = sqlx::query_as(
@@ -269,18 +289,21 @@ impl PgEnt {
         b: &CompteRenduSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<CompteRenduDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
+            .await?;
         verifier_saisie(b)?;
         let alerte = self.alerte_ac5(etab, alerte_id).await?;
         let chiffres = self.chiffres_alerte_ac5(etab, &alerte).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Verrou sur l'alerte : deux rédactions simultanées passent l'une après l'autre.
-        sqlx::query("SELECT id FROM ent_accueil_alerte WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(alerte_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT id FROM ent_accueil_alerte WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(alerte_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT id, valide_le FROM ent_accueil_compte_rendu \
               WHERE etablissement_id = $1 AND alerte_id = $2 FOR UPDATE",
@@ -291,7 +314,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let id = match existant {
-            Some((_, Some(_))) => return Err(conflit("compte rendu déjà validé : il ne se modifie plus")),
+            Some((_, Some(_))) => {
+                return Err(conflit("compte rendu déjà validé : il ne se modifie plus"))
+            }
             Some((id, None)) => {
                 sqlx::query(
                     "UPDATE ent_accueil_compte_rendu SET observations = $3, duree_minutes = $4, redige_par = $5, \
@@ -358,7 +383,8 @@ impl PgEnt {
             .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        self.compte_rendu_alerte_a(etab, actor, role, alerte_id, maintenant).await
+        self.compte_rendu_alerte_a(etab, actor, role, alerte_id, maintenant)
+            .await
     }
 
     /// Validation par la direction (droit `accueil.securite.valider`) : le compte rendu est alors figé.
@@ -370,7 +396,8 @@ impl PgEnt {
         alerte_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<CompteRenduDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT id, valide_le FROM ent_accueil_compte_rendu \
@@ -382,7 +409,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let id = match existant {
-            None => return Err(conflit("aucun compte rendu à valider : enregistrez-le d'abord")),
+            None => {
+                return Err(conflit(
+                    "aucun compte rendu à valider : enregistrez-le d'abord",
+                ))
+            }
             Some((_, Some(_))) => return Err(conflit("compte rendu déjà validé")),
             Some((id, None)) => id,
         };
@@ -410,7 +441,8 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        self.compte_rendu_alerte_a(etab, actor, role, alerte_id, maintenant).await
+        self.compte_rendu_alerte_a(etab, actor, role, alerte_id, maintenant)
+            .await
     }
 
     /// Marque faite une action d'un compte rendu validé (droit `accueil.alerte`).
@@ -422,7 +454,8 @@ impl PgEnt {
         action_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT x.faite_le, c.valide_le FROM ent_accueil_compte_rendu_action x \
@@ -464,7 +497,8 @@ impl PgEnt {
         b: &FrequenceSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         if !KINDS_ALERTE.contains(&b.kind.as_str()) {
             return Err(refus("nature d'alerte inconnue"));
         }
@@ -497,7 +531,8 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<RegistreSecuriteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
+            .await?;
         let peut_valider = self
             .a_action_etablissement(etab, actor, role, Action::AccueilSecuriteValider)
             .await?;

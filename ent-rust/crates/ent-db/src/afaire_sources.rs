@@ -15,8 +15,8 @@
 use crate::accords_verifier::condition_droit_lien;
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
-    FILE_REMPLACEMENTS, FILE_ANNEE_DIRECTION, FILE_ECHEANCES_BATIMENT, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
-    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_FACTURATION, FILE_PROTECTIONS,
+    FILE_ANNEE_DIRECTION, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_ECHEANCES_BATIMENT,
+    FILE_ECHEANCES_RH, FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS,
     FILE_VOYAGES_DIRECTION,
 };
 use crate::service::EntDbError;
@@ -281,7 +281,11 @@ async fn accords_a_faire(
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-    let annee = if jour.month() >= 9 { jour.year() } else { jour.year() - 1 };
+    let annee = if jour.month() >= 9 {
+        jour.year()
+    } else {
+        jour.year() - 1
+    };
     let debut = NaiveDate::from_ymd_opt(annee, 8, 1).unwrap_or(jour);
     let cas: Vec<(Uuid, String, Uuid, String, Option<String>, String)> = sqlx::query_as(
         "SELECT o.id, o.regle, e.id, e.prenom, o.droit_lien_code, o.validite
@@ -362,7 +366,11 @@ async fn accords_a_faire(
             continue;
         }
         // Un accord annuel se redemande chaque année : une tâche neuve, pas celle de l'an dernier.
-        let tour = if validite == "annee_scolaire" { annee } else { 0 };
+        let tour = if validite == "annee_scolaire" {
+            annee
+        } else {
+            0
+        };
         let lignes: Vec<(Uuid, Vec<Destinataire>)> = if regle == "un" {
             vec![(objet_paire("acc", accord, eleve, tour), tous)]
         } else {
@@ -383,7 +391,10 @@ async fn accords_a_faire(
                         Destinataire::Personne(i) | Destinataire::Compte(i) => *i,
                         _ => Uuid::nil(),
                     };
-                    (objet_paire("acc.u", objet_paire("acc", accord, eleve, tour), qui, 0), vec![d])
+                    (
+                        objet_paire("acc.u", objet_paire("acc", accord, eleve, tour), qui, 0),
+                        vec![d],
+                    )
                 })
                 .collect()
         };
@@ -698,9 +709,7 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
-        "pub.attente" => {
-            crate::publications_an4::taches_attentes(conn, etab, objets).await
-        }
+        "pub.attente" => crate::publications_an4::taches_attentes(conn, etab, objets).await,
         "evt.repondre" => crate::publications_an4::taches_invitations(conn, etab, objets).await,
         "insc.reinscrire" => {
             let rows = sqlx::query(
@@ -858,7 +867,12 @@ pub async fn taches_ouvertes_sql(
                         WHERE etablissement_id = $1 AND statut = 'brouillon' AND mise_de_cote_le IS NULL)
                         AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
             };
-            let ids: Vec<Uuid> = sqlx::query_scalar(sql).bind(etab).bind(objets).fetch_all(&mut *conn).await.map_err(db)?;
+            let ids: Vec<Uuid> = sqlx::query_scalar(sql)
+                .bind(etab)
+                .bind(objets)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(db)?;
             Ok(ids
                 .into_iter()
                 .map(|id| TacheSource {
@@ -929,8 +943,10 @@ pub async fn taches_ouvertes_sql(
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
-            let lignes: Vec<(Uuid, NaiveDate, Uuid)> =
-                rows.into_iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
+            let lignes: Vec<(Uuid, NaiveDate, Uuid)> = rows
+                .into_iter()
+                .map(|r| (r.get(0), r.get(1), r.get(2)))
+                .collect();
             let mut out = Vec::new();
             for (pret, echeance, user) in lignes {
                 out.push(TacheSource {
@@ -1041,10 +1057,8 @@ pub async fn taches_ouvertes_sql(
                     objet_id: objet,
                     eleve_id: None,
                     valeurs: vec![(Var::Libelle, libelle)],
-                    destinataires: vec![responsable.map_or_else(
-                        || Destinataire::File(file.into()),
-                        Destinataire::Compte,
-                    )],
+                    destinataires: vec![responsable
+                        .map_or_else(|| Destinataire::File(file.into()), Destinataire::Compte)],
                     echeance_le: Some(fin_de_journee(conn, etab, date).await?),
                 });
             }

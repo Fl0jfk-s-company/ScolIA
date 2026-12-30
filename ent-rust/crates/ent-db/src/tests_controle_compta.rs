@@ -31,33 +31,79 @@ struct Cg {
 /// Base de test partagée : on ne vide que la comptabilité de l'établissement du test.
 async fn vider(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
-    sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
+    sqlx::query("SET session_replication_role = replica")
+        .execute(&mut *c)
+        .await
+        .unwrap();
     for t in [
-        "ent_cg_fonds_dedie", "ent_cg_subvention_reprise", "ent_cg_amortissement", "ent_cg_immobilisation", "ent_cg_subvention",
-        "ent_cg_sceau_tete", "ent_cg_sceau", "ent_cg_etat_annuel_ligne", "ent_cg_etat_annuel", "ent_cg_fec",
-        "ent_cg_lettrage_ligne", "ent_cg_lettrage", "ent_cg_balance_cabinet_justification", "ent_cg_balance_cabinet_ligne",
-        "ent_cg_balance_cabinet", "ent_cg_revision_visa", "ent_cg_revision_compte",
-        "ent_cg_rapprochement_bancaire", "ent_cg_mouvement_bancaire", "ent_cg_releve", "ent_cg_etat_rapprochement", "ent_cg_compte_bancaire",
-        "ent_cg_caisse_comptage", "ent_cg_caisse_operation", "ent_cg_caisse", "ent_cg_prevision",
-        "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
-        "ent_cg_journal", "ent_cg_compte", "ent_cg_periode", "ent_cg_exercice", "ent_cg_geste", "ent_cg_entite",
+        "ent_cg_fonds_dedie",
+        "ent_cg_subvention_reprise",
+        "ent_cg_amortissement",
+        "ent_cg_immobilisation",
+        "ent_cg_subvention",
+        "ent_cg_sceau_tete",
+        "ent_cg_sceau",
+        "ent_cg_etat_annuel_ligne",
+        "ent_cg_etat_annuel",
+        "ent_cg_fec",
+        "ent_cg_lettrage_ligne",
+        "ent_cg_lettrage",
+        "ent_cg_balance_cabinet_justification",
+        "ent_cg_balance_cabinet_ligne",
+        "ent_cg_balance_cabinet",
+        "ent_cg_revision_visa",
+        "ent_cg_revision_compte",
+        "ent_cg_rapprochement_bancaire",
+        "ent_cg_mouvement_bancaire",
+        "ent_cg_releve",
+        "ent_cg_etat_rapprochement",
+        "ent_cg_compte_bancaire",
+        "ent_cg_caisse_comptage",
+        "ent_cg_caisse_operation",
+        "ent_cg_caisse",
+        "ent_cg_prevision",
+        "ent_cg_ecriture_ligne",
+        "ent_cg_ecriture",
+        "ent_cg_schema_ligne",
+        "ent_cg_schema",
+        "ent_cg_tiers",
+        "ent_cg_compteur",
+        "ent_cg_journal",
+        "ent_cg_compte",
+        "ent_cg_periode",
+        "ent_cg_exercice",
+        "ent_cg_geste",
+        "ent_cg_entite",
     ] {
-        sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *c).await.unwrap();
+        sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1"))
+            .bind(etab)
+            .execute(&mut *c)
+            .await
+            .unwrap();
     }
-    sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT")
+        .execute(&mut *c)
+        .await
+        .unwrap();
 }
 
 async fn fin_compte(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Uuid {
     let pool = ent.pool_verif();
-    if let Some(id) = sqlx::query_scalar::<_, Uuid>("SELECT id FROM ent_fin_compte WHERE etablissement_id = $1 LIMIT 1")
-        .bind(cast.etablissement_id)
-        .fetch_optional(pool)
-        .await
-        .unwrap()
+    if let Some(id) = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ent_fin_compte WHERE etablissement_id = $1 LIMIT 1",
+    )
+    .bind(cast.etablissement_id)
+    .fetch_optional(pool)
+    .await
+    .unwrap()
     {
         return id;
     }
-    let entite: (Uuid,) = sqlx::query_as("SELECT ent_fin_entite_par_defaut($1)").bind(cast.etablissement_id).fetch_one(pool).await.unwrap();
+    let entite: (Uuid,) = sqlx::query_as("SELECT ent_fin_entite_par_defaut($1)")
+        .bind(cast.etablissement_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fin_compte (id, etablissement_id, entite_facturation_id, type_debiteur, foyer_id, libelle_facturation, origine)
@@ -77,8 +123,24 @@ async fn cadre(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Cg {
     vider(ent, cast.etablissement_id).await;
     let etab = cast.etablissement_id;
     let (sec, compta) = (cast.administratif.user_id, cast.compta.user_id);
-    donner(ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.valider"]).await;
-    donner(ent, etab, compta, &["comptabilite.valider", "comptabilite.exporter"]).await;
+    donner(
+        ent,
+        etab,
+        sec,
+        &[
+            "comptabilite.parametrer",
+            "comptabilite.saisir",
+            "comptabilite.valider",
+        ],
+    )
+    .await;
+    donner(
+        ent,
+        etab,
+        compta,
+        &["comptabilite.valider", "comptabilite.exporter"],
+    )
+    .await;
     ent.cg_creer_entite_a(
         etab,
         sec,
@@ -94,10 +156,25 @@ async fn cadre(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Cg {
     .await
     .unwrap();
     let ex = ent
-        .cg_ouvrir_exercice_a(etab, sec, SEC, &OuvrirExerciceBody { du: d(2026, 9, 1), au: d(2027, 8, 31) }, t(9, 9))
+        .cg_ouvrir_exercice_a(
+            etab,
+            sec,
+            SEC,
+            &OuvrirExerciceBody {
+                du: d(2026, 9, 1),
+                au: d(2027, 8, 31),
+            },
+            t(9, 9),
+        )
         .await
         .unwrap();
-    Cg { etab, sec, compta, exercice: ex.id, fin_compte: fin_compte(ent, cast).await }
+    Cg {
+        etab,
+        sec,
+        compta,
+        exercice: ex.id,
+        fin_compte: fin_compte(ent, cast).await,
+    }
 }
 
 async fn famille(ent: &PgEnt, c: &Cg) -> TiersDto {
@@ -105,7 +182,11 @@ async fn famille(ent: &PgEnt, c: &Cg) -> TiersDto {
         c.etab,
         c.sec,
         SEC,
-        &CreerTiersBody { type_tiers: "famille".into(), fin_compte_id: Some(c.fin_compte), compte_collectif_numero: None },
+        &CreerTiersBody {
+            type_tiers: "famille".into(),
+            fin_compte_id: Some(c.fin_compte),
+            compte_collectif_numero: None,
+        },
         t(9, 10),
     )
     .await
@@ -126,27 +207,60 @@ async fn facture(ent: &PgEnt, c: &Cg, jour: NaiveDate, tiers_id: Uuid, montant: 
         journal_code: None,
         parallele: false,
         imputations: vec![
-            ImputationFait { role: "ttc".into(), montant_centimes: montant, compte_numero: None, tiers_id: Some(tiers_id) },
-            ImputationFait { role: "produit".into(), montant_centimes: montant, compte_numero: Some("706100".into()), tiers_id: None },
+            ImputationFait {
+                role: "ttc".into(),
+                montant_centimes: montant,
+                compte_numero: None,
+                tiers_id: Some(tiers_id),
+            },
+            ImputationFait {
+                role: "produit".into(),
+                montant_centimes: montant,
+                compte_numero: Some("706100".into()),
+                tiers_id: None,
+            },
         ],
     };
-    ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await.unwrap().id
+    ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13))
+        .await
+        .unwrap()
+        .id
 }
 
 async fn valider(ent: &PgEnt, c: &Cg, id: Uuid) {
-    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![id] }, t(9, 14)).await.unwrap();
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![id],
+        },
+        t(9, 14),
+    )
+    .await
+    .unwrap();
 }
 
 async fn clore_periodes(ent: &PgEnt, c: &Cg) {
-    let ex = ent.cg_exercices_a(c.etab, c.compta, COMPTA).await.unwrap().into_iter().find(|e| e.id == c.exercice).unwrap();
+    let ex = ent
+        .cg_exercices_a(c.etab, c.compta, COMPTA)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == c.exercice)
+        .unwrap();
     for p in &ex.periodes {
-        ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p.id, t(9, 17)).await.unwrap();
+        ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p.id, t(9, 17))
+            .await
+            .unwrap();
     }
 }
 
 #[tokio::test]
 async fn validation_attend_la_cloture_de_periode() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let c = cadre(&ent, &cast).await;
     let fam = famille(&ent, &c).await;
     let id = facture(&ent, &c, d(2026, 9, 5), fam.id, 1_000).await;
@@ -162,25 +276,51 @@ async fn validation_attend_la_cloture_de_periode() {
     .execute(&mut *cloture)
     .await
     .unwrap();
-    let corps = ValiderBody { ecriture_ids: vec![id] };
-    let (r, ()) = tokio::join!(ent.cg_valider_a(c.etab, c.compta, COMPTA, &corps, t(9, 14)), async {
-        sqlx::query("SELECT pg_sleep(1)").execute(&mut *cloture).await.unwrap();
-        cloture.commit().await.unwrap();
-    });
+    let corps = ValiderBody {
+        ecriture_ids: vec![id],
+    };
+    let (r, ()) = tokio::join!(
+        ent.cg_valider_a(c.etab, c.compta, COMPTA, &corps, t(9, 14)),
+        async {
+            sqlx::query("SELECT pg_sleep(1)")
+                .execute(&mut *cloture)
+                .await
+                .unwrap();
+            cloture.commit().await.unwrap();
+        }
+    );
     assert!(r.is_err(), "validée dans une période close : {r:?}");
-    assert_eq!(ent.cg_ecriture_a(c.etab, c.compta, COMPTA, id).await.unwrap().etat, "brouillard");
+    assert_eq!(
+        ent.cg_ecriture_a(c.etab, c.compta, COMPTA, id)
+            .await
+            .unwrap()
+            .etat,
+        "brouillard"
+    );
 }
 
 #[tokio::test]
 async fn lettrage_attend_la_cloture_d_exercice() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let c = cadre(&ent, &cast).await;
     let fam = famille(&ent, &c).await;
     let id = facture(&ent, &c, d(2026, 10, 5), fam.id, 1_000).await;
     valider(&ent, &c, id).await;
-    ent.cg_contrepasser_a(c.etab, c.compta, COMPTA, id, &ContrepasserBody { motif: "Erreur de tarif".into(), date: None }, t(9, 15))
-        .await
-        .unwrap();
+    ent.cg_contrepasser_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        id,
+        &ContrepasserBody {
+            motif: "Erreur de tarif".into(),
+            date: None,
+        },
+        t(9, 15),
+    )
+    .await
+    .unwrap();
     let ids: Vec<Uuid> = ent
         .cg_lignes_lettrables_a(c.etab, c.compta, COMPTA, "411000", None, "non_lettrees")
         .await
@@ -199,16 +339,24 @@ async fn lettrage_attend_la_cloture_d_exercice() {
         .await
         .unwrap();
     let corps = LettrerBody { ligne_ids: ids };
-    let (r, ()) = tokio::join!(ent.cg_lettrer_a(c.etab, c.sec, SEC, &corps, t(9, 18)), async {
-        sqlx::query("SELECT pg_sleep(1)").execute(&mut *cloture).await.unwrap();
-        cloture.commit().await.unwrap();
-    });
+    let (r, ()) = tokio::join!(
+        ent.cg_lettrer_a(c.etab, c.sec, SEC, &corps, t(9, 18)),
+        async {
+            sqlx::query("SELECT pg_sleep(1)")
+                .execute(&mut *cloture)
+                .await
+                .unwrap();
+            cloture.commit().await.unwrap();
+        }
+    );
     en_conflit(r);
 }
 
 #[tokio::test]
 async fn sceau_de_plusieurs_journaux_conforme() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let c = cadre(&ent, &cast).await;
     let fam = famille(&ent, &c).await;
     for jour in [5, 6] {
@@ -242,29 +390,52 @@ async fn sceau_de_plusieurs_journaux_conforme() {
         .await
         .unwrap();
     valider(&ent, &c, od.id).await;
-    let s = ent.cg_sceller_a(c.etab, c.sec, SEC, c.exercice, t(9, 15)).await.unwrap();
+    let s = ent
+        .cg_sceller_a(c.etab, c.sec, SEC, c.exercice, t(9, 15))
+        .await
+        .unwrap();
     assert_eq!((s.nb_ecritures, s.nb_journaux), (3, 2));
-    let ctl = ent.cg_controler_sceaux_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 16)).await.unwrap();
+    let ctl = ent
+        .cg_controler_sceaux_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 16))
+        .await
+        .unwrap();
     assert!(ctl[0].conforme, "{:?}", ctl[0].anomalies);
 }
 
 #[tokio::test]
 async fn fec_a_nouveaux_en_tete() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let c = cadre(&ent, &cast).await;
     let fam = famille(&ent, &c).await;
     let id = facture(&ent, &c, d(2026, 10, 5), fam.id, 9_000).await;
     valider(&ent, &c, id).await;
     let suivant = ent
-        .cg_ouvrir_exercice_a(c.etab, c.sec, SEC, &OuvrirExerciceBody { du: d(2027, 9, 1), au: d(2028, 8, 31) }, t(9, 15))
+        .cg_ouvrir_exercice_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &OuvrirExerciceBody {
+                du: d(2027, 9, 1),
+                au: d(2028, 8, 31),
+            },
+            t(9, 15),
+        )
         .await
         .unwrap();
     // Validée avant la clôture : sa date de validation précède celle des à-nouveaux.
     let tot = facture(&ent, &c, d(2027, 11, 5), fam.id, 500).await;
     valider(&ent, &c, tot).await;
     // Les factures semées sont comptabilisées et validées : la clôture l'exige (CGA-227).
-    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: d(2026, 9, 1), au: d(2027, 8, 31) };
-    let r = ent.cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 15)).await.unwrap();
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody {
+        du: d(2026, 9, 1),
+        au: d(2027, 8, 31),
+    };
+    let r = ent
+        .cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 15))
+        .await
+        .unwrap();
     assert!(r.refuses.is_empty(), "{:?}", r.refuses);
     let brouillards: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'brouillard'",
@@ -278,22 +449,51 @@ async fn fec_a_nouveaux_en_tete() {
         valider(&ent, &c, id).await;
     }
     clore_periodes(&ent, &c).await;
-    let ex = ent.cg_exercices_a(c.etab, c.compta, COMPTA).await.unwrap().into_iter().find(|e| e.id == suivant.id).unwrap();
-    ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, ex.periodes[0].id, t(9, 17)).await.unwrap();
-    ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(10, 18)).await.unwrap();
-    let fec = ent.cg_fec_a(c.etab, c.compta, COMPTA, suivant.id, t(10, 19)).await.unwrap();
+    let ex = ent
+        .cg_exercices_a(c.etab, c.compta, COMPTA)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == suivant.id)
+        .unwrap();
+    ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, ex.periodes[0].id, t(9, 17))
+        .await
+        .unwrap();
+    ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(10, 18))
+        .await
+        .unwrap();
+    let fec = ent
+        .cg_fec_a(c.etab, c.compta, COMPTA, suivant.id, t(10, 19))
+        .await
+        .unwrap();
     let premiere: Vec<&str> = fec.contenu.lines().nth(1).unwrap().split('\t').collect();
-    assert_eq!((premiere[0], premiere[3]), ("AN", "20270901"), "{}", fec.contenu);
+    assert_eq!(
+        (premiere[0], premiere[3]),
+        ("AN", "20270901"),
+        "{}",
+        fec.contenu
+    );
     assert_eq!(fec.controles, Vec::<String>::new(), "{}", fec.contenu);
 }
 
 /// Balance reprise en N+1 puis clôture de N : refusée, sinon l'ouverture compterait deux fois.
 #[tokio::test]
 async fn cloture_refusee_si_balance_reprise_dans_l_exercice_suivant() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let c = cadre(&ent, &cast).await;
     let suivant = ent
-        .cg_ouvrir_exercice_a(c.etab, c.sec, SEC, &OuvrirExerciceBody { du: d(2027, 9, 1), au: d(2028, 8, 31) }, t(9, 15))
+        .cg_ouvrir_exercice_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &OuvrirExerciceBody {
+                du: d(2027, 9, 1),
+                au: d(2028, 8, 31),
+            },
+            t(9, 15),
+        )
         .await
         .unwrap();
     let l = |numero: &str, debit, credit| LigneRepriseBody {
@@ -308,9 +508,20 @@ async fn cloture_refusee_si_balance_reprise_dans_l_exercice_suivant() {
         total_credit_centimes: 1_000,
         lignes: vec![l("512000", 1_000, 0), l("101000", 0, 1_000)],
     };
-    ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, suivant.id, &corps, t(9, 16)).await.unwrap();
-    let pre = ent.cg_preparer_cloture_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap();
-    assert!(pre.controles.iter().any(|x| x.code == "reprise_absente" && !x.ok), "{:?}", pre.controles);
+    ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, suivant.id, &corps, t(9, 16))
+        .await
+        .unwrap();
+    let pre = ent
+        .cg_preparer_cloture_a(c.etab, c.compta, COMPTA, c.exercice)
+        .await
+        .unwrap();
+    assert!(
+        pre.controles
+            .iter()
+            .any(|x| x.code == "reprise_absente" && !x.ok),
+        "{:?}",
+        pre.controles
+    );
 }
 
 #[test]
@@ -358,6 +569,12 @@ fn bilan_classe_1_et_depreciations() {
     assert_eq!((actif, passif), (16_300, 16_300));
     let m = |c: &str| p.iter().find(|x| x.1 == c).map(|x| x.3);
     assert_eq!(m("fonds_propres"), Some(10_000));
-    assert_eq!((m("provisions"), m("emprunts"), m("fonds_dedies")), (Some(1_000), Some(2_000), Some(3_000)));
-    assert_eq!((m("creances"), m("disponibilites"), m("dettes")), (Some(7_500), Some(8_800), Some(0)));
+    assert_eq!(
+        (m("provisions"), m("emprunts"), m("fonds_dedies")),
+        (Some(1_000), Some(2_000), Some(3_000))
+    );
+    assert_eq!(
+        (m("creances"), m("disponibilites"), m("dettes")),
+        (Some(7_500), Some(8_800), Some(0))
+    );
 }

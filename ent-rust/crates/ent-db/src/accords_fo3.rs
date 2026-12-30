@@ -915,13 +915,14 @@ impl PgEnt {
                 "la signature ne porte pas sur le document de cet accord",
             ));
         }
-        let deja: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM ent_acc_preuve WHERE etablissement_id = $1 AND signature_id = $2")
-                .bind(etab)
-                .bind(signature_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(db)?;
+        let deja: Option<(i32,)> = sqlx::query_as(
+            "SELECT 1 FROM ent_acc_preuve WHERE etablissement_id = $1 AND signature_id = $2",
+        )
+        .bind(etab)
+        .bind(signature_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
         if deja.is_some() {
             return Err(refus(
                 RefusMetier::Conflit,

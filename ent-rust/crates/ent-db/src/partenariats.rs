@@ -159,7 +159,17 @@ async fn dates_tx(
     etab: Uuid,
     offre: Uuid,
 ) -> Result<Vec<PartDateDto>, EntDbError> {
-    type L = (Uuid, String, String, DateTime<Utc>, DateTime<Utc>, String, Option<i32>, bool, i64);
+    type L = (
+        Uuid,
+        String,
+        String,
+        DateTime<Utc>,
+        DateTime<Utc>,
+        String,
+        Option<i32>,
+        bool,
+        i64,
+    );
     let l: Vec<L> = sqlx::query_as(
         "SELECT d.id, d.nature, d.titre, d.debut, d.fin, d.lieu, d.places, d.annule,
                 (SELECT count(*) FROM ent_part_inscription i WHERE i.etablissement_id = d.etablissement_id
@@ -468,7 +478,9 @@ fn controler(b: &PartOffreBody) -> Result<PartOffreBody, EntDbError> {
     s.contact = long(&b.contact, 400, "contact trop long")?;
     s.engagement = long(&b.engagement, 1200, "engagement trop long")?;
     if b.niveaux.len() > 30 || b.questions.len() > QUESTIONS_MAX {
-        return Err(invalide("trop de niveaux ou de questions (dix questions au plus)"));
+        return Err(invalide(
+            "trop de niveaux ou de questions (dix questions au plus)",
+        ));
     }
     s.niveaux = b
         .niveaux
@@ -686,7 +698,9 @@ impl PgEnt {
         if !o.niveaux.is_empty() {
             let niveau = niveau_eleve(&mut tx, etab, b.eleve_id).await?;
             if !o.niveaux.contains(&niveau) {
-                return Err(invalide("cette offre ne concerne pas le niveau de cet enfant"));
+                return Err(invalide(
+                    "cette offre ne concerne pas le niveau de cet enfant",
+                ));
             }
         }
         if o.places_restantes() == Some(0) {
@@ -742,8 +756,20 @@ impl PgEnt {
                 db(e)
             }
         })?;
-        prevenir(&mut tx, etab, id, "Votre demande d'inscription est bien reçue.").await?;
-        prevenir_equipe(&mut tx, etab, &o, "Une nouvelle inscription attend votre validation.").await?;
+        prevenir(
+            &mut tx,
+            etab,
+            id,
+            "Votre demande d'inscription est bien reçue.",
+        )
+        .await?;
+        prevenir_equipe(
+            &mut tx,
+            etab,
+            &o,
+            "Une nouvelle inscription attend votre validation.",
+        )
+        .await?;
         commit(tx).await?;
         Ok(id)
     }
@@ -752,7 +778,12 @@ impl PgEnt {
     async fn part_limiter(&self, actor: Uuid) -> Result<(), EntDbError> {
         let decision = self
             .limiteur_debit()
-            .verifier("partenariats.famille", "user", &actor.to_string(), QUOTA_FAMILLE)
+            .verifier(
+                "partenariats.famille",
+                "user",
+                &actor.to_string(),
+                QUOTA_FAMILLE,
+            )
             .await;
         if decision.est_limite() {
             return Err(conflit("trop de changements : réessayez plus tard"));
@@ -918,7 +949,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         ecrire_fiche(&mut tx, etab, id, &s).await?;
-        tracer(&mut tx, etab, actor, role, "part_creer", "Offre partenaire créée").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_creer",
+            "Offre partenaire créée",
+        )
+        .await?;
         commit(tx).await?;
         Ok(id)
     }
@@ -938,10 +977,20 @@ impl PgEnt {
         let avant = offre_tx(&mut tx, etab, id).await?;
         // Les réponses déjà données sont rangées dans l'ordre des questions.
         if avant.questions != s.questions && avant.inscrits > 0 {
-            return Err(conflit("des familles ont déjà répondu : les questions ne changent plus"));
+            return Err(conflit(
+                "des familles ont déjà répondu : les questions ne changent plus",
+            ));
         }
         ecrire_fiche(&mut tx, etab, id, &s).await?;
-        tracer(&mut tx, etab, actor, role, "part_modifier", "Offre partenaire modifiée").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_modifier",
+            "Offre partenaire modifiée",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -971,7 +1020,15 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        tracer(&mut tx, etab, actor, role, "part_statut", "Publication d'une offre changée").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_statut",
+            "Publication d'une offre changée",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -1007,7 +1064,15 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        tracer(&mut tx, etab, actor, role, "part_supprimer", "Offre partenaire supprimée").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_supprimer",
+            "Offre partenaire supprimée",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -1095,7 +1160,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tracer(&mut tx, etab, actor, role, "part_date", "Date ajoutée à une offre").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_date",
+            "Date ajoutée à une offre",
+        )
+        .await?;
         commit(tx).await?;
         Ok(id)
     }
@@ -1139,7 +1212,15 @@ impl PgEnt {
             )
             .await?;
         }
-        tracer(&mut tx, etab, actor, role, "part_date_annuler", "Date d'une offre annulée").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_date_annuler",
+            "Date d'une offre annulée",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -1222,7 +1303,15 @@ impl PgEnt {
             )
             .await?;
         }
-        tracer(&mut tx, etab, actor, role, "part_lot", "Élèves inscrits à une offre").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_lot",
+            "Élèves inscrits à une offre",
+        )
+        .await?;
         commit(tx).await?;
         Ok(eleves.len() as u64)
     }
@@ -1338,7 +1427,15 @@ impl PgEnt {
         if let Some(m) = message {
             prevenir(&mut tx, etab, inscription, m).await?;
         }
-        tracer(&mut tx, etab, actor, role, "part_decider", "Inscription à une offre mise à jour").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_decider",
+            "Inscription à une offre mise à jour",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -1351,7 +1448,14 @@ impl PgEnt {
     ) -> Result<String, EntDbError> {
         let d = self.part_detail(etab, actor, role, id).await?;
         let mut entete = vec![
-            "Élève", "Classe", "Statut", "Paiement", "Créneau", "Adresse", "Signature", "Note",
+            "Élève",
+            "Classe",
+            "Statut",
+            "Paiement",
+            "Créneau",
+            "Adresse",
+            "Signature",
+            "Note",
         ];
         entete.extend(d.offre.fiche.questions.iter().map(String::as_str));
         let mut s = ligne_csv(&entete);
@@ -1375,7 +1479,15 @@ impl PgEnt {
             s += &ligne_csv(&l);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        tracer(&mut tx, etab, actor, role, "part_export", "Export CSV d'une offre").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "part_export",
+            "Export CSV d'une offre",
+        )
+        .await?;
         commit(tx).await?;
         Ok(s)
     }

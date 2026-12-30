@@ -9,9 +9,9 @@
 
 use std::collections::HashMap;
 
+use crate::upload::UsageFichier;
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
-use crate::upload::UsageFichier;
 use ent_object::ObjectStore;
 use ent_types::voyages_familles::*;
 use sqlx::{FromRow, PgConnection};
@@ -85,11 +85,16 @@ fn texte(t: &Option<String>, max: usize) -> Result<Option<String>, EntDbError> {
 /// Numéro accepté : chiffres, espaces, « + . - ( ) », de 6 à 25 caractères dont 6 chiffres au moins.
 pub(crate) fn telephone_valide(t: &str) -> bool {
     (6..=25).contains(&t.chars().count())
-        && t.chars().all(|c| c.is_ascii_digit() || " +.-()".contains(c))
+        && t.chars()
+            .all(|c| c.is_ascii_digit() || " +.-()".contains(c))
         && t.chars().filter(char::is_ascii_digit).count() >= 6
 }
 
-async fn info_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<InfoFamilleDto, EntDbError> {
+async fn info_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<InfoFamilleDto, EntDbError> {
     let r: Option<(Option<String>, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
         "SELECT programme, valise, argent_prevoir, demander_panier, demander_telephone FROM ent_sortie_info_famille \
           WHERE etablissement_id = $1 AND sortie_id = $2",
@@ -99,17 +104,23 @@ async fn info_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<In
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map(|(programme, valise, argent_prevoir, demander_panier, demander_telephone)| InfoFamilleDto {
-        programme,
-        valise,
-        argent_prevoir,
-        demander_panier,
-        demander_telephone,
-    })
+    Ok(r.map(
+        |(programme, valise, argent_prevoir, demander_panier, demander_telephone)| InfoFamilleDto {
+            programme,
+            valise,
+            argent_prevoir,
+            demander_panier,
+            demander_telephone,
+        },
+    )
     .unwrap_or_default())
 }
 
-async fn pieces_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<PieceDemandeeDto>, EntDbError> {
+async fn pieces_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<PieceDemandeeDto>, EntDbError> {
     let v: Vec<LignePiece> = sqlx::query_as(
         "SELECT id, libelle, consigne, date_limite FROM ent_sortie_piece_demandee \
           WHERE etablissement_id = $1 AND sortie_id = $2 AND retiree_le IS NULL ORDER BY cree_le, id",
@@ -120,11 +131,20 @@ async fn pieces_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .await
     .map_err(db)?;
     Ok(v.into_iter()
-        .map(|p| PieceDemandeeDto { id: p.id, libelle: p.libelle, consigne: p.consigne, date_limite: p.date_limite })
+        .map(|p| PieceDemandeeDto {
+            id: p.id,
+            libelle: p.libelle,
+            consigne: p.consigne,
+            date_limite: p.date_limite,
+        })
         .collect())
 }
 
-async fn depots_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<LigneDepot>, EntDbError> {
+async fn depots_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<LigneDepot>, EntDbError> {
     sqlx::query_as(
         "SELECT d.id, d.piece_id, d.participant_id, d.nom, d.depose_par_user_id, d.depose_le FROM ent_sortie_piece_depot d \
            JOIN ent_sortie_piece_demandee p ON p.etablissement_id = d.etablissement_id AND p.id = d.piece_id \
@@ -138,7 +158,11 @@ async fn depots_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
 }
 
 /// Réponses des seuls comptes qui ont encore qualité pour répondre (un lien retiré ou restreint n'est plus lu).
-async fn reponses_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<LigneReponse>, EntDbError> {
+async fn reponses_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<LigneReponse>, EntDbError> {
     sqlx::query_as(
         "SELECT r.participant_id, r.user_id, r.panier, r.telephone FROM ent_sortie_reponse_famille r \
            JOIN ent_sortie_participant sp ON sp.etablissement_id = r.etablissement_id AND sp.id = r.participant_id \
@@ -157,7 +181,10 @@ async fn reponses_tx(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Resul
 
 /// Le dernier choix de panier par participant (`reponses` est trié du plus ancien au plus récent).
 fn paniers(reponses: &[LigneReponse]) -> HashMap<Uuid, String> {
-    reponses.iter().filter_map(|r| r.panier.clone().map(|p| (r.participant_id, p))).collect()
+    reponses
+        .iter()
+        .filter_map(|r| r.panier.clone().map(|p| (r.participant_id, p)))
+        .collect()
 }
 
 /// Mon enfant à cette sortie, avec droit de répondre ; « introuvable » sinon.
@@ -193,7 +220,11 @@ pub(crate) async fn mon_enfant(
 impl PgEnt {
     // ───────────────────────── Organisateur ─────────────────────────
 
-    pub async fn voyage_familles_gestion(&self, a: &Acteur<'_>, id: Uuid) -> Result<GestionFamilleDto, EntDbError> {
+    pub async fn voyage_familles_gestion(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<GestionFamilleDto, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.detail() {
@@ -226,7 +257,11 @@ impl PgEnt {
             let reponses = reponses_tx(&mut t, etab, id).await?;
             let choix = paniers(&reponses);
             // Les fichiers ne s'ouvrent qu'à qui gère les participants ; l'accompagnateur voit panier et téléphones.
-            let depots = if acces.gere(Action::VoyagesParticipants) { depots_tx(&mut t, etab, id).await? } else { vec![] };
+            let depots = if acces.gere(Action::VoyagesParticipants) {
+                depots_tx(&mut t, etab, id).await?
+            } else {
+                vec![]
+            };
             g.suivi = lignes
                 .into_iter()
                 .map(|(pid, nom, prenom, sans_compte)| SuiviFamilleDto {
@@ -234,11 +269,20 @@ impl PgEnt {
                     nom,
                     prenom,
                     panier: choix.get(&pid).cloned(),
-                    telephones: reponses.iter().filter(|r| r.participant_id == pid).filter_map(|r| r.telephone.clone()).collect(),
+                    telephones: reponses
+                        .iter()
+                        .filter(|r| r.participant_id == pid)
+                        .filter_map(|r| r.telephone.clone())
+                        .collect(),
                     depots: depots
                         .iter()
                         .filter(|d| d.participant_id == pid)
-                        .map(|d| DepotDto { id: d.id, piece_id: d.piece_id, nom: Some(d.nom.clone()), depose_le: d.depose_le })
+                        .map(|d| DepotDto {
+                            id: d.id,
+                            piece_id: d.piece_id,
+                            nom: Some(d.nom.clone()),
+                            depose_le: d.depose_le,
+                        })
                         .collect(),
                     sans_compte,
                 })
@@ -248,14 +292,22 @@ impl PgEnt {
         Ok(g)
     }
 
-    pub async fn voyage_info_famille_ecrire(&self, a: &Acteur<'_>, id: Uuid, s: &InfoFamilleDto) -> Result<(), EntDbError> {
+    pub async fn voyage_info_famille_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        s: &InfoFamilleDto,
+    ) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         let (sortie, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.gere(Action::VoyagesModifier) {
             return Err(interdit());
         }
         if matches!(sortie.etat.as_str(), "annulee" | "refusee") {
-            return Err(refus(RefusMetier::Conflit, "Cette sortie est annulée ou refusée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette sortie est annulée ou refusée.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_info_famille (etablissement_id, sortie_id, programme, valise, argent_prevoir, demander_panier, demander_telephone, modifie_par_user_id) \
@@ -279,9 +331,18 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn voyage_piece_demander(&self, a: &Acteur<'_>, id: Uuid, s: &PieceDemandeeSaisieDto) -> Result<Uuid, EntDbError> {
-        let libelle = texte(&Some(s.libelle.clone()), 120)?
-            .ok_or_else(|| refus(RefusMetier::Invalide, "Indiquez le nom de la pièce demandée."))?;
+    pub async fn voyage_piece_demander(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        s: &PieceDemandeeSaisieDto,
+    ) -> Result<Uuid, EntDbError> {
+        let libelle = texte(&Some(s.libelle.clone()), 120)?.ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "Indiquez le nom de la pièce demandée.",
+            )
+        })?;
         let consigne = texte(&s.consigne, 500)?;
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -297,7 +358,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= PIECES_MAX {
-            return Err(refus(RefusMetier::Conflit, "Trop de pièces demandées pour cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Trop de pièces demandées pour cette sortie.",
+            ));
         }
         let pid = Uuid::new_v4();
         sqlx::query(
@@ -320,7 +384,12 @@ impl PgEnt {
     }
 
     /// La demande est retirée de la page des familles ; les fichiers déjà reçus restent jusqu'à la purge du dossier.
-    pub async fn voyage_piece_retirer(&self, a: &Acteur<'_>, id: Uuid, piece: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyage_piece_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.gere(Action::VoyagesParticipants) {
@@ -346,7 +415,12 @@ impl PgEnt {
     }
 
     /// Contenu d'un dépôt pour l'organisateur : `(nom, mime, octets)`, consultation journalisée.
-    pub async fn voyage_piece_depot_contenu(&self, a: &Acteur<'_>, id: Uuid, depot: Uuid) -> Result<(String, String, Vec<u8>), EntDbError> {
+    pub async fn voyage_piece_depot_contenu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        depot: Uuid,
+    ) -> Result<(String, String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.gere(Action::VoyagesParticipants) {
@@ -366,14 +440,20 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         journaliser(&mut t, a, id, Fait::simple("piece_consultee")).await?;
         t.commit().await.map_err(db)?;
-        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        let octets = self
+            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+            .await?;
         Ok((nom, mime, octets))
     }
 
     // ───────────────────────── Famille ─────────────────────────
 
     /// La page d'information et ce que ce compte peut faire pour ses enfants. « Introuvable » sans enfant inscrit.
-    pub async fn voyage_famille_page(&self, a: &Acteur<'_>, id: Uuid) -> Result<PageFamilleDto, EntDbError> {
+    pub async fn voyage_famille_page(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<PageFamilleDto, EntDbError> {
         // Même règle d'accès que le détail famille (« introuvable » sinon), et mêmes données de base.
         let d = self.voyage_famille_detail(a, id).await?;
         let etab = a.etablissement_id;
@@ -432,12 +512,24 @@ impl PgEnt {
             consignes_transport: d.consignes_transport,
             prix_centimes: d.prix_centimes,
             paiement_modalites: d.paiement_modalites,
-            etapes: d.etapes.into_iter().map(|e| EtapePageDto { debut: e.debut, lieu: e.lieu }).collect(),
+            etapes: d
+                .etapes
+                .into_iter()
+                .map(|e| EtapePageDto {
+                    debut: e.debut,
+                    lieu: e.lieu,
+                })
+                .collect(),
             info,
             pieces,
             enfants,
-            reponses_ouvertes: d.debut > Utc::now() && matches!(d.etat.as_str(), "ouverte" | "prete"),
-            reunion: reunion.map(|(planifiee_le, lieu, version)| ReunionPageDto { planifiee_le, lieu, deplacee: version > 1 }),
+            reponses_ouvertes: d.debut > Utc::now()
+                && matches!(d.etat.as_str(), "ouverte" | "prete"),
+            reunion: reunion.map(|(planifiee_le, lieu, version)| ReunionPageDto {
+                planifiee_le,
+                lieu,
+                deplacee: version > 1,
+            }),
         })
     }
 
@@ -455,17 +547,26 @@ impl PgEnt {
         };
         let telephone = r.telephone.as_deref().map(str::trim);
         if telephone.is_some_and(|t| !t.is_empty() && !telephone_valide(t)) {
-            return Err(refus(RefusMetier::Invalide, "Numéro de téléphone invalide."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Numéro de téléphone invalide.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let s = mon_enfant(&mut t, a, id, participant).await?;
         let info = info_tx(&mut t, a.etablissement_id, id).await?;
         let maintenant = Utc::now();
         if panier.is_some() && (!info.demander_panier || s.debut <= maintenant) {
-            return Err(refus(RefusMetier::Conflit, "Le choix du panier-repas n'est pas ouvert."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le choix du panier-repas n'est pas ouvert.",
+            ));
         }
         if telephone.is_some() && (!info.demander_telephone || s.fin <= maintenant) {
-            return Err(refus(RefusMetier::Conflit, "Aucun téléphone n'est demandé pour cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun téléphone n'est demandé pour cette sortie.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_reponse_famille (etablissement_id, participant_id, user_id, panier, panier_le, telephone) \
@@ -498,8 +599,16 @@ impl PgEnt {
         nom: &str,
         contenu: &[u8],
     ) -> Result<(), EntDbError> {
-        let refuse = || refus(RefusMetier::Invalide, "Fichier refusé : PDF, JPEG ou PNG, de taille raisonnable.");
-        let v = self.politique_fichiers().valider(UsageFichier::Document, nom, None, contenu).map_err(|_| refuse())?;
+        let refuse = || {
+            refus(
+                RefusMetier::Invalide,
+                "Fichier refusé : PDF, JPEG ou PNG, de taille raisonnable.",
+            )
+        };
+        let v = self
+            .politique_fichiers()
+            .valider(UsageFichier::Document, nom, None, contenu)
+            .map_err(|_| refuse())?;
         if !matches!(v.mime, "application/pdf" | "image/jpeg" | "image/png") {
             return Err(refuse());
         }
@@ -509,9 +618,16 @@ impl PgEnt {
             let mut t = tx(self, a).await?;
             let s = mon_enfant(&mut t, a, id, participant).await?;
             if s.debut <= Utc::now() || !matches!(s.etat.as_str(), "ouverte" | "prete") {
-                return Err(refus(RefusMetier::Conflit, "Les dépôts sont fermés pour cette sortie."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les dépôts sont fermés pour cette sortie.",
+                ));
             }
-            if !pieces_tx(&mut t, etab, id).await?.iter().any(|p| p.id == piece) {
+            if !pieces_tx(&mut t, etab, id)
+                .await?
+                .iter()
+                .any(|p| p.id == piece)
+            {
                 return Err(introuvable());
             }
             t.commit().await.map_err(db)?;
@@ -530,7 +646,12 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let nom_propre: String = v.nom.chars().filter(|c| !c.is_control()).take(200).collect();
+        let nom_propre: String = v
+            .nom
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
         sqlx::query(
             "INSERT INTO ent_sortie_piece_depot (id, etablissement_id, piece_id, participant_id, cle_objet, nom, mime, taille, sha256, depose_par_user_id) \
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) \
@@ -588,7 +709,9 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         t.commit().await.map_err(db)?;
-        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        let octets = self
+            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+            .await?;
         Ok((nom, mime, octets))
     }
 }

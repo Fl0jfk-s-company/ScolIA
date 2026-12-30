@@ -80,14 +80,21 @@ pub struct FicheAppel {
 
 impl PgEnt {
     /// La fiche d'appel d'une sortie, pour le porteur et les encadrants de cette sortie seulement.
-    pub async fn voyage_appel_fiche(&self, a: &Acteur<'_>, id: Uuid) -> Result<FicheAppel, EntDbError> {
+    pub async fn voyage_appel_fiche(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<FicheAppel, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || acces.encadrant) {
             return Err(introuvable());
         }
         if !ETATS_APPEL.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "La fiche d'appel n'est disponible que pour une sortie prête ou en cours."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La fiche d'appel n'est disponible que pour une sortie prête ou en cours.",
+            ));
         }
         let etapes = sqlx::query_as::<_, EtapeAppel>(
             "SELECT id, ordre, type, debut, fin, lieu, appel_requis FROM ent_sortie_etape
@@ -134,7 +141,13 @@ impl PgEnt {
                     .iter()
                     .filter(|c| c.0 == eleve)
                     .take(3)
-                    .map(|c| ContactUrgence { nom: c.1.clone(), prenom: c.2.clone(), relation: c.3.clone(), telephone: c.4.clone(), telephone_2: c.5.clone() })
+                    .map(|c| ContactUrgence {
+                        nom: c.1.clone(),
+                        prenom: c.2.clone(),
+                        relation: c.3.clone(),
+                        telephone: c.4.clone(),
+                        telephone_2: c.5.clone(),
+                    })
                     .collect(),
             })
             .collect();

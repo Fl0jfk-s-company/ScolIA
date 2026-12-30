@@ -120,10 +120,21 @@ impl ExecuteurEffacement for ExecuteurEffacementEnt {
         Box::pin(async move {
             let g = genre(objet_type).ok_or_else(|| "type inconnu".to_string())?;
             for q in g.effacer {
-                sqlx::query(q).bind(etab).bind(objet_id).execute(&mut *conn).await.map_err(|e| {
-                    // Le message de la base peut citer une valeur : seul son code est gardé.
-                    format!("{} : {}", g.code, e.as_database_error().and_then(|d| d.code()).unwrap_or_default())
-                })?;
+                sqlx::query(q)
+                    .bind(etab)
+                    .bind(objet_id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| {
+                        // Le message de la base peut citer une valeur : seul son code est gardé.
+                        format!(
+                            "{} : {}",
+                            g.code,
+                            e.as_database_error()
+                                .and_then(|d| d.code())
+                                .unwrap_or_default()
+                        )
+                    })?;
             }
             Ok(())
         })
@@ -148,8 +159,11 @@ impl PgEnt {
         role: &str,
         demande: Uuid,
     ) -> Result<EffacementVueDto, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::DroitsTraiter).await?;
-        let arbitre = self.a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DroitsTraiter)
+            .await?;
+        let arbitre = self
+            .a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let eleve = eleve_vise(&mut tx, etab, demande).await?;
         let Some(eleve) = eleve else {
@@ -159,13 +173,14 @@ impl PgEnt {
                 ..Default::default()
             });
         };
-        let blocage: Option<String> = sqlx::query_scalar("SELECT cons_effacement_blocage($1, $2, 'eleve', $3)")
-            .bind(etab)
-            .bind(demande)
-            .bind(eleve)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let blocage: Option<String> =
+            sqlx::query_scalar("SELECT cons_effacement_blocage($1, $2, 'eleve', $3)")
+                .bind(etab)
+                .bind(demande)
+                .bind(eleve)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let lignes = sqlx::query(
             "SELECT e.objet_type, e.etat, e.raison_code, e.execute_le, e.valide_le, e.annule_motif,
                     e.prepare_par_compte_id IS NOT DISTINCT FROM $3 AS par_moi,
@@ -190,7 +205,9 @@ impl PgEnt {
             let raison: Option<String> = l.try_get("raison_code").map_err(db)?;
             let motif: Option<String> = l.try_get("annule_motif").map_err(db)?;
             vues.push(EffacementLigneDto {
-                libelle: genre(&code).map_or(code.as_str(), |g| g.libelle).to_string(),
+                libelle: genre(&code)
+                    .map_or(code.as_str(), |g| g.libelle)
+                    .to_string(),
                 code,
                 etat,
                 raison: motif.or_else(|| raison.as_deref().map(|r| phrase_blocage(r).to_string())),
@@ -203,7 +220,12 @@ impl PgEnt {
         }
         let mut propositions = Vec::new();
         for g in GENRES {
-            let nombre: i64 = sqlx::query_scalar(g.compter).bind(etab).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
+            let nombre: i64 = sqlx::query_scalar(g.compter)
+                .bind(etab)
+                .bind(eleve)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             if nombre > 0 && !occupes.iter().any(|c| c == g.code) {
                 propositions.push(EffacementPropositionDto {
                     code: g.code.into(),
@@ -214,9 +236,14 @@ impl PgEnt {
             }
         }
         tx.commit().await?;
-        let a_valider = vues.iter().any(|l| l.valide_le.is_none() && matches!(l.etat.as_str(), "a_executer" | "echec"));
-        let prepare_par_moi =
-            vues.iter().any(|l| l.prepare_par_moi && l.valide_le.is_none() && matches!(l.etat.as_str(), "a_executer" | "echec"));
+        let a_valider = vues
+            .iter()
+            .any(|l| l.valide_le.is_none() && matches!(l.etat.as_str(), "a_executer" | "echec"));
+        let prepare_par_moi = vues.iter().any(|l| {
+            l.prepare_par_moi
+                && l.valide_le.is_none()
+                && matches!(l.etat.as_str(), "a_executer" | "echec")
+        });
         Ok(EffacementVueDto {
             blocage: blocage.as_deref().map(|b| phrase_blocage(b).to_string()),
             propositions,
@@ -238,22 +265,35 @@ impl PgEnt {
     ) -> Result<EffacementVueDto, EntDbError> {
         let dossier = self.effacement_dossier(etab, acteur, role, demande).await?;
         if codes.is_empty() {
-            return Err(EntDbError::SaisieInvalide("choisissez au moins une donnée à effacer"));
+            return Err(EntDbError::SaisieInvalide(
+                "choisissez au moins une donnée à effacer",
+            ));
         }
         if dossier.blocage.is_some() {
-            return Err(EntDbError::ConflitDossier("cet effacement est bloqué : voir la raison sur la demande"));
+            return Err(EntDbError::ConflitDossier(
+                "cet effacement est bloqué : voir la raison sur la demande",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let eleve = eleve_vise(&mut tx, etab, demande).await?.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let eleve = eleve_vise(&mut tx, etab, demande)
+            .await?
+            .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         tx.commit().await?;
         let mut objets = Vec::new();
         for code in codes {
             let g = genre(code)
                 .filter(|g| dossier.propositions.iter().any(|p| p.code == g.code))
-                .ok_or(EntDbError::SaisieInvalide("cette donnée n'est pas à effacer"))?;
-            objets.push(ObjetAEffacer { categorie: g.categorie.into(), objet_type: g.code.into(), objet_id: eleve });
+                .ok_or(EntDbError::SaisieInvalide(
+                    "cette donnée n'est pas à effacer",
+                ))?;
+            objets.push(ObjetAEffacer {
+                categorie: g.categorie.into(),
+                objet_type: g.code.into(),
+                objet_id: eleve,
+            });
         }
-        self.planifier_effacements(etab, demande, objets, Some(acteur)).await?;
+        self.planifier_effacements(etab, demande, objets, Some(acteur))
+            .await?;
         self.effacement_dossier(etab, acteur, role, demande).await
     }
 
@@ -265,8 +305,10 @@ impl PgEnt {
         role: &str,
         demande: Uuid,
     ) -> Result<EffacementVueDto, EntDbError> {
-        self.conservation_valider_effacements(etab, acteur, role, demande).await?;
-        self.executer_effacements(etab, Some(demande), &ExecuteurEffacementEnt).await?;
+        self.conservation_valider_effacements(etab, acteur, role, demande)
+            .await?;
+        self.executer_effacements(etab, Some(demande), &ExecuteurEffacementEnt)
+            .await?;
         self.effacement_dossier(etab, acteur, role, demande).await
     }
 
@@ -279,10 +321,13 @@ impl PgEnt {
         demande: Uuid,
         motif: &str,
     ) -> Result<EffacementVueDto, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::DroitsTraiter).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DroitsTraiter)
+            .await?;
         let motif = motif.trim();
         if !(3..=500).contains(&motif.chars().count()) {
-            return Err(EntDbError::SaisieInvalide("motif : entre 3 et 500 caractères"));
+            return Err(EntDbError::SaisieInvalide(
+                "motif : entre 3 et 500 caractères",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n = sqlx::query(
@@ -306,7 +351,11 @@ impl PgEnt {
 }
 
 /// L'élève visé par la demande, s'il est identifié et existe dans l'établissement.
-async fn eleve_vise(c: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn eleve_vise(
+    c: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     let (sujet_type, sujet): (String, Option<Uuid>) = sqlx::query_as(
         "SELECT d.sujet_type, e.id FROM rgp_demande d
            LEFT JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.sujet_id

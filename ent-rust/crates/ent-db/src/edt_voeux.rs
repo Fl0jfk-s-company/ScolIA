@@ -56,7 +56,13 @@ pub const NATURES_VOEU: [&str; 11] = [
     "aucun",
     "autre",
 ];
-pub const MOTIFS: [&str; 5] = ["service_partage", "temps_partiel", "decharge", "formation", "autre"];
+pub const MOTIFS: [&str; 5] = [
+    "service_partage",
+    "temps_partiel",
+    "decharge",
+    "formation",
+    "autre",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, PartialEq, Eq)]
 pub struct Campagne {
@@ -242,8 +248,18 @@ pub fn verifier_voeu(c: &CmdVoeu) -> Result<(Option<String>, i16, bool, &'static
         return Err(invalide());
     }
     let commentaire = texte(&c.commentaire, 300)?;
-    let statutaire = n == "indisponibilite" && c.motif_code.as_deref().is_some_and(|m| m != "autre");
-    Ok((commentaire, priorite, statutaire, if statutaire { "accepte_dur" } else { "en_attente" }))
+    let statutaire =
+        n == "indisponibilite" && c.motif_code.as_deref().is_some_and(|m| m != "autre");
+    Ok((
+        commentaire,
+        priorite,
+        statutaire,
+        if statutaire {
+            "accepte_dur"
+        } else {
+            "en_attente"
+        },
+    ))
 }
 
 /// Un vœu consomme le budget s'il n'est ni statutaire, ni RCD, ni la réponse « aucun ».
@@ -315,11 +331,22 @@ async fn charger_campagne(
         "SELECT {COLS_CAMPAGNE} FROM ent_edt_voeu_campagne WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
     );
-    sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(&mut **tx).await.map_err(db)?.ok_or_else(introuvable)
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 /// Le professeur est concerné : il a un service d'enseignement dans l'année (socle 6, interventions prévues).
-async fn concerne(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+async fn concerne(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    annee: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_service_enseignement WHERE etablissement_id = $1 AND annee_id = $2 AND prof_user_id = $3",
     )
@@ -332,7 +359,11 @@ async fn concerne(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid, user: Uuid) ->
     Ok(n > 0)
 }
 
-async fn professeurs_concernes(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+async fn professeurs_concernes(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    annee: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT prof_user_id FROM ent_service_enseignement WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY 1",
     )
@@ -343,7 +374,11 @@ async fn professeurs_concernes(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid) -
     .map_err(db)
 }
 
-async fn repondants(tx: &mut TenantTx<'_>, etab: Uuid, campagne: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+async fn repondants(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT agent_user_id FROM ent_edt_voeu WHERE etablissement_id = $1 AND campagne_id = $2 AND retire_le IS NULL
           ORDER BY 1",
@@ -356,7 +391,10 @@ async fn repondants(tx: &mut TenantTx<'_>, etab: Uuid, campagne: Uuid) -> Result
 }
 
 /// Noms affichables des comptes (nom d'usage, à défaut l'adresse).
-async fn noms_agents(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<BTreeMap<Uuid, String>, EntDbError> {
+async fn noms_agents(
+    tx: &mut TenantTx<'_>,
+    ids: &[Uuid],
+) -> Result<BTreeMap<Uuid, String>, EntDbError> {
     let l: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, coalesce(nullif(btrim(display_name), ''), email) FROM ent_user WHERE id = ANY($1)",
     )
@@ -368,12 +406,20 @@ async fn noms_agents(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<BTreeMap<Uui
 }
 
 /// La campagne accepte des saisies : ouverte, et la date limite (jour de l'établissement) n'est pas passée.
-async fn exiger_saisie_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, c: &Campagne) -> Result<(), EntDbError> {
+async fn exiger_saisie_ouverte(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    c: &Campagne,
+) -> Result<(), EntDbError> {
     if c.etat != "ouverte" {
         return Err(conflit());
     }
     if let Some(limite) = c.limite_le {
-        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut **tx).await.map_err(db)?;
+        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+            .bind(etab)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db)?;
         if jour > limite {
             return Err(conflit());
         }
@@ -402,14 +448,20 @@ async fn budget_utilise(
     .map_err(db)
 }
 
-async fn salle_ok(tx: &mut TenantTx<'_>, etab: Uuid, salle: Option<Uuid>) -> Result<(), EntDbError> {
+async fn salle_ok(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    salle: Option<Uuid>,
+) -> Result<(), EntDbError> {
     if let Some(s) = salle {
-        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_salle WHERE id = $1 AND etablissement_id = $2")
-            .bind(s)
-            .bind(etab)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(db)?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_salle WHERE id = $1 AND etablissement_id = $2",
+        )
+        .bind(s)
+        .bind(etab)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
         if n == 0 {
             return Err(invalide());
         }
@@ -419,7 +471,11 @@ async fn salle_ok(tx: &mut TenantTx<'_>, etab: Uuid, salle: Option<Uuid>) -> Res
 
 impl PgEnt {
     /// EDT-140 : crée une campagne (brouillon) pour une année. 409 s'il en existe déjà une non close pour cette année.
-    pub async fn edt_voeu_campagne_creer(&self, a: &Acteur<'_>, cmd: &CmdCampagne) -> Result<Campagne, EntDbError> {
+    pub async fn edt_voeu_campagne_creer(
+        &self,
+        a: &Acteur<'_>,
+        cmd: &CmdCampagne,
+    ) -> Result<Campagne, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxGerer).await?;
         let libelle = cmd.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 160 {
@@ -432,12 +488,14 @@ impl PgEnt {
         }
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
-        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_annee_scolaire WHERE id = $1 AND etablissement_id = $2")
-            .bind(cmd.annee_id)
-            .bind(e)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_annee_scolaire WHERE id = $1 AND etablissement_id = $2",
+        )
+        .bind(cmd.annee_id)
+        .bind(e)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if n == 0 {
             return Err(introuvable());
         }
@@ -469,13 +527,26 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, e, id, None, None, "campagne_creee", None, a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            None,
+            None,
+            "campagne_creee",
+            None,
+            a.user_id,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(c)
     }
 
     /// Campagnes de l'établissement (récentes d'abord), lisibles par la direction, le secrétariat et les professeurs.
-    pub async fn edt_voeu_campagnes_lister(&self, a: &Acteur<'_>) -> Result<Vec<Campagne>, EntDbError> {
+    pub async fn edt_voeu_campagnes_lister(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<Campagne>, EntDbError> {
         let gere = self.edt_peut(a, Action::EdtVoeuxGerer).await?;
         if !gere {
             self.exiger_edt(a, Action::EdtVoeuxSaisir).await?;
@@ -487,11 +558,20 @@ impl PgEnt {
             "SELECT {COLS_CAMPAGNE} FROM ent_edt_voeu_campagne WHERE etablissement_id = $1 AND ($2 OR etat <> 'brouillon')
               ORDER BY cree_le DESC, id"
         );
-        sqlx::query_as(&sql).bind(e).bind(gere).fetch_all(&mut *tx).await.map_err(db)
+        sqlx::query_as(&sql)
+            .bind(e)
+            .bind(gere)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)
     }
 
     /// EDT-140 : ouvre la campagne. Les professeurs concernés sont invités (événement, socle 8).
-    pub async fn edt_voeu_campagne_ouvrir(&self, a: &Acteur<'_>, id: Uuid) -> Result<Campagne, EntDbError> {
+    pub async fn edt_voeu_campagne_ouvrir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Campagne, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -504,8 +584,24 @@ impl PgEnt {
             "UPDATE ent_edt_voeu_campagne SET etat = 'ouverte', ouverte_le = now(), ouverte_par = $3
               WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS_CAMPAGNE}"
         );
-        let ouverte: Campagne = sqlx::query_as(&sql).bind(e).bind(id).bind(a.user_id).fetch_one(&mut *tx).await.map_err(db)?;
-        journal(&mut tx, e, id, None, None, "campagne_ouverte", None, a.user_id).await?;
+        let ouverte: Campagne = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(id)
+            .bind(a.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            None,
+            None,
+            "campagne_ouverte",
+            None,
+            a.user_id,
+        )
+        .await?;
         let ev = publier_agg(
             &mut tx,
             a,
@@ -521,7 +617,11 @@ impl PgEnt {
     }
 
     /// EDT-142 : retardataires (concernés sans aucune réponse) ; journalise et publie l'événement de relance.
-    pub async fn edt_voeu_campagne_relancer(&self, a: &Acteur<'_>, id: Uuid) -> Result<Relance, EntDbError> {
+    pub async fn edt_voeu_campagne_relancer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Relance, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -531,14 +631,28 @@ impl PgEnt {
         }
         let concernes = professeurs_concernes(&mut tx, e, c.annee_id).await?;
         let reponses = repondants(&mut tx, e, id).await?;
-        let retardataires: Vec<Uuid> = concernes.iter().filter(|p| !reponses.contains(p)).copied().collect();
+        let retardataires: Vec<Uuid> = concernes
+            .iter()
+            .filter(|p| !reponses.contains(p))
+            .copied()
+            .collect();
         sqlx::query("UPDATE ent_edt_voeu_campagne SET derniere_relance_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(e)
             .bind(id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, e, id, None, None, "relance", Some(&retardataires.len().to_string()), a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            None,
+            None,
+            "relance",
+            Some(&retardataires.len().to_string()),
+            a.user_id,
+        )
+        .await?;
         let ev = publier_agg(
             &mut tx,
             a,
@@ -548,7 +662,10 @@ impl PgEnt {
             json!({ "campagne_id": id, "limite_le": c.limite_le, "retardataires": retardataires }),
         )
         .await?;
-        let mut retardataires_noms: Vec<String> = noms_agents(&mut tx, &retardataires).await?.into_values().collect();
+        let mut retardataires_noms: Vec<String> = noms_agents(&mut tx, &retardataires)
+            .await?
+            .into_values()
+            .collect();
         retardataires_noms.sort_by_key(|n| n.to_lowercase());
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
@@ -561,7 +678,11 @@ impl PgEnt {
     }
 
     /// EDT-146 : clôt la campagne ; les vœux sont figés pour la génération. Rend la campagne close.
-    pub async fn edt_voeu_campagne_clore(&self, a: &Acteur<'_>, id: Uuid) -> Result<Campagne, EntDbError> {
+    pub async fn edt_voeu_campagne_clore(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Campagne, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -573,8 +694,24 @@ impl PgEnt {
             "UPDATE ent_edt_voeu_campagne SET etat = 'close', close_le = now(), close_par = $3
               WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS_CAMPAGNE}"
         );
-        let close: Campagne = sqlx::query_as(&sql).bind(e).bind(id).bind(a.user_id).fetch_one(&mut *tx).await.map_err(db)?;
-        journal(&mut tx, e, id, None, None, "campagne_close", None, a.user_id).await?;
+        let close: Campagne = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(id)
+            .bind(a.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            None,
+            None,
+            "campagne_close",
+            None,
+            a.user_id,
+        )
+        .await?;
         let ev = publier_agg(
             &mut tx,
             a,
@@ -591,7 +728,12 @@ impl PgEnt {
 
     /// EDT-141 : pose un vœu **pour soi** (jamais pour un collègue). 403 si le professeur n'est pas concerné ; 409 si la
     /// campagne n'est pas ouverte (ou sa date limite passée) ou si le budget est épuisé.
-    pub async fn edt_voeu_poser(&self, a: &Acteur<'_>, campagne_id: Uuid, cmd: &CmdVoeu) -> Result<Voeu, EntDbError> {
+    pub async fn edt_voeu_poser(
+        &self,
+        a: &Acteur<'_>,
+        campagne_id: Uuid,
+        cmd: &CmdVoeu,
+    ) -> Result<Voeu, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxSaisir).await?;
         let (commentaire, priorite, statutaire, arbitrage) = verifier_voeu(cmd)?;
         let e = a.etablissement_id;
@@ -605,14 +747,30 @@ impl PgEnt {
         }
         exiger_saisie_ouverte(&mut tx, e, &c).await?;
         salle_ok(&mut tx, e, cmd.salle_id).await?;
-        let v = inserer_voeu(&mut tx, a, &c, cmd, commentaire, priorite, statutaire, arbitrage, None).await?;
+        let v = inserer_voeu(
+            &mut tx,
+            a,
+            &c,
+            cmd,
+            commentaire,
+            priorite,
+            statutaire,
+            arbitrage,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// EDT-141 : modifie un de SES vœux (les champs sont remplacés ; l'arbitrage repart de l'état initial). 404 si le vœu
     /// n'est pas à l'appelant : l'existence d'un vœu de collègue n'est jamais révélée.
-    pub async fn edt_voeu_modifier(&self, a: &Acteur<'_>, voeu_id: Uuid, cmd: &CmdVoeu) -> Result<Voeu, EntDbError> {
+    pub async fn edt_voeu_modifier(
+        &self,
+        a: &Acteur<'_>,
+        voeu_id: Uuid,
+        cmd: &CmdVoeu,
+    ) -> Result<Voeu, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxSaisir).await?;
         let (commentaire, priorite, statutaire, arbitrage) = verifier_voeu(cmd)?;
         let e = a.etablissement_id;
@@ -632,7 +790,8 @@ impl PgEnt {
         exiger_saisie_ouverte(&mut tx, e, &c).await?;
         salle_ok(&mut tx, e, cmd.salle_id).await?;
         if consomme_budget(&cmd.nature, statutaire) {
-            let utilises = budget_utilise(&mut tx, e, campagne_id, a.user_id, Some(voeu_id)).await?;
+            let utilises =
+                budget_utilise(&mut tx, e, campagne_id, a.user_id, Some(voeu_id)).await?;
             if utilises >= i64::from(c.plafond) {
                 return Err(conflit());
             }
@@ -662,7 +821,17 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, e, campagne_id, Some(voeu_id), Some(a.user_id), "voeu_modifie", Some(&cmd.nature), a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            campagne_id,
+            Some(voeu_id),
+            Some(a.user_id),
+            "voeu_modifie",
+            Some(&cmd.nature),
+            a.user_id,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -691,13 +860,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, e, campagne_id, Some(voeu_id), Some(a.user_id), "voeu_retire", None, a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            campagne_id,
+            Some(voeu_id),
+            Some(a.user_id),
+            "voeu_retire",
+            None,
+            a.user_id,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// EDT-141, EDT-145 : MES vœux d'une campagne (arbitrage, réponse, satisfaction, raison). Jamais ceux d'un autre.
-    pub async fn edt_voeux_mes(&self, a: &Acteur<'_>, campagne_id: Uuid) -> Result<Vec<Voeu>, EntDbError> {
+    pub async fn edt_voeux_mes(
+        &self,
+        a: &Acteur<'_>,
+        campagne_id: Uuid,
+    ) -> Result<Vec<Voeu>, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxSaisir).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -710,7 +893,13 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND campagne_id = $2 AND agent_user_id = $3 AND retire_le IS NULL
               ORDER BY priorite, cree_le, id"
         );
-        sqlx::query_as(&sql).bind(e).bind(campagne_id).bind(a.user_id).fetch_all(&mut *tx).await.map_err(db)
+        sqlx::query_as(&sql)
+            .bind(e)
+            .bind(campagne_id)
+            .bind(a.user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)
     }
 
     /// EDT-141 : vœux de la dernière campagne close d'une AUTRE année, à proposer à la reconduction (ceux de l'appelant
@@ -794,7 +983,9 @@ impl PgEnt {
         if deja > 0 {
             return Err(conflit());
         }
-        salle_ok(&mut tx, e, src.salle_id).await.map_err(|_| conflit())?;
+        salle_ok(&mut tx, e, src.salle_id)
+            .await
+            .map_err(|_| conflit())?;
         let cmd = CmdVoeu {
             nature: src.nature.clone(),
             jour_semaine: src.jour_semaine,
@@ -841,11 +1032,21 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND campagne_id = $2 AND retire_le IS NULL AND ($3::uuid IS NULL OR agent_user_id = $3)
               ORDER BY agent_user_id, priorite, cree_le, id"
         );
-        sqlx::query_as(&sql).bind(e).bind(campagne_id).bind(agent).fetch_all(&mut *tx).await.map_err(db)
+        sqlx::query_as(&sql)
+            .bind(e)
+            .bind(campagne_id)
+            .bind(agent)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)
     }
 
     /// EDT-143 : synthèse, sans écriture : plages très demandées, vœux par professeur, vœux en attente, contradictions.
-    pub async fn edt_voeux_synthese(&self, a: &Acteur<'_>, campagne_id: Uuid) -> Result<SyntheseVoeux, EntDbError> {
+    pub async fn edt_voeux_synthese(
+        &self,
+        a: &Acteur<'_>,
+        campagne_id: Uuid,
+    ) -> Result<SyntheseVoeux, EntDbError> {
         self.exiger_edt(a, Action::EdtVoeuxGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -856,14 +1057,31 @@ impl PgEnt {
             "SELECT {COLS_VOEU} FROM ent_edt_voeu
               WHERE etablissement_id = $1 AND campagne_id = $2 AND retire_le IS NULL ORDER BY agent_user_id, cree_le, id"
         );
-        let voeux: Vec<Voeu> = sqlx::query_as(&sql).bind(e).bind(campagne_id).fetch_all(&mut *tx).await.map_err(db)?;
-        let mut plages: BTreeMap<(Option<i16>, Option<String>, Option<String>, String), i64> = BTreeMap::new();
+        let voeux: Vec<Voeu> = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(campagne_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut plages: BTreeMap<(Option<i16>, Option<String>, Option<String>, String), i64> =
+            BTreeMap::new();
         let mut agents: BTreeMap<Uuid, LigneAgent> = BTreeMap::new();
         let mut en_attente = 0;
         for v in voeux.iter().filter(|v| v.nature != "aucun") {
-            if matches!(v.nature.as_str(), "indisponibilite" | "demi_journee_libre" | "pas_premiere_heure" | "pas_derniere_heure") {
+            if matches!(
+                v.nature.as_str(),
+                "indisponibilite"
+                    | "demi_journee_libre"
+                    | "pas_premiere_heure"
+                    | "pas_derniere_heure"
+            ) {
                 *plages
-                    .entry((v.jour_semaine, v.demi_journee.clone(), v.creneau_code.clone(), v.nature.clone()))
+                    .entry((
+                        v.jour_semaine,
+                        v.demi_journee.clone(),
+                        v.creneau_code.clone(),
+                        v.nature.clone(),
+                    ))
                     .or_default() += 1;
             }
             let l = agents.entry(v.agent_user_id).or_insert(LigneAgent {
@@ -884,20 +1102,26 @@ impl PgEnt {
         }
         let mut plages_demandees: Vec<DemandePlage> = plages
             .into_iter()
-            .map(|((jour_semaine, demi_journee, creneau_code, nature), nb)| DemandePlage {
-                jour_semaine,
-                demi_journee,
-                creneau_code,
-                nature,
-                nb,
-            })
+            .map(
+                |((jour_semaine, demi_journee, creneau_code, nature), nb)| DemandePlage {
+                    jour_semaine,
+                    demi_journee,
+                    creneau_code,
+                    nature,
+                    nb,
+                },
+            )
             .collect();
         plages_demandees.sort_by(|x, y| y.nb.cmp(&x.nb).then(x.jour_semaine.cmp(&y.jour_semaine)));
         let mut contradictions = Vec::new();
         for (i, x) in voeux.iter().enumerate() {
             for y in voeux.iter().skip(i + 1) {
                 if x.agent_user_id == y.agent_user_id && se_contredisent(x, y) {
-                    contradictions.push(Contradiction { agent_user_id: x.agent_user_id, voeu_a: x.id, voeu_b: y.id });
+                    contradictions.push(Contradiction {
+                        agent_user_id: x.agent_user_id,
+                        voeu_a: x.id,
+                        voeu_b: y.id,
+                    });
                 }
             }
         }
@@ -968,7 +1192,17 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, e, campagne_id, Some(voeu_id), Some(agent), "arbitrage", Some(decision), a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            campagne_id,
+            Some(voeu_id),
+            Some(agent),
+            "arbitrage",
+            Some(decision),
+            a.user_id,
+        )
+        .await?;
         let ev = publier_agg(
             &mut tx,
             a,
@@ -1069,8 +1303,22 @@ async fn inserer_voeu(
         .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
-    let evt = if reconduit_de.is_some() { "reconduit" } else { "voeu_pose" };
-    journal(tx, e, c.id, Some(id), Some(a.user_id), evt, Some(&cmd.nature), a.user_id).await?;
+    let evt = if reconduit_de.is_some() {
+        "reconduit"
+    } else {
+        "voeu_pose"
+    };
+    journal(
+        tx,
+        e,
+        c.id,
+        Some(id),
+        Some(a.user_id),
+        evt,
+        Some(&cmd.nature),
+        a.user_id,
+    )
+    .await?;
     Ok(v)
 }
 
@@ -1079,7 +1327,10 @@ mod tests {
     use super::*;
 
     fn voeu(nature: &str) -> CmdVoeu {
-        CmdVoeu { nature: nature.into(), ..Default::default() }
+        CmdVoeu {
+            nature: nature.into(),
+            ..Default::default()
+        }
     }
 
     fn v(nature: &str, jour: Option<i16>, dj: Option<&str>, code: Option<&str>) -> Voeu {

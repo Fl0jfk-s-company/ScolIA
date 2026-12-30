@@ -16,8 +16,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::ref_commun::db;
-use crate::sante_s2c::jour_etab;
 use crate::sante_s1::{introuvable, refus};
+use crate::sante_s2c::jour_etab;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -46,32 +46,53 @@ pub struct ElementsTravaillesVue {
 
 impl PgEnt {
     /// Renseigne ou corrige les éléments travaillés (CMP-143).
-    pub async fn competences_elements_travailles_renseigner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: RenseignerElements) -> Result<ElementsTravaillesVue, EntDbError> {
+    pub async fn competences_elements_travailles_renseigner_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: RenseignerElements,
+    ) -> Result<ElementsTravaillesVue, EntDbError> {
         let direction = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
         if !direction && !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(introuvable());
         }
         let texte = cmd.texte.trim().to_string();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !direction && !c3b_enseigne(&mut tx, etab, acteur, cmd.classe_id, Some(cmd.matiere_id), true).await? {
+        if !direction
+            && !c3b_enseigne(
+                &mut tx,
+                etab,
+                acteur,
+                cmd.classe_id,
+                Some(cmd.matiere_id),
+                true,
+            )
+            .await?
+        {
             return Err(introuvable());
         }
         if texte.is_empty() || texte.chars().count() > 600 {
-            return Err(refus(RefusMetier::Invalide, "texte vide ou de plus de 600 caractères"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "texte vide ou de plus de 600 caractères",
+            ));
         }
-        let classe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.classe_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let classe: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(cmd.classe_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         classe.ok_or_else(introuvable)?;
-        let matiere: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.matiere_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let matiere: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(cmd.matiere_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         matiere.ok_or_else(introuvable)?;
         let meme_annee: Option<bool> = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_classe c
@@ -87,12 +108,33 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !meme_annee.ok_or_else(introuvable)? {
-            return Err(refus(RefusMetier::Invalide, "période d'une autre année scolaire que la classe"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "période d'une autre année scolaire que la classe",
+            ));
         }
-        if matches!(crate::competences_c2::c_etat_periode_verrouille(&mut tx, etab, cmd.periode_id, cmd.classe_id).await?.as_deref(), Some("conseil_tenu" | "close")) {
-            return Err(refus(RefusMetier::Conflit, "période close : les éléments travaillés ne se modifient plus"));
+        if matches!(
+            crate::competences_c2::c_etat_periode_verrouille(
+                &mut tx,
+                etab,
+                cmd.periode_id,
+                cmd.classe_id
+            )
+            .await?
+            .as_deref(),
+            Some("conseil_tenu" | "close")
+        ) {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "période close : les éléments travaillés ne se modifient plus",
+            ));
         }
-        let perime = || refus(RefusMetier::Conflit, "texte modifié entre-temps : relisez-le avant de l'enregistrer");
+        let perime = || {
+            refus(
+                RefusMetier::Conflit,
+                "texte modifié entre-temps : relisez-le avant de l'enregistrer",
+            )
+        };
         let existant: Option<(Uuid, i32, String)> = sqlx::query_as(
             "SELECT id, version, texte FROM cmp_elements_travailles
               WHERE etablissement_id = $1 AND classe_id = $2 AND matiere_id = $3 AND periode_id = $4 FOR UPDATE",
@@ -151,7 +193,14 @@ impl PgEnt {
     }
 
     /// Éléments travaillés d'une classe pour une période.
-    pub async fn competences_elements_travailles_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid, periode: Uuid) -> Result<Vec<ElementsTravaillesVue>, EntDbError> {
+    pub async fn competences_elements_travailles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe: Uuid,
+        periode: Uuid,
+    ) -> Result<Vec<ElementsTravaillesVue>, EntDbError> {
         let parsed = Role::parse(role);
         let direction = matches!(parsed, Some(Role::Admin | Role::Direction));
         if !parsed.is_some_and(|r| r.is_staff()) {
@@ -179,7 +228,14 @@ impl PgEnt {
 
 /// L'acteur enseigne-t-il à la classe (service sur elle, ou sur un groupe qui en vient) aujourd'hui, dans cette matière si
 /// elle est donnée ? `saisie` : exiger la saisie effective (écriture) ; sinon l'intervention suffit (lecture).
-async fn c3b_enseigne(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, classe: Uuid, matiere: Option<Uuid>, saisie: bool) -> Result<bool, EntDbError> {
+async fn c3b_enseigne(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    classe: Uuid,
+    matiere: Option<Uuid>,
+    saisie: bool,
+) -> Result<bool, EntDbError> {
     let jour = jour_etab(&mut *conn, etab).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_service_enseignement s
@@ -204,7 +260,11 @@ async fn c3b_enseigne(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, c
     .map_err(db)
 }
 
-async fn c3b_vue(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<ElementsTravaillesVue, EntDbError> {
+async fn c3b_vue(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ElementsTravaillesVue, EntDbError> {
     let r = sqlx::query("SELECT id, classe_id, matiere_id, periode_id, texte, version, auteur_user_id, modifie_le FROM cmp_elements_travailles WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)

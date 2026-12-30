@@ -24,7 +24,8 @@ impl PgEnt {
         absence_id: Uuid,
     ) -> Result<Vec<EngagementTouche>, EntDbError> {
         // Refuse (« introuvable ») tout profil qui ne voit pas l'impact de cette absence.
-        self.impact_absence_for_actor(etab, actor, role, absence_id).await?;
+        self.impact_absence_for_actor(etab, actor, role, absence_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(String, Uuid, String, DateTime<Utc>, DateTime<Utc>, bool)> = sqlx::query_as(
             "WITH agent AS (
@@ -73,15 +74,17 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(genre, reference_id, libelle, debut, fin, maintenu)| EngagementTouche {
-                proposition: proposition(&genre).to_string(),
-                genre,
-                reference_id,
-                libelle,
-                debut,
-                fin,
-                maintenu,
-            })
+            .map(
+                |(genre, reference_id, libelle, debut, fin, maintenu)| EngagementTouche {
+                    proposition: proposition(&genre).to_string(),
+                    genre,
+                    reference_id,
+                    libelle,
+                    debut,
+                    fin,
+                    maintenu,
+                },
+            )
             .collect())
     }
 
@@ -95,13 +98,22 @@ impl PgEnt {
         absence_id: Uuid,
         corps: &MaintenirEngagementBody,
     ) -> Result<Vec<EngagementTouche>, EntDbError> {
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider).await?
-            || self.a_droit_abs(etab, actor, role, Action::EdtGerer).await?)
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
+            .await?
+            || self
+                .a_droit_abs(etab, actor, role, Action::EdtGerer)
+                .await?)
         {
             return Err(EntDbError::Forbidden);
         }
-        let connus = self.engagements_absence_for_actor(etab, actor, role, absence_id).await?;
-        if !connus.iter().any(|e| e.genre == corps.genre && e.reference_id == corps.reference_id) {
+        let connus = self
+            .engagements_absence_for_actor(etab, actor, role, absence_id)
+            .await?;
+        if !connus
+            .iter()
+            .any(|e| e.genre == corps.genre && e.reference_id == corps.reference_id)
+        {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -124,6 +136,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.engagements_absence_for_actor(etab, actor, role, absence_id).await
+        self.engagements_absence_for_actor(etab, actor, role, absence_id)
+            .await
     }
 }

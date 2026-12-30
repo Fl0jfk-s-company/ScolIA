@@ -46,8 +46,14 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/auto/repas", post(repas))
         .route("/finances/auto/ecarts", get(ecarts))
         .route("/finances/auto/ecarts/preparer", post(preparer))
-        .route("/finances/auto/credits/accords", get(accords).post(noter_accord))
-        .route("/finances/famille/accord-credit", get(mes_accords).post(mon_accord))
+        .route(
+            "/finances/auto/credits/accords",
+            get(accords).post(noter_accord),
+        )
+        .route(
+            "/finances/famille/accord-credit",
+            get(mes_accords).post(mon_accord),
+        )
         .route("/finances/auto/tarifs/choix", get(choix))
         .route("/finances/auto/tarifs/effectifs/{id}", get(effectifs))
 }
@@ -272,7 +278,10 @@ async fn retenus(
     Path(eleve): Path<Uuid>,
     Query(q): Query<Annee>,
 ) -> Res<Json<Vec<TarifRetenuDto>>> {
-    let annee = q.annee_scolaire.ok_or((StatusCode::BAD_REQUEST, "année scolaire obligatoire".to_string()))?;
+    let annee = q.annee_scolaire.ok_or((
+        StatusCode::BAD_REQUEST,
+        "année scolaire obligatoire".to_string(),
+    ))?;
     st.ent
         .tarifs_retenus_for_actor(s.etablissement_id, s.user_id, &s.role, &annee, eleve)
         .await
@@ -280,7 +289,11 @@ async fn retenus(
         .map_err(map_db)
 }
 
-async fn forcer(State(st): State<AppState>, s: EntSession, Json(b): Json<TarifForceBody>) -> Res<StatusCode> {
+async fn forcer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<TarifForceBody>,
+) -> Res<StatusCode> {
     st.ent
         .forcer_tarif_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
@@ -288,7 +301,11 @@ async fn forcer(State(st): State<AppState>, s: EntSession, Json(b): Json<TarifFo
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn retirer_forcage(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn retirer_forcage(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     st.ent
         .retirer_forcage_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
@@ -296,8 +313,15 @@ async fn retirer_forcage(State(st): State<AppState>, s: EntSession, Path(id): Pa
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn ecarts(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee>) -> Res<Json<Vec<EcartDto>>> {
-    let annee = q.annee_scolaire.ok_or((StatusCode::BAD_REQUEST, "année scolaire obligatoire".to_string()))?;
+async fn ecarts(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<Annee>,
+) -> Res<Json<Vec<EcartDto>>> {
+    let annee = q.annee_scolaire.ok_or((
+        StatusCode::BAD_REQUEST,
+        "année scolaire obligatoire".to_string(),
+    ))?;
     st.ent
         .ecarts_facturation_for_actor(s.etablissement_id, s.user_id, &s.role, &annee)
         .await
@@ -305,7 +329,11 @@ async fn ecarts(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee
         .map_err(map_db)
 }
 
-async fn repas(State(st): State<AppState>, s: EntSession, Json(b): Json<RepasPeriodeBody>) -> Res<Json<RepasPeriodeDto>> {
+async fn repas(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RepasPeriodeBody>,
+) -> Res<Json<RepasPeriodeDto>> {
     st.ent
         .repas_periode_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
@@ -313,7 +341,11 @@ async fn repas(State(st): State<AppState>, s: EntSession, Json(b): Json<RepasPer
         .map_err(map_db)
 }
 
-async fn preparer(State(st): State<AppState>, s: EntSession, Json(b): Json<RegularisationsBody>) -> Res<Json<i64>> {
+async fn preparer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RegularisationsBody>,
+) -> Res<Json<i64>> {
     st.ent
         .preparer_regularisations_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
@@ -329,7 +361,11 @@ async fn accords(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Acco
         .map_err(map_db)
 }
 
-async fn noter_accord(State(st): State<AppState>, s: EntSession, Json(b): Json<AccordCreditBody>) -> Res<StatusCode> {
+async fn noter_accord(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<AccordCreditBody>,
+) -> Res<StatusCode> {
     st.ent
         .noter_accord_credit_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
         .await
@@ -345,7 +381,11 @@ async fn mes_accords(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<
         .map_err(map_db)
 }
 
-async fn mon_accord(State(st): State<AppState>, s: EntSession, Json(b): Json<AccordCreditBody>) -> Res<StatusCode> {
+async fn mon_accord(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<AccordCreditBody>,
+) -> Res<StatusCode> {
     st.ent
         .donner_mon_accord_credit(s.etablissement_id, s.user_id, &b)
         .await

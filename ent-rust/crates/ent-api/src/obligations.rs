@@ -255,7 +255,11 @@ async fn acc_pdf(
         .acc_pdf_for_actor(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
         .await
         .map_err(map_db)?;
-    Ok(fichier("registre-accessibilite.pdf", "application/pdf", pdf))
+    Ok(fichier(
+        "registre-accessibilite.pdf",
+        "application/pdf",
+        pdf,
+    ))
 }
 
 #[derive(Deserialize)]

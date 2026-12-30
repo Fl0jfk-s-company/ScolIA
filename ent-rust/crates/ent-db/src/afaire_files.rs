@@ -19,10 +19,12 @@
 
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
-    priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN, FILE_ANNEE_COMPTABILITE, FILE_ANNEE_DIRECTION, FILE_ANNEE_EXAMENS, FILE_ANNEE_ORIENTATION,
-    FILE_ANNEE_SECRETARIAT, FILE_ANNEE_VIE_SCOLAIRE,
-    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_BATIMENT, FILE_ECHEANCES_RH,
-    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, FILE_VOYAGES_DIRECTION, NATURES,
+    priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire,
+    FILE_ABSENCES_PERSONNEL, FILE_ADMIN, FILE_ANNEE_COMPTABILITE, FILE_ANNEE_DIRECTION,
+    FILE_ANNEE_EXAMENS, FILE_ANNEE_ORIENTATION, FILE_ANNEE_SECRETARIAT, FILE_ANNEE_VIE_SCOLAIRE,
+    FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS,
+    FILE_ECHEANCES_BATIMENT, FILE_ECHEANCES_RH, FILE_FACTURATION, FILE_JUSTIFICATIFS,
+    FILE_PROTECTIONS, FILE_REMPLACEMENTS, FILE_VOYAGES_DIRECTION, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -374,9 +376,7 @@ impl PgEnt {
         d: DroitFile,
     ) -> Result<bool, EntDbError> {
         match d {
-            DroitFile::Justificatifs => {
-                self.peut_trancher_justificatif(etab, user, role).await
-            }
+            DroitFile::Justificatifs => self.peut_trancher_justificatif(etab, user, role).await,
             DroitFile::Action(a) => self.a_action_etablissement(etab, user, role, a).await,
         }
     }
@@ -1788,8 +1788,15 @@ mod tests_libelles {
     fn chaque_nature_a_un_libelle_lisible() {
         for n in NATURES {
             let l = nature_en_clair(n.code);
-            assert!(!l.is_empty() && !l.contains(['{', '}']) && l != n.code, "{} : {l}", n.code);
+            assert!(
+                !l.is_empty() && !l.contains(['{', '}']) && l != n.code,
+                "{} : {l}",
+                n.code
+            );
         }
-        assert_eq!(nature_en_clair("insc.reinscrire"), "Réinscription à confirmer");
+        assert_eq!(
+            nature_en_clair("insc.reinscrire"),
+            "Réinscription à confirmer"
+        );
     }
 }

@@ -192,7 +192,10 @@ async fn p5_f3_expedier_observe_la_borne_xmin_hors_flux() {
         ..crate::notifications::ConfigExpedition::default()
     });
     // Contre-revue du pilote (M1) : compteur propre à l'établissement neuf du test (aucun voisin ne l'incrémente).
-    assert_eq!(crate::msg_xmin_gele::observations_hors_flux(cast.etablissement_id), 0);
+    assert_eq!(
+        crate::msg_xmin_gele::observations_hors_flux(cast.etablissement_id),
+        0
+    );
     exp.expedier(apres).await.unwrap();
     assert!(
         crate::msg_xmin_gele::observations_hors_flux(cast.etablissement_id) >= 1,
@@ -239,16 +242,28 @@ async fn p5_e1_l_enveloppe_et_la_version_brute_rendent_le_meme_verdict() {
 
     // Existant, puis inconnu.
     for (id, attendu) in [(m, true), (Uuid::new_v4(), false)] {
-        let brut = repo.message_existe_sous_verrou_brut(etab, id, attente).await.unwrap();
-        let enveloppe = repo.message_existe_sous_verrou(etab, id, attente).await.unwrap();
+        let brut = repo
+            .message_existe_sous_verrou_brut(etab, id, attente)
+            .await
+            .unwrap();
+        let enveloppe = repo
+            .message_existe_sous_verrou(etab, id, attente)
+            .await
+            .unwrap();
         assert_eq!((brut, enveloppe), (attendu, attendu), "message {id}");
     }
 
     // Verrouillé : les deux échouent ; le brut garde 55P03, l'enveloppe en rend la réduction de domaine.
     let lente = annulation_en_cours(&ent, etab, m).await;
-    let brut = repo.message_existe_sous_verrou_brut(etab, m, attente).await.unwrap_err();
+    let brut = repo
+        .message_existe_sous_verrou_brut(etab, m, attente)
+        .await
+        .unwrap_err();
     assert_eq!(code(&brut).as_deref(), Some("55P03"), "{brut:?}");
-    let enveloppe = repo.message_existe_sous_verrou(etab, m, attente).await.unwrap_err();
+    let enveloppe = repo
+        .message_existe_sous_verrou(etab, m, attente)
+        .await
+        .unwrap_err();
     assert_eq!(
         format!("{enveloppe:?}"),
         format!("{:?}", crate::pg_err::map_sqlx("msg_repo", brut)),
@@ -256,8 +271,14 @@ async fn p5_e1_l_enveloppe_et_la_version_brute_rendent_le_meme_verdict() {
     );
     lente.rollback().await.unwrap();
     // Verrou levé : les deux revoient le message.
-    assert!(repo.message_existe_sous_verrou_brut(etab, m, attente).await.unwrap());
-    assert!(repo.message_existe_sous_verrou(etab, m, attente).await.unwrap());
+    assert!(repo
+        .message_existe_sous_verrou_brut(etab, m, attente)
+        .await
+        .unwrap());
+    assert!(repo
+        .message_existe_sous_verrou(etab, m, attente)
+        .await
+        .unwrap());
 }
 
 /// T3 (E1 passe 5, test à ajouter) : une annulation **validée après le report** de l'avis. Le distributeur trouve le
@@ -268,7 +289,11 @@ async fn p5_e1_une_annulation_validee_apres_le_report_ecarte_l_avis_avec_message
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Annulation après report").await;
     let m = message_differe(&ent, etab, dir, fil, "Annulé après report").await;
     let avis = avis_planifie(&ent, etab, lily, cast.eleve_lea_id, m).await;
@@ -282,8 +307,15 @@ async fn p5_e1_une_annulation_validee_apres_le_report_ecarte_l_avis_avec_message
         ..crate::notifications::ConfigExpedition::default()
     });
     let b1 = exp.expedier(apres).await.unwrap();
-    assert!(b1.reportes >= 1, "l'avis est reporté, le message étant verrouillé : {b1:?}");
-    assert_eq!(statut_avis(&ent, avis).await.0, "en_attente", "reporté, pas perdu ni parti");
+    assert!(
+        b1.reportes >= 1,
+        "l'avis est reporté, le message étant verrouillé : {b1:?}"
+    );
+    assert_eq!(
+        statut_avis(&ent, avis).await.0,
+        "en_attente",
+        "reporté, pas perdu ni parti"
+    );
 
     // L'annulation est validée : le message disparaît (dans la transaction qui le tenait).
     sqlx::query("DELETE FROM ent_msg WHERE etablissement_id = $1 AND id = $2")
@@ -304,7 +336,10 @@ async fn p5_e1_une_annulation_validee_apres_le_report_ecarte_l_avis_avec_message
             .fetch_one(ent.pool_verif())
             .await
             .unwrap();
-    assert!(replanifie > apres && replanifie < plus_tard, "report de {replanifie} hors de ]{apres}, {plus_tard}[");
+    assert!(
+        replanifie > apres && replanifie < plus_tard,
+        "report de {replanifie} hors de ]{apres}, {plus_tard}["
+    );
     let b2 = exp.expedier(plus_tard).await.unwrap();
     assert_eq!(
         statut_avis(&ent, avis).await,
@@ -320,7 +355,11 @@ async fn faibles_l3_f2_un_message_verrouille_n_est_attendu_qu_une_fois_par_lot()
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Une attente par lot").await;
     let m = message_differe(&ent, etab, dir, fil, "Verrouillé longtemps").await;
     let mut avis = Vec::new();
@@ -346,7 +385,11 @@ async fn faibles_l3_f2_un_message_verrouille_n_est_attendu_qu_une_fois_par_lot()
         "une seule attente de verrou pour le même message ({duree:?})"
     );
     for a in avis {
-        assert_eq!(statut_avis(&ent, a).await.0, "en_attente", "reporté, pas perdu");
+        assert_eq!(
+            statut_avis(&ent, a).await.0,
+            "en_attente",
+            "reporté, pas perdu"
+        );
     }
     lente.rollback().await.unwrap();
 }
@@ -360,7 +403,11 @@ async fn faibles_l3_f3_un_avis_en_echec_de_controle_depuis_24_heures_passe_en_ec
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Report sans fin").await;
     let m = message_differe(&ent, etab, dir, fil, "Toujours verrouillé").await;
     let vieux = avis_canal(&ent, etab, lily, cast.eleve_lea_id, m, "push").await;
@@ -374,12 +421,14 @@ async fn faibles_l3_f3_un_avis_en_echec_de_controle_depuis_24_heures_passe_en_ec
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    sqlx::query("UPDATE ent_notification_envoi SET created_at = $2 - interval '36 hours' WHERE id = $1")
-        .bind(ancien_neuf)
-        .bind(apres)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_notification_envoi SET created_at = $2 - interval '36 hours' WHERE id = $1",
+    )
+    .bind(ancien_neuf)
+    .bind(apres)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let lente = annulation_en_cours(&ent, etab, m).await;
     let exp = ent.expediteur(crate::notifications::ConfigExpedition {
         taille_lot: 10,
@@ -391,21 +440,40 @@ async fn faibles_l3_f3_un_avis_en_echec_de_controle_depuis_24_heures_passe_en_ec
     assert!(b.echecs >= 1 && b.reportes >= 1, "{b:?}");
     assert_eq!(
         statut_avis(&ent, vieux).await,
-        ("echec".to_string(), Some("controle_existence_impossible".to_string()))
+        (
+            "echec".to_string(),
+            Some("controle_existence_impossible".to_string())
+        )
     );
-    assert_eq!(statut_avis(&ent, ancien_neuf).await.0, "en_attente", "premier échec : reporté, pas perdu");
-    let depuis: Option<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT controle_echec_depuis FROM ent_notification_envoi WHERE id = $1")
-            .bind(ancien_neuf)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
-    assert_eq!(depuis, Some(apres), "premier échec daté de l'instant du passage");
+    assert_eq!(
+        statut_avis(&ent, ancien_neuf).await.0,
+        "en_attente",
+        "premier échec : reporté, pas perdu"
+    );
+    let depuis: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT controle_echec_depuis FROM ent_notification_envoi WHERE id = $1",
+    )
+    .bind(ancien_neuf)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(
+        depuis,
+        Some(apres),
+        "premier échec daté de l'instant du passage"
+    );
     lente.rollback().await.unwrap();
 }
 
 /// Avis d'un message sur un canal donné (même message, plusieurs canaux : clé de dédoublonnage par canal).
-async fn avis_canal(ent: &PgEnt, etab: Uuid, lily: Uuid, eleve: Uuid, m: Uuid, canal: &str) -> Uuid {
+async fn avis_canal(
+    ent: &PgEnt,
+    etab: Uuid,
+    lily: Uuid,
+    eleve: Uuid,
+    m: Uuid,
+    canal: &str,
+) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_notification_envoi

@@ -16,8 +16,9 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use ent_auth::{Action, Role};
 use ent_types::edt_ateliers::{
-    AffectationAtelierBody, AtelierDto, BilanRepartitionDto, CampagneAtelierDto, DetailCampagneAtelierDto, InscritAtelierDto,
-    MaCampagneAtelierDto, NouvelAtelierBody, NouvelleCampagneAtelierBody, VoeuxAtelierBody,
+    AffectationAtelierBody, AtelierDto, BilanRepartitionDto, CampagneAtelierDto,
+    DetailCampagneAtelierDto, InscritAtelierDto, MaCampagneAtelierDto, NouvelAtelierBody,
+    NouvelleCampagneAtelierBody, VoeuxAtelierBody,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -112,7 +113,12 @@ fn cle_tirage(graine: i64, eleve: Uuid) -> [u8; 32] {
 
 /// Répartition pure et déterministe. `places` : places restantes par atelier, dans l'ordre d'affichage ; `eleves` : élèves à
 /// placer et leurs vœux ordonnés. Le résultat ne dépend pas de l'ordre des élèves en entrée.
-pub(crate) fn repartir(graine: i64, places: &[(Uuid, i64)], eleves: &[(Uuid, Vec<Uuid>)], obligatoire: bool) -> Vec<Placement> {
+pub(crate) fn repartir(
+    graine: i64,
+    places: &[(Uuid, i64)],
+    eleves: &[(Uuid, Vec<Uuid>)],
+    obligatoire: bool,
+) -> Vec<Placement> {
     let mut restant: HashMap<Uuid, i64> = places.iter().copied().collect();
     let mut ordre: Vec<&(Uuid, Vec<Uuid>)> = eleves.iter().collect();
     ordre.sort_by_key(|(e, _)| (cle_tirage(graine, *e), *e));
@@ -124,7 +130,9 @@ pub(crate) fn repartir(graine: i64, places: &[(Uuid, i64)], eleves: &[(Uuid, Vec
             if places_faites.contains(eleve) {
                 continue;
             }
-            let Some(atelier) = voeux.get(rang) else { continue };
+            let Some(atelier) = voeux.get(rang) else {
+                continue;
+            };
             if let Some(n) = restant.get_mut(atelier).filter(|n| **n > 0) {
                 *n -= 1;
                 places_faites.insert(*eleve);
@@ -134,7 +142,10 @@ pub(crate) fn repartir(graine: i64, places: &[(Uuid, i64)], eleves: &[(Uuid, Vec
     }
     if obligatoire {
         // Ceux qui ont exprimé des vœux avant ceux qui n'ont rien demandé (tri stable : le tirage est conservé).
-        let mut reste: Vec<_> = ordre.iter().filter(|(e, _)| !places_faites.contains(e)).collect();
+        let mut reste: Vec<_> = ordre
+            .iter()
+            .filter(|(e, _)| !places_faites.contains(e))
+            .collect();
         reste.sort_by_key(|(_, v)| v.is_empty());
         for (eleve, _) in reste {
             // Le plus de places restantes ; à égalité, le premier dans l'ordre d'affichage.
@@ -155,10 +166,15 @@ pub(crate) fn repartir(graine: i64, places: &[(Uuid, i64)], eleves: &[(Uuid, Vec
     sortie
 }
 
-const COLONNES_CAMPAGNE: &str = "id, annee_id, libelle, du, au, nb_voeux, obligatoire, etat, graine, publiee_le";
+const COLONNES_CAMPAGNE: &str =
+    "id, annee_id, libelle, du, au, nb_voeux, obligatoire, etat, graine, publiee_le";
 
 /// Campagne verrouillée pour la durée de la transaction (les transitions et les affectations se suivent).
-async fn campagne_verrouillee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneCampagne, EntDbError> {
+async fn campagne_verrouillee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<LigneCampagne, EntDbError> {
     sqlx::query_as::<_, LigneCampagne>(&format!(
         "SELECT {COLONNES_CAMPAGNE} FROM ent_edt_choix_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
     ))
@@ -170,7 +186,11 @@ async fn campagne_verrouillee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> 
     .ok_or_else(introuvable)
 }
 
-async fn ateliers(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<AtelierDto>, EntDbError> {
+async fn ateliers(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<Vec<AtelierDto>, EntDbError> {
     let lignes: Vec<LigneAtelier> = sqlx::query_as(
         "SELECT s.id, s.libelle, s.description, s.capacite, s.salle_id, sa.libelle AS salle, s.cours_id, s.intervenant_user_id,
                 s.jour_semaine, s.heure_debut, s.heure_fin,
@@ -221,7 +241,11 @@ async fn admis(
     .map_err(db)
 }
 
-async fn voeux(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<HashMap<Uuid, Vec<Uuid>>, EntDbError> {
+async fn voeux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<HashMap<Uuid, Vec<Uuid>>, EntDbError> {
     let lignes: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT eleve_id, session_id FROM ent_edt_choix
           WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY eleve_id, rang",
@@ -244,7 +268,10 @@ impl PgEnt {
     }
 
     /// Les campagnes de l'établissement, de la plus récente à la plus ancienne.
-    pub async fn edt_choix_campagnes(&self, a: &Acteur<'_>) -> Result<Vec<CampagneAtelierDto>, EntDbError> {
+    pub async fn edt_choix_campagnes(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<CampagneAtelierDto>, EntDbError> {
         self.exiger_choix(a).await?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
         let lignes: Vec<LigneCampagne> = sqlx::query_as(&format!(
@@ -306,7 +333,11 @@ impl PgEnt {
         .map_err(db)?;
         let classes: HashSet<Uuid> = b.classe_ids.iter().copied().collect();
         let groupes: HashSet<Uuid> = b.groupe_ids.iter().copied().collect();
-        for (classe, groupe) in classes.into_iter().map(|c| (Some(c), None)).chain(groupes.into_iter().map(|g| (None, Some(g)))) {
+        for (classe, groupe) in classes
+            .into_iter()
+            .map(|c| (Some(c), None))
+            .chain(groupes.into_iter().map(|g| (None, Some(g))))
+        {
             let existe: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 AND id = $3)
                      OR EXISTS (SELECT 1 FROM ent_groupe WHERE etablissement_id = $1 AND annee_id = $2 AND id = $4)",
@@ -339,7 +370,11 @@ impl PgEnt {
 
     /// Détail pour le personnel : ateliers, élèves du public avec vœux et affectation. Les élèves sous confidentialité renforcée
     /// que l'acteur ne doit pas voir sont retirés de la liste (ils restent répartis).
-    pub async fn edt_choix_detail(&self, a: &Acteur<'_>, id: Uuid) -> Result<DetailCampagneAtelierDto, EntDbError> {
+    pub async fn edt_choix_detail(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<DetailCampagneAtelierDto, EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let profil = self.profil_champs(etab, a.user_id, a.role).await?;
@@ -360,8 +395,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
         let caches = self.proteges_caches(etab, a.role, &profil, &ids).await?;
-        let affectations: HashMap<Uuid, (Uuid, Option<i16>, bool)> =
-            affectations.into_iter().map(|(e, s, r, m)| (e, (s, r, m))).collect();
+        let affectations: HashMap<Uuid, (Uuid, Option<i16>, bool)> = affectations
+            .into_iter()
+            .map(|(e, s, r, m)| (e, (s, r, m)))
+            .collect();
         let inscrits = eleves
             .into_iter()
             .filter(|e| !caches.contains(&e.0))
@@ -378,16 +415,29 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(DetailCampagneAtelierDto { campagne: c.into(), ateliers: liste, inscrits })
+        Ok(DetailCampagneAtelierDto {
+            campagne: c.into(),
+            ateliers: liste,
+            inscrits,
+        })
     }
 
     /// EDT-209 : ajoute un atelier à une campagne en brouillon. La salle doit avoir la capacité ; deux ateliers au même moment
     /// ne partagent ni salle ni intervenant.
-    pub async fn edt_choix_ajouter_atelier(&self, a: &Acteur<'_>, campagne: Uuid, b: &NouvelAtelierBody) -> Result<Uuid, EntDbError> {
+    pub async fn edt_choix_ajouter_atelier(
+        &self,
+        a: &Acteur<'_>,
+        campagne: Uuid,
+        b: &NouvelAtelierBody,
+    ) -> Result<Uuid, EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let libelle = b.libelle.trim();
-        let description = b.description.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        let description = b
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
         let heures_ok = match (b.heure_debut, b.heure_fin) {
             (None, None) => true,
             (Some(d), Some(f)) => f > d,
@@ -405,17 +455,20 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let c = campagne_verrouillee(&mut tx, etab, campagne).await?;
         if c.etat != "brouillon" {
-            return Err(refus("les ateliers se définissent avant l'ouverture de la campagne"));
+            return Err(refus(
+                "les ateliers se définissent avant l'ouverture de la campagne",
+            ));
         }
         if let Some(salle) = b.salle_id {
-            let capacite: Option<i32> =
-                sqlx::query_scalar("SELECT capacite FROM ent_salle WHERE etablissement_id = $1 AND id = $2 AND actif")
-                    .bind(etab)
-                    .bind(salle)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?
-                    .ok_or_else(introuvable)?;
+            let capacite: Option<i32> = sqlx::query_scalar(
+                "SELECT capacite FROM ent_salle WHERE etablissement_id = $1 AND id = $2 AND actif",
+            )
+            .bind(etab)
+            .bind(salle)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
             if capacite.is_some_and(|n| i32::from(b.capacite) > n) {
                 return Err(refus("la salle n'a pas assez de places pour cet atelier"));
             }
@@ -466,7 +519,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if pris {
-                return Err(refus("la salle ou l'intervenant est déjà pris par un autre atelier à cette heure"));
+                return Err(refus(
+                    "la salle ou l'intervenant est déjà pris par un autre atelier à cette heure",
+                ));
             }
         }
         let id = Uuid::new_v4();
@@ -495,20 +550,27 @@ impl PgEnt {
     }
 
     /// Retire un atelier d'une campagne en brouillon.
-    pub async fn edt_choix_retirer_atelier(&self, a: &Acteur<'_>, atelier: Uuid) -> Result<(), EntDbError> {
+    pub async fn edt_choix_retirer_atelier(
+        &self,
+        a: &Acteur<'_>,
+        atelier: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let campagne: Uuid =
-            sqlx::query_scalar("SELECT campagne_id FROM ent_edt_choix_session WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(atelier)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
+        let campagne: Uuid = sqlx::query_scalar(
+            "SELECT campagne_id FROM ent_edt_choix_session WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(atelier)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if campagne_verrouillee(&mut tx, etab, campagne).await?.etat != "brouillon" {
-            return Err(refus("les ateliers se définissent avant l'ouverture de la campagne"));
+            return Err(refus(
+                "les ateliers se définissent avant l'ouverture de la campagne",
+            ));
         }
         sqlx::query("DELETE FROM ent_edt_choix_session WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -525,11 +587,18 @@ impl PgEnt {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if !matches!(campagne_verrouillee(&mut tx, etab, id).await?.etat.as_str(), "brouillon" | "close") {
-            return Err(refus("seule une campagne en préparation ou close peut être ouverte"));
+        if !matches!(
+            campagne_verrouillee(&mut tx, etab, id).await?.etat.as_str(),
+            "brouillon" | "close"
+        ) {
+            return Err(refus(
+                "seule une campagne en préparation ou close peut être ouverte",
+            ));
         }
         if ateliers(&mut tx, etab, id).await?.is_empty() {
-            return Err(refus("ajoutez au moins un atelier avant d'ouvrir la campagne"));
+            return Err(refus(
+                "ajoutez au moins un atelier avant d'ouvrir la campagne",
+            ));
         }
         sqlx::query("UPDATE ent_edt_choix_campagne SET etat = 'ouverte', ouverte_le = now(), close_le = NULL WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -561,7 +630,11 @@ impl PgEnt {
 
     /// Répartit les élèves (campagne close ou déjà répartie). Rejouable : même graine, mêmes vœux, même résultat ; les
     /// affectations faites à la main sont gardées.
-    pub async fn edt_choix_repartir(&self, a: &Acteur<'_>, id: Uuid) -> Result<BilanRepartitionDto, EntDbError> {
+    pub async fn edt_choix_repartir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<BilanRepartitionDto, EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -635,19 +708,32 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let affectes = (placements.len() + manuels.len()) as i64;
-        let premier = placements.iter().filter(|p| p.2 == Some(1)).count() + manuels.iter().filter(|m| m.1 == Some(1)).count();
-        Ok(BilanRepartitionDto { affectes, premier_voeu: premier as i64, sans_atelier: ids.len() as i64 - affectes })
+        let premier = placements.iter().filter(|p| p.2 == Some(1)).count()
+            + manuels.iter().filter(|m| m.1 == Some(1)).count();
+        Ok(BilanRepartitionDto {
+            affectes,
+            premier_voeu: premier as i64,
+            sans_atelier: ids.len() as i64 - affectes,
+        })
     }
 
     /// Ajustement à la main avant publication : déplacer un élève ou le retirer de son atelier.
-    pub async fn edt_choix_affecter(&self, a: &Acteur<'_>, id: Uuid, b: &AffectationAtelierBody) -> Result<(), EntDbError> {
+    pub async fn edt_choix_affecter(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        b: &AffectationAtelierBody,
+    ) -> Result<(), EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
-        self.exiger_eleve_visible(etab, a.user_id, a.role, b.eleve_id).await?;
+        self.exiger_eleve_visible(etab, a.user_id, a.role, b.eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let c = campagne_verrouillee(&mut tx, etab, id).await?;
         if !matches!(c.etat.as_str(), "close" | "repartie") {
-            return Err(refus("l'ajustement se fait après la clôture des vœux et avant la publication"));
+            return Err(refus(
+                "l'ajustement se fait après la clôture des vœux et avant la publication",
+            ));
         }
         if admis(&mut tx, etab, &c, Some(b.eleve_id)).await?.is_empty() {
             return Err(introuvable());
@@ -660,7 +746,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if let Some(atelier) = b.atelier_id {
-            let cible = ateliers(&mut tx, etab, id).await?.into_iter().find(|s| s.id == atelier).ok_or_else(introuvable)?;
+            let cible = ateliers(&mut tx, etab, id)
+                .await?
+                .into_iter()
+                .find(|s| s.id == atelier)
+                .ok_or_else(introuvable)?;
             if cible.places_prises >= i64::from(cible.capacite) {
                 return Err(refus("cet atelier est complet"));
             }
@@ -701,7 +791,11 @@ impl PgEnt {
         if c.etat != "repartie" {
             return Err(refus("répartissez les élèves avant de publier"));
         }
-        let presents: Vec<Uuid> = admis(&mut tx, etab, &c, None).await?.into_iter().map(|e| e.0).collect();
+        let presents: Vec<Uuid> = admis(&mut tx, etab, &c, None)
+            .await?
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
         if c.obligatoire {
             let affectes: HashSet<Uuid> = sqlx::query_scalar(
                 "SELECT eleve_id FROM ent_edt_choix_affectation WHERE etablissement_id = $1 AND campagne_id = $2",
@@ -714,7 +808,9 @@ impl PgEnt {
             .into_iter()
             .collect();
             if presents.iter().any(|e| !affectes.contains(e)) {
-                return Err(refus("des élèves n'ont pas d'atelier alors que la campagne est obligatoire"));
+                return Err(refus(
+                    "des élèves n'ont pas d'atelier alors que la campagne est obligatoire",
+                ));
             }
         }
         sqlx::query(
@@ -757,7 +853,10 @@ impl PgEnt {
         let eleve = match Role::parse(a.role) {
             Some(Role::Eleve) => match demande {
                 Some(e) => Some(e),
-                None => self.eleve_id_for_compte(a.etablissement_id, a.user_id).await?,
+                None => {
+                    self.eleve_id_for_compte(a.etablissement_id, a.user_id)
+                        .await?
+                }
             },
             Some(Role::Parent) => demande,
             Some(r) if r.is_staff() => {
@@ -772,7 +871,11 @@ impl PgEnt {
     }
 
     /// EDT-210 : les campagnes ouvertes à un élève, ses vœux et, après publication, son atelier.
-    pub async fn edt_choix_mes(&self, a: &Acteur<'_>, eleve_id: Option<Uuid>) -> Result<Vec<MaCampagneAtelierDto>, EntDbError> {
+    pub async fn edt_choix_mes(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Option<Uuid>,
+    ) -> Result<Vec<MaCampagneAtelierDto>, EntDbError> {
         let eleve = self.eleve_choix(a, eleve_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -819,14 +922,24 @@ impl PgEnt {
             .map_err(db)?;
             let mut campagne = CampagneAtelierDto::from(c);
             campagne.graine = None;
-            sortie.push(MaCampagneAtelierDto { campagne, ateliers: liste, voeux: demandes, atelier_id });
+            sortie.push(MaCampagneAtelierDto {
+                campagne,
+                ateliers: liste,
+                voeux: demandes,
+                atelier_id,
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
 
     /// EDT-210 : enregistre les vœux ordonnés (remplace les précédents), tant que la campagne est ouverte.
-    pub async fn edt_choix_saisir(&self, a: &Acteur<'_>, id: Uuid, b: &VoeuxAtelierBody) -> Result<(), EntDbError> {
+    pub async fn edt_choix_saisir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        b: &VoeuxAtelierBody,
+    ) -> Result<(), EntDbError> {
         let eleve = self.eleve_choix(a, b.eleve_id).await?;
         let etab = a.etablissement_id;
         if b.atelier_ids.iter().collect::<HashSet<_>>().len() != b.atelier_ids.len() {
@@ -843,7 +956,11 @@ impl PgEnt {
         if b.atelier_ids.len() > usize::try_from(c.nb_voeux).unwrap_or(0) {
             return Err(invalide());
         }
-        let connus: HashSet<Uuid> = ateliers(&mut tx, etab, id).await?.into_iter().map(|s| s.id).collect();
+        let connus: HashSet<Uuid> = ateliers(&mut tx, etab, id)
+            .await?
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
         if !b.atelier_ids.iter().all(|x| connus.contains(x)) {
             return Err(introuvable());
         }
@@ -885,17 +1002,36 @@ mod tests {
     #[test]
     fn premiers_voeux_d_abord_capacite_respectee_et_determinisme() {
         let places = [(id(100), 2), (id(200), 10)];
-        let mut eleves: Vec<(Uuid, Vec<Uuid>)> = (1..=6).map(|n| (id(n), vec![id(100), id(200)])).collect();
+        let mut eleves: Vec<(Uuid, Vec<Uuid>)> =
+            (1..=6).map(|n| (id(n), vec![id(100), id(200)])).collect();
         let r = repartir(42, &places, &eleves, false);
         assert_eq!(r.len(), 6);
-        assert_eq!(r.iter().filter(|p| p.1 == id(100) && p.2 == Some(1)).count(), 2);
-        assert_eq!(r.iter().filter(|p| p.1 == id(200) && p.2 == Some(2)).count(), 4);
+        assert_eq!(
+            r.iter()
+                .filter(|p| p.1 == id(100) && p.2 == Some(1))
+                .count(),
+            2
+        );
+        assert_eq!(
+            r.iter()
+                .filter(|p| p.1 == id(200) && p.2 == Some(2))
+                .count(),
+            4
+        );
         eleves.reverse();
-        assert_eq!(repartir(42, &places, &eleves, false), r, "l'ordre d'entrée ne compte pas");
+        assert_eq!(
+            repartir(42, &places, &eleves, false),
+            r,
+            "l'ordre d'entrée ne compte pas"
+        );
         // Le tirage dépend de la graine : sur 20 graines, les gagnants changent.
         let gagnants: HashSet<Vec<Uuid>> = (0..20)
             .map(|g| {
-                let mut v: Vec<Uuid> = repartir(g, &places, &eleves, false).iter().filter(|p| p.1 == id(100)).map(|p| p.0).collect();
+                let mut v: Vec<Uuid> = repartir(g, &places, &eleves, false)
+                    .iter()
+                    .filter(|p| p.1 == id(100))
+                    .map(|p| p.0)
+                    .collect();
                 v.sort();
                 v
             })
@@ -906,7 +1042,11 @@ mod tests {
     #[test]
     fn hors_voeux_seulement_si_obligatoire() {
         let places = [(id(100), 1), (id(200), 1)];
-        let eleves = vec![(id(1), vec![id(100)]), (id(2), vec![id(100)]), (id(3), vec![])];
+        let eleves = vec![
+            (id(1), vec![id(100)]),
+            (id(2), vec![id(100)]),
+            (id(3), vec![]),
+        ];
         assert_eq!(repartir(7, &places, &eleves, false).len(), 1);
         let r = repartir(7, &places, &eleves, true);
         assert_eq!(r.len(), 2);

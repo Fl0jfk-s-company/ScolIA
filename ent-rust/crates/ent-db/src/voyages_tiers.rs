@@ -97,7 +97,10 @@ impl PgEnt {
     /// Geste de rattachement : `voyages.argent` (côté voyages) ou `fournisseurs.gerer` (côté comptabilité).
     async fn tiers_gere(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
         for x in [Action::VoyagesArgent, Action::FournisseursGerer] {
-            if self.a_action_etablissement(a.etablissement_id, a.user_id, a.role, x).await? {
+            if self
+                .a_action_etablissement(a.etablissement_id, a.user_id, a.role, x)
+                .await?
+            {
                 return Ok(true);
             }
         }
@@ -119,7 +122,8 @@ impl PgEnt {
             return Ok(true);
         }
         let droits = self.voyages_droits(a).await?;
-        if droits.contains(&Action::VoyagesPrestataires) || droits.contains(&Action::VoyagesValider) {
+        if droits.contains(&Action::VoyagesPrestataires) || droits.contains(&Action::VoyagesValider)
+        {
             Ok(false)
         } else {
             Err(interdit())
@@ -127,23 +131,47 @@ impl PgEnt {
     }
 
     /// Le lien d'un prestataire avec un fournisseur de la comptabilité, et, sans lien, les rapprochements possibles.
-    pub async fn voyage_prestataire_tiers(&self, a: &Acteur<'_>, prestataire: Uuid) -> Result<TiersVue, EntDbError> {
+    pub async fn voyage_prestataire_tiers(
+        &self,
+        a: &Acteur<'_>,
+        prestataire: Uuid,
+    ) -> Result<TiersVue, EntDbError> {
         let peut_gerer = self.tiers_exiger_lecture(a).await?;
         let mut t = tx(self, a).await?;
         let p = charger_prestataire(&mut t, a.etablissement_id, prestataire).await?;
         let lien = lien_actif(&mut t, a.etablissement_id, prestataire).await?;
-        let candidats = if lien.is_some() { Vec::new() } else { candidats_de(&mut t, a.etablissement_id, &p).await? };
+        let candidats = if lien.is_some() {
+            Vec::new()
+        } else {
+            candidats_de(&mut t, a.etablissement_id, &p).await?
+        };
         t.commit().await.map_err(db)?;
-        Ok(TiersVue { prestataire_id: prestataire, lien, candidats, peut_gerer })
+        Ok(TiersVue {
+            prestataire_id: prestataire,
+            lien,
+            candidats,
+            peut_gerer,
+        })
     }
 
     /// Rattache un prestataire à un fournisseur existant de la comptabilité. Aucune donnée n'est copiée.
-    pub async fn voyage_prestataire_rattacher(&self, a: &Acteur<'_>, prestataire: Uuid, fournisseur: Uuid) -> Result<TiersVue, EntDbError> {
+    pub async fn voyage_prestataire_rattacher(
+        &self,
+        a: &Acteur<'_>,
+        prestataire: Uuid,
+        fournisseur: Uuid,
+    ) -> Result<TiersVue, EntDbError> {
         self.tiers_exiger_gestion(a).await?;
         let mut t = tx(self, a).await?;
         let p = charger_prestataire_verrou(&mut t, a.etablissement_id, prestataire).await?;
-        if lien_actif(&mut t, a.etablissement_id, prestataire).await?.is_some() {
-            return Err(refus(RefusMetier::Conflit, "Ce prestataire est déjà relié à un fournisseur : détachez-le d'abord."));
+        if lien_actif(&mut t, a.etablissement_id, prestataire)
+            .await?
+            .is_some()
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce prestataire est déjà relié à un fournisseur : détachez-le d'abord.",
+            ));
         }
         let f: Option<FournLigne> = sqlx::query_as(
             "SELECT raison_sociale, siren, etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -156,16 +184,36 @@ impl PgEnt {
         let f = f.ok_or_else(introuvable)?;
         match f.etat.as_str() {
             "actif" | "bloque" => {}
-            "fusionne" => return Err(refus(RefusMetier::Conflit, "Ce fournisseur a été fusionné dans un autre : rattachez celui qui l'a absorbé.")),
-            _ => return Err(refus(RefusMetier::Conflit, "Ce fournisseur est archivé : il ne reçoit plus de rattachement.")),
+            "fusionne" => return Err(refus(
+                RefusMetier::Conflit,
+                "Ce fournisseur a été fusionné dans un autre : rattachez celui qui l'a absorbé.",
+            )),
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Ce fournisseur est archivé : il ne reçoit plus de rattachement.",
+                ))
+            }
         }
         if let (Some(x), Some(y)) = (&p.siren, &f.siren) {
             if x != y {
-                return Err(refus(RefusMetier::Conflit, "Les deux fiches portent des SIREN différents : ce ne sont pas le même tiers."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les deux fiches portent des SIREN différents : ce ne sont pas le même tiers.",
+                ));
             }
         }
         inserer_lien(&mut t, a, prestataire, fournisseur, "rattache").await?;
-        journal_annuaire(&mut t, a, "prestataire_rattache", &format!("Prestataire rattaché au fournisseur : {}", ligne(&f.raison_sociale))).await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_rattache",
+            &format!(
+                "Prestataire rattaché au fournisseur : {}",
+                ligne(&f.raison_sociale)
+            ),
+        )
+        .await?;
         let v = vue_apres(&mut t, a, prestataire).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
@@ -173,16 +221,34 @@ impl PgEnt {
 
     /// Crée le fournisseur de la comptabilité depuis le prestataire (raison sociale et SIREN seulement), puis relie les deux.
     /// Refusé si un fournisseur de même SIREN ou de même nom existe : il faut alors le rattacher. Droit `fournisseurs.gerer` en plus.
-    pub async fn voyage_prestataire_fournisseur_creer(&self, a: &Acteur<'_>, prestataire: Uuid) -> Result<TiersVue, EntDbError> {
+    pub async fn voyage_prestataire_fournisseur_creer(
+        &self,
+        a: &Acteur<'_>,
+        prestataire: Uuid,
+    ) -> Result<TiersVue, EntDbError> {
         self.tiers_exiger_gestion(a).await?;
-        if !self.a_action_etablissement(a.etablissement_id, a.user_id, a.role, Action::FournisseursGerer).await? {
+        if !self
+            .a_action_etablissement(
+                a.etablissement_id,
+                a.user_id,
+                a.role,
+                Action::FournisseursGerer,
+            )
+            .await?
+        {
             return Err(interdit());
         }
         let p = {
             let mut t = tx(self, a).await?;
             let p = charger_prestataire(&mut t, a.etablissement_id, prestataire).await?;
-            if lien_actif(&mut t, a.etablissement_id, prestataire).await?.is_some() {
-                return Err(refus(RefusMetier::Conflit, "Ce prestataire est déjà relié à un fournisseur."));
+            if lien_actif(&mut t, a.etablissement_id, prestataire)
+                .await?
+                .is_some()
+            {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Ce prestataire est déjà relié à un fournisseur.",
+                ));
             }
             let doublons = candidats_de(&mut t, a.etablissement_id, &p).await?;
             t.commit().await.map_err(db)?;
@@ -201,22 +267,42 @@ impl PgEnt {
             ..Default::default()
         };
         // La comptabilité crée sa fiche dans sa propre transaction (numérotation, tiers, compte collectif) ; le lien suit.
-        let d = self.cg_creer_fournisseur_a(a.etablissement_id, a.user_id, a.role, &corps, Utc::now()).await?;
+        let d = self
+            .cg_creer_fournisseur_a(a.etablissement_id, a.user_id, a.role, &corps, Utc::now())
+            .await?;
         let mut t = tx(self, a).await?;
         charger_prestataire_verrou(&mut t, a.etablissement_id, prestataire).await?;
-        if lien_actif(&mut t, a.etablissement_id, prestataire).await?.is_some() {
-            return Err(refus(RefusMetier::Conflit, "Ce prestataire vient d'être relié à un fournisseur."));
+        if lien_actif(&mut t, a.etablissement_id, prestataire)
+            .await?
+            .is_some()
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce prestataire vient d'être relié à un fournisseur.",
+            ));
         }
         inserer_lien(&mut t, a, prestataire, d.fournisseur.id, "cree").await?;
-        journal_annuaire(&mut t, a, "prestataire_fournisseur_cree", &format!("Fournisseur créé depuis le prestataire : {}", ligne(&p.raison_sociale)))
-            .await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_fournisseur_cree",
+            &format!(
+                "Fournisseur créé depuis le prestataire : {}",
+                ligne(&p.raison_sociale)
+            ),
+        )
+        .await?;
         let v = vue_apres(&mut t, a, prestataire).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Détache le prestataire de son fournisseur (la ligne reste, datée). Les commandes passées ne bougent pas.
-    pub async fn voyage_prestataire_detacher(&self, a: &Acteur<'_>, prestataire: Uuid) -> Result<TiersVue, EntDbError> {
+    pub async fn voyage_prestataire_detacher(
+        &self,
+        a: &Acteur<'_>,
+        prestataire: Uuid,
+    ) -> Result<TiersVue, EntDbError> {
         self.tiers_exiger_gestion(a).await?;
         let mut t = tx(self, a).await?;
         charger_prestataire_verrou(&mut t, a.etablissement_id, prestataire).await?;
@@ -234,18 +320,34 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journal_annuaire(&mut t, a, "prestataire_detache", "Prestataire détaché de son fournisseur").await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_detache",
+            "Prestataire détaché de son fournisseur",
+        )
+        .await?;
         let v = vue_apres(&mut t, a, prestataire).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Historique des commandes passées à un prestataire (toutes sorties), les plus récentes d'abord.
-    pub async fn voyage_prestataire_commandes(&self, a: &Acteur<'_>, prestataire: Uuid) -> Result<Vec<CommandePrestataireVue>, EntDbError> {
+    pub async fn voyage_prestataire_commandes(
+        &self,
+        a: &Acteur<'_>,
+        prestataire: Uuid,
+    ) -> Result<Vec<CommandePrestataireVue>, EntDbError> {
         self.tiers_exiger_lecture(a).await?;
         let mut t = tx(self, a).await?;
         charger_prestataire(&mut t, a.etablissement_id, prestataire).await?;
-        let l = commandes_de(&mut t, a.etablissement_id, "c.prestataire_id = $2", prestataire).await?;
+        let l = commandes_de(
+            &mut t,
+            a.etablissement_id,
+            "c.prestataire_id = $2",
+            prestataire,
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(l)
     }
@@ -308,20 +410,33 @@ impl PgEnt {
 }
 
 fn ligne(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect()
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(160)
+        .collect()
 }
 
-async fn charger_prestataire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<PrestaLigne, EntDbError> {
-    sqlx::query_as("SELECT raison_sociale, siren FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+async fn charger_prestataire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<PrestaLigne, EntDbError> {
+    sqlx::query_as(
+        "SELECT raison_sociale, siren FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
-async fn charger_prestataire_verrou(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<PrestaLigne, EntDbError> {
+async fn charger_prestataire_verrou(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<PrestaLigne, EntDbError> {
     sqlx::query_as("SELECT raison_sociale, siren FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
         .bind(etab)
         .bind(id)
@@ -331,7 +446,11 @@ async fn charger_prestataire_verrou(conn: &mut PgConnection, etab: Uuid, id: Uui
         .ok_or_else(introuvable)
 }
 
-async fn lien_actif(conn: &mut PgConnection, etab: Uuid, prestataire: Uuid) -> Result<Option<LienFournisseur>, EntDbError> {
+async fn lien_actif(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    prestataire: Uuid,
+) -> Result<Option<LienFournisseur>, EntDbError> {
     sqlx::query_as(
         "SELECT f.id AS fournisseur_id, f.numero, f.raison_sociale, f.siren, f.etat, l.origine, l.lie_le
            FROM ent_prestataire_fournisseur l
@@ -345,7 +464,11 @@ async fn lien_actif(conn: &mut PgConnection, etab: Uuid, prestataire: Uuid) -> R
     .map_err(db)
 }
 
-async fn candidats_de(conn: &mut PgConnection, etab: Uuid, p: &PrestaLigne) -> Result<Vec<CandidatFournisseur>, EntDbError> {
+async fn candidats_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    p: &PrestaLigne,
+) -> Result<Vec<CandidatFournisseur>, EntDbError> {
     let normalise = normaliser_nom(&p.raison_sociale);
     sqlx::query_as(
         "SELECT f.id AS fournisseur_id, f.numero, f.raison_sociale, f.siren, f.etat,
@@ -365,7 +488,13 @@ async fn candidats_de(conn: &mut PgConnection, etab: Uuid, p: &PrestaLigne) -> R
     .map_err(db)
 }
 
-async fn inserer_lien(conn: &mut PgConnection, a: &Acteur<'_>, prestataire: Uuid, fournisseur: Uuid, origine: &str) -> Result<(), EntDbError> {
+async fn inserer_lien(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    prestataire: Uuid,
+    fournisseur: Uuid,
+    origine: &str,
+) -> Result<(), EntDbError> {
     let r = sqlx::query(
         "INSERT INTO ent_prestataire_fournisseur (id, etablissement_id, prestataire_id, fournisseur_id, origine, lie_par_user_id)
          VALUES ($1,$2,$3,$4,$5,$6)",
@@ -380,20 +509,37 @@ async fn inserer_lien(conn: &mut PgConnection, a: &Acteur<'_>, prestataire: Uuid
     .await;
     if let Err(sqlx::Error::Database(e)) = &r {
         if e.is_unique_violation() {
-            return Err(refus(RefusMetier::Conflit, "Ce prestataire ou ce fournisseur est déjà relié à un autre."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce prestataire ou ce fournisseur est déjà relié à un autre.",
+            ));
         }
     }
     r.map_err(db)?;
     Ok(())
 }
 
-async fn vue_apres(conn: &mut PgConnection, a: &Acteur<'_>, prestataire: Uuid) -> Result<TiersVue, EntDbError> {
+async fn vue_apres(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    prestataire: Uuid,
+) -> Result<TiersVue, EntDbError> {
     let lien = lien_actif(conn, a.etablissement_id, prestataire).await?;
-    Ok(TiersVue { prestataire_id: prestataire, lien, candidats: Vec::new(), peut_gerer: true })
+    Ok(TiersVue {
+        prestataire_id: prestataire,
+        lien,
+        candidats: Vec::new(),
+        peut_gerer: true,
+    })
 }
 
 /// Commandes filtrées par `filtre` (qui référence `c`, `$1` = établissement, `$2` = identifiant), plus récentes d'abord.
-async fn commandes_de(conn: &mut PgConnection, etab: Uuid, filtre: &str, id: Uuid) -> Result<Vec<CommandePrestataireVue>, EntDbError> {
+async fn commandes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    filtre: &str,
+    id: Uuid,
+) -> Result<Vec<CommandePrestataireVue>, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT c.id AS commande_id, c.numero, c.sortie_id, s.reference AS sortie_reference, s.titre AS sortie_titre,
                 c.prestataire_id, p.raison_sociale AS prestataire, c.statut, c.montant_centimes, c.debut_commande, c.fin_commande, c.cree_le

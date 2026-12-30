@@ -294,7 +294,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let caches = self.eleves_caches_au_tiers(etab, a.user_id, a.role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers(etab, a.user_id, a.role, &ids)
+            .await?;
         lignes.retain(|l| !caches.contains(&l.eleve_id));
         Ok(lignes)
     }

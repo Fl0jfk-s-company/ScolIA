@@ -101,7 +101,11 @@ async fn depart_tx(
     .map_err(db)?
     .into_iter()
     .collect();
-    let filiere = |id: &Uuid| codes.get(id).map_or("", |c| crate::referentiel_structure::filiere_postbac(c));
+    let filiere = |id: &Uuid| {
+        codes
+            .get(id)
+            .map_or("", |c| crate::referentiel_structure::filiere_postbac(c))
+    };
     let niveaux: Vec<(Uuid, String, i16, Option<i16>)> = sqlx::query_as(
         "SELECT id, libelle, ordre, cycle FROM ent_niveau WHERE etablissement_id = $1 AND actif ORDER BY ordre, libelle, id",
     )
@@ -215,7 +219,12 @@ async fn depart_tx(
         .filter(|n| effectifs.contains_key(&n.0) || divisions.contains_key(&n.0))
         .collect();
     // On ne monte pas de la Terminale vers un BTS ou une prépa, ni d'une filière post-bac à l'autre.
-    let suivant = |id: Uuid, ordre: i16| retenus.iter().find(|n| n.2 > ordre && filiere(&n.0) == filiere(&id)).map(|n| n.0);
+    let suivant = |id: Uuid, ordre: i16| {
+        retenus
+            .iter()
+            .find(|n| n.2 > ordre && filiere(&n.0) == filiere(&id))
+            .map(|n| n.0)
+    };
     let mut flux: HashMap<Uuid, Flux> = HashMap::new();
     let mut couples = 0;
     for p in cartes.windows(2) {

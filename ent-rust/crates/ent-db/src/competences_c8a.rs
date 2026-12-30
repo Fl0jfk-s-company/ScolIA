@@ -8,8 +8,8 @@ use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::sante_s1::introuvable;
 use crate::ref_commun::db;
+use crate::sante_s1::introuvable;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -53,7 +53,10 @@ impl PgEnt {
         classe: Uuid,
         periode: Uuid,
     ) -> Result<String, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -83,12 +86,23 @@ impl PgEnt {
         // Cellules protégées contre l'injection de formules dans un tableur.
         let cellule = |v: &str| {
             let v = v.replace(['\r', '\n'], " ");
-            let v = if v.starts_with(['=', '+', '-', '@', '\t']) { format!("'{v}") } else { v };
+            let v = if v.starts_with(['=', '+', '-', '@', '\t']) {
+                format!("'{v}")
+            } else {
+                v
+            };
             format!("\"{}\"", v.replace('"', "\"\""))
         };
         let mut csv = String::from("\u{feff}INE;Nom;Prénom;Matière;Synthèse;Éléments travaillés\n");
         for (ine, nom, prenom, matiere, synthese, elements) in lignes {
-            let l = [ine.unwrap_or_default(), nom, prenom, matiere, synthese, elements.unwrap_or_default()];
+            let l = [
+                ine.unwrap_or_default(),
+                nom,
+                prenom,
+                matiere,
+                synthese,
+                elements.unwrap_or_default(),
+            ];
             csv.push_str(&l.iter().map(|x| cellule(x)).collect::<Vec<_>>().join(";"));
             csv.push('\n');
         }
@@ -153,7 +167,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let titre = format!("Synthèses de compétences à valider en {code}");
-        let corps = format!("Il manque des synthèses pour la période « {periode_libelle} » dans la classe {code}.");
+        let corps = format!(
+            "Il manque des synthèses pour la période « {periode_libelle} » dans la classe {code}."
+        );
         let avis = crate::notif_modules::Avis {
             etablissement_id: etab,
             kind: "competences.relance",
@@ -177,17 +193,22 @@ impl PgEnt {
         classe: Uuid,
         periode: Uuid,
     ) -> Result<PreControle, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c = sqlx::query("SELECT annee_id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(classe)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let c = sqlx::query(
+            "SELECT annee_id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(classe)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let annee: Uuid = c.try_get("annee_id").map_err(db)?;
         let niveau: Option<Uuid> = c.try_get("niveau_id").map_err(db)?;
         let p = sqlx::query("SELECT date_debut, date_fin FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
@@ -226,8 +247,15 @@ impl PgEnt {
         let ids: Vec<Uuid> = eleves.iter().map(|r| r.get("id")).collect();
         let sans_ine = eleves
             .iter()
-            .filter(|r| r.get::<Option<String>, _>("ine").is_none_or(|i| i.trim().is_empty()))
-            .map(|r| EleveSansIne { eleve_id: r.get("id"), nom: r.get("nom"), prenom: r.get("prenom") })
+            .filter(|r| {
+                r.get::<Option<String>, _>("ine")
+                    .is_none_or(|i| i.trim().is_empty())
+            })
+            .map(|r| EleveSansIne {
+                eleve_id: r.get("id"),
+                nom: r.get("nom"),
+                prenom: r.get("prenom"),
+            })
             .collect();
         // Cours de la classe (les groupes inter-classes ne sont pas contrôlés ici).
         let matieres = sqlx::query(
@@ -270,6 +298,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let peut_completer = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
-        Ok(PreControle { effectif: ids.len() as i64, mode, sans_ine, matieres, projets_sans_eleves, peut_completer })
+        Ok(PreControle {
+            effectif: ids.len() as i64,
+            mode,
+            sans_ine,
+            matieres,
+            projets_sans_eleves,
+            peut_completer,
+        })
     }
 }

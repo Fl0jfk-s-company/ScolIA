@@ -102,12 +102,11 @@ pub mod structure {
     }
 
     /// Paramètre entier du registre (valeur de départ si l'établissement n'a rien réglé).
-    pub async fn entier(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        cle: &str,
-    ) -> Result<i64, EntDbError> {
-        parametre(conn, etab, cle).await?.as_i64().ok_or_else(invalide)
+    pub async fn entier(conn: &mut PgConnection, etab: Uuid, cle: &str) -> Result<i64, EntDbError> {
+        parametre(conn, etab, cle)
+            .await?
+            .as_i64()
+            .ok_or_else(invalide)
     }
 
     /// Paramètre oui / non du registre.
@@ -116,7 +115,10 @@ pub mod structure {
         etab: Uuid,
         cle: &str,
     ) -> Result<bool, EntDbError> {
-        parametre(conn, etab, cle).await?.as_bool().ok_or_else(invalide)
+        parametre(conn, etab, cle)
+            .await?
+            .as_bool()
+            .ok_or_else(invalide)
     }
 }
 

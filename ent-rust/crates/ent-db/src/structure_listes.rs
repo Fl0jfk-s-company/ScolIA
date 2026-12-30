@@ -15,12 +15,23 @@ use crate::structure_etab::structure::aujourdhui;
 use crate::tenant_tx::TenantTx;
 
 impl PgEnt {
-    pub async fn structure_liste_eleves(&self, a: &Acteur<'_>, f: &ListeFiltre) -> Result<Vec<LigneListe>, EntDbError> {
+    pub async fn structure_liste_eleves(
+        &self,
+        a: &Acteur<'_>,
+        f: &ListeFiltre,
+    ) -> Result<Vec<LigneListe>, EntDbError> {
         self.exiger_referentiel(a, Action::StructureGerer).await?;
         let e = a.etablissement_id;
         let regime = f.regime.as_deref().map(str::trim).filter(|r| !r.is_empty());
-        if f.classe_id.is_none() && f.groupe_id.is_none() && f.cours_id.is_none() && f.offre_id.is_none() && regime.is_none() {
-            return Err(EntDbError::SaisieInvalide("choisissez une classe, un groupe, un cours, un enseignement ou un régime"));
+        if f.classe_id.is_none()
+            && f.groupe_id.is_none()
+            && f.cours_id.is_none()
+            && f.offre_id.is_none()
+            && regime.is_none()
+        {
+            return Err(EntDbError::SaisieInvalide(
+                "choisissez une classe, un groupe, un cours, un enseignement ou un régime",
+            ));
         }
         let mut t = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let debut: Option<NaiveDate> = sqlx::query_scalar(
@@ -88,10 +99,28 @@ impl PgEnt {
             .into_iter()
             .map(|(eleve_id, nom, prenom, classe, regime, enseignements)| {
                 if f.affichage {
-                    let initiale = nom.chars().next().map(|c| format!("{c}.")).unwrap_or_default();
-                    LigneListe { eleve_id, nom: initiale, prenom, classe, regime: None, enseignements: None }
+                    let initiale = nom
+                        .chars()
+                        .next()
+                        .map(|c| format!("{c}."))
+                        .unwrap_or_default();
+                    LigneListe {
+                        eleve_id,
+                        nom: initiale,
+                        prenom,
+                        classe,
+                        regime: None,
+                        enseignements: None,
+                    }
                 } else {
-                    LigneListe { eleve_id, nom, prenom, classe, regime, enseignements }
+                    LigneListe {
+                        eleve_id,
+                        nom,
+                        prenom,
+                        classe,
+                        regime,
+                        enseignements,
+                    }
                 }
             })
             .collect())

@@ -21,22 +21,64 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/apprentissage/taxe/campagnes", get(habilitations).post(habilitation_ouvrir))
-        .route("/apprentissage/taxe/campagnes/{campagne}/deposer", post(habilitation_deposer))
-        .route("/apprentissage/taxe/campagnes/{campagne}/decider", post(habilitation_decider))
-        .route("/apprentissage/taxe/campagnes/{campagne}/versements", get(versements))
+        .route(
+            "/apprentissage/taxe/campagnes",
+            get(habilitations).post(habilitation_ouvrir),
+        )
+        .route(
+            "/apprentissage/taxe/campagnes/{campagne}/deposer",
+            post(habilitation_deposer),
+        )
+        .route(
+            "/apprentissage/taxe/campagnes/{campagne}/decider",
+            post(habilitation_decider),
+        )
+        .route(
+            "/apprentissage/taxe/campagnes/{campagne}/versements",
+            get(versements),
+        )
         .route("/apprentissage/taxe/campagnes/{campagne}/bilan", get(bilan))
         .route("/apprentissage/taxe/versements", post(versement_annoncer))
-        .route("/apprentissage/taxe/versements/{id}/recevoir", post(versement_recevoir))
-        .route("/apprentissage/taxe/versements/{id}/remerciement", get(remerciement))
-        .route("/apprentissage/taxe/campagnes/{campagne}/rappel", post(rappel_regler))
-        .route("/apprentissage/taxe/campagnes/{campagne}/entreprises", get(entreprises_csv))
-        .route("/apprentissage/conseil/reunions", get(reunions).post(reunion_creer))
-        .route("/apprentissage/conseil/reunions/{id}/completer", post(reunion_completer))
-        .route("/apprentissage/conseil/reunions/{id}/annuler", post(reunion_annuler))
-        .route("/apprentissage/conseil/reunions/{id}/participants", get(participants).post(convoquer))
-        .route("/apprentissage/conseil/reunions/{id}/convoquer-instance", post(convoquer_instance))
-        .route("/apprentissage/conseil/reunions/{id}/presence", post(presence))
+        .route(
+            "/apprentissage/taxe/versements/{id}/recevoir",
+            post(versement_recevoir),
+        )
+        .route(
+            "/apprentissage/taxe/versements/{id}/remerciement",
+            get(remerciement),
+        )
+        .route(
+            "/apprentissage/taxe/campagnes/{campagne}/rappel",
+            post(rappel_regler),
+        )
+        .route(
+            "/apprentissage/taxe/campagnes/{campagne}/entreprises",
+            get(entreprises_csv),
+        )
+        .route(
+            "/apprentissage/conseil/reunions",
+            get(reunions).post(reunion_creer),
+        )
+        .route(
+            "/apprentissage/conseil/reunions/{id}/completer",
+            post(reunion_completer),
+        )
+        .route(
+            "/apprentissage/conseil/reunions/{id}/annuler",
+            post(reunion_annuler),
+        )
+        .route(
+            "/apprentissage/conseil/reunions/{id}/participants",
+            get(participants).post(convoquer),
+        )
+        .route(
+            "/apprentissage/conseil/reunions/{id}/convoquer-instance",
+            post(convoquer_instance),
+        )
+        .route(
+            "/apprentissage/conseil/reunions/{id}/presence",
+            post(presence),
+        )
 }
 
 fn jour() -> NaiveDate {
@@ -46,7 +88,11 @@ fn jour() -> NaiveDate {
 // ───────────── Taxe d'apprentissage ─────────────
 
 async fn habilitations(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
-    let v = st.ent.taxe_habilitations(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let v = st
+        .ent
+        .taxe_habilitations(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!(v
         .into_iter()
         .map(|h| json!({"id": h.id, "campagne": h.campagne, "statut": h.statut, "deposee_le": h.deposee_le, "decision_le": h.decision_le,
@@ -59,8 +105,16 @@ struct CampagneBody {
     campagne: i16,
 }
 
-async fn habilitation_ouvrir(State(st): State<AppState>, s: EntSession, Json(b): Json<CampagneBody>) -> Res<(StatusCode, Json<Uuid>)> {
-    let id = st.ent.taxe_habilitation_ouvrir(s.etablissement_id, s.user_id, &s.role, b.campagne).await.map_err(map_db)?;
+async fn habilitation_ouvrir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CampagneBody>,
+) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st
+        .ent
+        .taxe_habilitation_ouvrir(s.etablissement_id, s.user_id, &s.role, b.campagne)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
 }
 
@@ -71,9 +125,22 @@ struct DepotBody {
     preuve_objet_id: Option<Uuid>,
 }
 
-async fn habilitation_deposer(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>, Json(b): Json<DepotBody>) -> Res<StatusCode> {
+async fn habilitation_deposer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+    Json(b): Json<DepotBody>,
+) -> Res<StatusCode> {
     st.ent
-        .taxe_habilitation_deposer(s.etablissement_id, s.user_id, &s.role, campagne, b.deposee_le.unwrap_or_else(jour), b.reference, b.preuve_objet_id)
+        .taxe_habilitation_deposer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            campagne,
+            b.deposee_le.unwrap_or_else(jour),
+            b.reference,
+            b.preuve_objet_id,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -85,9 +152,21 @@ struct DecisionBody {
     decision_le: Option<NaiveDate>,
 }
 
-async fn habilitation_decider(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>, Json(b): Json<DecisionBody>) -> Res<StatusCode> {
+async fn habilitation_decider(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+    Json(b): Json<DecisionBody>,
+) -> Res<StatusCode> {
     st.ent
-        .taxe_habilitation_decider(s.etablissement_id, s.user_id, &s.role, campagne, b.habilitee, b.decision_le.unwrap_or_else(jour))
+        .taxe_habilitation_decider(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            campagne,
+            b.habilitee,
+            b.decision_le.unwrap_or_else(jour),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -100,16 +179,37 @@ fn versement_json(v: ent_db::postbac_pba12::VersementTaxe) -> Value {
         "recu_le": v.recu_le, "montant_recu_centimes": v.montant_recu_centimes, "ecart_centimes": ecart})
 }
 
-async fn versements(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>) -> Res<Json<Value>> {
-    let v = st.ent.taxe_versements(s.etablissement_id, s.user_id, &s.role, campagne).await.map_err(map_db)?;
-    Ok(Json(json!(v.into_iter().map(versement_json).collect::<Vec<_>>())))
+async fn versements(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+) -> Res<Json<Value>> {
+    let v = st
+        .ent
+        .taxe_versements(s.etablissement_id, s.user_id, &s.role, campagne)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(versement_json)
+        .collect::<Vec<_>>())))
 }
 
-async fn bilan(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>) -> Res<Json<Value>> {
-    let b = st.ent.taxe_bilan(s.etablissement_id, s.user_id, &s.role, campagne).await.map_err(map_db)?;
-    Ok(Json(json!({"campagne": b.campagne, "annonce_centimes": b.annonce_centimes, "annonce_recus_centimes": b.annonce_recus_centimes,
+async fn bilan(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+) -> Res<Json<Value>> {
+    let b = st
+        .ent
+        .taxe_bilan(s.etablissement_id, s.user_id, &s.role, campagne)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        json!({"campagne": b.campagne, "annonce_centimes": b.annonce_centimes, "annonce_recus_centimes": b.annonce_recus_centimes,
         "recu_centimes": b.recu_centimes, "ecart_centimes": b.recu_centimes - b.annonce_recus_centimes,
-        "en_attente": b.en_attente, "en_attente_centimes": b.en_attente_centimes})))
+        "en_attente": b.en_attente, "en_attente_centimes": b.en_attente_centimes}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -123,7 +223,11 @@ struct VersementBody {
     reference: Option<String>,
 }
 
-async fn versement_annoncer(State(st): State<AppState>, s: EntSession, Json(b): Json<VersementBody>) -> Res<(StatusCode, Json<Uuid>)> {
+async fn versement_annoncer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<VersementBody>,
+) -> Res<(StatusCode, Json<Uuid>)> {
     let n = ent_db::postbac_pba12::NouveauVersement {
         campagne: b.campagne,
         verseur_libelle: b.verseur_libelle,
@@ -133,7 +237,11 @@ async fn versement_annoncer(State(st): State<AppState>, s: EntSession, Json(b): 
         annonce_le: b.annonce_le.unwrap_or_else(jour),
         reference: b.reference,
     };
-    let id = st.ent.taxe_versement_annoncer(s.etablissement_id, s.user_id, &s.role, &n).await.map_err(map_db)?;
+    let id = st
+        .ent
+        .taxe_versement_annoncer(s.etablissement_id, s.user_id, &s.role, &n)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
 }
 
@@ -143,9 +251,21 @@ struct RecuBody {
     montant_centimes: i64,
 }
 
-async fn versement_recevoir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<RecuBody>) -> Res<StatusCode> {
+async fn versement_recevoir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RecuBody>,
+) -> Res<StatusCode> {
     st.ent
-        .taxe_versement_recevoir(s.etablissement_id, s.user_id, &s.role, id, b.recu_le.unwrap_or_else(jour), b.montant_centimes)
+        .taxe_versement_recevoir(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.recu_le.unwrap_or_else(jour),
+            b.montant_centimes,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -158,8 +278,16 @@ struct ReunionsQuery {
     cfa: Option<Uuid>,
 }
 
-async fn reunions(State(st): State<AppState>, s: EntSession, Query(q): Query<ReunionsQuery>) -> Res<Json<Value>> {
-    let v = st.ent.perfectionnement_reunions(s.etablissement_id, s.user_id, &s.role, q.cfa).await.map_err(map_db)?;
+async fn reunions(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<ReunionsQuery>,
+) -> Res<Json<Value>> {
+    let v = st
+        .ent
+        .perfectionnement_reunions(s.etablissement_id, s.user_id, &s.role, q.cfa)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!(v
         .into_iter()
         .map(|r| json!({"id": r.id, "cfa_partenaire_id": r.cfa_partenaire_id, "reunion_le": r.reunion_le, "objet": r.objet,
@@ -175,10 +303,22 @@ struct ReunionBody {
     instance_id: Option<Uuid>,
 }
 
-async fn reunion_creer(State(st): State<AppState>, s: EntSession, Json(b): Json<ReunionBody>) -> Res<(StatusCode, Json<Uuid>)> {
+async fn reunion_creer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ReunionBody>,
+) -> Res<(StatusCode, Json<Uuid>)> {
     let id = st
         .ent
-        .perfectionnement_reunion_creer(s.etablissement_id, s.user_id, &s.role, b.cfa_partenaire_id, b.reunion_le, &b.objet, b.instance_id)
+        .perfectionnement_reunion_creer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            b.cfa_partenaire_id,
+            b.reunion_le,
+            &b.objet,
+            b.instance_id,
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -190,9 +330,21 @@ struct CompleterBody {
     compte_rendu_objet_id: Option<Uuid>,
 }
 
-async fn reunion_completer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<CompleterBody>) -> Res<StatusCode> {
+async fn reunion_completer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CompleterBody>,
+) -> Res<StatusCode> {
     st.ent
-        .perfectionnement_reunion_completer(s.etablissement_id, s.user_id, &s.role, id, &b.objet, b.compte_rendu_objet_id)
+        .perfectionnement_reunion_completer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.objet,
+            b.compte_rendu_objet_id,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -203,16 +355,35 @@ struct AnnulerBody {
     le: Option<NaiveDate>,
 }
 
-async fn reunion_annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AnnulerBody>) -> Res<StatusCode> {
+async fn reunion_annuler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AnnulerBody>,
+) -> Res<StatusCode> {
     st.ent
-        .perfectionnement_reunion_annuler(s.etablissement_id, s.user_id, &s.role, id, b.le.unwrap_or_else(jour))
+        .perfectionnement_reunion_annuler(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.le.unwrap_or_else(jour),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn participants(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
-    let v = st.ent.perfectionnement_participants(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn participants(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Value>> {
+    let v = st
+        .ent
+        .perfectionnement_participants(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!(v
         .into_iter()
         .map(|p| json!({"personne_id": p.personne_id, "nom": p.nom, "prenom": p.prenom, "qualite": p.qualite, "presence": p.presence}))
@@ -225,9 +396,21 @@ struct ConvoquerBody {
     qualite: String,
 }
 
-async fn convoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ConvoquerBody>) -> Res<StatusCode> {
+async fn convoquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConvoquerBody>,
+) -> Res<StatusCode> {
     st.ent
-        .perfectionnement_convoquer(s.etablissement_id, s.user_id, &s.role, id, b.personne_id, &b.qualite)
+        .perfectionnement_convoquer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.personne_id,
+            &b.qualite,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
@@ -239,9 +422,21 @@ struct PresenceBody {
     presence: String,
 }
 
-async fn presence(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<PresenceBody>) -> Res<StatusCode> {
+async fn presence(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PresenceBody>,
+) -> Res<StatusCode> {
     st.ent
-        .perfectionnement_presence(s.etablissement_id, s.user_id, &s.role, id, b.personne_id, &b.presence)
+        .perfectionnement_presence(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.personne_id,
+            &b.presence,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -252,13 +447,20 @@ struct QualiteBody {
     qualite: String,
 }
 
-async fn convoquer_instance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<QualiteBody>) -> Res<Json<Value>> {
+async fn convoquer_instance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<QualiteBody>,
+) -> Res<Json<Value>> {
     let (convoquees, ignorees) = st
         .ent
         .perfectionnement_convoquer_instance(s.etablissement_id, s.user_id, &s.role, id, &b.qualite)
         .await
         .map_err(map_db)?;
-    Ok(Json(json!({"convoquees": convoquees, "ignorees": ignorees})))
+    Ok(Json(
+        json!({"convoquees": convoquees, "ignorees": ignorees}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -266,8 +468,22 @@ struct RappelBody {
     rappel_le: NaiveDate,
 }
 
-async fn rappel_regler(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>, Json(b): Json<RappelBody>) -> Res<StatusCode> {
-    st.ent.taxe_rappel_regler(s.etablissement_id, s.user_id, &s.role, campagne, b.rappel_le).await.map_err(map_db)?;
+async fn rappel_regler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+    Json(b): Json<RappelBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .taxe_rappel_regler(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            campagne,
+            b.rappel_le,
+        )
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -284,13 +500,31 @@ async fn entreprises_csv(
 ) -> Res<axum::response::Response> {
     let csv = st
         .ent
-        .taxe_campagne_entreprises_csv(s.etablissement_id, s.user_id, &s.role, campagne, q.message.as_deref())
+        .taxe_campagne_entreprises_csv(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            campagne,
+            q.message.as_deref(),
+        )
         .await
         .map_err(map_db)?;
-    crate::routes::attachment_response(csv, &format!("campagne-{campagne}-entreprises.csv"), "text/csv; charset=utf-8")
+    crate::routes::attachment_response(
+        csv,
+        &format!("campagne-{campagne}-entreprises.csv"),
+        "text/csv; charset=utf-8",
+    )
 }
 
-async fn remerciement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
-    let pdf = st.ent.taxe_remerciement_pdf(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn remerciement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let pdf = st
+        .ent
+        .taxe_remerciement_pdf(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     crate::routes::attachment_response(pdf, "remerciement.pdf", "application/pdf")
 }

@@ -85,25 +85,130 @@ const fn fait(
     sensibilite: u8,
     fenetre: bool,
 ) -> FaitDeclare {
-    FaitDeclare { code, socle, libelle, type_fait, sensibilite, fenetre }
+    FaitDeclare {
+        code,
+        socle,
+        libelle,
+        type_fait,
+        sensibilite,
+        fenetre,
+    }
 }
 
 /// Catalogue fermé des faits ouverts (premiers socles : 2, 3, 7, 12, 16, 18, 20, 42).
 pub const FAITS: &[FaitDeclare] = &[
-    fait("eleve.niveau", 2, "Niveau de l'élève", TypeFait::Code, 0, false),
-    fait("eleve.regime", 2, "Régime de l'élève", TypeFait::Code, 0, false),
-    fait("eleve.interne", 2, "L'élève est interne", TypeFait::Booleen, 0, false),
-    fait("eleve.majeur", 2, "L'élève est majeur", TypeFait::Booleen, 0, false),
-    fait("eleve.nouveau_cette_annee", 2, "L'élève est nouveau cette année", TypeFait::Booleen, 0, false),
-    fait("ins.jours_depuis_relance", 3, "Jours depuis la dernière relance du dossier d'inscription", TypeFait::Entier, 0, false),
-    fait("dos.pieces_manquantes", 7, "Pièces manquantes au dossier", TypeFait::Entier, 1, false),
-    fait("vs.retards_n_jours", 12, "Retards sur la fenêtre", TypeFait::Entier, 1, true),
-    fait("vs.absences_n_jours", 12, "Absences sur la fenêtre", TypeFait::Entier, 1, true),
-    fait("vs.demi_journees_non_justifiees_mois", 12, "Demi-journées non justifiées dans le mois", TypeFait::Entier, 1, false),
-    fait("fil.jours_sans_reponse", 16, "Jours ouvrés sans réponse à un message de famille", TypeFait::Entier, 1, false),
-    fait("formulaire.jours_avant_echeance", 18, "Jours avant l'échéance d'un formulaire non rempli", TypeFait::Entier, 0, false),
-    fait("cdt.travaux_non_rendus_n_jours", 20, "Travaux non rendus sur la fenêtre", TypeFait::Entier, 1, true),
-    fait("voyage.jours_avant_depart_sans_autorisation", 42, "Jours avant le départ d'une sortie sans autorisation complète", TypeFait::Entier, 1, false),
+    fait(
+        "eleve.niveau",
+        2,
+        "Niveau de l'élève",
+        TypeFait::Code,
+        0,
+        false,
+    ),
+    fait(
+        "eleve.regime",
+        2,
+        "Régime de l'élève",
+        TypeFait::Code,
+        0,
+        false,
+    ),
+    fait(
+        "eleve.interne",
+        2,
+        "L'élève est interne",
+        TypeFait::Booleen,
+        0,
+        false,
+    ),
+    fait(
+        "eleve.majeur",
+        2,
+        "L'élève est majeur",
+        TypeFait::Booleen,
+        0,
+        false,
+    ),
+    fait(
+        "eleve.nouveau_cette_annee",
+        2,
+        "L'élève est nouveau cette année",
+        TypeFait::Booleen,
+        0,
+        false,
+    ),
+    fait(
+        "ins.jours_depuis_relance",
+        3,
+        "Jours depuis la dernière relance du dossier d'inscription",
+        TypeFait::Entier,
+        0,
+        false,
+    ),
+    fait(
+        "dos.pieces_manquantes",
+        7,
+        "Pièces manquantes au dossier",
+        TypeFait::Entier,
+        1,
+        false,
+    ),
+    fait(
+        "vs.retards_n_jours",
+        12,
+        "Retards sur la fenêtre",
+        TypeFait::Entier,
+        1,
+        true,
+    ),
+    fait(
+        "vs.absences_n_jours",
+        12,
+        "Absences sur la fenêtre",
+        TypeFait::Entier,
+        1,
+        true,
+    ),
+    fait(
+        "vs.demi_journees_non_justifiees_mois",
+        12,
+        "Demi-journées non justifiées dans le mois",
+        TypeFait::Entier,
+        1,
+        false,
+    ),
+    fait(
+        "fil.jours_sans_reponse",
+        16,
+        "Jours ouvrés sans réponse à un message de famille",
+        TypeFait::Entier,
+        1,
+        false,
+    ),
+    fait(
+        "formulaire.jours_avant_echeance",
+        18,
+        "Jours avant l'échéance d'un formulaire non rempli",
+        TypeFait::Entier,
+        0,
+        false,
+    ),
+    fait(
+        "cdt.travaux_non_rendus_n_jours",
+        20,
+        "Travaux non rendus sur la fenêtre",
+        TypeFait::Entier,
+        1,
+        true,
+    ),
+    fait(
+        "voyage.jours_avant_depart_sans_autorisation",
+        42,
+        "Jours avant le départ d'une sortie sans autorisation complète",
+        TypeFait::Entier,
+        1,
+        false,
+    ),
 ];
 
 /// Faits **connus et refusés** (R-AU6) : santé, handicap, social, bourse, nationalité, adresse. Un fait de cette liste
@@ -127,7 +232,10 @@ pub fn verifier_catalogue() -> Result<(), Vec<String>> {
     let mut fautes = Vec::new();
     for (i, f) in FAITS.iter().enumerate() {
         if f.sensibilite > 2 {
-            fautes.push(format!("{} : fait sensible (C3 ou plus) refusé (R-AU6)", f.code));
+            fautes.push(format!(
+                "{} : fait sensible (C3 ou plus) refusé (R-AU6)",
+                f.code
+            ));
         }
         if FAITS_INTERDITS.contains(&f.code) {
             fautes.push(format!("{} : fait interdit", f.code));
@@ -136,7 +244,10 @@ pub fn verifier_catalogue() -> Result<(), Vec<String>> {
             fautes.push(format!("{} : déclaré deux fois", f.code));
         }
         if f.type_fait != TypeFait::Entier && f.fenetre {
-            fautes.push(format!("{} : une fenêtre n'a de sens que pour un entier", f.code));
+            fautes.push(format!(
+                "{} : une fenêtre n'a de sens que pour un entier",
+                f.code
+            ));
         }
     }
     if fautes.is_empty() {
@@ -167,16 +278,66 @@ pub struct DeclencheurDeclare {
 }
 
 pub const DECLENCHEURS: &[DeclencheurDeclare] = &[
-    DeclencheurDeclare { code: "eleve.inscrit", socle: 2, libelle: "Un élève est inscrit", forme: FormeDeclencheur::Evenement },
-    DeclencheurDeclare { code: "inscription.dossier_incomplet", socle: 3, libelle: "Un dossier d'inscription reste incomplet", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "document.piece_expiree", socle: 7, libelle: "Une pièce expire ou est expirée", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "vs.absence_enregistree", socle: 12, libelle: "Une absence est enregistrée", forme: FormeDeclencheur::Evenement },
-    DeclencheurDeclare { code: "vs.retard_enregistre", socle: 12, libelle: "Un retard est enregistré", forme: FormeDeclencheur::Evenement },
-    DeclencheurDeclare { code: "messagerie.sans_reponse", socle: 16, libelle: "Un message de famille attend une réponse", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "formulaire.echeance_proche", socle: 18, libelle: "Un formulaire n'est pas rempli à l'approche de l'échéance", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "voyage.depart_proche", socle: 42, libelle: "Une sortie approche sans autorisation complète", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "calendrier.jour_ouvre", socle: 31, libelle: "Chaque jour ouvré", forme: FormeDeclencheur::Calendrier },
-    DeclencheurDeclare { code: "calendrier.lundi", socle: 31, libelle: "Chaque lundi", forme: FormeDeclencheur::Calendrier },
+    DeclencheurDeclare {
+        code: "eleve.inscrit",
+        socle: 2,
+        libelle: "Un élève est inscrit",
+        forme: FormeDeclencheur::Evenement,
+    },
+    DeclencheurDeclare {
+        code: "inscription.dossier_incomplet",
+        socle: 3,
+        libelle: "Un dossier d'inscription reste incomplet",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "document.piece_expiree",
+        socle: 7,
+        libelle: "Une pièce expire ou est expirée",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "vs.absence_enregistree",
+        socle: 12,
+        libelle: "Une absence est enregistrée",
+        forme: FormeDeclencheur::Evenement,
+    },
+    DeclencheurDeclare {
+        code: "vs.retard_enregistre",
+        socle: 12,
+        libelle: "Un retard est enregistré",
+        forme: FormeDeclencheur::Evenement,
+    },
+    DeclencheurDeclare {
+        code: "messagerie.sans_reponse",
+        socle: 16,
+        libelle: "Un message de famille attend une réponse",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "formulaire.echeance_proche",
+        socle: 18,
+        libelle: "Un formulaire n'est pas rempli à l'approche de l'échéance",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "voyage.depart_proche",
+        socle: 42,
+        libelle: "Une sortie approche sans autorisation complète",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "calendrier.jour_ouvre",
+        socle: 31,
+        libelle: "Chaque jour ouvré",
+        forme: FormeDeclencheur::Calendrier,
+    },
+    DeclencheurDeclare {
+        code: "calendrier.lundi",
+        socle: 31,
+        libelle: "Chaque lundi",
+        forme: FormeDeclencheur::Calendrier,
+    },
 ];
 
 pub fn declencheur_declare(code: &str) -> Option<&'static DeclencheurDeclare> {
@@ -457,7 +618,10 @@ pub fn valider(r: &Regle) -> Result<(), Vec<String>> {
     }
     for c in &r.conditions {
         if FAITS_INTERDITS.contains(&c.fait.as_str()) {
-            f.push(format!("fait réservé, refusé dans une règle (R-AU6) : {}", c.fait));
+            f.push(format!(
+                "fait réservé, refusé dans une règle (R-AU6) : {}",
+                c.fait
+            ));
             continue;
         }
         let Some(d) = fait_declare(&c.fait) else {
@@ -474,7 +638,10 @@ pub fn valider(r: &Regle) -> Result<(), Vec<String>> {
         }
         match (c.fenetre_jours, d.fenetre) {
             (Some(0), _) => f.push(format!("{} : la fenêtre est d'au moins un jour", c.fait)),
-            (Some(n), true) if n > 366 => f.push(format!("{} : fenêtre trop longue (366 jours au plus)", c.fait)),
+            (Some(n), true) if n > 366 => f.push(format!(
+                "{} : fenêtre trop longue (366 jours au plus)",
+                c.fait
+            )),
             (Some(_), false) => f.push(format!("{} : ce fait n'a pas de fenêtre", c.fait)),
             (None, true) => f.push(format!("{} : fenêtre à préciser", c.fait)),
             _ => {}
@@ -627,8 +794,16 @@ fn comparer(op: Operateur, lu: &Valeur, seuil: &Valeur) -> Option<bool> {
 
 fn phrase_condition(c: &Condition, lu: &Valeur) -> String {
     let libelle = fait_declare(&c.fait).map_or(c.fait.as_str(), |d| d.libelle);
-    let fenetre = c.fenetre_jours.map(|n| format!(" sur {n} jours")).unwrap_or_default();
-    format!("{libelle}{fenetre} = {} (seuil {} {})", lu.texte(), c.operateur.symbole(), c.valeur.texte())
+    let fenetre = c
+        .fenetre_jours
+        .map(|n| format!(" sur {n} jours"))
+        .unwrap_or_default();
+    format!(
+        "{libelle}{fenetre} = {} (seuil {} {})",
+        lu.texte(),
+        c.operateur.symbole(),
+        c.valeur.texte()
+    )
 }
 
 /// Évalue une règle **déjà validée** pour une cible. Ordre : gel, population, fenêtre, déjà fait, plafond, conditions.
@@ -645,10 +820,18 @@ pub fn evaluer(r: &Regle, ctx: &Contexte<'_>) -> Decision {
     };
 
     if ctx.gel {
-        return fin(Resultat::Gel, "Gel en vigueur : rien n'est produit.".into(), faits_lus);
+        return fin(
+            Resultat::Gel,
+            "Gel en vigueur : rien n'est produit.".into(),
+            faits_lus,
+        );
     }
     if ctx.declencheur != r.declencheur {
-        return fin(Resultat::Erreur, "Déclencheur différent de celui de la règle.".into(), faits_lus);
+        return fin(
+            Resultat::Erreur,
+            "Déclencheur différent de celui de la règle.".into(),
+            faits_lus,
+        );
     }
 
     // Population.
@@ -660,28 +843,53 @@ pub fn evaluer(r: &Regle, ctx: &Contexte<'_>) -> Decision {
     };
     if let (Some(code), Some(attendu)) = (fait_pop, attendu) {
         match ctx.faits.lire(code, None) {
-            None => return fin(Resultat::Erreur, format!("Fait indisponible : {code}."), faits_lus),
+            None => {
+                return fin(
+                    Resultat::Erreur,
+                    format!("Fait indisponible : {code}."),
+                    faits_lus,
+                )
+            }
             Some(lu) => {
-                faits_lus.push(FaitLu { fait: code.into(), fenetre_jours: None, valeur: lu.clone() });
+                faits_lus.push(FaitLu {
+                    fait: code.into(),
+                    fenetre_jours: None,
+                    valeur: lu.clone(),
+                });
                 if lu != attendu {
-                    return fin(Resultat::HorsPopulation, "La cible n'est pas dans la population de la règle.".into(), faits_lus);
+                    return fin(
+                        Resultat::HorsPopulation,
+                        "La cible n'est pas dans la population de la règle.".into(),
+                        faits_lus,
+                    );
                 }
             }
         }
     }
 
     if r.jours_ouvres_seulement && !ctx.jour_ouvre {
-        return fin(Resultat::HorsFenetre, "Hors des jours ouvrés.".into(), faits_lus);
+        return fin(
+            Resultat::HorsFenetre,
+            "Hors des jours ouvrés.".into(),
+            faits_lus,
+        );
     }
     if ctx.deja_fait_periode {
         return fin(
             Resultat::DejaFaitPeriode,
-            format!("Déjà fait pour cette cible ce/cette {}.", r.une_fois_par.libelle()),
+            format!(
+                "Déjà fait pour cette cible ce/cette {}.",
+                r.une_fois_par.libelle()
+            ),
             faits_lus,
         );
     }
     if ctx.effets_du_jour >= r.plafond_jour {
-        return fin(Resultat::Plafond, format!("Plafond de {} effets par jour atteint.", r.plafond_jour), faits_lus);
+        return fin(
+            Resultat::Plafond,
+            format!("Plafond de {} effets par jour atteint.", r.plafond_jour),
+            faits_lus,
+        );
     }
 
     // Conditions.
@@ -689,11 +897,25 @@ pub fn evaluer(r: &Regle, ctx: &Contexte<'_>) -> Decision {
     let mut phrases: Vec<String> = Vec::new();
     for c in &r.conditions {
         let Some(lu) = ctx.faits.lire(&c.fait, c.fenetre_jours) else {
-            return fin(Resultat::Erreur, format!("Fait indisponible : {}.", c.fait), faits_lus);
+            return fin(
+                Resultat::Erreur,
+                format!("Fait indisponible : {}.", c.fait),
+                faits_lus,
+            );
         };
-        faits_lus.push(FaitLu { fait: c.fait.clone(), fenetre_jours: c.fenetre_jours, valeur: lu.clone() });
+        faits_lus.push(FaitLu {
+            fait: c.fait.clone(),
+            fenetre_jours: c.fenetre_jours,
+            valeur: lu.clone(),
+        });
         match comparer(c.operateur, &lu, &c.valeur) {
-            None => return fin(Resultat::Erreur, format!("Valeur de type inattendu : {}.", c.fait), faits_lus),
+            None => {
+                return fin(
+                    Resultat::Erreur,
+                    format!("Valeur de type inattendu : {}.", c.fait),
+                    faits_lus,
+                )
+            }
             Some(ok) => {
                 if ok {
                     remplies += 1;
@@ -706,7 +928,10 @@ pub fn evaluer(r: &Regle, ctx: &Contexte<'_>) -> Decision {
     if remplies < requis {
         return fin(
             Resultat::ConditionsNonRemplies,
-            format!("{remplies} condition(s) remplie(s) sur {requis} requise(s) : {}.", phrases.join(" ; ")),
+            format!(
+                "{remplies} condition(s) remplie(s) sur {requis} requise(s) : {}.",
+                phrases.join(" ; ")
+            ),
             faits_lus,
         );
     }
@@ -720,7 +945,8 @@ pub fn evaluer(r: &Regle, ctx: &Contexte<'_>) -> Decision {
 
 /// La règle en français, fabriquée à partir de sa structure (jamais par un modèle, §12.2).
 pub fn en_francais(r: &Regle) -> String {
-    let declencheur = declencheur_declare(&r.declencheur).map_or(r.declencheur.as_str(), |d| d.libelle);
+    let declencheur =
+        declencheur_declare(&r.declencheur).map_or(r.declencheur.as_str(), |d| d.libelle);
     let population = match &r.population {
         Population::Tous => "pour tous les élèves".to_string(),
         Population::Niveau(v) => format!("pour les élèves du niveau {v}"),
@@ -735,16 +961,30 @@ pub fn en_francais(r: &Regle) -> String {
             .iter()
             .map(|c| {
                 let libelle = fait_declare(&c.fait).map_or(c.fait.as_str(), |d| d.libelle);
-                let fenetre = c.fenetre_jours.map(|n| format!(" sur {n} jours")).unwrap_or_default();
-                format!("{libelle}{fenetre} {} {}", c.operateur.symbole(), c.valeur.texte())
+                let fenetre = c
+                    .fenetre_jours
+                    .map(|n| format!(" sur {n} jours"))
+                    .unwrap_or_default();
+                format!(
+                    "{libelle}{fenetre} {} {}",
+                    c.operateur.symbole(),
+                    c.valeur.texte()
+                )
             })
             .collect();
         match r.au_moins {
-            Some(n) => format!("si au moins {n} de ces conditions sont remplies : {}", liste.join(" ; ")),
+            Some(n) => format!(
+                "si au moins {n} de ces conditions sont remplies : {}",
+                liste.join(" ; ")
+            ),
             None => format!("si {}", liste.join(" et ")),
         }
     };
-    let jours = if r.jours_ouvres_seulement { ", les jours ouvrés seulement" } else { "" };
+    let jours = if r.jours_ouvres_seulement {
+        ", les jours ouvrés seulement"
+    } else {
+        ""
+    };
     let effets: Vec<String> = r
         .effets
         .iter()
@@ -834,9 +1074,20 @@ mod tests {
 
     #[test]
     fn un_fait_sensible_ou_inconnu_est_refuse() {
-        for code in ["sante.pai", "eleve.boursier", "eleve.handicap", "foyer.adresse", "inexistant.fait"] {
+        for code in [
+            "sante.pai",
+            "eleve.boursier",
+            "eleve.handicap",
+            "foyer.adresse",
+            "inexistant.fait",
+        ] {
             let mut r = rc03();
-            r.conditions[0] = Condition { fait: code.into(), operateur: Operateur::Egal, valeur: Valeur::Booleen(true), fenetre_jours: None };
+            r.conditions[0] = Condition {
+                fait: code.into(),
+                operateur: Operateur::Egal,
+                valeur: Valeur::Booleen(true),
+                fenetre_jours: None,
+            };
             let e = valider(&r).unwrap_err().join("|");
             assert!(e.contains(code), "{code} : {e}");
         }
@@ -846,10 +1097,16 @@ mod tests {
     fn les_bornes_de_la_forme_sont_tenues() {
         let mut r = rc03();
         r.conditions = vec![r.conditions[0].clone(); 6];
-        assert!(valider(&r).unwrap_err().join("|").contains("au plus 5 conditions"));
+        assert!(valider(&r)
+            .unwrap_err()
+            .join("|")
+            .contains("au plus 5 conditions"));
         let mut r = rc03();
         r.effets = vec![r.effets[0].clone(); 4];
-        assert!(valider(&r).unwrap_err().join("|").contains("au plus 3 effets"));
+        assert!(valider(&r)
+            .unwrap_err()
+            .join("|")
+            .contains("au plus 3 effets"));
         let mut r = rc03();
         r.effets.clear();
         assert!(valider(&r).is_err());
@@ -872,10 +1129,21 @@ mod tests {
     fn fenetre_obligatoire_ou_interdite_selon_le_fait() {
         let mut r = rc03();
         r.conditions[0].fenetre_jours = None;
-        assert!(valider(&r).unwrap_err().join("|").contains("fenêtre à préciser"));
+        assert!(valider(&r)
+            .unwrap_err()
+            .join("|")
+            .contains("fenêtre à préciser"));
         let mut r = rc03();
-        r.conditions[0] = Condition { fait: "dos.pieces_manquantes".into(), operateur: Operateur::Sup, valeur: Valeur::Entier(0), fenetre_jours: Some(7) };
-        assert!(valider(&r).unwrap_err().join("|").contains("pas de fenêtre"));
+        r.conditions[0] = Condition {
+            fait: "dos.pieces_manquantes".into(),
+            operateur: Operateur::Sup,
+            valeur: Valeur::Entier(0),
+            fenetre_jours: Some(7),
+        };
+        assert!(valider(&r)
+            .unwrap_err()
+            .join("|")
+            .contains("pas de fenêtre"));
         r.conditions[0].fenetre_jours = None;
         valider(&r).unwrap();
     }
@@ -884,8 +1152,19 @@ mod tests {
     fn les_effets_non_ouverts_et_les_titres_non_neutres_sont_refuses() {
         let mut r = rc03();
         r.effets[0].code = CodeEffet::BrouillonPreparer;
-        assert!(valider(&r).unwrap_err().join("|").contains("pas encore ouvert"));
-        for titre in ["", "  ", "Écrire à jean@exemple.fr", "Appeler le 0612345678", "ligne\nbis", "Bonjour {prenom}", &"x".repeat(101)] {
+        assert!(valider(&r)
+            .unwrap_err()
+            .join("|")
+            .contains("pas encore ouvert"));
+        for titre in [
+            "",
+            "  ",
+            "Écrire à jean@exemple.fr",
+            "Appeler le 0612345678",
+            "ligne\nbis",
+            "Bonjour {prenom}",
+            &"x".repeat(101),
+        ] {
             let mut r = rc03();
             r.effets[0].titre = titre.into();
             assert!(valider(&r).is_err(), "{titre:?}");
@@ -895,9 +1174,19 @@ mod tests {
     #[test]
     fn type_de_valeur_et_operateur_coherents() {
         let mut r = rc03();
-        r.conditions[0] = Condition { fait: "eleve.interne".into(), operateur: Operateur::Sup, valeur: Valeur::Booleen(true), fenetre_jours: None };
+        r.conditions[0] = Condition {
+            fait: "eleve.interne".into(),
+            operateur: Operateur::Sup,
+            valeur: Valeur::Booleen(true),
+            fenetre_jours: None,
+        };
         assert!(valider(&r).unwrap_err().join("|").contains("seuls = et ≠"));
-        r.conditions[0] = Condition { fait: "eleve.interne".into(), operateur: Operateur::Egal, valeur: Valeur::Entier(1), fenetre_jours: None };
+        r.conditions[0] = Condition {
+            fait: "eleve.interne".into(),
+            operateur: Operateur::Egal,
+            valeur: Valeur::Entier(1),
+            fenetre_jours: None,
+        };
         assert!(valider(&r).unwrap_err().join("|").contains("type du fait"));
     }
 
@@ -921,7 +1210,10 @@ mod tests {
         let autre = FaitsEnMemoire::default()
             .avec("eleve.niveau", None, Valeur::Code("3E".into()))
             .avec("vs.retards_n_jours", Some(7), Valeur::Entier(9));
-        assert_eq!(evaluer(&rc03(), &ctx(&autre)).resultat, Resultat::HorsPopulation);
+        assert_eq!(
+            evaluer(&rc03(), &ctx(&autre)).resultat,
+            Resultat::HorsPopulation
+        );
         // Jour non ouvré.
         let mut c = ctx(&f);
         c.jour_ouvre = false;
@@ -948,15 +1240,24 @@ mod tests {
     fn un_fait_indisponible_est_une_erreur_jamais_un_silence() {
         let vide = FaitsEnMemoire::default();
         assert_eq!(evaluer(&rc03(), &ctx(&vide)).resultat, Resultat::Erreur);
-        let sans_retards = FaitsEnMemoire::default().avec("eleve.niveau", None, Valeur::Code("6E".into()));
-        assert_eq!(evaluer(&rc03(), &ctx(&sans_retards)).resultat, Resultat::Erreur);
+        let sans_retards =
+            FaitsEnMemoire::default().avec("eleve.niveau", None, Valeur::Code("6E".into()));
+        assert_eq!(
+            evaluer(&rc03(), &ctx(&sans_retards)).resultat,
+            Resultat::Erreur
+        );
     }
 
     #[test]
     fn au_moins_n_parmi_les_conditions() {
         let mut r = rc03();
         r.population = Population::Tous;
-        r.conditions.push(Condition { fait: "vs.absences_n_jours".into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(2), fenetre_jours: Some(14) });
+        r.conditions.push(Condition {
+            fait: "vs.absences_n_jours".into(),
+            operateur: Operateur::SupEgal,
+            valeur: Valeur::Entier(2),
+            fenetre_jours: Some(14),
+        });
         r.au_moins = Some(1);
         valider(&r).unwrap();
         let f = FaitsEnMemoire::default()
@@ -964,15 +1265,24 @@ mod tests {
             .avec("vs.absences_n_jours", Some(14), Valeur::Entier(2));
         assert_eq!(evaluer(&r, &ctx(&f)).resultat, Resultat::EffetsProduits);
         r.au_moins = None;
-        assert_eq!(evaluer(&r, &ctx(&f)).resultat, Resultat::ConditionsNonRemplies);
+        assert_eq!(
+            evaluer(&r, &ctx(&f)).resultat,
+            Resultat::ConditionsNonRemplies
+        );
     }
 
     #[test]
     fn la_cle_de_periode_regroupe_les_jours_d_une_meme_periode() {
         let lundi = jour("2026-12-07");
         let dimanche = jour("2026-12-13");
-        assert_eq!(PeriodeLimite::Semaine.cle(lundi), PeriodeLimite::Semaine.cle(dimanche));
-        assert_ne!(PeriodeLimite::Semaine.cle(dimanche), PeriodeLimite::Semaine.cle(jour("2026-12-14")));
+        assert_eq!(
+            PeriodeLimite::Semaine.cle(lundi),
+            PeriodeLimite::Semaine.cle(dimanche)
+        );
+        assert_ne!(
+            PeriodeLimite::Semaine.cle(dimanche),
+            PeriodeLimite::Semaine.cle(jour("2026-12-14"))
+        );
         assert_eq!(PeriodeLimite::Mois.cle(lundi), "2026-12");
         assert_eq!(PeriodeLimite::Jour.cle(lundi), "2026-12-07");
         // Fin d'année : la semaine ISO appartient à l'année ISO.
@@ -982,21 +1292,46 @@ mod tests {
 
     #[test]
     fn les_codes_d_enumerations_font_l_aller_retour() {
-        for e in [CodeEffet::TacheCreer, CodeEffet::InformationInterne, CodeEffet::BrouillonPreparer, CodeEffet::SuiviAjouter, CodeEffet::RappelPlanifier] {
+        for e in [
+            CodeEffet::TacheCreer,
+            CodeEffet::InformationInterne,
+            CodeEffet::BrouillonPreparer,
+            CodeEffet::SuiviAjouter,
+            CodeEffet::RappelPlanifier,
+        ] {
             assert_eq!(CodeEffet::depuis_code(e.code()), Some(e));
         }
-        for o in [Operateur::Egal, Operateur::Different, Operateur::Sup, Operateur::SupEgal, Operateur::Inf, Operateur::InfEgal] {
+        for o in [
+            Operateur::Egal,
+            Operateur::Different,
+            Operateur::Sup,
+            Operateur::SupEgal,
+            Operateur::Inf,
+            Operateur::InfEgal,
+        ] {
             assert_eq!(Operateur::depuis_code(o.code()), Some(o));
         }
-        for p in [PeriodeLimite::Jour, PeriodeLimite::Semaine, PeriodeLimite::Mois] {
+        for p in [
+            PeriodeLimite::Jour,
+            PeriodeLimite::Semaine,
+            PeriodeLimite::Mois,
+        ] {
             assert_eq!(PeriodeLimite::depuis_code(p.code()), Some(p));
         }
-        for p in [Population::Tous, Population::Internes, Population::Niveau("6E".into()), Population::Regime("DP".into())] {
+        for p in [
+            Population::Tous,
+            Population::Internes,
+            Population::Niveau("6E".into()),
+            Population::Regime("DP".into()),
+        ] {
             assert_eq!(Population::depuis(p.type_code(), p.valeur()), Some(p));
         }
         let u = Uuid::new_v4();
         for d in [DestinataireRegle::Direction, DestinataireRegle::Compte(u)] {
-            assert_eq!(DestinataireRegle::depuis(d.type_code(), d.compte()), Some(d));
+            assert_eq!(
+                DestinataireRegle::depuis(d.type_code(), d.compte()),
+                Some(d)
+            );
         }
         assert_eq!(Population::depuis("niveau", None), None);
         assert_eq!(CodeEffet::depuis_code("famille.envoyer"), None);

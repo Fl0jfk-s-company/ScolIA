@@ -57,7 +57,13 @@ pub struct ReglageCalcul {
 
 impl Default for ReglageCalcul {
     fn default() -> Self {
-        Self { pause_eleves: 60, pause_profs: 45, amplitude_eleves: 540, amplitude_profs: 600, obligatoire: false }
+        Self {
+            pause_eleves: 60,
+            pause_profs: 45,
+            amplitude_eleves: 540,
+            amplitude_profs: 600,
+            obligatoire: false,
+        }
     }
 }
 
@@ -65,11 +71,15 @@ impl ReglageCalcul {
     fn valide(&self) -> bool {
         let pause = |m: i16| (0..=240).contains(&m);
         let amplitude = |m: i16| m == 0 || (60..=900).contains(&m);
-        pause(self.pause_eleves) && pause(self.pause_profs) && amplitude(self.amplitude_eleves) && amplitude(self.amplitude_profs)
+        pause(self.pause_eleves)
+            && pause(self.pause_profs)
+            && amplitude(self.amplitude_eleves)
+            && amplitude(self.amplitude_profs)
     }
 }
 
-const SELECT_REGLAGE: &str = "SELECT pause_eleves, pause_profs, amplitude_eleves, amplitude_profs, obligatoire
+const SELECT_REGLAGE: &str =
+    "SELECT pause_eleves, pause_profs, amplitude_eleves, amplitude_profs, obligatoire
    FROM ent_edt_calcul_reglage WHERE etablissement_id = $1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, FromRow)]
@@ -151,7 +161,13 @@ struct PlacementSource {
 
 /// Séances d'une heure à ajouter pour atteindre le volume du cours. Un cours d'une seule semaine (`une_semaine`) a toutes
 /// ses séances cette semaine-là, chacune comptant pour moitié ; sinon la demi-heure restante passe en semaine `demi`.
-fn pieces_manquantes<'a>(heures: f64, deja: f64, minutes_creneau: f64, une_semaine: Option<&'a str>, demi: &'a str) -> Vec<(i16, &'a str)> {
+fn pieces_manquantes<'a>(
+    heures: f64,
+    deja: f64,
+    minutes_creneau: f64,
+    une_semaine: Option<&'a str>,
+    demi: &'a str,
+) -> Vec<(i16, &'a str)> {
     // En demi-créneaux, pour rester exact.
     let voulu = (heures * 60.0 / minutes_creneau * 2.0).round() as i64;
     let present = (deja * 2.0).round() as i64;
@@ -238,7 +254,11 @@ impl PgEnt {
     }
 
     /// Les calculs d'une année, le plus récent d'abord (20 au plus).
-    pub async fn edt_generations(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<Vec<GenerationEdt>, EntDbError> {
+    pub async fn edt_generations(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<Vec<GenerationEdt>, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -253,7 +273,11 @@ impl PgEnt {
     }
 
     /// Un calcul et, pour chaque séance non placée, ce qui l'empêche.
-    pub async fn edt_generation(&self, a: &Acteur<'_>, id: Uuid) -> Result<GenerationEdt, EntDbError> {
+    pub async fn edt_generation(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<GenerationEdt, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -292,7 +316,11 @@ impl PgEnt {
             .unwrap_or_default())
     }
 
-    pub async fn edt_calcul_reglage_ecrire(&self, a: &Acteur<'_>, r: ReglageCalcul) -> Result<ReglageCalcul, EntDbError> {
+    pub async fn edt_calcul_reglage_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        r: ReglageCalcul,
+    ) -> Result<ReglageCalcul, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         if !r.valide() {
             return Err(invalide());
@@ -321,9 +349,16 @@ impl PgEnt {
     }
 
     /// Calcule et écrit la proposition. Toute erreur laisse le calcul en `echec`, sans brouillon partiel.
-    pub async fn edt_generation_executer(&self, etablissement_id: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn edt_generation_executer(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let _tour = FILE_DE_CALCUL.acquire().await.map_err(|_| invalide())?;
-        let resultat = self.edt_generation_calculer(etablissement_id, role, id).await;
+        let resultat = self
+            .edt_generation_calculer(etablissement_id, role, id)
+            .await;
         let motif = match &resultat {
             Ok(None) => return Ok(()),
             Ok(Some(motif)) => *motif,
@@ -372,13 +407,22 @@ impl PgEnt {
             return Ok(Some("rien_a_placer"));
         }
         let entree = prep.entree.clone();
-        let reglage = Reglage { mode, graine: graine as u64, ..Default::default() };
+        let reglage = Reglage {
+            mode,
+            graine: graine as u64,
+            ..Default::default()
+        };
         let mut res = tokio::task::spawn_blocking(move || moteur::generer(&entree, reglage))
             .await
             .map_err(|_| invalide())?;
-        res.placements.retain(|(piece, _)| !prep.de_la_base.contains(piece));
+        res.placements
+            .retain(|(piece, _)| !prep.de_la_base.contains(piece));
 
-        let a = Acteur { etablissement_id: e, user_id: auteur, role };
+        let a = Acteur {
+            etablissement_id: e,
+            user_id: auteur,
+            role,
+        };
         let mut tx = TenantTx::begin(self.pool(), e).await?;
         let version = Uuid::new_v4();
         sqlx::query(
@@ -410,7 +454,12 @@ impl PgEnt {
 
         // Besoins et pièces : toutes, y compris celles qui restent à placer.
         let mut besoins: HashMap<Uuid, Uuid> = HashMap::new();
-        let cours_utiles: BTreeSet<Uuid> = prep.pieces.iter().map(|p| p.cours_id).chain(prep.besoins.keys().copied()).collect();
+        let cours_utiles: BTreeSet<Uuid> = prep
+            .pieces
+            .iter()
+            .map(|p| p.cours_id)
+            .chain(prep.besoins.keys().copied())
+            .collect();
         for cours in cours_utiles {
             let nouveau = Uuid::new_v4();
             let (heures, src) = prep
@@ -433,7 +482,8 @@ impl PgEnt {
             .map_err(db)?;
             besoins.insert(cours, nouveau);
         }
-        let positions: HashMap<Uuid, &Position> = res.placements.iter().map(|(i, p)| (*i, p)).collect();
+        let positions: HashMap<Uuid, &Position> =
+            res.placements.iter().map(|(i, p)| (*i, p)).collect();
         for p in &prep.pieces {
             let piece = Uuid::new_v4();
             sqlx::query(
@@ -464,7 +514,9 @@ impl PgEnt {
                 None => true,
                 Some(c) => {
                     x.jour_semaine == c.jour
-                        && x.creneau_debut_code.as_ref().is_none_or(|code| prep.charge.codes.get(c.debut) == Some(code))
+                        && x.creneau_debut_code
+                            .as_ref()
+                            .is_none_or(|code| prep.charge.codes.get(c.debut) == Some(code))
                 }
             });
             // Les salles du calcul, même quand l'heure n'a pas changé : réparer un conflit de salle, c'est changer de salle.
@@ -485,7 +537,14 @@ impl PgEnt {
                 ),
                 None => {
                     let c = calcule.ok_or_else(invalide)?;
-                    (c.jour, prep.charge.codes.get(c.debut).cloned(), Some(p.duree_creneaux), None, None, p.semaine_type.clone())
+                    (
+                        c.jour,
+                        prep.charge.codes.get(c.debut).cloned(),
+                        Some(p.duree_creneaux),
+                        None,
+                        None,
+                        p.semaine_type.clone(),
+                    )
                 }
             };
             let verrouille = ancien.is_some_and(|(x, _)| x.verrouille);
@@ -657,22 +716,36 @@ async fn preparer(
     }
     let placements: HashMap<Uuid, (PlacementSource, Vec<Uuid>)> = lignes
         .into_iter()
-        .map(|p| (p.piece_id, (p.clone(), lieux_de.remove(&p.id).unwrap_or_default())))
+        .map(|p| {
+            (
+                p.piece_id,
+                (p.clone(), lieux_de.remove(&p.id).unwrap_or_default()),
+            )
+        })
         .collect();
 
     // Compléter les volumes : un cours a autant de séances que d'heures (besoin de la version, sinon le cours).
-    let minutes: Vec<i64> = charge.horaires.iter().map(|(d, f)| (*f - *d).num_minutes()).collect();
+    let minutes: Vec<i64> = charge
+        .horaires
+        .iter()
+        .map(|(d, f)| (*f - *d).num_minutes())
+        .collect();
     let mut tri = minutes.clone();
     tri.sort_unstable();
-    let creneau = tri.get(tri.len() / 2).copied().filter(|m| *m > 0).unwrap_or(60) as f64;
+    let creneau = tri
+        .get(tri.len() / 2)
+        .copied()
+        .filter(|m| *m > 0)
+        .unwrap_or(60) as f64;
     // Une version temporaire ne concerne que son périmètre et ce qu'elle place déjà ; le reste suit la version de base.
-    let base: Option<Uuid> =
-        sqlx::query_scalar("SELECT base_version_id FROM ent_edt_version WHERE etablissement_id = $1 AND id = $2")
-            .bind(e)
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+    let base: Option<Uuid> = sqlx::query_scalar(
+        "SELECT base_version_id FROM ent_edt_version WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(e)
+    .bind(source)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
     let perimetre: Option<HashSet<Uuid>> = match base {
         Some(b) => {
             let mut p = cours_du_perimetre(tx, e, source, Some(b)).await?;
@@ -705,7 +778,11 @@ async fn preparer(
         if perimetre.as_ref().is_some_and(|p| !p.contains(id)) {
             continue;
         }
-        let voulu = besoins.get(id).map(|b| b.heures_hebdo).or(*heures).unwrap_or(0.0);
+        let voulu = besoins
+            .get(id)
+            .map(|b| b.heures_hebdo)
+            .or(*heures)
+            .unwrap_or(0.0);
         let (poids, mut ordre) = deja.get(id).copied().unwrap_or_default();
         if voulu <= 0.0 {
             if poids == 0.0 {
@@ -714,14 +791,24 @@ async fn preparer(
             continue;
         }
         let en_a = demi_en_a.entry(public.unwrap_or(*id)).or_insert(true);
-        let manque = pieces_manquantes(voulu, poids, creneau, une_semaine.as_deref(), if *en_a { "A" } else { "B" });
+        let manque = pieces_manquantes(
+            voulu,
+            poids,
+            creneau,
+            une_semaine.as_deref(),
+            if *en_a { "A" } else { "B" },
+        );
         if une_semaine.is_none() && manque.iter().any(|(_, s)| *s != "toutes") {
             *en_a = !*en_a;
         }
         if manque.is_empty() {
             continue;
         }
-        besoins.entry(*id).or_insert_with(|| Besoin { cours_id: *id, heures_hebdo: voulu, source: "cours".into() });
+        besoins.entry(*id).or_insert_with(|| Besoin {
+            cours_id: *id,
+            heures_hebdo: voulu,
+            source: "cours".into(),
+        });
         for (duree, semaine) in manque {
             ordre += 1;
             let piece = Uuid::new_v4();
@@ -776,7 +863,11 @@ async fn preparer(
             verrouillee |= x.creneau_debut_code.is_none();
             if let Some((debut, n)) = place_dans_la_grille(&charge, x, duree) {
                 duree = n;
-                actuelle = Some(Position { jour: x.jour_semaine, debut, lieux: l.clone() });
+                actuelle = Some(Position {
+                    jour: x.jour_semaine,
+                    debut,
+                    lieux: l.clone(),
+                });
             }
             if actuelle.is_none() && x.creneau_debut_code.is_none() {
                 continue;
@@ -837,8 +928,13 @@ async fn preparer(
             salles.entry(p).or_default().push(l);
         }
         for x in suivis {
-            let Some(cours_id) = cours_de.get(&x.id).copied().filter(|c| ouverts.contains(c)) else { continue };
-            let Some((debut, duree)) = place_dans_la_grille(&charge, &x, 1) else { continue };
+            let Some(cours_id) = cours_de.get(&x.id).copied().filter(|c| ouverts.contains(c))
+            else {
+                continue;
+            };
+            let Some((debut, duree)) = place_dans_la_grille(&charge, &x, 1) else {
+                continue;
+            };
             de_la_base.insert(x.id);
             entree.pieces.push(moteur::Piece {
                 id: x.id,
@@ -847,7 +943,11 @@ async fn preparer(
                 semaine: x.semaine_type,
                 type_lieu: None,
                 lieu_impose: None,
-                actuelle: Some(Position { jour: x.jour_semaine, debut, lieux: salles.remove(&x.id).unwrap_or_default() }),
+                actuelle: Some(Position {
+                    jour: x.jour_semaine,
+                    debut,
+                    lieux: salles.remove(&x.id).unwrap_or_default(),
+                }),
                 verrouillee: true,
             });
         }
@@ -856,14 +956,31 @@ async fn preparer(
     voeux(tx, e, &charge, &mut entree).await?;
     limites(tx, e, &charge, &mut entree).await?;
 
-    Ok(Preparation { charge, entree, pieces, placements, besoins, cours_sans_heures, de_la_base })
+    Ok(Preparation {
+        charge,
+        entree,
+        pieces,
+        placements,
+        besoins,
+        cours_sans_heures,
+        de_la_base,
+    })
 }
 
 /// Premier créneau et nombre de créneaux qu'une séance occupe ; hors grille, ceux qu'elle touche.
-fn place_dans_la_grille(charge: &Chargement, x: &PlacementSource, defaut: usize) -> Option<(usize, usize)> {
+fn place_dans_la_grille(
+    charge: &Chargement,
+    x: &PlacementSource,
+    defaut: usize,
+) -> Option<(usize, usize)> {
     if let Some(code) = &x.creneau_debut_code {
         let debut = charge.codes.iter().position(|c| c == code)?;
-        return Some((debut, x.duree_creneaux.and_then(|n| usize::try_from(n).ok()).unwrap_or(defaut)));
+        return Some((
+            debut,
+            x.duree_creneaux
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(defaut),
+        ));
     }
     let touches = indices_touches(&charge.horaires, x.heure_debut_libre?, x.heure_fin_libre?);
     touches.first().map(|d| (*d, touches.len()))
@@ -876,7 +993,16 @@ async fn contraintes(
     charge: &Chargement,
     entree: &mut moteur::Entree,
 ) -> Result<(), EntDbError> {
-    type Ligne = (String, String, Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<i16>, chrono::NaiveTime, chrono::NaiveTime);
+    type Ligne = (
+        String,
+        String,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<i16>,
+        chrono::NaiveTime,
+        chrono::NaiveTime,
+    );
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT nature, force, niveau_id, classe_id, groupe_id, jour_semaine, heure_debut, heure_fin
            FROM ent_edt_contrainte_etab
@@ -893,7 +1019,11 @@ async fn contraintes(
     .await
     .map_err(db)?;
     let niveaux = niveaux_des_classes(tx, e, charge.annee).await?;
-    let profs: BTreeSet<Uuid> = entree.cours.iter().flat_map(|c| c.intervenants.iter().copied()).collect();
+    let profs: BTreeSet<Uuid> = entree
+        .cours
+        .iter()
+        .flat_map(|c| c.intervenants.iter().copied())
+        .collect();
     for (nature, force, niveau, classe, groupe, jour, h_debut, h_fin) in lignes {
         let jours: Vec<i16> = jour.map_or_else(|| entree.jours.clone(), |j| vec![j]);
         let cases: Vec<(i16, usize)> = indices_touches(&charge.horaires, h_debut, h_fin)
@@ -904,7 +1034,11 @@ async fn contraintes(
         if force == "souple" {
             if !ciblee {
                 for p in &profs {
-                    entree.evites.entry(*p).or_default().extend(cases.iter().copied());
+                    entree
+                        .evites
+                        .entry(*p)
+                        .or_default()
+                        .extend(cases.iter().copied());
                 }
             }
         } else if ciblee {
@@ -914,12 +1048,17 @@ async fn contraintes(
                 .filter(|c| {
                     classe.is_some_and(|x| c.classe_id == Some(x))
                         || groupe.is_some_and(|x| c.groupe_id == Some(x))
-                        || niveau.is_some_and(|x| c.classe_id.and_then(|k| niveaux.get(&k)) == Some(&x))
+                        || niveau
+                            .is_some_and(|x| c.classe_id.and_then(|k| niveaux.get(&k)) == Some(&x))
                 })
                 .map(|c| c.id)
                 .collect();
             for c in vises {
-                entree.interdits_cours.entry(c).or_default().extend(cases.iter().copied());
+                entree
+                    .interdits_cours
+                    .entry(c)
+                    .or_default()
+                    .extend(cases.iter().copied());
             }
         } else if nature == "reunion_reguliere" {
             entree.interdits.extend(cases);
@@ -944,14 +1083,39 @@ async fn limites(
         .map_err(db)?
         .unwrap_or_default();
     let minutes = |t: &chrono::NaiveTime| u16::try_from(t.hour() * 60 + t.minute()).unwrap_or(0);
-    entree.horaires = charge.horaires.iter().map(|(d, f)| (minutes(d), minutes(f))).collect();
+    entree.horaires = charge
+        .horaires
+        .iter()
+        .map(|(d, f)| (minutes(d), minutes(f)))
+        .collect();
     let seuil = |m: i16| {
-        u16::try_from(m).ok().filter(|m| *m > 0).map(|minutes| Seuil { minutes, obligatoire: r.obligatoire, poids: 30 })
+        u16::try_from(m)
+            .ok()
+            .filter(|m| *m > 0)
+            .map(|minutes| Seuil {
+                minutes,
+                obligatoire: r.obligatoire,
+                poids: 30,
+            })
     };
-    let mut eleves = Limite { pause: seuil(r.pause_eleves), amplitude: seuil(r.amplitude_eleves) };
-    let mut profs = Limite { pause: seuil(r.pause_profs), amplitude: seuil(r.amplitude_profs) };
+    let mut eleves = Limite {
+        pause: seuil(r.pause_eleves),
+        amplitude: seuil(r.amplitude_eleves),
+    };
+    let mut profs = Limite {
+        pause: seuil(r.pause_profs),
+        amplitude: seuil(r.amplitude_profs),
+    };
 
-    type Ligne = (String, String, Option<String>, Option<Uuid>, Option<Uuid>, Option<Uuid>, i16);
+    type Ligne = (
+        String,
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        i16,
+    );
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT nature, force, niveau, niveau_id, classe_id, groupe_id, valeur FROM ent_edt_contrainte_etab
           WHERE etablissement_id = $1 AND annee_id = $2 AND retiree_le IS NULL
@@ -992,7 +1156,9 @@ async fn limites(
     }
     entree.limite_profs = profs;
     entree.limites_cours = entree.cours.iter().map(|c| (c.id, eleves)).collect();
-    for (nature, force, poids, niveau, classe, groupe, valeur) in lignes.iter().filter(|x| !generales(x)) {
+    for (nature, force, poids, niveau, classe, groupe, valeur) in
+        lignes.iter().filter(|x| !generales(x))
+    {
         let s = de_contrainte(force, poids, *valeur);
         for c in &entree.cours {
             let vise = classe.is_some_and(|x| c.classe_id == Some(x))
@@ -1008,7 +1174,11 @@ async fn limites(
     Ok(())
 }
 
-async fn niveaux_des_classes(tx: &mut sqlx::PgConnection, e: Uuid, annee: Uuid) -> Result<HashMap<Uuid, Uuid>, EntDbError> {
+async fn niveaux_des_classes(
+    tx: &mut sqlx::PgConnection,
+    e: Uuid,
+    annee: Uuid,
+) -> Result<HashMap<Uuid, Uuid>, EntDbError> {
     Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id IS NOT NULL",
     )
@@ -1028,7 +1198,15 @@ async fn voeux(
     charge: &Chargement,
     entree: &mut moteur::Entree,
 ) -> Result<(), EntDbError> {
-    type Ligne = (Uuid, String, String, Option<i16>, Option<String>, Option<String>, Option<String>);
+    type Ligne = (
+        Uuid,
+        String,
+        String,
+        Option<i16>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT v.agent_user_id, v.nature, v.arbitrage, v.jour_semaine, v.demi_journee, v.creneau_code, v.creneau_fin_code
            FROM ent_edt_voeu v
@@ -1043,7 +1221,10 @@ async fn voeux(
     .await
     .map_err(db)?;
     let n = charge.codes.len();
-    let position = |code: &Option<String>| code.as_ref().and_then(|c| charge.codes.iter().position(|x| x == c));
+    let position = |code: &Option<String>| {
+        code.as_ref()
+            .and_then(|c| charge.codes.iter().position(|x| x == c))
+    };
     for (agent, nature, arbitrage, jour, demi, code, code_fin) in lignes {
         let jours: Vec<i16> = jour.map_or_else(|| entree.jours.clone(), |j| vec![j]);
         let creneaux: Vec<usize> = match nature.as_str() {
@@ -1057,12 +1238,23 @@ async fn voeux(
                     continue;
                 }
                 (0..n)
-                    .filter(|i| debut.zip(fin).is_none_or(|(d, f)| (d.min(f)..=d.max(f)).contains(i)))
-                    .filter(|i| demi.as_deref().is_none_or(|x| entree.demi_journees.get(*i).is_some_and(|y| y == x)))
+                    .filter(|i| {
+                        debut
+                            .zip(fin)
+                            .is_none_or(|(d, f)| (d.min(f)..=d.max(f)).contains(i))
+                    })
+                    .filter(|i| {
+                        demi.as_deref()
+                            .is_none_or(|x| entree.demi_journees.get(*i).is_some_and(|y| y == x))
+                    })
                     .collect()
             }
         };
-        let cible = if arbitrage == "accepte_dur" { &mut entree.indispos } else { &mut entree.evites };
+        let cible = if arbitrage == "accepte_dur" {
+            &mut entree.indispos
+        } else {
+            &mut entree.evites
+        };
         let s = cible.entry(agent).or_default();
         for i in creneaux {
             s.extend(jours.iter().map(|j| (*j, i)));
@@ -1077,11 +1269,20 @@ mod tests {
 
     #[test]
     fn les_seances_completent_le_volume() {
-        assert_eq!(pieces_manquantes(3.0, 1.0, 60.0, None, "A"), vec![(1, "toutes"); 2]);
-        assert_eq!(pieces_manquantes(1.5, 0.0, 60.0, None, "B"), vec![(1, "toutes"), (1, "B")]);
+        assert_eq!(
+            pieces_manquantes(3.0, 1.0, 60.0, None, "A"),
+            vec![(1, "toutes"); 2]
+        );
+        assert_eq!(
+            pieces_manquantes(1.5, 0.0, 60.0, None, "B"),
+            vec![(1, "toutes"), (1, "B")]
+        );
         assert!(pieces_manquantes(2.0, 2.0, 60.0, None, "A").is_empty());
         // Un cours d'une semaine sur deux : une heure en moyenne, deux séances cette semaine-là.
-        assert_eq!(pieces_manquantes(1.0, 0.0, 60.0, Some("B"), "A"), vec![(1, "B"); 2]);
+        assert_eq!(
+            pieces_manquantes(1.0, 0.0, 60.0, Some("B"), "A"),
+            vec![(1, "B"); 2]
+        );
         // Créneaux de 55 minutes : 4 h 35 font 5 séances.
         assert_eq!(pieces_manquantes(4.58, 0.0, 55.0, None, "A").len(), 5);
     }

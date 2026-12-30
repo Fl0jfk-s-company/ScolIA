@@ -40,7 +40,9 @@ fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
 }
 
 fn vide_en_none(s: &Option<String>) -> Option<String> {
-    s.as_ref().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    s.as_ref()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 #[derive(Debug, Clone)]
@@ -193,7 +195,11 @@ pub struct OffreColle {
 /// Rotation hebdomadaire simple (PBA-135, proposition seulement) : à la semaine `s`, l'offre `k` reçoit le trinôme
 /// `(s + k) mod n`. Tant qu'il n'y a pas plus d'offres que de trinômes, aucun trinôme n'a deux colles la même semaine.
 /// Retourne `None` si les entrées ne permettent pas une rotation (aucun trinôme, aucune offre, plus d'offres que de trinômes).
-pub fn proposer_rotation(trinomes: &[Uuid], offres: &[OffreColle], semaines: usize) -> Option<Vec<NouvelleColle>> {
+pub fn proposer_rotation(
+    trinomes: &[Uuid],
+    offres: &[OffreColle],
+    semaines: usize,
+) -> Option<Vec<NouvelleColle>> {
     if trinomes.is_empty() || offres.is_empty() || offres.len() > trinomes.len() || semaines == 0 {
         return None;
     }
@@ -221,7 +227,9 @@ fn chevauchements(colles: &[NouvelleColle]) -> bool {
         for b in &colles[i + 1..] {
             let fin_b = b.creneau_debut + Duration::minutes(i64::from(b.duree_minutes));
             let recouvre = a.creneau_debut < fin_b && b.creneau_debut < fin_a;
-            if recouvre && (a.colleur_agent_id == b.colleur_agent_id || a.trinome_id == b.trinome_id) {
+            if recouvre
+                && (a.colleur_agent_id == b.colleur_agent_id || a.trinome_id == b.trinome_id)
+            {
                 return true;
             }
         }
@@ -235,8 +243,16 @@ pub fn date_limite_inscription(debut_annee: NaiveDate) -> NaiveDate {
 }
 
 impl PgEnt {
-    pub(crate) async fn cpge_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::PostbacCpge).await? {
+    pub(crate) async fn cpge_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::PostbacCpge)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -398,13 +414,14 @@ impl PgEnt {
     ) -> Result<Vec<EtudiantNonInscrit>, EntDbError> {
         self.cpge_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let debut: Option<(NaiveDate,)> =
-            sqlx::query_as("SELECT date_debut FROM ent_annee_scolaire WHERE id = $1 AND etablissement_id = $2")
-                .bind(annee)
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let debut: Option<(NaiveDate,)> = sqlx::query_as(
+            "SELECT date_debut FROM ent_annee_scolaire WHERE id = $1 AND etablissement_id = $2",
+        )
+        .bind(annee)
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let Some((debut,)) = debut else {
             return Err(introuvable());
         };
@@ -503,7 +520,9 @@ impl PgEnt {
             return Err(refus("un colloscope contient au moins une colle"));
         }
         if chevauchements(colles) {
-            return Err(conflit("la proposition place un colleur ou un trinôme en deux endroits à la fois"));
+            return Err(conflit(
+                "la proposition place un colleur ou un trinôme en deux endroits à la fois",
+            ));
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -687,8 +706,12 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<(bool, Option<Uuid>), EntDbError> {
-        let coord = self.a_action_etablissement(etab, acteur, role, Action::PostbacCpge).await?;
-        let colleur = self.a_action_etablissement(etab, acteur, role, Action::PostbacColles).await?;
+        let coord = self
+            .a_action_etablissement(etab, acteur, role, Action::PostbacCpge)
+            .await?;
+        let colleur = self
+            .a_action_etablissement(etab, acteur, role, Action::PostbacColles)
+            .await?;
         if !coord && !colleur {
             return Err(EntDbError::Forbidden);
         }
@@ -801,7 +824,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if membre.is_none() {
-            return Err(refus("cet étudiant ne fait pas partie du trinôme de la colle"));
+            return Err(refus(
+                "cet étudiant ne fait pas partie du trinôme de la colle",
+            ));
         }
         let (version,): (i32,) = sqlx::query_as(
             "SELECT COALESCE(max(version), 0) + 1 FROM ent_cpge_colle_note WHERE etablissement_id = $1 AND colle_id = $2 AND eleve_id = $3",
@@ -829,12 +854,14 @@ impl PgEnt {
         .await
         .map_err(erreur_ecriture)?;
         if c.etat == "prevue" {
-            sqlx::query("UPDATE ent_cpge_colle SET etat = 'faite' WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(colle)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_cpge_colle SET etat = 'faite' WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(colle)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         sqlx::query(
             "INSERT INTO ent_cpge_colle_heure (id, etablissement_id, colle_id, colleur_agent_id, minutes, mois) \
@@ -849,7 +876,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // R-PBA29 : la note alimente l'évaluation liée du socle 21, dans la même transaction.
-        Self::cpge_colle_reporter_evaluation_tx(&mut tx, etab, acteur, jour, c.colloscope_id, c.matiere_id, eleve).await?;
+        Self::cpge_colle_reporter_evaluation_tx(
+            &mut tx,
+            etab,
+            acteur,
+            jour,
+            c.colloscope_id,
+            c.matiere_id,
+            eleve,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(version)
     }
@@ -956,7 +992,15 @@ impl PgEnt {
             None
         };
         // Le trinôme est prévenu du report (CPB-25), le colleur remplaçant de sa nouvelle colle.
-        crate::notif_modules::colle_reportee(&mut tx, etab, colle, c.trinome_id, c.creneau_debut, nouvelle.zip(remplacement.map(|r| r.1))).await?;
+        crate::notif_modules::colle_reportee(
+            &mut tx,
+            etab,
+            colle,
+            c.trinome_id,
+            c.creneau_debut,
+            nouvelle.zip(remplacement.map(|r| r.1)),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(nouvelle)
     }
@@ -1003,7 +1047,9 @@ impl PgEnt {
     ) -> Result<i32, EntDbError> {
         self.cpge_exiger(etab, acteur, role).await?;
         if !(0..=60).contains(&credits) {
-            return Err(refus("les crédits d'une année de CPGE sont compris entre 0 et 60"));
+            return Err(refus(
+                "les crédits d'une année de CPGE sont compris entre 0 et 60",
+            ));
         }
         let instance = instance.trim().to_string();
         if instance.is_empty() {
@@ -1050,16 +1096,21 @@ impl PgEnt {
         aujourdhui: NaiveDate,
     ) -> Result<MonColloscope, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Option<(Uuid,)> =
-            sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-                .bind(etab)
-                .bind(user)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let eleve: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let Some((eleve,)) = eleve else {
             tx.commit().await.map_err(db)?;
-            return Ok(MonColloscope { colles: Vec::new(), camarades: Vec::new(), credits: None });
+            return Ok(MonColloscope {
+                colles: Vec::new(),
+                camarades: Vec::new(),
+                credits: None,
+            });
         };
         let colles = sqlx::query_as::<_, MaColle>(
             "SELECT c.id, t.numero AS trinome_numero, m.libelle AS matiere_libelle, \
@@ -1118,7 +1169,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(MonColloscope { colles, camarades: camarades.into_iter().map(|(c,)| c).collect(), credits: credits.map(|(c,)| c) })
+        Ok(MonColloscope {
+            colles,
+            camarades: camarades.into_iter().map(|(c,)| c).collect(),
+            credits: credits.map(|(c,)| c),
+        })
     }
 
     /// Crédits courants (dernière décision) d'un étudiant pour une année.
@@ -1167,15 +1222,24 @@ mod tests {
         let offres = [offre(1, 16), offre(2, 16), offre(3, 17)];
         let colles = proposer_rotation(&tr, &offres, 8).unwrap();
         assert_eq!(colles.len(), 24);
-        assert!(!chevauchements(&colles), "aucun colleur ni trinôme en deux endroits");
+        assert!(
+            !chevauchements(&colles),
+            "aucun colleur ni trinôme en deux endroits"
+        );
         // Sur quatre semaines, chaque trinôme passe chez chaque colleur.
         for t in &tr {
             for o in &offres {
-                assert!(colles.iter().take(12).any(|c| c.trinome_id == *t && c.colleur_agent_id == o.colleur_agent_id));
+                assert!(colles
+                    .iter()
+                    .take(12)
+                    .any(|c| c.trinome_id == *t && c.colleur_agent_id == o.colleur_agent_id));
             }
         }
         // Les semaines avancent de sept jours.
-        assert_eq!(colles[3].creneau_debut - colles[0].creneau_debut, Duration::weeks(1));
+        assert_eq!(
+            colles[3].creneau_debut - colles[0].creneau_debut,
+            Duration::weeks(1)
+        );
     }
 
     #[test]
@@ -1183,7 +1247,10 @@ mod tests {
         let tr: Vec<Uuid> = (1..=2).map(Uuid::from_u128).collect();
         assert!(proposer_rotation(&[], &[offre(1, 16)], 3).is_none());
         assert!(proposer_rotation(&tr, &[], 3).is_none());
-        assert!(proposer_rotation(&tr, &[offre(1, 16), offre(2, 16), offre(3, 17)], 3).is_none(), "plus d'offres que de trinômes");
+        assert!(
+            proposer_rotation(&tr, &[offre(1, 16), offre(2, 16), offre(3, 17)], 3).is_none(),
+            "plus d'offres que de trinômes"
+        );
         assert!(proposer_rotation(&tr, &[offre(1, 16)], 0).is_none());
     }
 
@@ -1201,6 +1268,9 @@ mod tests {
     #[test]
     fn date_limite_au_31_decembre_de_la_rentree() {
         let d = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-        assert_eq!(date_limite_inscription(d), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        assert_eq!(
+            date_limite_inscription(d),
+            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+        );
     }
 }

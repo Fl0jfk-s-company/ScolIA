@@ -133,8 +133,26 @@ pub fn texte_final(texte_modele: &str, phrase: Option<&str>, exercice: bool) -> 
 
 /// Mots qui annonceraient une information sur des victimes : jamais diffusée par ScolIA.
 const MOTS_VICTIMES: &[&str] = &[
-    "blesse", "blessee", "blesses", "blessees", "mort", "morte", "morts", "mortes", "decede", "decedee", "deces",
-    "victime", "victimes", "tue", "tuee", "tues", "tuees", "agresseur", "otage", "otages",
+    "blesse",
+    "blessee",
+    "blesses",
+    "blessees",
+    "mort",
+    "morte",
+    "morts",
+    "mortes",
+    "decede",
+    "decedee",
+    "deces",
+    "victime",
+    "victimes",
+    "tue",
+    "tuee",
+    "tues",
+    "tuees",
+    "agresseur",
+    "otage",
+    "otages",
 ];
 
 fn sans_accents(c: char) -> char {
@@ -172,7 +190,10 @@ pub fn phrase_valide(phrase: &str) -> Result<String, &'static str> {
     if p.contains('@') || p.to_lowercase().contains("http") {
         return Err("la phrase ajoutée ne doit contenir ni adresse e-mail ni lien");
     }
-    let chiffres: String = p.chars().filter(|c| !c.is_whitespace() && *c != '.' && *c != '-').collect();
+    let chiffres: String = p
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '.' && *c != '-')
+        .collect();
     let mut suite = 0usize;
     for c in chiffres.chars() {
         suite = if c.is_ascii_digit() { suite + 1 } else { 0 };
@@ -256,9 +277,10 @@ pub fn fusionner_familles(entrees: Vec<(Uuid, Resolu)>) -> Vec<CibleFamille> {
         .into_iter()
         .filter_map(|p| {
             let g = groupes.remove(&p)?;
-            let sensible = g
-                .iter()
-                .find_map(|(_, r)| r.exclusion.filter(|e| *e != exclusion::GEL && exclusion::SENSIBLES.contains(e)));
+            let sensible = g.iter().find_map(|(_, r)| {
+                r.exclusion
+                    .filter(|e| *e != exclusion::GEL && exclusion::SENSIBLES.contains(e))
+            });
             let retenu = g.iter().find(|(_, r)| r.exclusion.is_none());
             let (eleve, resolu) = match (sensible, retenu) {
                 (None, Some((e, r))) => (*e, r),
@@ -276,7 +298,11 @@ pub fn fusionner_familles(entrees: Vec<(Uuid, Resolu)>) -> Vec<CibleFamille> {
                 personne_id: p,
                 compte_id: resolu.ligne.compte_id,
                 eleve_id: eleve,
-                canaux: if exclusion.is_some() { Vec::new() } else { canaux_de(&resolu.ligne) },
+                canaux: if exclusion.is_some() {
+                    Vec::new()
+                } else {
+                    canaux_de(&resolu.ligne)
+                },
                 exclusion,
             })
         })
@@ -307,16 +333,26 @@ mod tests {
     }
 
     fn resolu(l: LigneLien, exclusion: Option<&'static str>) -> Resolu {
-        Resolu { ligne: l, exclusion }
+        Resolu {
+            ligne: l,
+            exclusion,
+        }
     }
 
     #[test]
     fn les_modeles_livres_tiennent_dans_les_limites_et_portent_les_consignes() {
-        assert_eq!(MODELES.iter().filter(|m| m.genre == Genre::Alerte).count(), 6);
+        assert_eq!(
+            MODELES.iter().filter(|m| m.genre == Genre::Alerte).count(),
+            6
+        );
         for m in MODELES {
             assert!((10..=600).contains(&m.texte.chars().count()), "{}", m.code);
             if m.genre == Genre::Alerte || m.code == POINT_DE_SITUATION {
-                assert!(m.texte.contains(LIGNES_LIBRES), "{} : lignes libres", m.code);
+                assert!(
+                    m.texte.contains(LIGNES_LIBRES),
+                    "{} : lignes libres",
+                    m.code
+                );
             }
         }
         for code in ["confinement", "evacuation"] {
@@ -329,7 +365,11 @@ mod tests {
         codes.dedup();
         assert_eq!(codes.len(), MODELES.len());
         // Plus long cas : texte le plus long + phrase maximale + exercice ≤ limite de la base.
-        let max = MODELES.iter().map(|m| m.texte.chars().count()).max().unwrap();
+        let max = MODELES
+            .iter()
+            .map(|m| m.texte.chars().count())
+            .max()
+            .unwrap();
         assert!(max + PHRASE_MAX + 80 <= TEXTE_MAX);
     }
 
@@ -347,7 +387,10 @@ mod tests {
     #[test]
     fn la_phrase_ajoutee_refuse_coordonnees_victimes_et_exces() {
         assert!(phrase_valide("Rendez-vous au gymnase ce matin.").is_ok());
-        assert_eq!(phrase_valide("  Retour à 16 h.  ").unwrap(), "Retour à 16 h.");
+        assert_eq!(
+            phrase_valide("  Retour à 16 h.  ").unwrap(),
+            "Retour à 16 h."
+        );
         assert!(phrase_valide(&"a".repeat(201)).is_err());
         assert!(phrase_valide("Écrivez à direction@example.org").is_err());
         assert!(phrase_valide("voir https://example.org").is_err());
@@ -381,7 +424,10 @@ mod tests {
             (e1, resolu(ligne(a, Some(compte_a)), None)),
             (e2, resolu(ligne(a, Some(compte_a)), None)),
             (e1, resolu(ligne(b, Some(compte_b)), None)),
-            (e2, resolu(ligne(b, Some(compte_b)), Some(exclusion::INTERDICTION))),
+            (
+                e2,
+                resolu(ligne(b, Some(compte_b)), Some(exclusion::INTERDICTION)),
+            ),
         ];
         let cibles = fusionner_familles(entrees);
         assert_eq!(cibles.len(), 2);
@@ -413,7 +459,10 @@ mod tests {
         let gel = fusionner_familles(vec![(e1, resolu(ligne(p, None), Some(exclusion::GEL)))]);
         assert_eq!(gel[0].exclusion.as_deref(), Some("gel"));
         // Aucun lien retenu : la raison du premier est gardée.
-        let seule = fusionner_familles(vec![(e1, resolu(ligne(p, None), Some(exclusion::LIEN_HORS_DATES)))]);
+        let seule = fusionner_familles(vec![(
+            e1,
+            resolu(ligne(p, None), Some(exclusion::LIEN_HORS_DATES)),
+        )]);
         assert_eq!(seule[0].exclusion.as_deref(), Some("lien_hors_dates"));
     }
 

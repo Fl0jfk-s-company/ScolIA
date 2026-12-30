@@ -134,7 +134,11 @@ pub(crate) async fn synchroniser(
     // main reste levée. Chaque changement d'état est historisé.
     // Heures de début des créneaux de sortie, réglées par l'établissement.
     let mut heures = [NaiveTime::MIN; 3];
-    for (h, cle) in heures.iter_mut().zip(["sorties.midi_debut", "sorties.apres_midi_debut", "sorties.soir_debut"]) {
+    for (h, cle) in heures.iter_mut().zip([
+        "sorties.midi_debut",
+        "sorties.apres_midi_debut",
+        "sorties.soir_debut",
+    ]) {
         let v = structure::parametre(tx, etab, cle).await?;
         *h = NaiveTime::parse_from_str(v.as_str().unwrap_or_default(), "%H:%M")
             .map_err(|_| EntDbError::SaisieInvalide("heure de sortie illisible"))?;

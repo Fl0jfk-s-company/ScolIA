@@ -172,7 +172,11 @@ fn texte(t: Option<&str>, max: usize) -> Result<Option<String>, EntDbError> {
     }
 }
 
-async fn seance(tx: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDem, EntDbError> {
+async fn seance(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<SeanceDem, EntDbError> {
     sqlx::query_as("SELECT prof_user_id, jour, heure_debut, heure_fin, etat, cours_id FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -182,7 +186,13 @@ async fn seance(tx: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<Sea
         .ok_or_else(introuvable)
 }
 
-async fn journal(tx: &mut sqlx::PgConnection, etab: Uuid, demande: Uuid, evenement: &str, par: Uuid) -> Result<(), EntDbError> {
+async fn journal(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    evenement: &str,
+    par: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO ent_edt_demande_journal (id, etablissement_id, demande_id, evenement, par) VALUES ($1,$2,$3,$4,$5)")
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -195,12 +205,23 @@ async fn journal(tx: &mut sqlx::PgConnection, etab: Uuid, demande: Uuid, eveneme
     Ok(())
 }
 
-async fn charger(tx: &mut sqlx::PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<Demande, EntDbError> {
+async fn charger(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<Demande, EntDbError> {
     let sql = format!(
         "SELECT {COLS} FROM ent_edt_demande WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
     );
-    sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 /// Le changement de séance que la demande demande, ou `None` pour un échange (deux mouvements : voir `appliquer_echange`).
@@ -212,7 +233,9 @@ fn changement(d: &Demande, cours_id: Option<Uuid>) -> Result<Option<ChangementSe
             heure_fin: d.heure_fin.ok_or_else(invalide)?,
             lieu_id: d.lieu_id,
         }),
-        "salle" => Some(ChangementSeance::ChangementLieu { lieu_id: d.lieu_id.ok_or_else(invalide)? }),
+        "salle" => Some(ChangementSeance::ChangementLieu {
+            lieu_id: d.lieu_id.ok_or_else(invalide)?,
+        }),
         "rattrapage" => Some(ChangementSeance::Ajout {
             cours_id: cours_id.ok_or_else(invalide)?,
             jour: d.nouveau_jour.ok_or_else(invalide)?,
@@ -242,9 +265,17 @@ fn commande(d: &Demande, ch: ChangementSeance, apercu: bool) -> CmdModifierSeanc
 /// Ce qu'il faut faire pour mettre une séance à la place d'une autre : dans la journée elle change d'heures, sinon de jour.
 fn mouvement(de: &SeanceDem, vers: &SeanceDem) -> ChangementSeance {
     if de.jour == vers.jour {
-        ChangementSeance::ChangementHoraire { heure_debut: vers.heure_debut, heure_fin: vers.heure_fin }
+        ChangementSeance::ChangementHoraire {
+            heure_debut: vers.heure_debut,
+            heure_fin: vers.heure_fin,
+        }
     } else {
-        ChangementSeance::Deplacement { nouveau_jour: vers.jour, heure_debut: vers.heure_debut, heure_fin: vers.heure_fin, lieu_id: None }
+        ChangementSeance::Deplacement {
+            nouveau_jour: vers.jour,
+            heure_debut: vers.heure_debut,
+            heure_fin: vers.heure_fin,
+            lieu_id: None,
+        }
     }
 }
 
@@ -256,24 +287,47 @@ enum Echange {
 
 impl PgEnt {
     /// Les deux mouvements d'un échange, dans la transaction de l'appelant (qui l'abandonne si l'échange est bloqué).
-    async fn appliquer_echange(&self, tx: &mut TenantTx<'_>, a: &Acteur<'_>, d: &Demande) -> Result<Echange, EntDbError> {
+    async fn appliquer_echange(
+        &self,
+        tx: &mut TenantTx<'_>,
+        a: &Acteur<'_>,
+        d: &Demande,
+    ) -> Result<Echange, EntDbError> {
         let e = a.etablissement_id;
         let autre = d.collegue_seance_id.ok_or_else(invalide)?;
         let mienne = seance(tx, e, d.seance_id).await?;
         let sienne = seance(tx, e, autre).await?;
         // L'emploi du temps a pu changer depuis le dépôt : chacun doit toujours tenir la séance qu'il cède.
-        if mienne.prof_user_id != d.demandeur_user_id || Some(sienne.prof_user_id) != d.collegue_user_id {
+        if mienne.prof_user_id != d.demandeur_user_id
+            || Some(sienne.prof_user_id) != d.collegue_user_id
+        {
             return Err(conflit());
         }
         let mut evs = Vec::new();
         let mut modification = None;
         let mouvements = [
-            (d.seance_id, mouvement(&mienne, &sienne), vec![autre], format!("demande-{}", d.id)),
-            (autre, mouvement(&sienne, &mienne), Vec::new(), format!("demande-{}-retour", d.id)),
+            (
+                d.seance_id,
+                mouvement(&mienne, &sienne),
+                vec![autre],
+                format!("demande-{}", d.id),
+            ),
+            (
+                autre,
+                mouvement(&sienne, &mienne),
+                Vec::new(),
+                format!("demande-{}-retour", d.id),
+            ),
         ];
         for (seance_id, ch, ignorees, cle) in mouvements {
-            let cmd = CmdModifierSeance { seance_id: Some(seance_id), cle: Some(cle), ..commande(d, ch, false) };
-            let (r, ev) = self.edt_modifier_seance_demande(tx, a, &cmd, d.id, &ignorees).await?;
+            let cmd = CmdModifierSeance {
+                seance_id: Some(seance_id),
+                cle: Some(cle),
+                ..commande(d, ch, false)
+            };
+            let (r, ev) = self
+                .edt_modifier_seance_demande(tx, a, &cmd, d.id, &ignorees)
+                .await?;
             if !r.applique {
                 return Ok(Echange::Bloque(r.conflits));
             }
@@ -285,7 +339,11 @@ impl PgEnt {
 
     /// EDT-180 à EDT-183 : dépose une demande pour une de SES séances à venir. Une demande de salle sans conflit est acceptée
     /// seule si l'interrupteur de l'établissement le permet (S-80).
-    pub async fn edt_demande_deposer(&self, a: &Acteur<'_>, cmd: &CmdDemande) -> Result<ResultatDemande, EntDbError> {
+    pub async fn edt_demande_deposer(
+        &self,
+        a: &Acteur<'_>,
+        cmd: &CmdDemande,
+    ) -> Result<ResultatDemande, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeFaire).await?;
         let e = a.etablissement_id;
         if !NATURES_DEMANDE.contains(&cmd.nature.as_str()) {
@@ -296,11 +354,22 @@ impl PgEnt {
             "deplacement" | "rattrapage" => {
                 cmd.nouveau_jour.is_some()
                     && cmd.heure_debut.is_some()
-                    && cmd.heure_fin.zip(cmd.heure_debut).is_some_and(|(f, d)| f > d)
+                    && cmd
+                        .heure_fin
+                        .zip(cmd.heure_debut)
+                        .is_some_and(|(f, d)| f > d)
                     && cmd.collegue_seance_id.is_none()
             }
-            "salle" => cmd.lieu_id.is_some() && cmd.nouveau_jour.is_none() && cmd.collegue_seance_id.is_none(),
-            _ => cmd.collegue_seance_id.is_some() && cmd.nouveau_jour.is_none() && cmd.lieu_id.is_none(),
+            "salle" => {
+                cmd.lieu_id.is_some()
+                    && cmd.nouveau_jour.is_none()
+                    && cmd.collegue_seance_id.is_none()
+            }
+            _ => {
+                cmd.collegue_seance_id.is_some()
+                    && cmd.nouveau_jour.is_none()
+                    && cmd.lieu_id.is_none()
+            }
         };
         if !forme_ok {
             return Err(invalide());
@@ -314,7 +383,13 @@ impl PgEnt {
         let aujourdhui = jour_paris();
         let rattrape = cmd.nature == "rattrapage";
         // Une séance passée ne se déplace ni ne s'échange ; un rattrapage porte au contraire sur une séance annulée ou passée.
-        if !rattrape && (s.jour < aujourdhui || !matches!(s.etat.as_str(), "prevue" | "modifiee" | "deplacee" | "ajoutee")) {
+        if !rattrape
+            && (s.jour < aujourdhui
+                || !matches!(
+                    s.etat.as_str(),
+                    "prevue" | "modifiee" | "deplacee" | "ajoutee"
+                ))
+        {
             return Err(conflit());
         }
         if rattrape && s.cours_id.is_none() {
@@ -326,11 +401,19 @@ impl PgEnt {
         let collegue = match cmd.collegue_seance_id {
             Some(cs) => {
                 let c = seance(&mut tx, e, cs).await?;
-                if c.prof_user_id == a.user_id || c.jour < aujourdhui || !matches!(c.etat.as_str(), "prevue" | "modifiee" | "deplacee" | "ajoutee") {
+                if c.prof_user_id == a.user_id
+                    || c.jour < aujourdhui
+                    || !matches!(
+                        c.etat.as_str(),
+                        "prevue" | "modifiee" | "deplacee" | "ajoutee"
+                    )
+                {
                     return Err(invalide());
                 }
                 // Le même créneau ne s'échange pas ; au-delà de soixante jours un déplacement n'est plus possible.
-                if (c.jour, c.heure_debut, c.heure_fin) == (s.jour, s.heure_debut, s.heure_fin) || (c.jour - s.jour).num_days().abs() > 60 {
+                if (c.jour, c.heure_debut, c.heure_fin) == (s.jour, s.heure_debut, s.heure_fin)
+                    || (c.jour - s.jour).num_days().abs() > 60
+                {
                     return Err(invalide());
                 }
                 Some(c.prof_user_id)
@@ -338,7 +421,11 @@ impl PgEnt {
             None => None,
         };
         let id = Uuid::new_v4();
-        let etat = if cmd.nature == "echange" { "en_attente_collegue" } else { "en_attente_adjoint" };
+        let etat = if cmd.nature == "echange" {
+            "en_attente_collegue"
+        } else {
+            "en_attente_adjoint"
+        };
         let ins = sqlx::query(
             "INSERT INTO ent_edt_demande (id, etablissement_id, nature, demandeur_user_id, seance_id, nouveau_jour, heure_debut,
                     heure_fin, lieu_id, collegue_user_id, collegue_seance_id, raison, etat)
@@ -395,13 +482,26 @@ impl PgEnt {
         if d.nature == "salle" && auto {
             return self.auto_accepter(a, d, s.cours_id).await;
         }
-        Ok(ResultatDemande { demande: d, appliquee: false, conflits: Vec::new() })
+        Ok(ResultatDemande {
+            demande: d,
+            appliquee: false,
+            conflits: Vec::new(),
+        })
     }
 
     /// Auto-acceptation : seulement si l'aperçu ne montre AUCUN conflit ni avertissement. Sinon la demande reste à l'adjoint.
-    async fn auto_accepter(&self, a: &Acteur<'_>, d: Demande, cours: Option<Uuid>) -> Result<ResultatDemande, EntDbError> {
+    async fn auto_accepter(
+        &self,
+        a: &Acteur<'_>,
+        d: Demande,
+        cours: Option<Uuid>,
+    ) -> Result<ResultatDemande, EntDbError> {
         let Some(ch) = changement(&d, cours)? else {
-            return Ok(ResultatDemande { demande: d, appliquee: false, conflits: Vec::new() });
+            return Ok(ResultatDemande {
+                demande: d,
+                appliquee: false,
+                conflits: Vec::new(),
+            });
         };
         let e = a.etablissement_id;
         // Demande verrouillée : la modification et l'acceptation sont validées ensemble, ou pas du tout.
@@ -418,13 +518,21 @@ impl PgEnt {
             .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch.clone(), true), d.id, &[])
             .await?;
         if !apercu.conflits.is_empty() {
-            return Ok(ResultatDemande { demande: d, appliquee: false, conflits: apercu.conflits });
+            return Ok(ResultatDemande {
+                demande: d,
+                appliquee: false,
+                conflits: apercu.conflits,
+            });
         }
         let (r, mut evs) = self
             .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), d.id, &[])
             .await?;
         if !r.applique {
-            return Ok(ResultatDemande { demande: d, appliquee: false, conflits: r.conflits });
+            return Ok(ResultatDemande {
+                demande: d,
+                appliquee: false,
+                conflits: r.conflits,
+            });
         }
         let sql = format!(
             "UPDATE ent_edt_demande SET etat = 'acceptee', decide_par = $3, decide_le = now(), auto = true, modification_id = $4
@@ -451,11 +559,20 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         evs.push(ev);
         self.diffuser_apres_commit(&evs);
-        Ok(ResultatDemande { demande: d2, appliquee: true, conflits: Vec::new() })
+        Ok(ResultatDemande {
+            demande: d2,
+            appliquee: true,
+            conflits: Vec::new(),
+        })
     }
 
     /// EDT-181 : le collègue accepte ou refuse l'échange proposé. Refus : la demande est close, rien ne change (CL-59).
-    pub async fn edt_demande_repondre_echange(&self, a: &Acteur<'_>, id: Uuid, accepte: bool) -> Result<Demande, EntDbError> {
+    pub async fn edt_demande_repondre_echange(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        accepte: bool,
+    ) -> Result<Demande, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeFaire).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -483,13 +600,53 @@ impl PgEnt {
             q = q.bind(a.user_id);
         }
         let d2 = q.fetch_one(&mut *tx).await.map_err(db)?;
-        journal(&mut tx, e, id, if accepte { "collegue_accepte" } else { "collegue_refuse" }, a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            if accepte {
+                "collegue_accepte"
+            } else {
+                "collegue_refuse"
+            },
+            a.user_id,
+        )
+        .await?;
         if accepte {
-            prevenir(&mut tx, e, id, "collegue_accepte", "Votre échange est accepté par le collègue", "Il attend maintenant la décision de l'établissement.", &[d2.demandeur_user_id]).await?;
-            let adjoints = self.porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter).await?;
-            prevenir(&mut tx, e, id, "a_traiter", "Demande d'emploi du temps à traiter", "Un échange accepté par les deux professeurs attend votre décision.", &adjoints).await?;
+            prevenir(
+                &mut tx,
+                e,
+                id,
+                "collegue_accepte",
+                "Votre échange est accepté par le collègue",
+                "Il attend maintenant la décision de l'établissement.",
+                &[d2.demandeur_user_id],
+            )
+            .await?;
+            let adjoints = self
+                .porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter)
+                .await?;
+            prevenir(
+                &mut tx,
+                e,
+                id,
+                "a_traiter",
+                "Demande d'emploi du temps à traiter",
+                "Un échange accepté par les deux professeurs attend votre décision.",
+                &adjoints,
+            )
+            .await?;
         } else {
-            prevenir(&mut tx, e, id, "collegue_refuse", "Échange refusé", "Le collègue a refusé l'échange : rien ne change.", &[d2.demandeur_user_id]).await?;
+            prevenir(
+                &mut tx,
+                e,
+                id,
+                "collegue_refuse",
+                "Échange refusé",
+                "Le collègue a refusé l'échange : rien ne change.",
+                &[d2.demandeur_user_id],
+            )
+            .await?;
         }
         let ev = publier_agg(
             &mut tx,
@@ -506,7 +663,11 @@ impl PgEnt {
     }
 
     /// EDT-185 : le demandeur retire sa demande tant qu'elle n'est pas décidée.
-    pub async fn edt_demande_annuler(&self, a: &Acteur<'_>, id: Uuid) -> Result<Demande, EntDbError> {
+    pub async fn edt_demande_annuler(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Demande, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeFaire).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -514,18 +675,31 @@ impl PgEnt {
         if d.demandeur_user_id != a.user_id {
             return Err(introuvable());
         }
-        if !matches!(d.etat.as_str(), "en_attente_collegue" | "en_attente_adjoint") {
+        if !matches!(
+            d.etat.as_str(),
+            "en_attente_collegue" | "en_attente_adjoint"
+        ) {
             return Err(conflit());
         }
         let sql = format!("UPDATE ent_edt_demande SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS}");
-        let d2: Demande = sqlx::query_as(&sql).bind(e).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let d2: Demande = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         journal(&mut tx, e, id, "annulee", a.user_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d2)
     }
 
     /// EDT-184 : l'adjoint accepte (la modification est appliquée avec les contrôles du §9.3) ou refuse avec un motif.
-    pub async fn edt_demande_traiter(&self, a: &Acteur<'_>, id: Uuid, dec: &CmdDecision) -> Result<ResultatDemande, EntDbError> {
+    pub async fn edt_demande_traiter(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        dec: &CmdDecision,
+    ) -> Result<ResultatDemande, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeTraiter).await?;
         let e = a.etablissement_id;
         let motif = texte(dec.motif.as_deref(), 300)?;
@@ -551,7 +725,9 @@ impl PgEnt {
                 self.appliquer_echange(&mut tx, a, &d).await?
             } else {
                 let ch = changement(&d, cours)?.ok_or_else(invalide)?;
-                let (r, ev) = self.edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), id, &[]).await?;
+                let (r, ev) = self
+                    .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), id, &[])
+                    .await?;
                 if r.applique {
                     Echange::Fait(r.modification_id, ev)
                 } else {
@@ -568,7 +744,11 @@ impl PgEnt {
                     let mut tx = TenantTx::begin(self.pool(), e).await?;
                     journal(&mut tx, e, id, "bloquee", a.user_id).await?;
                     tx.commit().await.map_err(db)?;
-                    return Ok(ResultatDemande { demande: d, appliquee: false, conflits });
+                    return Ok(ResultatDemande {
+                        demande: d,
+                        appliquee: false,
+                        conflits,
+                    });
                 }
             }
         }
@@ -587,13 +767,26 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(conflit)?;
-        journal(&mut tx, e, id, if dec.accepte { "acceptee" } else { "refusee" }, a.user_id).await?;
+        journal(
+            &mut tx,
+            e,
+            id,
+            if dec.accepte { "acceptee" } else { "refusee" },
+            a.user_id,
+        )
+        .await?;
         let mut concernes = vec![d2.demandeur_user_id];
         concernes.extend(d2.collegue_user_id);
         let (titre, corps) = if dec.accepte {
-            ("Demande d'emploi du temps acceptée", "Votre demande a été acceptée.")
+            (
+                "Demande d'emploi du temps acceptée",
+                "Votre demande a été acceptée.",
+            )
         } else {
-            ("Demande d'emploi du temps refusée", "Votre demande a été refusée : le motif est dans vos demandes.")
+            (
+                "Demande d'emploi du temps refusée",
+                "Votre demande a été refusée : le motif est dans vos demandes.",
+            )
         };
         prevenir(&mut tx, e, id, "decidee", titre, corps, &concernes).await?;
         evs.push(
@@ -622,7 +815,11 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evs);
-        Ok(ResultatDemande { demande: d2, appliquee: modification_id.is_some(), conflits: Vec::new() })
+        Ok(ResultatDemande {
+            demande: d2,
+            appliquee: modification_id.is_some(),
+            conflits: Vec::new(),
+        })
     }
 
     /// EDT-185 : ses demandes (déposées, et échanges proposés par un collègue). Filtrées sur le compte de l'appelant.
@@ -635,16 +832,33 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND (demandeur_user_id = $2 OR collegue_user_id = $2)
               ORDER BY cree_le DESC, id"
         );
-        let v = sqlx::query_as(&sql).bind(e).bind(a.user_id).fetch_all(&mut *tx).await.map_err(db)?;
+        let v = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(a.user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// EDT-184 : la file de l'adjoint (par défaut les demandes en attente de sa décision).
-    pub async fn edt_demandes_lister(&self, a: &Acteur<'_>, etat: Option<&str>) -> Result<Vec<Demande>, EntDbError> {
+    pub async fn edt_demandes_lister(
+        &self,
+        a: &Acteur<'_>,
+        etat: Option<&str>,
+    ) -> Result<Vec<Demande>, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeTraiter).await?;
         let etat = etat.unwrap_or("en_attente_adjoint");
-        if !["en_attente_collegue", "en_attente_adjoint", "acceptee", "refusee", "annulee"].contains(&etat) {
+        if ![
+            "en_attente_collegue",
+            "en_attente_adjoint",
+            "acceptee",
+            "refusee",
+            "annulee",
+        ]
+        .contains(&etat)
+        {
             return Err(invalide());
         }
         let e = a.etablissement_id;
@@ -652,7 +866,12 @@ impl PgEnt {
         let sql = format!(
             "SELECT {COLS}, {PRECISIONS} FROM ent_edt_demande d WHERE etablissement_id = $1 AND etat = $2 ORDER BY cree_le, id LIMIT 500"
         );
-        let v = sqlx::query_as(&sql).bind(e).bind(etat).fetch_all(&mut *tx).await.map_err(db)?;
+        let v = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(etat)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -671,7 +890,11 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn edt_demande_reglage_ecrire(&self, a: &Acteur<'_>, salle_auto: bool) -> Result<bool, EntDbError> {
+    pub async fn edt_demande_reglage_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        salle_auto: bool,
+    ) -> Result<bool, EntDbError> {
         self.exiger_edt(a, Action::EdtDemandeReglage).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;

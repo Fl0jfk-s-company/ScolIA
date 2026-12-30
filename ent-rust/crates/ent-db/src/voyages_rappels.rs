@@ -144,9 +144,13 @@ impl PgEnt {
             }
         }
         // Lot V9 : dossier préfecture des élèves de pays tiers, signalé à J-35 au porteur et à la direction (jamais aux familles).
-        events.extend(crate::voyages_v9::rappels_prefecture(&mut t, etablissement_id, maintenant).await?);
+        events.extend(
+            crate::voyages_v9::rappels_prefecture(&mut t, etablissement_id, maintenant).await?,
+        );
         // Honorabilité : avis non reçu à J-3 sur une sortie déjà autorisée, signalé à la direction seule.
-        events.extend(crate::voyages_fijais::rappels_avis(&mut t, etablissement_id, maintenant).await?);
+        events.extend(
+            crate::voyages_fijais::rappels_avis(&mut t, etablissement_id, maintenant).await?,
+        );
         t.commit().await.map_err(db)?;
         let n = events.len();
         self.diffuser_apres_commit(&events);
@@ -178,7 +182,8 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<usize, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesAutoriser).await?;
-        self.voyages_rappels_traiter(a.etablissement_id, maintenant).await
+        self.voyages_rappels_traiter(a.etablissement_id, maintenant)
+            .await
     }
 
     /// Rappels déjà constatés pour une sortie : le porteur, ceux qui gèrent la sortie, la direction.

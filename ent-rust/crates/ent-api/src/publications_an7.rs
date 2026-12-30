@@ -17,12 +17,23 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/publications/{id}/traductions", get(lister).post(saisir))
-        .route("/publications/{id}/traductions/{traduction}/relire", post(relire))
+        .route(
+            "/publications/{id}/traductions/{traduction}/relire",
+            post(relire),
+        )
         .route("/publications/{id}/courriers.pdf", get(courriers))
 }
 
-async fn lister(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Traduction>>> {
-    s.ent.pub_traductions_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn lister(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<Traduction>>> {
+    s.ent
+        .pub_traductions_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn saisir(
@@ -62,9 +73,18 @@ async fn courriers(
         .map_err(map_db)?;
     let mut r = axum::response::Response::new(axum::body::Body::from(lot.pdf));
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"courriers.pdf\""));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/pdf"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"courriers.pdf\""),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     Ok(r)
 }

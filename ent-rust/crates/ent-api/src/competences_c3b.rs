@@ -25,7 +25,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -38,10 +41,38 @@ struct Periode {
     periode_id: Uuid,
 }
 
-async fn liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(p): Query<Periode>) -> Res<Json<Vec<ElementsTravaillesVue>>> {
-    json(st.ent.competences_elements_travailles_for_actor(s.etablissement_id, s.user_id, &s.role, id, p.periode_id).await)
+async fn liste(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(p): Query<Periode>,
+) -> Res<Json<Vec<ElementsTravaillesVue>>> {
+    json(
+        st.ent
+            .competences_elements_travailles_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                p.periode_id,
+            )
+            .await,
+    )
 }
 
-async fn renseigner(State(st): State<AppState>, s: EntSession, Json(c): Json<RenseignerElements>) -> Res<Json<ElementsTravaillesVue>> {
-    json(st.ent.competences_elements_travailles_renseigner_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
+async fn renseigner(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(c): Json<RenseignerElements>,
+) -> Res<Json<ElementsTravaillesVue>> {
+    json(
+        st.ent
+            .competences_elements_travailles_renseigner_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                c,
+            )
+            .await,
+    )
 }

@@ -42,11 +42,13 @@ pub(crate) async fn nettoyer_rdv(ent: &PgEnt, etab: Uuid) {
             .await
             .unwrap();
     }
-    sqlx::query("DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND consigne = 'ag4-test'")
-        .bind(etab)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND consigne = 'ag4-test'",
+    )
+    .bind(etab)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -193,7 +195,10 @@ fn est_conflit<T: std::fmt::Debug>(r: &Result<T, EntDbError>) -> bool {
 }
 
 fn est_404<T: std::fmt::Debug>(r: &Result<T, EntDbError>) -> bool {
-    matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)))
+    matches!(
+        r,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    )
 }
 
 /// Parcours de base : la direction propose deux créneaux, la famille en choisit un ; le fil garde tout.
@@ -220,53 +225,96 @@ async fn proposer_puis_choisir_confirme_et_garde_le_fil() {
             .fetch_one(ent.pool_verif())
             .await
             .unwrap();
-    assert!(brut.unwrap().starts_with(ent_auth::SEALED_PREFIX), "motif scellé");
+    assert!(
+        brut.unwrap().starts_with(ent_auth::SEALED_PREFIX),
+        "motif scellé"
+    );
     // La famille voit les propositions, sans les données de l'hôte au-delà de son nom.
-    let fam = ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await.unwrap();
+    let fam = ent
+        .agenda_rdv_lire(&parent(&cast, lea), vue.id)
+        .await
+        .unwrap();
     assert_eq!(fam.propositions.len(), 2);
     assert!(!fam.je_suis_hote);
-    assert_eq!(corps_notifications(&ent, etab, lea, "rendezvous_propose").await.len(), 1);
+    assert_eq!(
+        corps_notifications(&ent, etab, lea, "rendezvous_propose")
+            .await
+            .len(),
+        1
+    );
     // Un choix qui n'est pas une proposition de la série courante : inconnu.
     let r = ent
-        .agenda_rdv_choisir(&parent(&cast, lea), vue.id, ChoixCreneau { proposition_id: Uuid::new_v4() })
+        .agenda_rdv_choisir(
+            &parent(&cast, lea),
+            vue.id,
+            ChoixCreneau {
+                proposition_id: Uuid::new_v4(),
+            },
+        )
         .await;
     assert!(est_404(&r), "{r:?}");
     let choisi = ent
-        .agenda_rdv_choisir(&parent(&cast, lea), vue.id, ChoixCreneau { proposition_id: fam.propositions[1].id })
+        .agenda_rdv_choisir(
+            &parent(&cast, lea),
+            vue.id,
+            ChoixCreneau {
+                proposition_id: fam.propositions[1].id,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(choisi.statut, "confirme");
     assert_eq!(choisi.debut, Some(c[1].debut));
     assert!(choisi.propositions.is_empty());
-    assert_eq!(corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_confirme").await.len(), 1);
+    assert_eq!(
+        corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_confirme")
+            .await
+            .len(),
+        1
+    );
     // Un second choix est refusé (déjà confirmé).
     let r = ent
-        .agenda_rdv_choisir(&parent(&cast, lea), vue.id, ChoixCreneau { proposition_id: fam.propositions[0].id })
+        .agenda_rdv_choisir(
+            &parent(&cast, lea),
+            vue.id,
+            ChoixCreneau {
+                proposition_id: fam.propositions[0].id,
+            },
+        )
         .await;
     assert!(est_conflit(&r), "{r:?}");
     // Annulation par l'hôte : motif obligatoire, rien n'est supprimé (piège 5).
     let r = ent.agenda_rdv_annuler(&dir(&cast), vue.id, None).await;
     assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
     let a = ent
-        .agenda_rdv_annuler(&dir(&cast), vue.id, Some(MotifRdv { motif: "Réunion imprévue".into() }))
+        .agenda_rdv_annuler(
+            &dir(&cast),
+            vue.id,
+            Some(MotifRdv {
+                motif: "Réunion imprévue".into(),
+            }),
+        )
         .await
         .unwrap();
     assert_eq!(a.statut, "annule");
     assert_eq!(a.motif_dernier_fait.as_deref(), Some("Réunion imprévue"));
-    assert_eq!(faits(&ent, etab, vue.id).await, ["propose", "confirme", "annule_hote"]);
-    let n: (i64,) = sqlx::query_as("SELECT count(*) FROM ent_agenda_rdv_proposition WHERE rdv_id = $1")
-        .bind(vue.id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    assert_eq!(
+        faits(&ent, etab, vue.id).await,
+        ["propose", "confirme", "annule_hote"]
+    );
+    let n: (i64,) =
+        sqlx::query_as("SELECT count(*) FROM ent_agenda_rdv_proposition WHERE rdv_id = $1")
+            .bind(vue.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(n.0, 2, "les propositions restent au fil");
-    let (modif,): (bool,) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM ent_agenda_rdv_fait WHERE rdv_id = $1) = 3",
-    )
-    .bind(vue.id)
-    .fetch_one(ent.pool_verif())
-    .await
-    .unwrap();
+    let (modif,): (bool,) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM ent_agenda_rdv_fait WHERE rdv_id = $1) = 3")
+            .bind(vue.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert!(modif);
     // Le fil est en ajout seul.
     let r = sqlx::query("DELETE FROM ent_agenda_rdv_fait WHERE rdv_id = $1")
@@ -297,11 +345,29 @@ async fn deux_confirmations_sur_le_meme_creneau_un_seul_gagne() {
     let pb = cast.parent_tom.user_id;
     let (acteur_a, acteur_b) = (parent(&cast, pa), parent(&cast, pb));
     let (ra, rb) = tokio::join!(
-        ent.agenda_rdv_choisir(&acteur_a, a.id, ChoixCreneau { proposition_id: a.propositions[0].id }),
-        ent.agenda_rdv_choisir(&acteur_b, b.id, ChoixCreneau { proposition_id: b.propositions[0].id }),
+        ent.agenda_rdv_choisir(
+            &acteur_a,
+            a.id,
+            ChoixCreneau {
+                proposition_id: a.propositions[0].id
+            }
+        ),
+        ent.agenda_rdv_choisir(
+            &acteur_b,
+            b.id,
+            ChoixCreneau {
+                proposition_id: b.propositions[0].id
+            }
+        ),
     );
-    assert!(ra.is_ok() ^ rb.is_ok(), "un seul des deux : {ra:?} / {rb:?}");
-    assert!(est_conflit(&ra) || est_conflit(&rb), "conflit lisible, pas une erreur technique");
+    assert!(
+        ra.is_ok() ^ rb.is_ok(),
+        "un seul des deux : {ra:?} / {rb:?}"
+    );
+    assert!(
+        est_conflit(&ra) || est_conflit(&rb),
+        "conflit lisible, pas une erreur technique"
+    );
     // Un nouveau rendez-vous sur ce créneau est refusé dès la proposition.
     let r = ent
         .agenda_rdv_proposer(&dir(&cast), proposition(cast.eleve_lea_id, vec![c]))
@@ -321,26 +387,63 @@ async fn parents_separes_foyer_distinct_informe_sans_heure_et_interdiction_ferme
     let second = second_parent_meme_foyer(&ent, &cast).await;
     let autre = parent_autre_foyer(&ent, &cast).await;
     let vue = ent
-        .agenda_rdv_proposer(&dir(&cast), proposition(cast.eleve_lea_id, vec![creneau(7, 9, 30)]))
+        .agenda_rdv_proposer(
+            &dir(&cast),
+            proposition(cast.eleve_lea_id, vec![creneau(7, 9, 30)]),
+        )
         .await
         .unwrap();
-    let roles: Vec<(Uuid, bool)> = vue.participants.iter().map(|p| (p.user_id, p.informe_seulement)).collect();
-    assert!(roles.contains(&(lea, false)) && roles.contains(&(second, false)), "{roles:?}");
+    let roles: Vec<(Uuid, bool)> = vue
+        .participants
+        .iter()
+        .map(|p| (p.user_id, p.informe_seulement))
+        .collect();
+    assert!(
+        roles.contains(&(lea, false)) && roles.contains(&(second, false)),
+        "{roles:?}"
+    );
     assert!(roles.contains(&(autre, true)), "{roles:?}");
     // L'autre foyer voit l'existence, ni heure, ni lieu, ni proposition, ni motif.
-    let v = ent.agenda_rdv_lire(&parent(&cast, autre), vue.id).await.unwrap();
+    let v = ent
+        .agenda_rdv_lire(&parent(&cast, autre), vue.id)
+        .await
+        .unwrap();
     assert!(v.informe_seulement);
-    assert!(v.debut.is_none() && v.lieu_texte.is_none() && v.propositions.is_empty() && v.motif_detail.is_none());
+    assert!(
+        v.debut.is_none()
+            && v.lieu_texte.is_none()
+            && v.propositions.is_empty()
+            && v.motif_detail.is_none()
+    );
     assert!(v.participants.is_empty());
     // Il ne peut pas choisir.
     let r = ent
-        .agenda_rdv_choisir(&parent(&cast, autre), vue.id, ChoixCreneau { proposition_id: vue.propositions[0].id })
+        .agenda_rdv_choisir(
+            &parent(&cast, autre),
+            vue.id,
+            ChoixCreneau {
+                proposition_id: vue.propositions[0].id,
+            },
+        )
         .await;
     assert!(est_404(&r), "{r:?}");
-    assert_eq!(corps_notifications(&ent, etab, autre, "rendezvous_propose").await.len(), 0);
-    assert_eq!(corps_notifications(&ent, etab, autre, "rendezvous_autre_parent_informe").await.len(), 1);
+    assert_eq!(
+        corps_notifications(&ent, etab, autre, "rendezvous_propose")
+            .await
+            .len(),
+        0
+    );
+    assert_eq!(
+        corps_notifications(&ent, etab, autre, "rendezvous_autre_parent_informe")
+            .await
+            .len(),
+        1
+    );
     // Le co-responsable du même foyer ne voit pas l'autre foyer dans la liste des participants.
-    let v2 = ent.agenda_rdv_lire(&parent(&cast, second), vue.id).await.unwrap();
+    let v2 = ent
+        .agenda_rdv_lire(&parent(&cast, second), vue.id)
+        .await
+        .unwrap();
     assert!(v2.participants.iter().all(|p| p.user_id != autre));
     nettoyer_rdv(&ent, etab).await;
 
@@ -367,17 +470,31 @@ async fn parents_separes_foyer_distinct_informe_sans_heure_et_interdiction_ferme
     .await
     .unwrap();
     let vue = ent
-        .agenda_rdv_proposer(&dir(&cast), proposition(cast.eleve_lea_id, vec![creneau(8, 9, 30)]))
+        .agenda_rdv_proposer(
+            &dir(&cast),
+            proposition(cast.eleve_lea_id, vec![creneau(8, 9, 30)]),
+        )
         .await
         .unwrap();
-    assert_eq!(vue.participants.len(), 1, "un seul responsable invité : {:?}", vue.participants);
+    assert_eq!(
+        vue.participants.len(),
+        1,
+        "un seul responsable invité : {:?}",
+        vue.participants
+    );
     let invite = vue.participants[0].user_id;
     for u in [lea, second, autre] {
         if u != invite {
             let r = ent.agenda_rdv_lire(&parent(&cast, u), vue.id).await;
             assert!(est_404(&r), "aucune information croisée : {r:?}");
-            assert!(corps_notifications(&ent, etab, u, "rendezvous_propose").await.is_empty());
-            assert!(corps_notifications(&ent, etab, u, "rendezvous_autre_parent_informe").await.is_empty());
+            assert!(corps_notifications(&ent, etab, u, "rendezvous_propose")
+                .await
+                .is_empty());
+            assert!(
+                corps_notifications(&ent, etab, u, "rendezvous_autre_parent_informe")
+                    .await
+                    .is_empty()
+            );
         }
     }
     nettoyer_rdv(&ent, etab).await;
@@ -391,7 +508,11 @@ async fn aucun_droit_nouveau_et_lecture_isolee() {
     };
     let etab = cast.etablissement_id;
     // Un professeur sans service dans la classe de Léa ne peut pas proposer (périmètre D-022).
-    let prof = Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: Role::Prof.as_str() };
+    let prof = Acteur {
+        etablissement_id: etab,
+        user_id: cast.prof.user_id,
+        role: Role::Prof.as_str(),
+    };
     // Léa et Tom : l'un des deux n'est pas dans une classe du professeur du cast ; on teste l'inconnu.
     let r = ent
         .agenda_rdv_proposer(&prof, proposition(Uuid::new_v4(), vec![creneau(4, 9, 30)]))
@@ -415,7 +536,10 @@ async fn aucun_droit_nouveau_et_lecture_isolee() {
     assert!(est_404(&r), "{r:?}");
     // Un rendez-vous de Léa est invisible du parent de Tom, d'un professeur et d'un autre compte.
     let vue = ent
-        .agenda_rdv_proposer(&dir(&cast), proposition(cast.eleve_lea_id, vec![creneau(4, 9, 30)]))
+        .agenda_rdv_proposer(
+            &dir(&cast),
+            proposition(cast.eleve_lea_id, vec![creneau(4, 9, 30)]),
+        )
         .await
         .unwrap();
     for a in [parent(&cast, cast.parent_tom.user_id), prof] {
@@ -423,7 +547,9 @@ async fn aucun_droit_nouveau_et_lecture_isolee() {
         assert!(est_404(&ent.agenda_rdv_fiche(&a, vue.id).await));
     }
     // La famille ne lit jamais la fiche de l'hôte (suite, historique).
-    let r = ent.agenda_rdv_fiche(&parent(&cast, cast.parent_lea.user_id), vue.id).await;
+    let r = ent
+        .agenda_rdv_fiche(&parent(&cast, cast.parent_lea.user_id), vue.id)
+        .await;
     assert!(est_404(&r), "{r:?}");
     nettoyer_rdv(&ent, etab).await;
 }
@@ -445,39 +571,73 @@ async fn demande_de_la_famille_plafond_refus_et_reponse() {
         accessibilite: false,
         interprete: false,
     };
-    let d1 = ent.agenda_rdv_demander(&parent(&cast, lea), demande()).await.unwrap();
+    let d1 = ent
+        .agenda_rdv_demander(&parent(&cast, lea), demande())
+        .await
+        .unwrap();
     assert_eq!(d1.statut, "demande");
     assert_eq!(d1.initiative, "famille");
-    assert_eq!(corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_demande").await.len(), 1);
-    let _d2 = ent.agenda_rdv_demander(&parent(&cast, lea), demande()).await.unwrap();
+    assert_eq!(
+        corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_demande")
+            .await
+            .len(),
+        1
+    );
+    let _d2 = ent
+        .agenda_rdv_demander(&parent(&cast, lea), demande())
+        .await
+        .unwrap();
     // Plafond par hôte (R-AG24).
-    let r = ent.agenda_rdv_demander(&parent(&cast, lea), demande()).await;
+    let r = ent
+        .agenda_rdv_demander(&parent(&cast, lea), demande())
+        .await;
     assert!(est_conflit(&r), "{r:?}");
     // Un personnel ne « demande » pas : réservé aux familles et aux élèves.
     let r = ent.agenda_rdv_demander(&dir(&cast), demande()).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     // Refus : motif obligatoire, communiqué.
-    let r = ent.agenda_rdv_refuser(&dir(&cast), d1.id, MotifRdv { motif: "  ".into() }).await;
+    let r = ent
+        .agenda_rdv_refuser(&dir(&cast), d1.id, MotifRdv { motif: "  ".into() })
+        .await;
     assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
     let ref1 = ent
-        .agenda_rdv_refuser(&dir(&cast), d1.id, MotifRdv { motif: "Voyez d'abord le professeur principal".into() })
+        .agenda_rdv_refuser(
+            &dir(&cast),
+            d1.id,
+            MotifRdv {
+                motif: "Voyez d'abord le professeur principal".into(),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(ref1.statut, "refuse");
-    assert!(!corps_notifications(&ent, etab, lea, "rendezvous_refuse").await.is_empty());
+    assert!(!corps_notifications(&ent, etab, lea, "rendezvous_refuse")
+        .await
+        .is_empty());
     // L'hôte répond à l'autre demande par des créneaux ; la famille choisit.
     let id2 = _d2.id;
     let rep = ent
         .agenda_rdv_proposer_creneaux(
             &dir(&cast),
             id2,
-            ProposerCreneaux { creneaux: vec![creneau(9, 9, 20)], modalite: None, salle_id: None, lieu_texte: None },
+            ProposerCreneaux {
+                creneaux: vec![creneau(9, 9, 20)],
+                modalite: None,
+                salle_id: None,
+                lieu_texte: None,
+            },
         )
         .await
         .unwrap();
     assert_eq!(rep.statut, "propose");
     let ok = ent
-        .agenda_rdv_choisir(&parent(&cast, lea), id2, ChoixCreneau { proposition_id: rep.propositions[0].id })
+        .agenda_rdv_choisir(
+            &parent(&cast, lea),
+            id2,
+            ChoixCreneau {
+                proposition_id: rep.propositions[0].id,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(ok.statut, "confirme");
@@ -486,13 +646,21 @@ async fn demande_de_la_famille_plafond_refus_et_reponse() {
         .agenda_rdv_proposer_creneaux(
             &dir(&cast),
             id2,
-            ProposerCreneaux { creneaux: vec![creneau(10, 9, 20)], modalite: None, salle_id: None, lieu_texte: None },
+            ProposerCreneaux {
+                creneaux: vec![creneau(10, 9, 20)],
+                modalite: None,
+                salle_id: None,
+                lieu_texte: None,
+            },
         )
         .await
         .unwrap();
     assert_eq!(rep.statut, "propose");
     assert!(rep.debut.is_none());
-    assert_eq!(faits(&ent, etab, id2).await, ["demande", "propose", "confirme", "reporte"]);
+    assert_eq!(
+        faits(&ent, etab, id2).await,
+        ["demande", "propose", "confirme", "reporte"]
+    );
     nettoyer_rdv(&ent, etab).await;
 }
 
@@ -504,11 +672,18 @@ async fn rendez_vous_restreint_logistique_seule() {
     };
     let etab = cast.etablissement_id;
     let psy = cast.psys.first().expect("psychologue du cast").clone();
-    let psy_a = Acteur { etablissement_id: etab, user_id: psy.user_id, role: Role::Psy.as_str() };
+    let psy_a = Acteur {
+        etablissement_id: etab,
+        user_id: psy.user_id,
+        role: Role::Psy.as_str(),
+    };
     let mut p = proposition(cast.eleve_lea_id, vec![creneau(5, 14, 30)]);
     p.nature = Some("psychologue".into());
     let r = ent.agenda_rdv_proposer(&psy_a, p.clone()).await;
-    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "aucun motif : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::SaisieInvalide(_))),
+        "aucun motif : {r:?}"
+    );
     p.motif_detail = None;
     // Un autre rôle ne peut pas ouvrir un rendez-vous de nature « psychologue ».
     let r = ent.agenda_rdv_proposer(&dir(&cast), p.clone()).await;
@@ -542,20 +717,47 @@ async fn delai_d_annulation_empechement_honore_et_suite_privee() {
     let etab = cast.etablissement_id;
     let lea = cast.parent_lea.user_id;
     let debut = Utc::now() + Duration::minutes(90);
-    let mut p = proposition(cast.eleve_lea_id, vec![CreneauPropose { debut, fin: debut + Duration::minutes(30) }]);
+    let mut p = proposition(
+        cast.eleve_lea_id,
+        vec![CreneauPropose {
+            debut,
+            fin: debut + Duration::minutes(30),
+        }],
+    );
     p.deja_convenu = true;
     let vue = ent.agenda_rdv_proposer(&dir(&cast), p).await.unwrap();
     assert_eq!(vue.statut, "confirme");
-    let r = ent.agenda_rdv_annuler(&parent(&cast, lea), vue.id, None).await;
+    let r = ent
+        .agenda_rdv_annuler(&parent(&cast, lea), vue.id, None)
+        .await;
     assert!(est_conflit(&r), "trop tard pour annuler : {r:?}");
     let r = ent
-        .agenda_rdv_empechement(&parent(&cast, lea), vue.id, MotifRdv { motif: "Panne de voiture".into() })
+        .agenda_rdv_empechement(
+            &parent(&cast, lea),
+            vue.id,
+            MotifRdv {
+                motif: "Panne de voiture".into(),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(r.statut, "confirme");
-    assert_eq!(corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_empechement").await.len(), 1);
+    assert_eq!(
+        corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_empechement")
+            .await
+            .len(),
+        1
+    );
     // Pas encore commencé : on ne marque pas.
-    let r = ent.agenda_rdv_marquer(&dir(&cast), vue.id, MarquerRdv { issue: "honore".into() }).await;
+    let r = ent
+        .agenda_rdv_marquer(
+            &dir(&cast),
+            vue.id,
+            MarquerRdv {
+                issue: "honore".into(),
+            },
+        )
+        .await;
     assert!(est_conflit(&r), "{r:?}");
     sqlx::query(
         "UPDATE ent_agenda_rdv SET debut = now() - interval '2 hours', fin = now() - interval '90 minutes' WHERE id = $1",
@@ -564,23 +766,54 @@ async fn delai_d_annulation_empechement_honore_et_suite_privee() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let r = ent.agenda_rdv_marquer(&parent(&cast, lea), vue.id, MarquerRdv { issue: "honore".into() }).await;
+    let r = ent
+        .agenda_rdv_marquer(
+            &parent(&cast, lea),
+            vue.id,
+            MarquerRdv {
+                issue: "honore".into(),
+            },
+        )
+        .await;
     assert!(est_404(&r), "la famille ne marque pas : {r:?}");
-    let m = ent.agenda_rdv_marquer(&dir(&cast), vue.id, MarquerRdv { issue: "honore".into() }).await.unwrap();
-    assert_eq!(m.statut, "honore");
-    ent.agenda_rdv_noter_suite(&dir(&cast), vue.id, SuiteRdv { texte: "Revoir en janvier avec le PP".into() })
+    let m = ent
+        .agenda_rdv_marquer(
+            &dir(&cast),
+            vue.id,
+            MarquerRdv {
+                issue: "honore".into(),
+            },
+        )
         .await
         .unwrap();
+    assert_eq!(m.statut, "honore");
+    ent.agenda_rdv_noter_suite(
+        &dir(&cast),
+        vue.id,
+        SuiteRdv {
+            texte: "Revoir en janvier avec le PP".into(),
+        },
+    )
+    .await
+    .unwrap();
     let fiche = ent.agenda_rdv_fiche(&dir(&cast), vue.id).await.unwrap();
     assert_eq!(fiche.suites, ["Revoir en janvier avec le PP"]);
-    assert_eq!(faits(&ent, etab, vue.id).await, ["confirme", "empechement", "honore"]);
-    let (brut,): (String,) = sqlx::query_as("SELECT texte FROM ent_agenda_rdv_suite WHERE rdv_id = $1")
-        .bind(vue.id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    assert_eq!(
+        faits(&ent, etab, vue.id).await,
+        ["confirme", "empechement", "honore"]
+    );
+    let (brut,): (String,) =
+        sqlx::query_as("SELECT texte FROM ent_agenda_rdv_suite WHERE rdv_id = $1")
+            .bind(vue.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert!(brut.starts_with(ent_auth::SEALED_PREFIX));
-    assert!(est_404(&ent.agenda_rdv_noter_suite(&parent(&cast, lea), vue.id, SuiteRdv { texte: "x".into() }).await.map(|_| ())));
+    assert!(est_404(
+        &ent.agenda_rdv_noter_suite(&parent(&cast, lea), vue.id, SuiteRdv { texte: "x".into() })
+            .await
+            .map(|_| ())
+    ));
     nettoyer_rdv(&ent, etab).await;
 }
 
@@ -593,10 +826,18 @@ async fn lien_rompu_met_le_rendez_vous_a_revoir() {
     let etab = cast.etablissement_id;
     let lea = cast.parent_lea.user_id;
     let vue = ent
-        .agenda_rdv_proposer(&dir(&cast), proposition(cast.eleve_lea_id, vec![creneau(6, 9, 30)]))
+        .agenda_rdv_proposer(
+            &dir(&cast),
+            proposition(cast.eleve_lea_id, vec![creneau(6, 9, 30)]),
+        )
         .await
         .unwrap();
-    assert_eq!(ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap(), 0);
+    assert_eq!(
+        ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab))
+            .await
+            .unwrap(),
+        0
+    );
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspendu_par = $4, suspension_motif = 'test' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab)
         .bind(cast.eleve_lea_id)
@@ -605,19 +846,44 @@ async fn lien_rompu_met_le_rendez_vous_a_revoir() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap(), 1);
-    assert_eq!(ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap(), 0, "idempotent");
+    assert_eq!(
+        ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab))
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab))
+            .await
+            .unwrap(),
+        0,
+        "idempotent"
+    );
     let v = ent.agenda_rdv_lire(&dir(&cast), vue.id).await.unwrap();
     assert_eq!(v.statut, "a_revoir");
-    assert!(est_404(&ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await));
-    assert_eq!(corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_a_revoir").await.len(), 1);
-    assert!(faits(&ent, etab, vue.id).await.contains(&"a_revoir".to_string()));
+    assert!(est_404(
+        &ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await
+    ));
+    assert_eq!(
+        corps_notifications(&ent, etab, cast.direction.user_id, "rendezvous_a_revoir")
+            .await
+            .len(),
+        1
+    );
+    assert!(faits(&ent, etab, vue.id)
+        .await
+        .contains(&"a_revoir".to_string()));
     // Plus aucun participant joignable : on ne repropose pas sans revoir.
     let r = ent
         .agenda_rdv_proposer_creneaux(
             &dir(&cast),
             vue.id,
-            ProposerCreneaux { creneaux: vec![creneau(7, 9, 30)], modalite: None, salle_id: None, lieu_texte: None },
+            ProposerCreneaux {
+                creneaux: vec![creneau(7, 9, 30)],
+                modalite: None,
+                salle_id: None,
+                lieu_texte: None,
+            },
         )
         .await;
     assert!(est_conflit(&r), "{r:?}");
@@ -639,13 +905,19 @@ async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
     let etab = cast.etablissement_id;
     let lea = cast.parent_lea.user_id;
     let psy = cast.psys.first().expect("psychologue du cast").user_id;
-    let psy_a = Acteur { etablissement_id: etab, user_id: psy, role: Role::Psy.as_str() };
+    let psy_a = Acteur {
+        etablissement_id: etab,
+        user_id: psy,
+        role: Role::Psy.as_str(),
+    };
     let mut p = proposition(cast.eleve_lea_id, vec![creneau(6, 11, 30)]);
     p.nature = Some("psychologue".into());
     p.motif_detail = None;
     let vue = ent.agenda_rdv_proposer(&psy_a, p).await.unwrap();
     assert!(vue.restreint);
-    ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await.expect("invité tant que son lien est valide");
+    ent.agenda_rdv_lire(&parent(&cast, lea), vue.id)
+        .await
+        .expect("invité tant que son lien est valide");
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspendu_par = $4, suspension_motif = 'test' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab)
         .bind(cast.eleve_lea_id)
@@ -657,7 +929,10 @@ async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
     let lu = ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await;
     // La liste entière ne tombe pas : ce seul rendez-vous en sort.
     let liste = ent.agenda_rdv_miens(&parent(&cast, lea)).await;
-    let revus = ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap();
+    let revus = ent
+        .agenda_reviser_rdv_liens(Utc::now(), Some(etab))
+        .await
+        .unwrap();
     let statut = ent.agenda_rdv_lire(&psy_a, vue.id).await.unwrap().statut;
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL, suspension_reference = NULL WHERE etablissement_id = $1")
         .bind(etab)
@@ -666,7 +941,10 @@ async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
         .unwrap();
     nettoyer_rdv(&ent, etab).await;
     assert!(liste.expect("liste lisible").iter().all(|r| r.id != vue.id));
-    assert_eq!((est_404(&lu), revus, statut.as_str()), (true, 1, "a_revoir"));
+    assert_eq!(
+        (est_404(&lu), revus, statut.as_str()),
+        (true, 1, "a_revoir")
+    );
 }
 
 #[test]
@@ -681,11 +959,29 @@ fn creneaux_valides_bornes() {
     assert!(valider_creneaux(&[], now, false).is_err(), "aucun créneau");
     let six: Vec<_> = (2..8).map(|h| c(h, 30)).collect();
     assert!(valider_creneaux(&six, now, false).is_err(), "plus de cinq");
-    assert!(valider_creneaux(&[c(3, 5)], now, false).is_err(), "trop court");
-    assert!(valider_creneaux(&[c(3, 300)], now, false).is_err(), "plus de quatre heures");
+    assert!(
+        valider_creneaux(&[c(3, 5)], now, false).is_err(),
+        "trop court"
+    );
+    assert!(
+        valider_creneaux(&[c(3, 300)], now, false).is_err(),
+        "plus de quatre heures"
+    );
     assert!(valider_creneaux(&[c(-2, 30)], now, false).is_err(), "passé");
-    assert!(valider_creneaux(&[c(0, 30)], now, false).is_err(), "moins d'une heure");
-    assert!(valider_creneaux(&[c(24 * 200, 30)], now, false).is_err(), "hors horizon");
-    assert!(valider_creneaux(&[c(3, 30), c(3, 45)], now, false).is_err(), "même début");
-    assert!(valider_creneaux(&[c(3, 30), c(5, 30)], now, true).is_err(), "convenu : un seul");
+    assert!(
+        valider_creneaux(&[c(0, 30)], now, false).is_err(),
+        "moins d'une heure"
+    );
+    assert!(
+        valider_creneaux(&[c(24 * 200, 30)], now, false).is_err(),
+        "hors horizon"
+    );
+    assert!(
+        valider_creneaux(&[c(3, 30), c(3, 45)], now, false).is_err(),
+        "même début"
+    );
+    assert!(
+        valider_creneaux(&[c(3, 30), c(5, 30)], now, true).is_err(),
+        "convenu : un seul"
+    );
 }

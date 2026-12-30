@@ -291,14 +291,22 @@ impl PgEnt {
 /// `lignes` : (nature, rubrique, montant) des lignes `gain`, `non_soumis` et `retenue` du bulletin.
 fn inventaire(lignes: &[(String, String, i64)], cotisations: i64, net: i64) -> Vec<(String, i64)> {
     let libelle = |r: &str| {
-        ent_paie::catalogue::libelle(r).map(str::to_string).unwrap_or_else(|| {
-            format!("Prime {}", r.trim_start_matches(ent_paie::catalogue::PRIME_PREFIXE))
-        })
+        ent_paie::catalogue::libelle(r)
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "Prime {}",
+                    r.trim_start_matches(ent_paie::catalogue::PRIME_PREFIXE)
+                )
+            })
     };
     let de = |n: &'static str| lignes.iter().filter(move |l| l.0 == n && l.2 != 0);
     let mut v: Vec<(String, i64)> = de("gain").map(|l| (libelle(&l.1), l.2)).collect();
     if cotisations != 0 {
-        v.push(("Cotisations et contributions salariales".into(), -cotisations));
+        v.push((
+            "Cotisations et contributions salariales".into(),
+            -cotisations,
+        ));
     }
     v.extend(de("non_soumis").map(|l| (libelle(&l.1), l.2)));
     v.extend(de("retenue").map(|l| (libelle(&l.1), -l.2)));

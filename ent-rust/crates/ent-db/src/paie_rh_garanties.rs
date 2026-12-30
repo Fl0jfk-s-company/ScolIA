@@ -337,7 +337,12 @@ pub(crate) async fn importer_nuits_et_tpt(
     Ok((creees, annulees))
 }
 
-fn texte<'a>(t: &'a str, min: usize, max: usize, message: &'static str) -> Result<&'a str, EntDbError> {
+fn texte<'a>(
+    t: &'a str,
+    min: usize,
+    max: usize,
+    message: &'static str,
+) -> Result<&'a str, EntDbError> {
     let t = t.trim();
     if (min..=max).contains(&t.chars().count()) && !t.chars().any(char::is_control) {
         Ok(t)

@@ -13,18 +13,34 @@ use domain_eleve::DomainError;
 #[tokio::test]
 async fn un_lien_suspendu_ne_s_efface_pas() {
     let Some((ent, c)) = labo().await else { return };
-    let (etab, sec, dir) = (c.etablissement_id, c.administratif.user_id, c.direction.user_id);
-    let lien = ent.lien_parent_eleve(etab, c.parent_lea.user_id, c.eleve_lea_id).await.unwrap().expect("lien de la famille");
-    ent.suspendre_lien_for_actor(etab, dir, "direction", lien.id, "Ordonnance du juge", None).await.unwrap();
-    for (role, qui) in [("administratif", sec), ("direction", dir)] {
-        let r = ent.delete_lien_eleve_for_actor(role, etab, Some(c.eleve_lea_id), lien.id, qui).await;
-        assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{role} : {r:?}");
-    }
-    let reste: bool = sqlx::query_scalar("SELECT suspendu_le IS NOT NULL FROM ent_eleve_lien WHERE id = $1")
-        .bind(lien.id)
-        .fetch_one(ent.pool_verif())
+    let (etab, sec, dir) = (
+        c.etablissement_id,
+        c.administratif.user_id,
+        c.direction.user_id,
+    );
+    let lien = ent
+        .lien_parent_eleve(etab, c.parent_lea.user_id, c.eleve_lea_id)
+        .await
+        .unwrap()
+        .expect("lien de la famille");
+    ent.suspendre_lien_for_actor(etab, dir, "direction", lien.id, "Ordonnance du juge", None)
         .await
         .unwrap();
+    for (role, qui) in [("administratif", sec), ("direction", dir)] {
+        let r = ent
+            .delete_lien_eleve_for_actor(role, etab, Some(c.eleve_lea_id), lien.id, qui)
+            .await;
+        assert!(
+            matches!(r, Err(EntDbError::ConflitDossier(_))),
+            "{role} : {r:?}"
+        );
+    }
+    let reste: bool =
+        sqlx::query_scalar("SELECT suspendu_le IS NOT NULL FROM ent_eleve_lien WHERE id = $1")
+            .bind(lien.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert!(reste, "la suspension et son motif restent au dossier");
 }
 
@@ -33,9 +49,25 @@ async fn un_lien_suspendu_ne_s_efface_pas() {
 async fn un_lien_sans_autorite_ne_s_efface_pas_par_le_secretariat() {
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
-    let lien = ent.lien_parent_eleve(etab, c.parent_lea.user_id, c.eleve_lea_id).await.unwrap().expect("lien de la famille");
-    sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = false WHERE id = $1").bind(lien.id).execute(ent.pool_verif()).await.unwrap();
-    let r = ent.delete_lien_eleve_for_actor("administratif", etab, Some(c.eleve_lea_id), lien.id, c.administratif.user_id).await;
+    let lien = ent
+        .lien_parent_eleve(etab, c.parent_lea.user_id, c.eleve_lea_id)
+        .await
+        .unwrap()
+        .expect("lien de la famille");
+    sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = false WHERE id = $1")
+        .bind(lien.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let r = ent
+        .delete_lien_eleve_for_actor(
+            "administratif",
+            etab,
+            Some(c.eleve_lea_id),
+            lien.id,
+            c.administratif.user_id,
+        )
+        .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
 }
 
@@ -47,21 +79,45 @@ async fn l_emploi_du_temps_d_un_eleve_protege_est_introuvable_pour_un_tiers() {
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let lire = |qui, role: &'static str| {
         let ent = &ent;
-        async move { ent.edt_semaine(&Acteur { etablissement_id: etab, user_id: qui, role }, CibleEdt::Eleve(lea), jour).await }
+        async move {
+            ent.edt_semaine(
+                &Acteur {
+                    etablissement_id: etab,
+                    user_id: qui,
+                    role,
+                },
+                CibleEdt::Eleve(lea),
+                jour,
+            )
+            .await
+        }
     };
     for (qui, role) in [(c.cpe.user_id, "cpe"), (c.compta.user_id, "compta")] {
         lire(qui, role).await.expect("élève ordinaire");
     }
     ent.poser_confidentialite_a(
         "direction",
-        PoserConfidentialite { etablissement_id: etab, eleve_id: lea, motif: "Mesure de protection".into(), mesures: vec![], du: Some(jour), au: None, acteur: c.direction.user_id },
+        PoserConfidentialite {
+            etablissement_id: etab,
+            eleve_id: lea,
+            motif: "Mesure de protection".into(),
+            mesures: vec![],
+            du: Some(jour),
+            au: None,
+            acteur: c.direction.user_id,
+        },
         Utc::now(),
     )
     .await
     .unwrap();
     for (qui, role) in [(c.cpe.user_id, "cpe"), (c.compta.user_id, "compta")] {
         let r = lire(qui, role).await.map(|_| ());
-        assert!(matches!(r, Err(EntDbError::Domain(DomainError::NotFound))), "{role} : {r:?}");
+        assert!(
+            matches!(r, Err(EntDbError::Domain(DomainError::NotFound))),
+            "{role} : {r:?}"
+        );
     }
-    lire(c.direction.user_id, "direction").await.expect("la direction le lit");
+    lire(c.direction.user_id, "direction")
+        .await
+        .expect("la direction le lit");
 }

@@ -617,11 +617,13 @@ impl PgEnt {
                 exiger_salle_libre(&mut tx, etab, s, b.debut, b.fin, Some(id)).await?;
                 Some(s)
             }
-            (None, Some(s)) => match exiger_salle_libre(&mut tx, etab, s, b.debut, b.fin, Some(id)).await {
-                Ok(()) => Some(s),
-                Err(EntDbError::Sqlx(e)) => return Err(EntDbError::Sqlx(e)),
-                Err(_) => None,
-            },
+            (None, Some(s)) => {
+                match exiger_salle_libre(&mut tx, etab, s, b.debut, b.fin, Some(id)).await {
+                    Ok(()) => Some(s),
+                    Err(EntDbError::Sqlx(e)) => return Err(EntDbError::Sqlx(e)),
+                    Err(_) => None,
+                }
+            }
             (None, None) => None,
         };
         let vers = if etat == EtatConseil::Prepare {
@@ -1027,7 +1029,9 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         let annule = etat == "annule";
         if !annule && !EtatConseil::depuis_code(&etat).is_some_and(EtatConseil::est_modifiable) {
-            return Err(conflit("le conseil a commencé ou s'est tenu : il n'y a plus à convoquer"));
+            return Err(conflit(
+                "le conseil a commencé ou s'est tenu : il n'y a plus à convoquer",
+            ));
         }
         let comptes: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT user_id FROM cns_participant WHERE etablissement_id = $1 AND conseil_id = $2 AND user_id IS NOT NULL",
@@ -1039,9 +1043,17 @@ impl PgEnt {
         .map_err(db)?;
         let quand = local.format("%d/%m/%Y à %Hh%M");
         let (kind, titre, corps) = if annule {
-            ("conseils.annulation", format!("Conseil de classe {classe} annulé"), format!("Le conseil prévu le {quand} est annulé."))
+            (
+                "conseils.annulation",
+                format!("Conseil de classe {classe} annulé"),
+                format!("Le conseil prévu le {quand} est annulé."),
+            )
         } else {
-            ("conseils.convocation", format!("Convocation au conseil de classe {classe}"), format!("Le conseil se tient le {quand}."))
+            (
+                "conseils.convocation",
+                format!("Convocation au conseil de classe {classe}"),
+                format!("Le conseil se tient le {quand}."),
+            )
         };
         let avis = crate::notif_modules::Avis {
             etablissement_id: etab,

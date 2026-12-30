@@ -25,7 +25,8 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
-    let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
+    let corps_fichier =
+        DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
         .route("/personnels/absences/echeances", get(echeances))
         .route("/personnels/absences/purges-a-venir", get(purges_a_venir))
@@ -35,19 +36,39 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/personnels/absences/{id}/pieces/relancer", post(relancer))
         .route("/personnels/absences/{id}/pieces/lectures", get(lectures))
-        .route("/personnels/absences/{id}/pieces/{piece_id}/lien", post(lien))
-        .route("/personnels/absences/{id}/pieces/{piece_id}/retirer", post(retirer))
-        .route("/personnels/absences/{id}/pieces/{piece_id}/purger", post(purger))
+        .route(
+            "/personnels/absences/{id}/pieces/{piece_id}/lien",
+            post(lien),
+        )
+        .route(
+            "/personnels/absences/{id}/pieces/{piece_id}/retirer",
+            post(retirer),
+        )
+        .route(
+            "/personnels/absences/{id}/pieces/{piece_id}/purger",
+            post(purger),
+        )
         .route("/personnels/absences/{id}/messages", get(fil).post(poster))
         .route("/personnels/absences/{id}/gels", get(gels).post(poser_gel))
-        .route("/personnels/absences/{id}/gels/{gel_id}/lever", post(lever_gel))
-        .route("/personnels/absences/{id}/confidentialite", put(confidentialite))
+        .route(
+            "/personnels/absences/{id}/gels/{gel_id}/lever",
+            post(lever_gel),
+        )
+        .route(
+            "/personnels/absences/{id}/confidentialite",
+            put(confidentialite),
+        )
 }
 
 fn decoder(b64: &str) -> Res<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
-        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "contenu_base64 invalide".to_string(),
+            )
+        })
 }
 
 async fn deposer(
@@ -94,7 +115,13 @@ async fn lien(
     Path((id, piece_id)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<LienPieceDto>> {
     s.ent
-        .lien_piece_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id, piece_id)
+        .lien_piece_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            piece_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -106,7 +133,13 @@ async fn retirer(
     Path((id, piece_id)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<PieceAbsenceDto>> {
     s.ent
-        .retirer_piece_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id, piece_id)
+        .retirer_piece_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            piece_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -138,7 +171,12 @@ async fn relancer(
     Path(id): Path<Uuid>,
 ) -> Res<Json<u32>> {
     s.ent
-        .relancer_piece_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .relancer_piece_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -150,7 +188,12 @@ async fn lectures(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<LecturePieceDto>>> {
     s.ent
-        .lectures_pieces_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .lectures_pieces_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -175,13 +218,22 @@ async fn poster(
     Json(b): Json<PosterMessageBody>,
 ) -> Res<(StatusCode, Json<MessageAbsenceDto>)> {
     s.ent
-        .poster_message_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.texte)
+        .poster_message_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b.texte,
+        )
         .await
         .map(|m| (StatusCode::CREATED, Json(m)))
         .map_err(map_db)
 }
 
-async fn echeances(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<EcheanceAbsenceDto>>> {
+async fn echeances(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<EcheanceAbsenceDto>>> {
     s.ent
         .echeances_absences_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -200,9 +252,16 @@ async fn purges_a_venir(
     Query(q): Query<JusquAu>,
 ) -> Res<Json<Vec<PurgeAVenirDto>>> {
     // Par défaut : les purges des 90 prochains jours.
-    let jusqu_au = q.jusqu_au.unwrap_or_else(|| chrono::Utc::now().date_naive() + chrono::Duration::days(90));
+    let jusqu_au = q
+        .jusqu_au
+        .unwrap_or_else(|| chrono::Utc::now().date_naive() + chrono::Duration::days(90));
     s.ent
-        .purges_a_venir_for_actor(session.etablissement_id, session.user_id, &session.role, jusqu_au)
+        .purges_a_venir_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            jusqu_au,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -247,7 +306,13 @@ async fn lever_gel(
     Path((id, gel_id)): Path<(Uuid, Uuid)>,
 ) -> Res<StatusCode> {
     s.ent
-        .lever_gel_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id, gel_id)
+        .lever_gel_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            gel_id,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)

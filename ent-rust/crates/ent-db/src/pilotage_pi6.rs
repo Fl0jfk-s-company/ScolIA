@@ -43,16 +43,42 @@ pub const TRAMES: [(&str, &str, &[(&str, Option<&str>)]); 4] = [
     (
         "absenteisme",
         "Bilan de l'absentéisme",
-        &[("Taux d'absentéisme", Some("assiduite.taux_absenteisme_depp")), ("Actions engagées", None)],
+        &[
+            (
+                "Taux d'absentéisme",
+                Some("assiduite.taux_absenteisme_depp"),
+            ),
+            ("Actions engagées", None),
+        ],
     ),
-    ("rentree", "Bilan de rentrée", &[("Effectifs", Some("effectifs.au_jour")), ("Divisions", Some("structure.divisions")), ("Organisation", None)]),
+    (
+        "rentree",
+        "Bilan de rentrée",
+        &[
+            ("Effectifs", Some("effectifs.au_jour")),
+            ("Divisions", Some("structure.divisions")),
+            ("Organisation", None),
+        ],
+    ),
 ];
 
 /// Modèles d'enquête : (code, libellé, indicateurs qui pré-remplissent).
 pub const ENQUETES: [(&str, &str, &[&str]); 4] = [
-    ("EQ-01", "Constat de rentrée (effectifs)", &["effectifs.au_jour", "structure.divisions"]),
-    ("EQ-02", "Absentéisme (DEPP)", &["assiduite.taux_absenteisme_depp"]),
-    ("EQ-07", "Bilan de l'absentéisme au conseil", &["assiduite.taux_absence"]),
+    (
+        "EQ-01",
+        "Constat de rentrée (effectifs)",
+        &["effectifs.au_jour", "structure.divisions"],
+    ),
+    (
+        "EQ-02",
+        "Absentéisme (DEPP)",
+        &["assiduite.taux_absenteisme_depp"],
+    ),
+    (
+        "EQ-07",
+        "Bilan de l'absentéisme au conseil",
+        &["assiduite.taux_absence"],
+    ),
     ("EQ-12", "Enquête ponctuelle (rubriques saisies)", &[]),
 ];
 
@@ -110,11 +136,20 @@ const SELECT_RAPPORT: &str =
     "SELECT id, trame, titre, periode_id, etat, fige_le, instance_libelle, seance_le, reference_deliberation FROM pil_rapport";
 
 fn echappe(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 impl PgEnt {
-    async fn pi6_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, actions: &[Action]) -> Result<(), EntDbError> {
+    async fn pi6_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actions: &[Action],
+    ) -> Result<(), EntDbError> {
         for a in actions {
             if self.a_action_etablissement(etab, acteur, role, *a).await? {
                 return Ok(());
@@ -124,42 +159,93 @@ impl PgEnt {
     }
 
     /// Cellules affichables d'un indicateur : (nom de cellule, texte de la valeur ou `None` si non diffusable).
-    async fn pi6_cellules(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<Vec<(String, Option<String>)>, EntDbError> {
-        let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
+    async fn pi6_cellules(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+        periode: Uuid,
+    ) -> Result<Vec<(String, Option<String>)>, EntDbError> {
+        let valeurs = self
+            .pilotage_valeur(etab, acteur, role, code, periode)
+            .await?;
         let ids: Vec<Uuid> = valeurs.iter().filter_map(|v| v.modalite_1).collect();
-        let noms: HashMap<Uuid, String> = self.pilotage_modalites_libelles(etab, acteur, role, &ids).await?.into_iter().collect();
+        let noms: HashMap<Uuid, String> = self
+            .pilotage_modalites_libelles(etab, acteur, role, &ids)
+            .await?
+            .into_iter()
+            .collect();
         Ok(valeurs
             .iter()
             .filter(|v| v.modalite_2.is_none())
             .map(|v| {
-                let nom = v.modalite_1.and_then(|m| noms.get(&m).cloned()).unwrap_or_else(|| "Établissement".into());
+                let nom = v
+                    .modalite_1
+                    .and_then(|m| noms.get(&m).cloned())
+                    .unwrap_or_else(|| "Établissement".into());
                 let texte = (v.diffusion == Diffusion::Publiable)
-                    .then(|| v.taux.as_ref().map(|t| t.texte()).or_else(|| v.numerateur.map(|n| format!("{n}").replace('.', ","))))
+                    .then(|| {
+                        v.taux
+                            .as_ref()
+                            .map(|t| t.texte())
+                            .or_else(|| v.numerateur.map(|n| format!("{n}").replace('.', ",")))
+                    })
                     .flatten();
                 (nom, texte)
             })
             .collect())
     }
 
-    async fn pi6_libelle(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<Option<String>, EntDbError> {
-        Ok(self.pilotage_catalogue(etab, acteur, role).await?.into_iter().find(|i| i.code == code).map(|i| i.libelle))
+    async fn pi6_libelle(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+    ) -> Result<Option<String>, EntDbError> {
+        Ok(self
+            .pilotage_catalogue(etab, acteur, role)
+            .await?
+            .into_iter()
+            .find(|i| i.code == code)
+            .map(|i| i.libelle))
     }
 
     // ── Rapports ──
 
-    pub async fn pilotage_rapports(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Rapport>, EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsLire]).await?;
+    pub async fn pilotage_rapports(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Rapport>, EntDbError> {
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsLire])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(&format!("{SELECT_RAPPORT} WHERE etablissement_id = $1 ORDER BY cree_le DESC LIMIT 100"))
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)
+        sqlx::query_as(&format!(
+            "{SELECT_RAPPORT} WHERE etablissement_id = $1 ORDER BY cree_le DESC LIMIT 100"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
     }
 
-    pub async fn pilotage_rapport_creer(&self, etab: Uuid, acteur: Uuid, role: &str, trame: &str, periode: Uuid) -> Result<Uuid, EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsRediger]).await?;
-        let (_, titre, sections) = TRAMES.iter().find(|t| t.0 == trame).ok_or_else(|| refus("trame inconnue"))?;
+    pub async fn pilotage_rapport_creer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        trame: &str,
+        periode: Uuid,
+    ) -> Result<Uuid, EntDbError> {
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsRediger])
+            .await?;
+        let (_, titre, sections) = TRAMES
+            .iter()
+            .find(|t| t.0 == trame)
+            .ok_or_else(|| refus("trame inconnue"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
         let n = sqlx::query(
@@ -208,9 +294,12 @@ impl PgEnt {
         indicateur: Option<&str>,
         retirer: bool,
     ) -> Result<(), EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsRediger]).await?;
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsRediger])
+            .await?;
         let titre = titre.trim();
-        if !retirer && (titre.is_empty() || titre.chars().count() > 200 || texte.chars().count() > 5000) {
+        if !retirer
+            && (titre.is_empty() || titre.chars().count() > 200 || texte.chars().count() > 5000)
+        {
             return Err(refus("titre requis ; 5 000 caractères au plus"));
         }
         if let Some(c) = indicateur {
@@ -274,16 +363,25 @@ impl PgEnt {
     }
 
     /// Le rapport et ses chiffres. Brouillon : valeurs du moment avec les droits du lecteur. Figé : la copie faite à la validation.
-    pub async fn pilotage_rapport(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<RapportDetail, EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsLire]).await?;
+    pub async fn pilotage_rapport(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<RapportDetail, EntDbError> {
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsLire])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rapport: Rapport = sqlx::query_as(&format!("{SELECT_RAPPORT} WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let rapport: Rapport = sqlx::query_as(&format!(
+            "{SELECT_RAPPORT} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let sections: Vec<Section> = sqlx::query_as(
             "SELECT id, titre, texte, indicateur_code FROM pil_rapport_section WHERE etablissement_id = $1 AND rapport_id = $2 AND retire_le IS NULL ORDER BY ordre",
         )
@@ -316,7 +414,11 @@ impl PgEnt {
             let chiffres = match &s.indicateur_code {
                 // Un indicateur que le lecteur ne voit pas ne lui est pas montré, même figé.
                 Some(c) if !visibles.iter().any(|i| &i.code == c) => Vec::new(),
-                _ if rapport.etat == "fige" => figes.iter().filter(|f| f.0 == s.id).map(|f| (f.1.clone(), f.2.clone())).collect(),
+                _ if rapport.etat == "fige" => figes
+                    .iter()
+                    .filter(|f| f.0 == s.id)
+                    .map(|f| (f.1.clone(), f.2.clone()))
+                    .collect(),
                 Some(c) => self
                     .pi6_cellules(etab, acteur, role, c, rapport.periode_id)
                     .await?
@@ -327,12 +429,23 @@ impl PgEnt {
             };
             sortie.push((s, chiffres));
         }
-        Ok(RapportDetail { rapport, sections: sortie, errata })
+        Ok(RapportDetail {
+            rapport,
+            sections: sortie,
+            errata,
+        })
     }
 
     /// Fige les chiffres et le texte : plus rien ne se modifie ensuite, seuls des errata datés s'ajoutent.
-    pub async fn pilotage_rapport_figer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsValider]).await?;
+    pub async fn pilotage_rapport_figer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsValider])
+            .await?;
         let detail = self.pilotage_rapport(etab, acteur, role, id).await?;
         if detail.rapport.etat != "brouillon" {
             return Err(refus("ce rapport est déjà figé"));
@@ -385,8 +498,13 @@ impl PgEnt {
         reference: Option<&str>,
         erratum: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsValider]).await?;
-        let propre = |s: Option<&str>| s.map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageRapportsValider])
+            .await?;
+        let propre = |s: Option<&str>| {
+            s.map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+        };
         let (instance, reference, erratum) = (propre(instance), propre(reference), propre(erratum));
         if instance.as_ref().is_some_and(|x| x.chars().count() > 120)
             || reference.as_ref().is_some_and(|x| x.chars().count() > 120)
@@ -427,7 +545,13 @@ impl PgEnt {
     }
 
     /// Page HTML autonome du rapport, à imprimer ou enregistrer en PDF depuis le navigateur.
-    pub async fn pilotage_rapport_html(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<String, EntDbError> {
+    pub async fn pilotage_rapport_html(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<String, EntDbError> {
         let d = self.pilotage_rapport(etab, acteur, role, id).await?;
         let mut h = format!(
             "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><title>{t}</title><style>body{{font-family:sans-serif;max-width:48rem;margin:2rem auto}}td,th{{border:1px solid #999;padding:.2rem .6rem;text-align:left}}table{{border-collapse:collapse}}p{{white-space:pre-wrap}}</style><h1>{t}</h1>",
@@ -440,17 +564,29 @@ impl PgEnt {
             h.push_str(&format!("<p>Présenté à : {}</p>", echappe(i)));
         }
         for (s, chiffres) in &d.sections {
-            h.push_str(&format!("<h2>{}</h2><p>{}</p>", echappe(&s.titre), echappe(&s.texte)));
+            h.push_str(&format!(
+                "<h2>{}</h2><p>{}</p>",
+                echappe(&s.titre),
+                echappe(&s.texte)
+            ));
             if !chiffres.is_empty() {
                 h.push_str("<table><tr><th>Cellule</th><th>Valeur</th></tr>");
                 for (c, v) in chiffres {
-                    h.push_str(&format!("<tr><td>{}</td><td>{}</td></tr>", echappe(c), echappe(v)));
+                    h.push_str(&format!(
+                        "<tr><td>{}</td><td>{}</td></tr>",
+                        echappe(c),
+                        echappe(v)
+                    ));
                 }
                 h.push_str("</table>");
             }
         }
         for (t, date) in &d.errata {
-            h.push_str(&format!("<p><strong>Erratum du {} :</strong> {}</p>", date.format("%d/%m/%Y"), echappe(t)));
+            h.push_str(&format!(
+                "<p><strong>Erratum du {} :</strong> {}</p>",
+                date.format("%d/%m/%Y"),
+                echappe(t)
+            ));
         }
         h.push_str("</html>");
         Ok(h)
@@ -458,8 +594,14 @@ impl PgEnt {
 
     // ── Enquêtes ──
 
-    pub async fn pilotage_campagnes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Campagne>, EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesLire]).await?;
+    pub async fn pilotage_campagnes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Campagne>, EntDbError> {
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesLire])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
             "SELECT id, modele, libelle, echeance, etat, version, transmise_le, canal FROM pil_enquete_campagne \
@@ -485,9 +627,16 @@ impl PgEnt {
         precedent: Option<Uuid>,
         motif: Option<&str>,
     ) -> Result<Uuid, EntDbError> {
-        let droit = if precedent.is_some() { Action::PilotageEnquetesValider } else { Action::PilotageEnquetesGerer };
+        let droit = if precedent.is_some() {
+            Action::PilotageEnquetesValider
+        } else {
+            Action::PilotageEnquetesGerer
+        };
         self.pi6_exiger(etab, acteur, role, &[droit]).await?;
-        let (_, libelle, codes) = ENQUETES.iter().find(|m| m.0 == modele).ok_or_else(|| refus("modèle inconnu"))?;
+        let (_, libelle, codes) = ENQUETES
+            .iter()
+            .find(|m| m.0 == modele)
+            .ok_or_else(|| refus("modèle inconnu"))?;
         let motif = motif.map(str::trim).filter(|m| !m.is_empty());
         if precedent.is_some() && motif.is_none() {
             return Err(refus("le motif de la correction est requis"));
@@ -495,7 +644,9 @@ impl PgEnt {
         let mut lignes: Vec<(String, Option<String>)> = Vec::new();
         for code in *codes {
             let Some(nom) = self.pi6_libelle(etab, acteur, role, code).await? else {
-                return Err(refus("un indicateur de ce modèle ne vous est pas accessible"));
+                return Err(refus(
+                    "un indicateur de ce modèle ne vous est pas accessible",
+                ));
             };
             for (cellule, valeur) in self.pi6_cellules(etab, acteur, role, code, periode).await? {
                 lignes.push((format!("{nom} · {cellule}"), valeur));
@@ -556,8 +707,23 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn pilotage_campagne_lignes(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<LigneEnquete>, EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesPreparer, Action::PilotageEnquetesValider]).await?;
+    pub async fn pilotage_campagne_lignes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<LigneEnquete>, EntDbError> {
+        self.pi6_exiger(
+            etab,
+            acteur,
+            role,
+            &[
+                Action::PilotageEnquetesPreparer,
+                Action::PilotageEnquetesValider,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
             "SELECT id, rubrique, valeur, source, explication FROM pil_enquete_ligne WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY ordre",
@@ -582,12 +748,20 @@ impl PgEnt {
         valeur: Option<&str>,
         explication: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesPreparer]).await?;
-        let propre = |s: Option<&str>| s.map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
-        let (rubrique, valeur, explication) = (propre(rubrique), propre(valeur), propre(explication));
+        self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesPreparer])
+            .await?;
+        let propre = |s: Option<&str>| {
+            s.map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+        };
+        let (rubrique, valeur, explication) =
+            (propre(rubrique), propre(valeur), propre(explication));
         if rubrique.as_ref().is_some_and(|x| x.chars().count() > 300)
             || valeur.as_ref().is_some_and(|x| x.chars().count() > 200)
-            || explication.as_ref().is_some_and(|x| x.chars().count() > 500)
+            || explication
+                .as_ref()
+                .is_some_and(|x| x.chars().count() > 500)
         {
             return Err(refus("texte trop long"));
         }
@@ -655,11 +829,23 @@ impl PgEnt {
         texte: Option<&str>,
     ) -> Result<(), EntDbError> {
         let (droit, depuis, vers) = match etape {
-            "soumettre" => (Action::PilotageEnquetesPreparer, "en_preparation", "a_valider"),
+            "soumettre" => (
+                Action::PilotageEnquetesPreparer,
+                "en_preparation",
+                "a_valider",
+            ),
             "valider" => (Action::PilotageEnquetesValider, "a_valider", "validee"),
-            "renvoyer" => (Action::PilotageEnquetesValider, "a_valider", "en_preparation"),
+            "renvoyer" => (
+                Action::PilotageEnquetesValider,
+                "a_valider",
+                "en_preparation",
+            ),
             "transmettre" => (Action::PilotageEnquetesPreparer, "validee", "transmise"),
-            "clore" => (Action::PilotageEnquetesGerer, "en_preparation", "close_sans_reponse"),
+            "clore" => (
+                Action::PilotageEnquetesGerer,
+                "en_preparation",
+                "close_sans_reponse",
+            ),
             _ => return Err(refus("étape inconnue")),
         };
         self.pi6_exiger(etab, acteur, role, &[droit]).await?;

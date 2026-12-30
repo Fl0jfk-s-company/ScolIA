@@ -25,9 +25,12 @@ use crate::ref_commun::{db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_exigences::AUTORISATION;
 use crate::voyages_exigences_repo::DecisionRecue;
-use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, personne_de, refus, tx, Fait};
+use crate::voyages_repo::{
+    charger_avec_acces, interdit, journaliser, personne_de, refus, tx, Fait,
+};
 
-const ETATS_ABSENTS: &str = "('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')";
+const ETATS_ABSENTS: &str =
+    "('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')";
 
 // ───────────────────────── Règles pures ─────────────────────────
 
@@ -36,7 +39,10 @@ fn empreinte(texte: &str) -> String {
 }
 
 fn ics_texte(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace(['\r', '\n'], " ")
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace(['\r', '\n'], " ")
 }
 
 fn ics_date(d: DateTime<Utc>) -> String {
@@ -44,7 +50,13 @@ fn ics_date(d: DateTime<Utc>) -> String {
 }
 
 /// Calendrier ICS d'une sortie : un seul événement, texte fixe, aucune donnée d'élève.
-pub(crate) fn construire_ics(uid: Uuid, titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, lieu: Option<&str>) -> String {
+pub(crate) fn construire_ics(
+    uid: Uuid,
+    titre: &str,
+    debut: DateTime<Utc>,
+    fin: DateTime<Utc>,
+    lieu: Option<&str>,
+) -> String {
     let mut v = vec![
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".to_string(),
@@ -66,10 +78,22 @@ pub(crate) fn construire_ics(uid: Uuid, titre: &str, debut: DateTime<Utc>, fin: 
 }
 
 /// Empreinte de ce qui est montré à la famille au moment de la décision.
-pub(crate) fn empreinte_vue(titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, rdv: Option<&str>, enfant: &str, prix: Option<i64>) -> String {
+pub(crate) fn empreinte_vue(
+    titre: &str,
+    debut: DateTime<Utc>,
+    fin: DateTime<Utc>,
+    rdv: Option<&str>,
+    enfant: &str,
+    prix: Option<i64>,
+) -> String {
     // Le prix annoncé fait partie de ce que la famille accepte ; sans prix, l'empreinte reste celle d'avant.
     let prix = prix.map(|p| format!("|{p}")).unwrap_or_default();
-    empreinte(&format!("{titre}|{}|{}|{}|{enfant}{prix}", debut.timestamp(), fin.timestamp(), rdv.unwrap_or("")))
+    empreinte(&format!(
+        "{titre}|{}|{}|{}|{enfant}{prix}",
+        debut.timestamp(),
+        fin.timestamp(),
+        rdv.unwrap_or("")
+    ))
 }
 
 // ───────────────────────── Vues ─────────────────────────
@@ -121,10 +145,36 @@ pub struct EngagementFamille {
 }
 
 #[allow(clippy::type_complexity)]
-type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>);
+type LigneFamille = (
+    Uuid,
+    Uuid,
+    String,
+    DateTime<Utc>,
+    DateTime<Utc>,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+);
 
 fn vue_famille(r: LigneFamille) -> EngagementFamille {
-    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne, destination_libelle, paiement_modalites, prix_centimes) = r;
+    let (
+        sortie_id,
+        participant_id,
+        titre,
+        debut,
+        fin,
+        point_rendez_vous,
+        enfant_prenom,
+        decision,
+        campagne,
+        destination_libelle,
+        paiement_modalites,
+        prix_centimes,
+    ) = r;
     EngagementFamille {
         sortie_id,
         participant_id,
@@ -177,7 +227,10 @@ impl PgEnt {
     // ───────────────────────── Famille (compte du titulaire) ─────────────────────────
 
     /// Mes engagements : une ligne par (sortie, enfant) pour lesquels j'ai une invitation active.
-    pub async fn voyages_engagements_famille(&self, a: &Acteur<'_>) -> Result<Vec<EngagementFamille>, EntDbError> {
+    pub async fn voyages_engagements_famille(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<EngagementFamille>, EntDbError> {
         let mut t = tx(self, a).await?;
         let Some(personne) = signataire_de(&mut t, a).await? else {
             return Ok(vec![]);
@@ -193,7 +246,12 @@ impl PgEnt {
     }
 
     /// Ouvre l'engagement d'un de mes enfants (trace l'ouverture). « Introuvable » si ce n'est pas le mien.
-    pub async fn voyage_engagement_lire(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
+    pub async fn voyage_engagement_lire(
+        &self,
+        a: &Acteur<'_>,
+        sortie: Uuid,
+        participant: Uuid,
+    ) -> Result<EngagementFamille, EntDbError> {
         let mut t = tx(self, a).await?;
         let v = engagement_de(&mut t, a, sortie, participant).await?;
         let personne = signataire_de(&mut t, a).await?.ok_or_else(introuvable)?;
@@ -212,11 +270,22 @@ impl PgEnt {
     }
 
     /// Calendrier ICS de la sortie d'un de mes enfants.
-    pub async fn voyage_engagement_ics(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<String, EntDbError> {
+    pub async fn voyage_engagement_ics(
+        &self,
+        a: &Acteur<'_>,
+        sortie: Uuid,
+        participant: Uuid,
+    ) -> Result<String, EntDbError> {
         let mut t = tx(self, a).await?;
         let v = engagement_de(&mut t, a, sortie, participant).await?;
         t.commit().await.map_err(db)?;
-        Ok(construire_ics(v.sortie_id, &v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref()))
+        Ok(construire_ics(
+            v.sortie_id,
+            &v.titre,
+            v.debut,
+            v.fin,
+            v.point_rendez_vous.as_deref(),
+        ))
     }
 
     /// Signe (`accepte` ou `refuse`) pour mon enfant. La décision est écrite par le moteur d'exigences, qui
@@ -224,7 +293,14 @@ impl PgEnt {
     /// `prix_vu` : le prix affiché à la famille ; s'il a changé depuis, l'accord est refusé et la carte se relit.
     /// Retourne seulement ce que ce titulaire a fait : `refusee`, `remplie` (autorisation complète) ou `attendue`
     /// (en attente) ; jamais la position de l'autre.
-    pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str, prix_vu: Option<i64>) -> Result<String, EntDbError> {
+    pub async fn voyage_engagement_signer(
+        &self,
+        a: &Acteur<'_>,
+        sortie: Uuid,
+        participant: Uuid,
+        decision: &str,
+        prix_vu: Option<i64>,
+    ) -> Result<String, EntDbError> {
         if !matches!(decision, "accepte" | "refuse") {
             return Err(invalide());
         }
@@ -233,20 +309,47 @@ impl PgEnt {
             let personne = signataire_de(&mut t, a).await?.ok_or_else(introuvable)?;
             let v = engagement_de(&mut t, a, sortie, participant).await?;
             if v.decision.is_some() {
-                return Err(refus(RefusMetier::Conflit, "Vous avez déjà répondu pour cette sortie."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Vous avez déjà répondu pour cette sortie.",
+                ));
             }
             if !v.signable {
-                return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les signatures ne sont pas ouvertes pour cette sortie.",
+                ));
             }
             // Inscriptions closes : le refus reste possible, l'acceptation non (le guichet du secrétariat reste ouvert).
-            if decision == "accepte" && crate::voyages_cloture::etat_inscriptions(&mut t, a.etablissement_id, sortie).await?.closes {
-                return Err(refus(RefusMetier::Conflit, "Les inscriptions sont closes : adressez-vous au secrétariat."));
+            if decision == "accepte"
+                && crate::voyages_cloture::etat_inscriptions(&mut t, a.etablissement_id, sortie)
+                    .await?
+                    .closes
+            {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les inscriptions sont closes : adressez-vous au secrétariat.",
+                ));
             }
             if decision == "accepte" && prix_vu != v.prix_centimes {
-                return Err(refus(RefusMetier::Conflit, "Le prix de la sortie a changé : relisez-le avant de donner votre accord."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Le prix de la sortie a changé : relisez-le avant de donner votre accord.",
+                ));
             }
-            let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(a.etablissement_id).fetch_one(&mut *t).await.map_err(db)?;
-            let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom, v.prix_centimes);
+            let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+                .bind(a.etablissement_id)
+                .fetch_one(&mut *t)
+                .await
+                .map_err(db)?;
+            let sha = empreinte_vue(
+                &v.titre,
+                v.debut,
+                v.fin,
+                v.point_rendez_vous.as_deref(),
+                &v.enfant_prenom,
+                v.prix_centimes,
+            );
             t.commit().await.map_err(db)?;
             (personne, sha, jour)
         };
@@ -288,7 +391,11 @@ impl PgEnt {
     // ───────────────────────── Gestion (organisateur) ─────────────────────────
 
     /// Aperçu des invitations : calculé par le serveur, rien n'est émis.
-    pub async fn voyage_engagement_apercu(&self, a: &Acteur<'_>, id: Uuid) -> Result<ApercuEngagement, EntDbError> {
+    pub async fn voyage_engagement_apercu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<ApercuEngagement, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_gestion(&acces)?;
@@ -300,21 +407,34 @@ impl PgEnt {
     /// Émet une invitation par (participant, titulaire avec compte) sans invitation active et notifie le compte
     /// (texte fixe). Exige la confirmation de l'organisateur après l'aperçu et une campagne d'autorisations
     /// ouverte. Retourne l'aperçu après émission.
-    pub async fn voyage_engagement_envoyer(&self, a: &Acteur<'_>, id: Uuid, confirme: bool) -> Result<ApercuEngagement, EntDbError> {
+    pub async fn voyage_engagement_envoyer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        confirme: bool,
+    ) -> Result<ApercuEngagement, EntDbError> {
         if !confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez l'envoi après avoir lu l'aperçu."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez l'envoi après avoir lu l'aperçu.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
-        let statut: Option<String> = sqlx::query_scalar("SELECT statut FROM ent_sortie_campagne WHERE etablissement_id = $1 AND sortie_id = $2")
-            .bind(a.etablissement_id)
-            .bind(id)
-            .fetch_optional(&mut *t)
-            .await
-            .map_err(db)?;
+        let statut: Option<String> = sqlx::query_scalar(
+            "SELECT statut FROM ent_sortie_campagne WHERE etablissement_id = $1 AND sortie_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
         if s.nature != "facultative" || statut.as_deref() != Some("ouverte") {
-            return Err(refus(RefusMetier::Conflit, "La campagne d'autorisations n'est pas ouverte pour cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La campagne d'autorisations n'est pas ouverte pour cette sortie.",
+            ));
         }
         let cibles = cibles_a_inviter(&mut t, a.etablissement_id, id).await?;
         for (participant, fiche, user, eleve) in &cibles {
@@ -360,15 +480,28 @@ impl PgEnt {
             )
             .await?;
         }
-        journaliser(&mut t, a, id, Fait { champ: Some("invitations"), apres: Some(cibles.len().to_string()), ..Fait::simple("engagement_invitations_emises") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("invitations"),
+                apres: Some(cibles.len().to_string()),
+                ..Fait::simple("engagement_invitations_emises")
+            },
+        )
+        .await?;
         let ap = apercu_de(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(ap)
     }
 
     /// Suivi par participant : nombres seulement (invitations, ouvertes, acceptées, refusées). Aucune coordonnée.
-    pub async fn voyage_engagement_suivi(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<LigneSuiviEngagement>, EntDbError> {
+    pub async fn voyage_engagement_suivi(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<LigneSuiviEngagement>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_gestion(&acces)?;
@@ -393,20 +526,29 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(participant_id, nom, prenom, invitations, ouvertes, acceptees, refusees)| LigneSuiviEngagement {
-                participant_id,
-                nom,
-                prenom,
-                invitations,
-                ouvertes,
-                acceptees,
-                refusees,
-            })
+            .map(
+                |(participant_id, nom, prenom, invitations, ouvertes, acceptees, refusees)| {
+                    LigneSuiviEngagement {
+                        participant_id,
+                        nom,
+                        prenom,
+                        invitations,
+                        ouvertes,
+                        acceptees,
+                        refusees,
+                    }
+                },
+            )
             .collect())
     }
 
     /// Révoque les invitations non signées de la sortie (ou celles d'un participant). Une invitation signée reste.
-    pub async fn voyage_engagement_revoquer(&self, a: &Acteur<'_>, id: Uuid, participant: Option<Uuid>) -> Result<u64, EntDbError> {
+    pub async fn voyage_engagement_revoquer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        participant: Option<Uuid>,
+    ) -> Result<u64, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
@@ -422,13 +564,27 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected();
-        journaliser(&mut t, a, id, Fait { apres: Some(n.to_string()), ..Fait::simple("engagement_invitations_revoquees") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(n.to_string()),
+                ..Fait::simple("engagement_invitations_revoquees")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(n)
     }
 }
 
-pub(crate) async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
+pub(crate) async fn engagement_de(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    sortie: Uuid,
+    participant: Uuid,
+) -> Result<EngagementFamille, EntDbError> {
     let personne = signataire_de(conn, a).await?.ok_or_else(introuvable)?;
     let rows: Vec<LigneFamille> = sqlx::query_as(&requete_famille("AND s.id = $3 AND sp.id = $4"))
         .bind(a.etablissement_id)
@@ -438,7 +594,10 @@ pub(crate) async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sorti
         .fetch_all(conn)
         .await
         .map_err(db)?;
-    rows.into_iter().next().map(vue_famille).ok_or_else(introuvable)
+    rows.into_iter()
+        .next()
+        .map(vue_famille)
+        .ok_or_else(introuvable)
 }
 
 pub(crate) fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
@@ -457,7 +616,11 @@ type Cible = (Uuid, Option<Uuid>, Uuid, Uuid);
 
 /// Élève mineur : ses titulaires avec compte. Élève majeur : lui-même, par **son compte élève** (`ent_eleve_compte` ; sa fiche de
 /// personne ne porte aucun compte), comme le moteur d'exigences qui n'accepte que sa signature.
-async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<Cible>, EntDbError> {
+async fn cibles_a_inviter(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<Cible>, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT DISTINCT sp.id, k.personne_id, k.user_id, sp.eleve_id
            FROM ent_sortie_participant sp
@@ -490,7 +653,11 @@ async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> 
 }
 
 /// Fiche de personne d'un élève majeur (créée si absente, **sans compte** : l'élève agit avec son compte élève).
-async fn fiche_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Uuid, EntDbError> {
+async fn fiche_de_l_eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Uuid, EntDbError> {
     sqlx::query_scalar(
         "INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id, source)
          SELECT gen_random_uuid(), e.etablissement_id, e.nom, e.prenom, e.id, 'saisie'
@@ -506,7 +673,10 @@ async fn fiche_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> R
 }
 
 /// Fiche avec laquelle le compte connecté signe : celle de l'élève pour un compte élève, sinon la sienne.
-async fn signataire_de(conn: &mut PgConnection, a: &Acteur<'_>) -> Result<Option<Uuid>, EntDbError> {
+async fn signataire_de(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+) -> Result<Option<Uuid>, EntDbError> {
     let eleve: Option<Uuid> = sqlx::query_scalar(
         "SELECT p.id FROM ent_eleve_compte ec
            JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.eleve_id = ec.eleve_id AND p.fusionnee_dans IS NULL
@@ -523,7 +693,11 @@ async fn signataire_de(conn: &mut PgConnection, a: &Acteur<'_>) -> Result<Option
     }
 }
 
-async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<ApercuEngagement, EntDbError> {
+async fn apercu_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<ApercuEngagement, EntDbError> {
     let participants: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 AND etat NOT IN {ETATS_ABSENTS}"
     ))
@@ -576,8 +750,17 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    let inscriptions_closes = crate::voyages_cloture::etat_inscriptions(&mut *conn, etab, sortie).await?.closes;
-    Ok(ApercuEngagement { participants, a_emettre, deja_actives, sans_compte, sans_titulaire, inscriptions_closes })
+    let inscriptions_closes = crate::voyages_cloture::etat_inscriptions(&mut *conn, etab, sortie)
+        .await?
+        .closes;
+    Ok(ApercuEngagement {
+        participants,
+        a_emettre,
+        deja_actives,
+        sans_compte,
+        sans_titulaire,
+        inscriptions_closes,
+    })
 }
 
 #[cfg(test)]
@@ -586,9 +769,19 @@ mod tests {
 
     #[test]
     fn ics_texte_fixe_et_echappe() {
-        let d = DateTime::parse_from_rfc3339("2027-04-19T07:30:00Z").unwrap().with_timezone(&Utc);
-        let f = DateTime::parse_from_rfc3339("2027-04-23T18:00:00Z").unwrap().with_timezone(&Utc);
-        let ics = construire_ics(Uuid::nil(), "Londres; classe, 3e", d, f, Some("Gare\nde l'Est"));
+        let d = DateTime::parse_from_rfc3339("2027-04-19T07:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let f = DateTime::parse_from_rfc3339("2027-04-23T18:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let ics = construire_ics(
+            Uuid::nil(),
+            "Londres; classe, 3e",
+            d,
+            f,
+            Some("Gare\nde l'Est"),
+        );
         assert!(ics.starts_with("BEGIN:VCALENDAR\r\n") && ics.ends_with("END:VCALENDAR\r\n"));
         assert!(ics.contains("DTSTART:20270419T073000Z"));
         assert!(ics.contains("SUMMARY:Londres\\; classe\\, 3e"));
@@ -602,9 +795,21 @@ mod tests {
         let f = d + chrono::Duration::days(2);
         let base = empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None);
         assert_eq!(base.len(), 64);
-        assert_eq!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Gare"), "Léa", None));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Zoé", None));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", Some(2200)));
+        assert_eq!(
+            base,
+            empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None)
+        );
+        assert_ne!(
+            base,
+            empreinte_vue("Londres", d, f, Some("Gare"), "Léa", None)
+        );
+        assert_ne!(
+            base,
+            empreinte_vue("Londres", d, f, Some("Cour"), "Zoé", None)
+        );
+        assert_ne!(
+            base,
+            empreinte_vue("Londres", d, f, Some("Cour"), "Léa", Some(2200))
+        );
     }
 }

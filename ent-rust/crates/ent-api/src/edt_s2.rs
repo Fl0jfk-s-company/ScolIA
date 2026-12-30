@@ -89,7 +89,10 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/changements-a-confirmer", get(t4_a_confirmer))
         .route("/edt/changements-a-confirmer/{id}/vu", post(t4_vu))
         .route("/edt/localisation/releve", get(t4_releve))
-        .route("/edt/affichages", get(t4_affichages).post(t4_affichage_creer))
+        .route(
+            "/edt/affichages",
+            get(t4_affichages).post(t4_affichage_creer),
+        )
         .route("/edt/affichages/{id}", delete(t4_affichage_revoquer))
         .route("/edt/hall/{jeton}", get(t4_hall))
         // Délégations datées (ADM-04).

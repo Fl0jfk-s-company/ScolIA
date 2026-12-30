@@ -30,7 +30,8 @@ impl PgEnt {
         role: &str,
         b: &CreerRemiseBody,
     ) -> Result<RemiseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         if b.reglement_ids.is_empty() || b.reglement_ids.len() > 500 {
             return Err(invalide("Une remise compte de 1 à 500 chèques."));
         }
@@ -55,7 +56,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if regs.iter().any(|(_, m, _)| m != "cheque") {
-            return Err(invalide("Seuls des règlements en chèque se remettent par bordereau."));
+            return Err(invalide(
+                "Seuls des règlements en chèque se remettent par bordereau.",
+            ));
         }
         let (annules,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = ANY($2)",
@@ -66,7 +69,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if annules > 0 {
-            return Err(conflit("Un de ces règlements est annulé : il ne se remet pas en banque."));
+            return Err(conflit(
+                "Un de ces règlements est annulé : il ne se remet pas en banque.",
+            ));
         }
         let (deja,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_fin_remise_ligne WHERE etablissement_id = $1 AND reglement_id = ANY($2)",
@@ -123,7 +128,16 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "remise.creer", "remise").objet(id).montant(total),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "remise.creer",
+                "remise",
+            )
+            .objet(id)
+            .montant(total),
         )
         .await?;
         let dto = RemiseDto {
@@ -138,8 +152,14 @@ impl PgEnt {
         Ok(dto)
     }
 
-    pub async fn remises_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RemiseDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn remises_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<RemiseDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let l: Vec<(Uuid, i32, i32, i64, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
             "SELECT id, numero, nombre, total_centimes, cree_le FROM ent_fin_remise
@@ -161,8 +181,15 @@ impl PgEnt {
             .collect())
     }
 
-    pub async fn remise_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<RemiseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn remise_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<RemiseDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let (numero, nombre, total, cree_le): (i32, i32, i64, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
             "SELECT numero, nombre, total_centimes, cree_le FROM ent_fin_remise WHERE etablissement_id = $1 AND id = $2",

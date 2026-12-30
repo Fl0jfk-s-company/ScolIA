@@ -130,9 +130,18 @@ impl PgEnt {
         if role != "direction" {
             return Err(EntDbError::Forbidden);
         }
-        let seances = self.examens_seances_touchees_for_actor(etab, acteur, role, epreuve).await?;
-        let a = Acteur { etablissement_id: etab, user_id: acteur, role };
-        let mut r = Neutralisation { neutralisees: 0, echecs: 0 };
+        let seances = self
+            .examens_seances_touchees_for_actor(etab, acteur, role, epreuve)
+            .await?;
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: acteur,
+            role,
+        };
+        let mut r = Neutralisation {
+            neutralisees: 0,
+            echecs: 0,
+        };
         for s in seances.iter().filter(|s| s.portee == "entiere") {
             let cmd = CmdModifierSeance {
                 seance_id: Some(s.seance_id),

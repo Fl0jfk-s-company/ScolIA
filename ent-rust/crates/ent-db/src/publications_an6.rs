@@ -111,18 +111,36 @@ pub struct AssemblerLettre {
 
 impl PgEnt {
     /// Avant de publier : combien de destinataires ont déjà reçu leur part d'avis cette semaine.
-    pub async fn pub_budget_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<BudgetAttention, EntDbError> {
+    pub async fn pub_budget_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<BudgetAttention, EntDbError> {
         let limite = self.limite_publieur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let b = charger(&mut tx, etab, id, false).await?;
         if b.auteur != user && (limite.is_some() || b.statut != "soumise") {
             return Err(introuvable());
         }
-        let (a, _) = self.calculer_audience_pub(etab, &limite, id, b.public, &mut tx).await?;
-        let users: Vec<Uuid> = a.destinataires.iter().map(|(u, _)| *u).collect::<BTreeSet<_>>().into_iter().collect();
+        let (a, _) = self
+            .calculer_audience_pub(etab, &limite, id, b.public, &mut tx)
+            .await?;
+        let users: Vec<Uuid> = a
+            .destinataires
+            .iter()
+            .map(|(u, _)| *u)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let nb_au_dela = hors_budget(&mut tx, etab, id, &users).await?.len();
         let seuil = structure::entier(&mut tx, etab, "publications.budget_attention").await?;
-        Ok(BudgetAttention { seuil, nb_destinataires: users.len(), nb_au_dela })
+        Ok(BudgetAttention {
+            seuil,
+            nb_destinataires: users.len(),
+            nb_au_dela,
+        })
     }
 
     pub async fn pub_lettre_candidats_for_actor(
@@ -135,7 +153,9 @@ impl PgEnt {
     ) -> Result<Vec<CandidatLettre>, EntDbError> {
         let limite = self.limite_publieur(etab, user, role).await?;
         if au < du || (au - du).num_days() > 186 {
-            return Err(EntDbError::SaisieInvalide("période de la lettre : six mois au plus"));
+            return Err(EntDbError::SaisieInvalide(
+                "période de la lettre : six mois au plus",
+            ));
         }
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let rows: Vec<(Uuid, String, DateTime<Utc>, String, bool)> = sqlx::query_as(
@@ -161,7 +181,15 @@ impl PgEnt {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, titre, publiee_le, public_vise, tout_public)| CandidatLettre { id, titre, publiee_le, public_vise, tout_public })
+            .map(
+                |(id, titre, publiee_le, public_vise, tout_public)| CandidatLettre {
+                    id,
+                    titre,
+                    publiee_le,
+                    public_vise,
+                    tout_public,
+                },
+            )
             .collect())
     }
 
@@ -173,14 +201,25 @@ impl PgEnt {
         role: &str,
         l: AssemblerLettre,
     ) -> Result<PublicationVue, EntDbError> {
-        let public = PublicVise::parse(&l.public_vise).ok_or(EntDbError::SaisieInvalide("public inconnu"))?;
+        let public = PublicVise::parse(&l.public_vise)
+            .ok_or(EntDbError::SaisieInvalide("public inconnu"))?;
         if public == PublicVise::Personnels {
-            return Err(EntDbError::SaisieInvalide("la lettre s'adresse aux familles ou aux élèves"));
+            return Err(EntDbError::SaisieInvalide(
+                "la lettre s'adresse aux familles ou aux élèves",
+            ));
         }
-        let candidats = self.pub_lettre_candidats_for_actor(etab, user, role, l.du, l.au).await?;
+        let candidats = self
+            .pub_lettre_candidats_for_actor(etab, user, role, l.du, l.au)
+            .await?;
         let choisies: Vec<&CandidatLettre> = candidats
             .iter()
-            .filter(|c| if l.publications.is_empty() { c.tout_public } else { l.publications.contains(&c.id) })
+            .filter(|c| {
+                if l.publications.is_empty() {
+                    c.tout_public
+                } else {
+                    l.publications.contains(&c.id)
+                }
+            })
             // La lettre ne montre à personne ce qui ne lui était pas destiné (élèves : jamais un texte « responsables »).
             .filter(|c| {
                 PublicVise::parse(&c.public_vise).is_some_and(|p| {
@@ -190,9 +229,16 @@ impl PgEnt {
             })
             .collect();
         if choisies.is_empty() {
-            return Err(EntDbError::SaisieInvalide("aucune publication de la période ne convient à ce public"));
+            return Err(EntDbError::SaisieInvalide(
+                "aucune publication de la période ne convient à ce public",
+            ));
         }
-        let mut corps = l.editorial.as_deref().map(str::trim).unwrap_or("").to_string();
+        let mut corps = l
+            .editorial
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         for c in choisies {
             let (texte,): (String,) = sqlx::query_as(
@@ -216,7 +262,9 @@ impl PgEnt {
         }
         drop(conn);
         if corps.chars().count() > CORPS_LETTRE_MAX {
-            return Err(EntDbError::SaisieInvalide("lettre trop longue : retirer des publications ou raccourcir la période"));
+            return Err(EntDbError::SaisieInvalide(
+                "lettre trop longue : retirer des publications ou raccourcir la période",
+            ));
         }
         self.pub_creer_for_actor(
             etab,
@@ -241,7 +289,11 @@ impl PgEnt {
 
     // ───────────────────────────── Résumé hebdomadaire ─────────────────────────────
 
-    pub async fn pub_resume_preference_for_actor(&self, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+    pub async fn pub_resume_preference_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<bool, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let r: Option<(bool,)> =
             sqlx::query_as("SELECT desactive FROM ent_pub_resume_preference WHERE etablissement_id = $1 AND user_id = $2")
@@ -253,7 +305,12 @@ impl PgEnt {
     }
 
     /// Chacun choisit pour lui seul ; les informations dues non lues restent signalées.
-    pub async fn pub_resume_preference_definir_for_actor(&self, etab: Uuid, user: Uuid, recevoir: bool) -> Result<(), EntDbError> {
+    pub async fn pub_resume_preference_definir_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        recevoir: bool,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "INSERT INTO ent_pub_resume_preference (etablissement_id, user_id, desactive) VALUES ($1,$2,$3)
@@ -282,7 +339,9 @@ impl PgEnt {
             }
             match self.pub_resume_executer(etab, Utc::now()).await {
                 Ok(n) => total += n,
-                Err(e) => tracing::warn!(error = %e, "résumé hebdomadaire non envoyé pour un établissement"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "résumé hebdomadaire non envoyé pour un établissement")
+                }
             }
         }
         Ok(total)
@@ -290,7 +349,11 @@ impl PgEnt {
 
     /// À partir du jour et de l'heure réglés (fuseau de l'établissement) : un avis neutre par personne ayant des
     /// publications non lues de la semaine, une seule fois par semaine, jamais de résumé vide.
-    pub async fn pub_resume_executer(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn pub_resume_executer(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if !structure::booleen(&mut tx, etab, "publications.resume_actif").await? {
             return Ok(0);
@@ -307,7 +370,8 @@ impl PgEnt {
         }
         let semaine = local.date() - chrono::Duration::days(i64::from(isodow - 1));
         // Borné à l'heure réglée : ce qui paraît ensuite attend le résumé suivant, sans avis immédiat le week-end.
-        let echeance = maintenant - (local - (semaine + chrono::Duration::days(i64::from(jour - 1))).and_time(heure));
+        let echeance = maintenant
+            - (local - (semaine + chrono::Duration::days(i64::from(jour - 1))).and_time(heure));
         let cibles: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
             "SELECT d.user_id, count(DISTINCT p.id)
                FROM ent_pub_destinataire d

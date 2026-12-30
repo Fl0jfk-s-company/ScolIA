@@ -61,7 +61,11 @@ pub struct ReglageSortie {
 
 impl Default for ReglageSortie {
     fn default() -> Self {
-        Self { compte_eleve_mois: 3, acces_famille_mois: 3, prevenir_famille: true }
+        Self {
+            compte_eleve_mois: 3,
+            acces_famille_mois: 3,
+            prevenir_famille: true,
+        }
     }
 }
 
@@ -71,7 +75,9 @@ fn fermeture(sortie: NaiveDate, jour: NaiveDate, mois: i16) -> Result<NaiveDate,
     if m == 0 {
         return Ok(sortie);
     }
-    let prevue = sortie.checked_add_months(Months::new(m)).ok_or(EntDbError::SaisieInvalide("date de sortie invalide"))?;
+    let prevue = sortie
+        .checked_add_months(Months::new(m))
+        .ok_or(EntDbError::SaisieInvalide("date de sortie invalide"))?;
     Ok(prevue.max(jour + Days::new(PREAVIS_JOURS)))
 }
 
@@ -141,7 +147,10 @@ fn vue(r: &sqlx::postgres::PgRow) -> Result<SortieVue, EntDbError> {
     })
 }
 
-pub(crate) async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<ReglageSortie, EntDbError> {
+pub(crate) async fn reglage_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+) -> Result<ReglageSortie, EntDbError> {
     let r: Option<(i16, i16, bool)> = sqlx::query_as(
         "SELECT compte_eleve_mois, acces_famille_mois, prevenir_famille FROM cons_reglage_sortie WHERE etablissement_id = $1",
     )
@@ -149,15 +158,22 @@ pub(crate) async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<Regla
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    Ok(r.map_or_else(ReglageSortie::default, |(compte_eleve_mois, acces_famille_mois, prevenir_famille)| ReglageSortie {
-        compte_eleve_mois,
-        acces_famille_mois,
-        prevenir_famille,
-    }))
+    Ok(r.map_or_else(
+        ReglageSortie::default,
+        |(compte_eleve_mois, acces_famille_mois, prevenir_famille)| ReglageSortie {
+            compte_eleve_mois,
+            acces_famille_mois,
+            prevenir_famille,
+        },
+    ))
 }
 
 /// Sortie ouverte (non réintégrée) de l'élève, verrouillée.
-async fn ouverte_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Option<SortieVue>, EntDbError> {
+async fn ouverte_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Option<SortieVue>, EntDbError> {
     sqlx::query(&format!(
         "SELECT {COL} FROM cons_sortie WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'reintegre' FOR UPDATE"
     ))
@@ -200,7 +216,9 @@ fn motif_valide(motif: &str) -> Result<&str, EntDbError> {
     if (3..=500).contains(&m.chars().count()) {
         Ok(m)
     } else {
-        Err(EntDbError::SaisieInvalide("motif : entre 3 et 500 caractères"))
+        Err(EntDbError::SaisieInvalide(
+            "motif : entre 3 et 500 caractères",
+        ))
     }
 }
 
@@ -225,14 +243,22 @@ impl PgEnt {
             tx.commit().await?;
             return Ok(v);
         }
-        let dates = DatesFermeture { eleve: acces_ferme_le, famille: None };
+        let dates = DatesFermeture {
+            eleve: acces_ferme_le,
+            famille: None,
+        };
         let v = inserer_tx(&mut tx, etab, eleve_id, sortie_le, dates, true).await?;
         tx.commit().await?;
         self.fait_dossier(etab, eleve_id, sortie_le).await?;
         Ok(v)
     }
 
-    async fn fait_dossier(&self, etab: Uuid, eleve_id: Uuid, sortie_le: NaiveDate) -> Result<(), EntDbError> {
+    async fn fait_dossier(
+        &self,
+        etab: Uuid,
+        eleve_id: Uuid,
+        sortie_le: NaiveDate,
+    ) -> Result<(), EntDbError> {
         self.conservation_enregistrer_fait(
             etab,
             FaitGenerateur {
@@ -250,7 +276,12 @@ impl PgEnt {
     /// Sortie enregistrée par le socle 2 : calcule les dates de fermeture selon le réglage, puis fait aussitôt ce qui est
     /// échu. Idempotent : une sortie déjà déclarée n'est recalculée que si sa date a changé et que personne n'a choisi les
     /// dates à la main ; l'avis repart alors avec les nouvelles dates.
-    pub(crate) async fn sortie_declarer_acces(&self, etab: Uuid, eleve: Uuid, sortie_le: NaiveDate) -> Result<(), EntDbError> {
+    pub(crate) async fn sortie_declarer_acces(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        sortie_le: NaiveDate,
+    ) -> Result<(), EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let reglage = reglage_tx(&mut tx, etab).await?;
@@ -264,7 +295,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (dates, prevenir) = if deces {
-            (DatesFermeture { eleve: sortie_le, famille: None }, false)
+            (
+                DatesFermeture {
+                    eleve: sortie_le,
+                    famille: None,
+                },
+                false,
+            )
         } else {
             let dates = DatesFermeture {
                 eleve: fermeture(sortie_le, jour, reglage.compte_eleve_mois)?,
@@ -273,8 +310,15 @@ impl PgEnt {
             (dates, reglage.prevenir_famille)
         };
         let (id, nouveau) = match ouverte_tx(&mut tx, etab, eleve).await? {
-            None => (inserer_tx(&mut tx, etab, eleve, sortie_le, dates, prevenir).await?.id, true),
-            Some(s) if s.sortie_le == sortie_le || s.dates_manuelles || s.etat != "prevue" => (s.id, false),
+            None => (
+                inserer_tx(&mut tx, etab, eleve, sortie_le, dates, prevenir)
+                    .await?
+                    .id,
+                true,
+            ),
+            Some(s) if s.sortie_le == sortie_le || s.dates_manuelles || s.etat != "prevue" => {
+                (s.id, false)
+            }
             Some(s) => {
                 sqlx::query(
                     "UPDATE cons_sortie SET sortie_le = $3, acces_ferme_le = $4, famille_ferme_le = $5, prevenance_requise = $6,
@@ -342,7 +386,11 @@ impl PgEnt {
         for r in &rows {
             let s = vue(r)?;
             let (id, eleve) = (s.id, s.eleve_id);
-            let (mut fp, mut dc, mut cd) = (s.famille_prevenue || !s.prevenance_requise, s.diffusions_coupees, s.compte_desactive);
+            let (mut fp, mut dc, mut cd) = (
+                s.famille_prevenue || !s.prevenance_requise,
+                s.diffusions_coupees,
+                s.compte_desactive,
+            );
             let mut ff = s.famille_fermee || s.famille_ferme_le.is_none();
             if !fp {
                 fp = self
@@ -350,7 +398,14 @@ impl PgEnt {
                         etab,
                         id,
                         "famille_prevenue_le",
-                        ports.prevenir_famille(etab, eleve, DatesFermeture { eleve: s.acces_ferme_le, famille: s.famille_ferme_le }),
+                        ports.prevenir_famille(
+                            etab,
+                            eleve,
+                            DatesFermeture {
+                                eleve: s.acces_ferme_le,
+                                famille: s.famille_ferme_le,
+                            },
+                        ),
                         &mut cr,
                     )
                     .await?;
@@ -378,7 +433,15 @@ impl PgEnt {
                     .await?;
             }
             if !ff && s.famille_ferme_le.is_some_and(|f| f <= jour) {
-                ff = self.etape(etab, id, "famille_fermee_le", ports.fermer_famille(etab, eleve), &mut cr).await?;
+                ff = self
+                    .etape(
+                        etab,
+                        id,
+                        "famille_fermee_le",
+                        ports.fermer_famille(etab, eleve),
+                        &mut cr,
+                    )
+                    .await?;
             }
             if fp && dc && cd && ff {
                 let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -462,7 +525,14 @@ impl PgEnt {
     ) -> Result<SortieVue, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ConservationIntermediaireRendre)
             .await?;
-        self.reintegrer(etab, Some((acteur, role)), eleve_id, motif_valide(motif)?, ports).await
+        self.reintegrer(
+            etab,
+            Some((acteur, role)),
+            eleve_id,
+            motif_valide(motif)?,
+            ports,
+        )
+        .await
     }
 
     async fn reintegrer(
@@ -480,7 +550,9 @@ impl PgEnt {
         // Le port rétablit le compte, l'espace famille ET les diffusions : un seul suffit à l'appeler.
         if s.compte_desactive || s.diffusions_coupees || s.famille_fermee {
             ports.reactiver_compte(etab, eleve_id).await.map_err(|_| {
-                EntDbError::ConflitDossier("le compte n'a pas pu être réactivé : rien n'a été changé")
+                EntDbError::ConflitDossier(
+                    "le compte n'a pas pu être réactivé : rien n'a été changé",
+                )
             })?;
         }
         if s.famille_prevenue && s.prevenance_requise {
@@ -521,7 +593,10 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            crate::conservation_lots::retirer_des_lots_ouverts(&mut tx, etab, None, objet_type, *objet_id, par, motif).await?;
+            crate::conservation_lots::retirer_des_lots_ouverts(
+                &mut tx, etab, None, objet_type, *objet_id, par, motif,
+            )
+            .await?;
             sqlx::query(
                 "UPDATE cons_echeance SET etat = 'exclu', modifie_le = now()
                   WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3
@@ -540,7 +615,11 @@ impl PgEnt {
 
     /// Retours constatés : un élève de nouveau scolarisé, ou une sortie future annulée. Rouvre exactement ce que la sortie
     /// avait fermé. `eleve` à `None` : tout l'établissement (tâche). Un échec est repris à la passe suivante.
-    pub(crate) async fn sortie_constater_retours(&self, etab: Uuid, eleve: Option<Uuid>) -> Result<usize, EntDbError> {
+    pub(crate) async fn sortie_constater_retours(
+        &self,
+        etab: Uuid,
+        eleve: Option<Uuid>,
+    ) -> Result<usize, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let revenus: Vec<(Uuid,)> = sqlx::query_as(
@@ -562,16 +641,32 @@ impl PgEnt {
         let ports = crate::conservation_ports_ent::PortsSortieEnt::new(self.pool().clone());
         let mut n = 0;
         for (e,) in revenus {
-            match self.reintegrer(etab, None, e, "Retour de l'élève dans l'établissement", &ports).await {
+            match self
+                .reintegrer(
+                    etab,
+                    None,
+                    e,
+                    "Retour de l'élève dans l'établissement",
+                    &ports,
+                )
+                .await
+            {
                 Ok(_) => n += 1,
-                Err(err) => tracing::warn!(error = %err, "retour d'un élève : réouverture reprise à la passe suivante"),
+                Err(err) => {
+                    tracing::warn!(error = %err, "retour d'un élève : réouverture reprise à la passe suivante")
+                }
             }
         }
         Ok(n)
     }
 
     /// Réglage de la sortie (lecture : `conformite.lire` ou `eleves.sortie`).
-    pub async fn sortie_reglage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReglageSortie, EntDbError> {
+    pub async fn sortie_reglage(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ReglageSortie, EntDbError> {
         self.exiger_lecture_sorties(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = reglage_tx(&mut tx, etab).await?;
@@ -581,8 +676,15 @@ impl PgEnt {
 
     /// Modifie le réglage (droit `conservation.regles.proposer`). Il vaut pour les sorties enregistrées ensuite : une date
     /// déjà annoncée à une famille ne bouge pas en silence.
-    pub async fn sortie_regler(&self, etab: Uuid, acteur: Uuid, role: &str, r: ReglageSortie) -> Result<ReglageSortie, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ConservationReglesProposer).await?;
+    pub async fn sortie_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        r: ReglageSortie,
+    ) -> Result<ReglageSortie, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConservationReglesProposer)
+            .await?;
         if !(0..=24).contains(&r.compte_eleve_mois) || !(0..=24).contains(&r.acces_famille_mois) {
             return Err(EntDbError::SaisieInvalide("délai : entre 0 et 24 mois"));
         }
@@ -606,15 +708,29 @@ impl PgEnt {
         Ok(r)
     }
 
-    async fn exiger_lecture_sorties(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ElevesSortie).await? {
+    async fn exiger_lecture_sorties(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesSortie)
+            .await?
+        {
             return Ok(());
         }
-        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire).await
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire)
+            .await
     }
 
     /// Accès des élèves sortis, les plus proches de la fermeture d'abord (droit `eleves.sortie` ou `conformite.lire`).
-    pub async fn sorties_acces(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SortieAcces>, EntDbError> {
+    pub async fn sorties_acces(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<SortieAcces>, EntDbError> {
         self.exiger_lecture_sorties(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Deux ans d'historique : au-delà, tout est fermé depuis longtemps.
@@ -638,7 +754,8 @@ impl PgEnt {
                 Err(e) => Some(Err(db(e))),
             })
             .collect::<Result<Vec<_>, EntDbError>>()?;
-        self.retirer_eleves_caches(etab, acteur, role, &mut liste, |x| x.sortie.eleve_id).await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut liste, |x| x.sortie.eleve_id)
+            .await?;
         Ok(liste)
     }
 
@@ -653,19 +770,27 @@ impl PgEnt {
         dates: DatesFermeture,
         motif: &str,
     ) -> Result<SortieVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ElevesSortie).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::ElevesSortie)
+            .await?;
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
-        self.exiger_pas_de_conflit(etab, acteur, role, eleve).await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, eleve)
+            .await?;
         let motif = motif_valide(motif)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let s = ouverte_tx(&mut tx, etab, eleve).await?.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let s = ouverte_tx(&mut tx, etab, eleve)
+            .await?
+            .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let limite = jour.checked_add_months(Months::new(24)).unwrap_or(jour);
         if dates.eleve < s.sortie_le || dates.famille.is_some_and(|f| f < s.sortie_le) {
-            return Err(EntDbError::SaisieInvalide("la fermeture des accès ne précède pas la sortie"));
+            return Err(EntDbError::SaisieInvalide(
+                "la fermeture des accès ne précède pas la sortie",
+            ));
         }
         if dates.eleve > limite || dates.famille.is_some_and(|f| f > limite) {
-            return Err(EntDbError::SaisieInvalide("au plus deux ans à partir d'aujourd'hui"));
+            return Err(EntDbError::SaisieInvalide(
+                "au plus deux ans à partir d'aujourd'hui",
+            ));
         }
         let rouvrir_compte = s.compte_desactive && dates.eleve > jour;
         let rouvrir_famille = s.famille_fermee && dates.famille.is_none_or(|f| f > jour);
@@ -676,7 +801,12 @@ impl PgEnt {
             crate::conservation_ports_ent::rouvrir_famille_tx(&mut tx, etab, eleve).await?;
         }
         // L'avis repart si la date annoncée à la famille change.
-        let reprevenir = s.prevenance_requise && dates != (DatesFermeture { eleve: s.acces_ferme_le, famille: s.famille_ferme_le });
+        let reprevenir = s.prevenance_requise
+            && dates
+                != (DatesFermeture {
+                    eleve: s.acces_ferme_le,
+                    famille: s.famille_ferme_le,
+                });
         let r = sqlx::query(&format!(
             "UPDATE cons_sortie SET acces_ferme_le = $3, famille_ferme_le = $4, dates_par_compte_id = $5, dates_motif = $6,
                     compte_desactive_le = CASE WHEN $7 THEN NULL ELSE compte_desactive_le END,
@@ -700,9 +830,12 @@ impl PgEnt {
         let avant = vue(&r)?;
         tx.commit().await?;
         let ports = crate::conservation_ports_ent::PortsSortieEnt::new(self.pool().clone());
-        self.executer_sorties(etab, jour, &ports, Some(avant.id)).await?;
+        self.executer_sorties(etab, jour, &ports, Some(avant.id))
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let v = ouverte_tx(&mut tx, etab, eleve).await?.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let v = ouverte_tx(&mut tx, etab, eleve)
+            .await?
+            .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         tx.commit().await?;
         Ok(v)
     }
@@ -722,10 +855,22 @@ mod tests_dates {
     #[test]
     fn delai_apres_la_sortie_et_preavis() {
         let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
-        assert_eq!(fermeture(j(2027, 1, 31), j(2027, 1, 31), 1).unwrap(), j(2027, 2, 28));
-        assert_eq!(fermeture(j(2027, 1, 10), j(2027, 1, 10), 0).unwrap(), j(2027, 1, 10));
+        assert_eq!(
+            fermeture(j(2027, 1, 31), j(2027, 1, 31), 1).unwrap(),
+            j(2027, 2, 28)
+        );
+        assert_eq!(
+            fermeture(j(2027, 1, 10), j(2027, 1, 10), 0).unwrap(),
+            j(2027, 1, 10)
+        );
         // Sortie enregistrée six mois plus tard : quinze jours pour récupérer les documents.
-        assert_eq!(fermeture(j(2027, 1, 10), j(2027, 7, 1), 3).unwrap(), j(2027, 7, 16));
-        assert_eq!(fermeture(j(2027, 1, 10), j(2027, 7, 1), 0).unwrap(), j(2027, 1, 10));
+        assert_eq!(
+            fermeture(j(2027, 1, 10), j(2027, 7, 1), 3).unwrap(),
+            j(2027, 7, 16)
+        );
+        assert_eq!(
+            fermeture(j(2027, 1, 10), j(2027, 7, 1), 0).unwrap(),
+            j(2027, 1, 10)
+        );
     }
 }

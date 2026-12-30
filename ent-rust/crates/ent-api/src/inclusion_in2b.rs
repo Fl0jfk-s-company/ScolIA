@@ -32,7 +32,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -40,34 +43,84 @@ fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
     r.map(Json).map_err(map_db)
 }
 
-async fn creer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<CreerVersion>) -> Res<(StatusCode, Json<VersionVue>)> {
-    st.ent.inclusion_version_creer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
+async fn creer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<CreerVersion>,
+) -> Res<(StatusCode, Json<VersionVue>)> {
+    st.ent
+        .inclusion_version_creer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+        .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn reconduire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<VersionVue>)> {
-    st.ent.inclusion_version_reconduire_for_actor(s.etablissement_id, s.user_id, &s.role, id).await
+async fn reconduire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<(StatusCode, Json<VersionVue>)> {
+    st.ent
+        .inclusion_version_reconduire_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<VersionVue>> {
-    json(st.ent.inclusion_version_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn lire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<VersionVue>> {
+    json(
+        st.ent
+            .inclusion_version_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn soumettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<VersionVue>> {
-    json(st.ent.inclusion_version_soumettre_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn soumettre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<VersionVue>> {
+    json(
+        st.ent
+            .inclusion_version_soumettre_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn abandonner(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<VersionVue>> {
-    json(st.ent.inclusion_version_abandonner_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn abandonner(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<VersionVue>> {
+    json(
+        st.ent
+            .inclusion_version_abandonner_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn signer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SignerVersion>) -> Res<Json<VersionVue>> {
-    json(st.ent.inclusion_version_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await)
+async fn signer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignerVersion>,
+) -> Res<Json<VersionVue>> {
+    json(
+        st.ent
+            .inclusion_version_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b)
+            .await,
+    )
 }
 
 async fn a_signer(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<VersionVue>>> {
-    json(st.ent.inclusion_a_signer_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .inclusion_a_signer_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }

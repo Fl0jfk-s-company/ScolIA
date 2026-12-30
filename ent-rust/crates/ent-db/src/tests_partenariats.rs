@@ -29,7 +29,12 @@ async fn offre_publication_creneaux_et_inscriptions_de_l_equipe() {
     let (a, ar) = (c.cpe.user_id, "cpe");
     let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
     // Un brouillon n'est pas au catalogue.
-    assert!(ent.part_publiques(etab).await.unwrap().iter().all(|o| o.id != id));
+    assert!(ent
+        .part_publiques(etab)
+        .await
+        .unwrap()
+        .iter()
+        .all(|o| o.id != id));
     ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
     let publique = ent
         .part_publiques(etab)
@@ -63,9 +68,15 @@ async fn offre_publication_creneaux_et_inscriptions_de_l_equipe() {
         classes: vec![],
         eleves: vec![eleve],
     };
-    assert_eq!(ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(), 1);
+    assert_eq!(
+        ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(),
+        1
+    );
     // Rejouer n'inscrit pas deux fois.
-    assert_eq!(ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(), 0);
+    assert_eq!(
+        ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(),
+        0
+    );
     let inscription = ent.part_detail(etab, a, ar, id).await.unwrap().inscriptions[0].id;
     ent.part_decider(
         etab,
@@ -125,7 +136,10 @@ async fn un_eleve_protege_n_est_pas_nomme_a_un_tiers_dans_les_partenariats() {
         classes: vec![],
         eleves: vec![c.eleve_lea_id],
     };
-    assert_eq!(ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(), 1);
+    assert_eq!(
+        ent.part_inscrire_lot(etab, a, ar, id, &lot).await.unwrap(),
+        1
+    );
     let inscription = ent.part_detail(etab, a, ar, id).await.unwrap().inscriptions[0].id;
     ent.poser_confidentialite_a(
         "direction",
@@ -151,7 +165,12 @@ async fn un_eleve_protege_n_est_pas_nomme_a_un_tiers_dans_les_partenariats() {
         .is_err());
     // Une autre offre : le lot ne l'inscrit pas.
     let autre = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
-    assert_eq!(ent.part_inscrire_lot(etab, a, ar, autre, &lot).await.unwrap(), 0);
+    assert_eq!(
+        ent.part_inscrire_lot(etab, a, ar, autre, &lot)
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 #[tokio::test]
@@ -162,7 +181,10 @@ async fn parents_separes_et_parent_sous_interdiction() {
     let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
     ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
     let e = c.eleve_lea_id;
-    let (saisit, autre) = (parent_de(&ent, etab, e).await, parent_de(&ent, etab, e).await);
+    let (saisit, autre) = (
+        parent_de(&ent, etab, e).await,
+        parent_de(&ent, etab, e).await,
+    );
     let demande = PartInscrireBody {
         eleve_id: e,
         reponses: vec!["Sans porc".into()],
@@ -171,7 +193,9 @@ async fn parents_separes_et_parent_sous_interdiction() {
         contact_email: "un@exemple.test".into(),
         ..Default::default()
     };
-    ent.part_inscrire_famille(etab, saisit, "parent", id, &demande).await.unwrap();
+    ent.part_inscrire_famille(etab, saisit, "parent", id, &demande)
+        .await
+        .unwrap();
 
     let sienne = ent.part_famille(etab, saisit, "parent").await.unwrap();
     assert_eq!(sienne.inscriptions[0].contact_email, "un@exemple.test");
@@ -193,9 +217,18 @@ async fn parents_separes_et_parent_sous_interdiction() {
     .unwrap();
     let vue = ent.part_famille(etab, autre, "parent").await.unwrap();
     assert!(vue.inscriptions.is_empty() && vue.offres.is_empty());
-    assert!(ent.part_annuler_famille(etab, autre, "parent", i.id).await.is_err());
-    assert!(ent.part_creneau_famille(etab, autre, "parent", i.id, None).await.is_err());
-    assert!(ent.part_inscrire_famille(etab, autre, "parent", id, &demande).await.is_err());
+    assert!(ent
+        .part_annuler_famille(etab, autre, "parent", i.id)
+        .await
+        .is_err());
+    assert!(ent
+        .part_creneau_famille(etab, autre, "parent", i.id, None)
+        .await
+        .is_err());
+    assert!(ent
+        .part_inscrire_famille(etab, autre, "parent", id, &demande)
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -205,16 +238,34 @@ async fn creneaux_passes_et_information_des_familles() {
     let (a, ar) = (c.cpe.user_id, "cpe");
     let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
     ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
-    let passe = ent.part_ajouter_date(etab, a, ar, id, &creneau(-2)).await.unwrap();
-    let futur = ent.part_ajouter_date(etab, a, ar, id, &creneau(5)).await.unwrap();
+    let passe = ent
+        .part_ajouter_date(etab, a, ar, id, &creneau(-2))
+        .await
+        .unwrap();
+    let futur = ent
+        .part_ajouter_date(etab, a, ar, id, &creneau(5))
+        .await
+        .unwrap();
     let e = c.eleve_lea_id;
     let parent = parent_de(&ent, etab, e).await;
     assert!(ent
-        .part_inscrire_famille(etab, parent, "parent", id, &demande(e, passe, "p@exemple.test"))
+        .part_inscrire_famille(
+            etab,
+            parent,
+            "parent",
+            id,
+            &demande(e, passe, "p@exemple.test")
+        )
         .await
         .is_err());
     let inscription = ent
-        .part_inscrire_famille(etab, parent, "parent", id, &demande(e, futur, "p@exemple.test"))
+        .part_inscrire_famille(
+            etab,
+            parent,
+            "parent",
+            id,
+            &demande(e, futur, "p@exemple.test"),
+        )
         .await
         .unwrap();
     // Ni retirer le créneau, ni en prendre un passé.
@@ -229,7 +280,9 @@ async fn creneaux_passes_et_information_des_familles() {
         creneau_id: Some(passe),
         ..Default::default()
     };
-    ent.part_decider(etab, a, ar, inscription, &place).await.unwrap();
+    ent.part_decider(etab, a, ar, inscription, &place)
+        .await
+        .unwrap();
 
     // Inscription par l'équipe : le responsable est prévenu dans l'application.
     let autre = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
@@ -237,7 +290,12 @@ async fn creneaux_passes_et_information_des_familles() {
         classes: vec![],
         eleves: vec![e],
     };
-    assert_eq!(ent.part_inscrire_lot(etab, a, ar, autre, &lot).await.unwrap(), 1);
+    assert_eq!(
+        ent.part_inscrire_lot(etab, a, ar, autre, &lot)
+            .await
+            .unwrap(),
+        1
+    );
     assert_eq!(notifications(&ent, etab, parent).await, 1);
 }
 
@@ -283,16 +341,29 @@ async fn aucun_courriel_au_parent_frappe_d_une_interdiction() {
     let (a, ar) = (c.cpe.user_id, "cpe");
     let id = ent.part_creer(etab, a, ar, &fiche()).await.unwrap();
     ent.part_statut(etab, a, ar, id, "publie").await.unwrap();
-    let premier = ent.part_ajouter_date(etab, a, ar, id, &creneau(5)).await.unwrap();
-    let second = ent.part_ajouter_date(etab, a, ar, id, &creneau(6)).await.unwrap();
+    let premier = ent
+        .part_ajouter_date(etab, a, ar, id, &creneau(5))
+        .await
+        .unwrap();
+    let second = ent
+        .part_ajouter_date(etab, a, ar, id, &creneau(6))
+        .await
+        .unwrap();
     let e = c.eleve_lea_id;
-    let (interdit, autre) = (parent_de(&ent, etab, e).await, parent_de(&ent, etab, e).await);
+    let (interdit, autre) = (
+        parent_de(&ent, etab, e).await,
+        parent_de(&ent, etab, e).await,
+    );
     let adresse = format!("interdit-{}@exemple.test", Uuid::new_v4().simple());
     let inscription = ent
         .part_inscrire_famille(etab, interdit, "parent", id, &demande(e, premier, &adresse))
         .await
         .unwrap();
-    assert_eq!(en_file(&ent, etab, &adresse, "a_envoyer").await, 1, "témoin");
+    assert_eq!(
+        en_file(&ent, etab, &adresse, "a_envoyer").await,
+        1,
+        "témoin"
+    );
 
     sqlx::query(
         "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
@@ -326,7 +397,9 @@ async fn aucun_courriel_au_parent_frappe_d_une_interdiction() {
         creneau_id: Some(second),
         ..Default::default()
     };
-    ent.part_decider(etab, a, ar, inscription, &place).await.unwrap();
+    ent.part_decider(etab, a, ar, inscription, &place)
+        .await
+        .unwrap();
     assert_eq!(en_file(&ent, etab, &adresse, "a_envoyer").await, 0);
     assert_eq!(notifications(&ent, etab, autre).await, avant + 1);
     assert_eq!(notifications(&ent, etab, interdit).await, 0);

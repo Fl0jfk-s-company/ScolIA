@@ -31,15 +31,29 @@ pub(crate) fn empreinte_tetes(tetes: &[(String, i64, String)]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn signer(etab: Uuid, exercice: Uuid, numero: i32, nb: i64, empreinte: &str) -> Result<String, EntDbError> {
-    let sb = ent_auth::SecretBox::from_env().map_err(|_| conflit("secret serveur indisponible : sceau impossible"))?;
-    sb.hmac_hex("cg-sceau-v1", format!("{etab}|{exercice}|{numero}|{nb}|{empreinte}").as_bytes())
-        .map_err(|_| conflit("signature du sceau impossible"))
+fn signer(
+    etab: Uuid,
+    exercice: Uuid,
+    numero: i32,
+    nb: i64,
+    empreinte: &str,
+) -> Result<String, EntDbError> {
+    let sb = ent_auth::SecretBox::from_env()
+        .map_err(|_| conflit("secret serveur indisponible : sceau impossible"))?;
+    sb.hmac_hex(
+        "cg-sceau-v1",
+        format!("{etab}|{exercice}|{numero}|{nb}|{empreinte}").as_bytes(),
+    )
+    .map_err(|_| conflit("signature du sceau impossible"))
 }
 
 /// Têtes courantes (journal, dernier numéro, empreinte) des écritures validées d'un exercice, et leur nombre. Une **seule**
 /// requête : une validation concurrente ne peut pas rendre le nombre incohérent avec les têtes.
-async fn tetes(conn: &mut sqlx::PgConnection, etab: Uuid, exercice: Uuid) -> Result<(Vec<(String, i64, String)>, i64), EntDbError> {
+async fn tetes(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    exercice: Uuid,
+) -> Result<(Vec<(String, i64, String)>, i64), EntDbError> {
     let t: Vec<(String, i64, String, i64)> = sqlx::query_as(
         "SELECT j.code, e.numero, e.empreinte, e.nb FROM ( \
              SELECT DISTINCT ON (journal_id) etablissement_id, journal_id, numero, empreinte, \
@@ -69,7 +83,8 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<ArchiveExerciceDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let ex: Option<(chrono::NaiveDate, chrono::NaiveDate)> = sqlx::query_as(
@@ -82,7 +97,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (du, au) = ex.ok_or_else(|| refus("exercice inconnu"))?;
-        type EcrBrute = (Uuid, String, i64, chrono::NaiveDate, Option<chrono::NaiveDate>, Option<String>, String, String, Option<String>);
+        type EcrBrute = (
+            Uuid,
+            String,
+            i64,
+            chrono::NaiveDate,
+            Option<chrono::NaiveDate>,
+            Option<String>,
+            String,
+            String,
+            Option<String>,
+        );
         let ecr: Vec<EcrBrute> = sqlx::query_as(
             "SELECT e.id, j.code, e.numero, e.date_ecriture, e.date_piece, e.piece_ref, e.libelle, e.empreinte, e.empreinte_precedente \
                FROM ent_cg_ecriture e JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
@@ -106,7 +131,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut par_ecriture: std::collections::BTreeMap<Uuid, Vec<ArchiveLigneDto>> = std::collections::BTreeMap::new();
+        let mut par_ecriture: std::collections::BTreeMap<Uuid, Vec<ArchiveLigneDto>> =
+            std::collections::BTreeMap::new();
         for (e, ordre, compte, tiers, d, c) in lignes {
             par_ecriture.entry(e).or_default().push(ArchiveLigneDto {
                 ordre,
@@ -118,8 +144,9 @@ impl PgEnt {
         }
         let ecritures: Vec<ArchiveEcritureDto> = ecr
             .into_iter()
-            .map(|(id, journal_code, numero, date_ecriture, date_piece, piece_ref, libelle, empreinte, empreinte_precedente)| {
-                ArchiveEcritureDto {
+            .map(
+                |(
+                    id,
                     journal_code,
                     numero,
                     date_ecriture,
@@ -128,9 +155,20 @@ impl PgEnt {
                     libelle,
                     empreinte,
                     empreinte_precedente,
-                    lignes: par_ecriture.remove(&id).unwrap_or_default(),
-                }
-            })
+                )| {
+                    ArchiveEcritureDto {
+                        journal_code,
+                        numero,
+                        date_ecriture,
+                        date_piece,
+                        piece_ref,
+                        libelle,
+                        empreinte,
+                        empreinte_precedente,
+                        lignes: par_ecriture.remove(&id).unwrap_or_default(),
+                    }
+                },
+            )
             .collect();
         let sceaux_bruts: Vec<(Uuid, i32, i64, String, String)> = sqlx::query_as(
             "SELECT id, numero, nb_ecritures, empreinte, signature FROM ent_cg_sceau \
@@ -159,14 +197,35 @@ impl PgEnt {
                 signature,
                 tetes: tetes
                     .into_iter()
-                    .map(|(journal_code, dernier_numero, empreinte)| ArchiveTeteDto { journal_code, dernier_numero, empreinte })
+                    .map(|(journal_code, dernier_numero, empreinte)| ArchiveTeteDto {
+                        journal_code,
+                        dernier_numero,
+                        empreinte,
+                    })
                     .collect(),
             });
         }
         let detail = format!("archive_e{}", ecritures.len());
-        geste(&mut tx, etab, actor, "fec_produit", Some(exercice), Some(&detail), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "fec_produit",
+            Some(exercice),
+            Some(&detail),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ArchiveExerciceDto { version: 1, etablissement_id: etab, exercice_id: exercice, du, au, ecritures, sceaux })
+        Ok(ArchiveExerciceDto {
+            version: 1,
+            etablissement_id: etab,
+            exercice_id: exercice,
+            du,
+            au,
+            ecritures,
+            sceaux,
+        })
     }
 
     /// Pose un sceau sur un exercice (`comptabilite.parametrer`) : refusé si l'intégrité n'est pas propre ou si rien n'est validé.
@@ -178,10 +237,15 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SceauDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        let integrite = self.cg_verifier_integrite_a(etab, actor, role, exercice, maintenant).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
+        let integrite = self
+            .cg_verifier_integrite_a(etab, actor, role, exercice, maintenant)
+            .await?;
         if !integrite.anomalies.is_empty() {
-            return Err(conflit("sceau refusé : l'intégrité de l'exercice n'est pas propre"));
+            return Err(conflit(
+                "sceau refusé : l'intégrité de l'exercice n'est pas propre",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -242,9 +306,27 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        geste(&mut tx, etab, actor, "sceau_pose", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "sceau_pose",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(SceauDto { id, exercice_id: exercice, numero, nb_ecritures: nb, empreinte, signature, scelle_le: maintenant, nb_journaux: t.len() as i32 })
+        Ok(SceauDto {
+            id,
+            exercice_id: exercice,
+            numero,
+            nb_ecritures: nb,
+            empreinte,
+            signature,
+            scelle_le: maintenant,
+            nb_journaux: t.len() as i32,
+        })
     }
 
     /// Contrôle tous les sceaux d'un exercice (`comptabilite.lire`) : têtes, signature, exhaustivité.
@@ -256,7 +338,8 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<SceauControleDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sceaux: Vec<(Uuid, i32, i64, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, numero, nb_ecritures, empreinte, signature, scelle_le FROM ent_cg_sceau \
@@ -279,7 +362,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if empreinte_tetes(&stockees) != empreinte {
-                anomalies.push("têtes du sceau altérées : l'empreinte globale ne correspond plus".to_string());
+                anomalies.push(
+                    "têtes du sceau altérées : l'empreinte globale ne correspond plus".to_string(),
+                );
             }
             if signer(etab, exercice, numero, nb, &empreinte)? != signature {
                 anomalies.push("signature invalide".to_string());
@@ -298,8 +383,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 match actuelle {
-                    None => anomalies.push(format!("journal {journal} : l'écriture scellée n° {dernier} manque")),
-                    Some(a) if a != *emp => anomalies.push(format!("journal {journal} : l'écriture n° {dernier} a changé depuis le sceau")),
+                    None => anomalies.push(format!(
+                        "journal {journal} : l'écriture scellée n° {dernier} manque"
+                    )),
+                    Some(a) if a != *emp => anomalies.push(format!(
+                        "journal {journal} : l'écriture n° {dernier} a changé depuis le sceau"
+                    )),
                     _ => {}
                 }
             }
@@ -315,11 +404,28 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if presentes != nb {
-                anomalies.push(format!("exhaustivité : {presentes} écritures présentes sur {nb} scellées"));
+                anomalies.push(format!(
+                    "exhaustivité : {presentes} écritures présentes sur {nb} scellées"
+                ));
             }
-            out.push(SceauControleDto { sceau_id: id, numero, scelle_le: le, conforme: anomalies.is_empty(), anomalies });
+            out.push(SceauControleDto {
+                sceau_id: id,
+                numero,
+                scelle_le: le,
+                conforme: anomalies.is_empty(),
+                anomalies,
+            });
         }
-        geste(&mut tx, etab, actor, "sceaux_controles", Some(exercice), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "sceaux_controles",
+            Some(exercice),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
@@ -333,7 +439,10 @@ mod tests {
     fn empreinte_des_tetes_independante_de_l_ordre_et_sensible_au_contenu() {
         let a = ("VT".to_string(), 3_i64, "a".repeat(64));
         let b = ("BQ".to_string(), 1_i64, "b".repeat(64));
-        assert_eq!(empreinte_tetes(&[a.clone(), b.clone()]), empreinte_tetes(&[b.clone(), a.clone()]));
+        assert_eq!(
+            empreinte_tetes(&[a.clone(), b.clone()]),
+            empreinte_tetes(&[b.clone(), a.clone()])
+        );
         let mut c = a.clone();
         c.1 = 4;
         assert_ne!(empreinte_tetes(&[a, b.clone()]), empreinte_tetes(&[c, b]));

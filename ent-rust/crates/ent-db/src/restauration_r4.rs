@@ -4,14 +4,14 @@
 //! (dispense du lot R0). Les heures limites sont en heure de Paris ; rien ne se supprime.
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
-use domain_eleve::{DomainError, FormuleCode, RegimeCode, limite_reservation};
+use domain_eleve::{limite_reservation, DomainError, FormuleCode, RegimeCode};
 use ent_auth::Role;
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::ref_commun::db;
-use crate::restauration_r1::{FormuleRepas, fermetures_restauration};
+use crate::restauration_r1::{fermetures_restauration, FormuleRepas};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 

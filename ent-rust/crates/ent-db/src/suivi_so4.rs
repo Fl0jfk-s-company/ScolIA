@@ -218,7 +218,10 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub(crate) async fn dem_niveau_n1(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn dem_niveau_n1(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+    ) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_sui_niveau WHERE etablissement_id = $1 AND niveau = 'n1' AND actif)",
         )
@@ -304,7 +307,10 @@ impl PgEnt {
         .map_err(erreur_ecriture)?;
         tx.commit().await.map_err(db)?;
         // Après la validation, dans sa propre transaction : un avis en échec ne fait jamais perdre la demande.
-        if let Err(e) = self.demande_aviser(etab, id, destinataire_type, destinataire_agent_id).await {
+        if let Err(e) = self
+            .demande_aviser(etab, id, destinataire_type, destinataire_agent_id)
+            .await
+        {
             tracing::error!(error = %e, "suivi : avis au destinataire non envoyé");
         }
         Ok(id)
@@ -376,7 +382,12 @@ impl PgEnt {
     }
 
     /// Réglage de l'avis au destinataire (`suivi.parametrer`).
-    pub async fn demande_reglage_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
+    pub async fn demande_reglage_lire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
         self.dem_exiger(etab, acteur, role, Action::SuiviParametrer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -634,7 +645,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(id, eleve_id, type_actuel, pour_camarade, le, prise_le, cloturee_le, en_retard)| {
+                |(
+                    id,
+                    eleve_id,
+                    type_actuel,
+                    pour_camarade,
+                    le,
+                    prise_le,
+                    cloturee_le,
+                    en_retard,
+                )| {
                     LigneDemande {
                         id,
                         eleve_id,

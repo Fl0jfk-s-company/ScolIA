@@ -29,7 +29,13 @@ pub mod types {
     pub const CARNET_COMMENTE: &str = "orientation.carnet_commente";
 }
 
-const NATURES: [&str; 5] = ["reflexion", "interet", "retour_activite", "document", "formation"];
+const NATURES: [&str; 5] = [
+    "reflexion",
+    "interet",
+    "retour_activite",
+    "document",
+    "formation",
+];
 const VISIBILITES: [&str; 3] = ["privee", "partagee_equipe", "partagee_famille"];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -91,12 +97,27 @@ enum Lecteur {
     Famille,
 }
 
-type LigneEntree = (Uuid, Uuid, String, String, Option<String>, Option<Uuid>, Option<Uuid>, String, i32, DateTime<Utc>, DateTime<Utc>);
+type LigneEntree = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    Option<Uuid>,
+    String,
+    i32,
+    DateTime<Utc>,
+    DateTime<Utc>,
+);
 
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(RefusMetier::Conflit, "Cette entrée n'est plus modifiable ou n'est pas partagée.");
+            return refus(
+                RefusMetier::Conflit,
+                "Cette entrée n'est plus modifiable ou n'est pas partagée.",
+            );
         }
         if d.is_foreign_key_violation() {
             return introuvable();
@@ -107,30 +128,59 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 
 impl PgEnt {
     /// L'élève du compte de l'acteur (profil `eleve` seulement).
-    async fn carnet_eleve_du_compte(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Uuid, EntDbError> {
+    async fn carnet_eleve_du_compte(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Uuid, EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab).bind(acteur).fetch_optional(conn).await.map_err(db)?.ok_or(EntDbError::Forbidden)
+        sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or(EntDbError::Forbidden)
     }
 
     /// Entrée de l'élève (verrouillée, non supprimée) : (visibilité, version).
-    async fn carnet_entree_de(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, id: Uuid) -> Result<(String, i32), EntDbError> {
+    async fn carnet_entree_de(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        id: Uuid,
+    ) -> Result<(String, i32), EntDbError> {
         sqlx::query_as("SELECT visibilite, version FROM ent_ori_carnet_entree WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 AND supprime_le IS NULL FOR NO KEY UPDATE")
             .bind(etab).bind(eleve).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
     }
 
     // ── L'élève écrit son carnet (ORI-180, 181, 182, 187) ──
 
-    pub async fn orientation_carnet_ecrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleEntree) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_carnet_ecrire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleEntree,
+    ) -> Result<Uuid, EntDbError> {
         let visibilite = n.visibilite.as_deref().unwrap_or("partagee_equipe");
-        if !texte_ligne(&n.titre, 1, 200) || !NATURES.contains(&n.nature.as_str()) || !VISIBILITES.contains(&visibilite)
-            || n.contenu.as_deref().is_some_and(|c| !texte_libre(c, 4000)) {
+        if !texte_ligne(&n.titre, 1, 200)
+            || !NATURES.contains(&n.nature.as_str())
+            || !VISIBILITES.contains(&visibilite)
+            || n.contenu.as_deref().is_some_and(|c| !texte_libre(c, 4000))
+        {
             return Err(refus(RefusMetier::Invalide, "Titre (200 caractères), nature, visibilité ou contenu (4000 caractères) invalides."));
         }
         if n.nature == "formation" && n.formation_id.is_none() {
-            return Err(refus(RefusMetier::Invalide, "Une entrée « formation » désigne une formation du catalogue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une entrée « formation » désigne une formation du catalogue.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?;
@@ -157,15 +207,31 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn orientation_carnet_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, m: ModifEntree) -> Result<(), EntDbError> {
-        if !texte_ligne(&m.titre, 1, 200) || !VISIBILITES.contains(&m.visibilite.as_str()) || m.contenu.as_deref().is_some_and(|c| !texte_libre(c, 4000)) {
-            return Err(refus(RefusMetier::Invalide, "Titre, visibilité ou contenu invalides."));
+    pub async fn orientation_carnet_modifier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        m: ModifEntree,
+    ) -> Result<(), EntDbError> {
+        if !texte_ligne(&m.titre, 1, 200)
+            || !VISIBILITES.contains(&m.visibilite.as_str())
+            || m.contenu.as_deref().is_some_and(|c| !texte_libre(c, 4000))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Titre, visibilité ou contenu invalides.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?;
         let (_, version) = Self::carnet_entree_de(&mut tx, etab, eleve, id).await?;
         if version != m.version {
-            return Err(refus(RefusMetier::Conflit, "L'entrée a changé depuis votre lecture : rechargez."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'entrée a changé depuis votre lecture : rechargez.",
+            ));
         }
         sqlx::query("UPDATE ent_ori_carnet_entree SET titre = $3, contenu = $4, visibilite = $5, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(m.titre.trim()).bind(m.contenu.as_deref().map(str::trim)).bind(&m.visibilite).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -174,7 +240,13 @@ impl PgEnt {
     }
 
     /// Supprime l'entrée (logiquement) : plus aucun tiers ne la voit, ni ses commentaires.
-    pub async fn orientation_carnet_supprimer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn orientation_carnet_supprimer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?;
         Self::carnet_entree_de(&mut tx, etab, eleve, id).await?;
@@ -185,7 +257,12 @@ impl PgEnt {
 
     // ── Lecture selon le lecteur (ORI-183) ──
 
-    async fn carnet_lire(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, lecteur: Lecteur) -> Result<Vec<EntreeVue>, EntDbError> {
+    async fn carnet_lire(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        lecteur: Lecteur,
+    ) -> Result<Vec<EntreeVue>, EntDbError> {
         let visibles: &[&str] = match lecteur {
             Lecteur::Eleve => &VISIBILITES,
             Lecteur::Equipe => &["partagee_equipe", "partagee_famille"],
@@ -200,21 +277,72 @@ impl PgEnt {
         let c: Vec<(Uuid, Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT entree_id, id, auteur_user_id, texte, cree_le FROM ent_ori_carnet_commentaire WHERE etablissement_id = $1 AND entree_id = ANY($2) ORDER BY cree_le, id")
             .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, annee_id, nature, titre, contenu, formation_id, activite_id, visibilite, version, cree_le, modifie_le)| EntreeVue {
-            id, annee_id, nature, titre, contenu, formation_id, activite_id, visibilite, version, cree_le, modifie_le,
-            commentaires: c.iter().filter(|x| x.0 == id).map(|x| CommentaireVue { id: x.1, auteur_user_id: x.2, texte: x.3.clone(), cree_le: x.4 }).collect(),
-        }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(
+                    id,
+                    annee_id,
+                    nature,
+                    titre,
+                    contenu,
+                    formation_id,
+                    activite_id,
+                    visibilite,
+                    version,
+                    cree_le,
+                    modifie_le,
+                )| EntreeVue {
+                    id,
+                    annee_id,
+                    nature,
+                    titre,
+                    contenu,
+                    formation_id,
+                    activite_id,
+                    visibilite,
+                    version,
+                    cree_le,
+                    modifie_le,
+                    commentaires: c
+                        .iter()
+                        .filter(|x| x.0 == id)
+                        .map(|x| CommentaireVue {
+                            id: x.1,
+                            auteur_user_id: x.2,
+                            texte: x.3.clone(),
+                            cree_le: x.4,
+                        })
+                        .collect(),
+                },
+            )
+            .collect())
     }
 
     /// Lit le carnet. L'élève lit le sien (`eleve` ignoré) ; l'équipe et la famille lisent un élève, **sans jamais voir le privé**.
-    pub async fn orientation_carnet_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<EntreeVue>, EntDbError> {
+    pub async fn orientation_carnet_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<EntreeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (cible, lecteur) = if Role::parse(role) == Some(Role::Eleve) {
-            (Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?, Lecteur::Eleve)
+            (
+                Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?,
+                Lecteur::Eleve,
+            )
         } else {
             let e = eleve.ok_or_else(introuvable)?;
             let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, e).await?;
-            (e, if acces == Acces::Famille { Lecteur::Famille } else { Lecteur::Equipe })
+            (
+                e,
+                if acces == Acces::Famille {
+                    Lecteur::Famille
+                } else {
+                    Lecteur::Equipe
+                },
+            )
         };
         let r = Self::carnet_lire(&mut tx, etab, cible, lecteur).await?;
         tx.commit().await.map_err(db)?;
@@ -222,15 +350,34 @@ impl PgEnt {
     }
 
     /// Commente une entrée partagée (ORI-184) : direction, secrétariat ou professeur principal de l'élève.
-    pub async fn orientation_carnet_commenter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, entree: Uuid, texte: String) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_carnet_commenter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        entree: Uuid,
+        texte: String,
+    ) -> Result<Uuid, EntDbError> {
         if !texte_libre(&texte, 1000) {
-            return Err(refus(RefusMetier::Invalide, "Commentaire de 1000 caractères au plus, non vide."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Commentaire de 1000 caractères au plus, non vide.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, vis): (Uuid, String) = sqlx::query_as("SELECT eleve_id, visibilite FROM ent_ori_carnet_entree WHERE etablissement_id = $1 AND id = $2 AND supprime_le IS NULL")
             .bind(etab).bind(entree).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         // Une entrée privée n'existe pas pour un tiers.
-        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await.map_err(|e| if matches!(e, EntDbError::Forbidden) { e } else { introuvable() })?;
+        let acces = self
+            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
+            .await
+            .map_err(|e| {
+                if matches!(e, EntDbError::Forbidden) {
+                    e
+                } else {
+                    introuvable()
+                }
+            })?;
         if acces == Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
@@ -246,11 +393,20 @@ impl PgEnt {
     }
 
     /// Exporte tout le carnet de l'élève, y compris le privé, pour lui seul (ORI-186).
-    pub async fn orientation_carnet_exporter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ExportCarnet, EntDbError> {
+    pub async fn orientation_carnet_exporter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ExportCarnet, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = Self::carnet_eleve_du_compte(&mut tx, etab, acteur, role).await?;
         let entrees = Self::carnet_lire(&mut tx, etab, eleve, Lecteur::Eleve).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ExportCarnet { eleve_id: eleve, genere_le: Utc::now(), entrees })
+        Ok(ExportCarnet {
+            eleve_id: eleve,
+            genere_le: Utc::now(),
+            entrees,
+        })
     }
 }

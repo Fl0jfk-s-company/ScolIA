@@ -120,6 +120,33 @@ pub struct SeanceDto {
     pub suppleant_agent_id: Option<Uuid>,
 }
 
+/// Fiche 43, R-PS34 : encadrement d'une séance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EncadrementDto {
+    /// Une capacité ou un taux légal s'applique à l'activité.
+    pub limite: bool,
+    pub attendus: i64,
+    /// Responsable (ou suppléant) et renforts.
+    pub encadrants: i64,
+    /// 0 sans limite.
+    pub requis: i64,
+    pub suffisant: bool,
+    pub renfort_agent_ids: Vec<Uuid>,
+    pub derogation_motif: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RenfortBody {
+    pub agent_id: Uuid,
+    #[serde(default)]
+    pub retirer: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DerogationCapaciteBody {
+    pub motif: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AnnulerSeanceBody {
     /// `absence_animateur`, `fermeture`, `meteo`, `effectif`, `autre`.

@@ -10,8 +10,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::cfa_calcul::Reglage;
-use ent_db::cfa_financement::{Echeance, NouveauBareme};
 use ent_db::cfa_employeur::{InfoEmployeur, ReglageEmployeur};
+use ent_db::cfa_financement::{Echeance, NouveauBareme};
 use ent_db::cfa_suivi::Recap;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -88,12 +88,24 @@ pub fn routes() -> Router<AppState> {
             get(recaps).post(recap_preparer),
         )
         .route("/apprentissage/recaps/{id}/valider", post(recap_valider))
-        .route("/apprentissage/employeur/reglage", get(reglage_employeur).post(reglage_employeur_ecrire))
+        .route(
+            "/apprentissage/employeur/reglage",
+            get(reglage_employeur).post(reglage_employeur_ecrire),
+        )
         .route("/apprentissage/employeur/fermetures", post(fermeture))
-        .route("/apprentissage/employeur/attestations/{id}/vue", post(attestation_vue))
-        .route("/apprentissage/contrats/{id}/employeur", get(suivi_employeur))
+        .route(
+            "/apprentissage/employeur/attestations/{id}/vue",
+            post(attestation_vue),
+        )
+        .route(
+            "/apprentissage/contrats/{id}/employeur",
+            get(suivi_employeur),
+        )
         .route("/apprentissage/contrats/{id}/exclusions", post(exclusion))
-        .route("/apprentissage/contrats/{id}/heures-distance", post(heures_distance))
+        .route(
+            "/apprentissage/contrats/{id}/heures-distance",
+            post(heures_distance),
+        )
         .route("/apprentissage/mes-recaps", get(mes_recaps))
         .route("/apprentissage/mes-recaps/{id}/signaler", post(signaler))
         .route("/apprentissage/sans-employeur", get(sans_employeur))
@@ -680,7 +692,11 @@ fn reglage_employeur_json(r: ReglageEmployeur) -> Value {
 }
 
 async fn reglage_employeur(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
-    let r = st.ent.cfa_reglage_employeur(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let r = st
+        .ent
+        .cfa_reglage_employeur(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(reglage_employeur_json(r)))
 }
 
@@ -701,7 +717,10 @@ async fn reglage_employeur_ecrire(
         motif_exclusion: b.motif_exclusion,
         heures_distance: b.heures_distance,
     };
-    st.ent.cfa_reglage_employeur_ecrire(s.etablissement_id, s.user_id, &s.role, r).await.map_err(map_db)?;
+    st.ent
+        .cfa_reglage_employeur_ecrire(s.etablissement_id, s.user_id, &s.role, r)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -713,8 +732,16 @@ struct PeriodeBody {
     motif: Option<String>,
 }
 
-async fn fermeture(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<Json<Value>> {
-    let n = st.ent.cfa_fermeture_signaler(s.etablissement_id, s.user_id, &s.role, b.du, b.au).await.map_err(map_db)?;
+async fn fermeture(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<PeriodeBody>,
+) -> Res<Json<Value>> {
+    let n = st
+        .ent
+        .cfa_fermeture_signaler(s.etablissement_id, s.user_id, &s.role, b.du, b.au)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!({ "contrats": n })))
 }
 
@@ -725,7 +752,15 @@ async fn exclusion(
     Json(b): Json<PeriodeBody>,
 ) -> Res<StatusCode> {
     st.ent
-        .cfa_exclusion_signaler(s.etablissement_id, s.user_id, &s.role, id, b.du, b.au, b.motif.as_deref())
+        .cfa_exclusion_signaler(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.du,
+            b.au,
+            b.motif.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -745,14 +780,30 @@ async fn heures_distance(
     Json(b): Json<HeuresBody>,
 ) -> Res<StatusCode> {
     st.ent
-        .cfa_heures_distance_declarer(s.etablissement_id, s.user_id, &s.role, id, b.jour, b.minutes, &b.preuve)
+        .cfa_heures_distance_declarer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.jour,
+            b.minutes,
+            &b.preuve,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn suivi_employeur(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
-    let v = st.ent.cfa_suivi_employeur(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn suivi_employeur(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Value>> {
+    let v = st
+        .ent
+        .cfa_suivi_employeur(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!({
         "infos": v.infos.iter().map(info_json).collect::<Vec<_>>(),
         "attestations": v.attestations.iter()
@@ -768,7 +819,14 @@ pub(crate) fn info_json(i: &InfoEmployeur) -> Value {
     json!({"nature": i.nature, "du": i.du, "au": i.au, "motif": i.motif})
 }
 
-async fn attestation_vue(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.cfa_attestation_vue(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn attestation_vue(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .cfa_attestation_vue(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

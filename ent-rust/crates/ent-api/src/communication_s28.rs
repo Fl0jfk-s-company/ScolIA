@@ -7,24 +7,22 @@
 //! Ces routes ne font que traduire HTTP ↔ service. Une référence d'un autre
 //! établissement ou d'une autre famille répond 404.
 
-use ent_types::communication::ReglagesFinsDto;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::campagnes::{
-    ApercuCampagne, Campagne, ConfirmationLancement, NouvelleCampagne,
-};
+use ent_db::campagnes::{ApercuCampagne, Campagne, ConfirmationLancement, NouvelleCampagne};
 use ent_db::formulaires::{
     ConsentementEleve, EtatConsentement, Formulaire, FormulaireFamille, NouveauFormulaire,
     ReponseFormulaire, ResultatsFormulaire,
 };
 use ent_db::notifications::{EnvoiVu, Plafonds, Preferences};
 use ent_db::rencontres::{
-    EnseignantCreneaux, LignePlanning, NouveauxCreneaux, PlageRencontre, NouvelleRencontre, Rencontre,
-    RencontreFamille,
+    EnseignantCreneaux, LignePlanning, NouveauxCreneaux, NouvelleRencontre, PlageRencontre,
+    Rencontre, RencontreFamille,
 };
 use ent_db::PgEnt;
+use ent_types::communication::ReglagesFinsDto;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,7 +44,10 @@ pub fn routes() -> Router<AppState> {
             get(lire_reglages_fins).put(definir_reglages_fins),
         )
         .route("/notifications/envois", get(mes_envois))
-        .route("/notifications/plafonds", get(lire_plafonds).put(definir_plafonds))
+        .route(
+            "/notifications/plafonds",
+            get(lire_plafonds).put(definir_plafonds),
+        )
         // Campagnes (COM-05)
         .route("/campagnes", get(lister_campagnes).post(creer_campagne))
         .route("/campagnes/{id}", get(lire_campagne))
@@ -58,14 +59,23 @@ pub fn routes() -> Router<AppState> {
         // Rencontres parents-professeurs (AGD-02, AGD-03)
         .route("/rencontres", get(lister_rencontres).post(creer_rencontre))
         .route("/rencontres/mes-creneaux", get(mes_creneaux))
-        .route("/rencontres/classes/{classe_id}/enseignants", get(enseignants_classe))
+        .route(
+            "/rencontres/classes/{classe_id}/enseignants",
+            get(enseignants_classe),
+        )
         .route("/rencontres/{id}/planning", get(planning))
         .route("/rencontres/{id}/creneaux", post(ajouter_creneaux))
-        .route("/rencontres/{id}/creneaux/classe", post(generer_creneaux_classe))
+        .route(
+            "/rencontres/{id}/creneaux/classe",
+            post(generer_creneaux_classe),
+        )
         .route("/rencontres/{id}/ouvrir", post(ouvrir_rencontre))
         .route("/rencontres/{id}/cloturer", post(cloturer_rencontre))
         .route("/rencontres/creneaux/{id}/reserver", post(reserver))
-        .route("/rencontres/creneaux/{id}/annuler", post(annuler_reservation))
+        .route(
+            "/rencontres/creneaux/{id}/annuler",
+            post(annuler_reservation),
+        )
         .route("/rencontres/creneaux/{id}/bloquer", post(bloquer_creneau))
         .route("/rencontres/creneaux/{id}/presence", post(presence_rdv))
         .route("/rencontres/creneaux/{id}/fil", get(fil_creneau))
@@ -75,7 +85,10 @@ pub fn routes() -> Router<AppState> {
             get(creneaux_famille),
         )
         // Formulaires et consentements (FRM-01→05)
-        .route("/formulaires", get(lister_formulaires).post(creer_formulaire))
+        .route(
+            "/formulaires",
+            get(lister_formulaires).post(creer_formulaire),
+        )
         .route("/formulaires/mes", get(formulaires_famille))
         .route("/formulaires/{id}/publier", post(publier_formulaire))
         .route("/formulaires/{id}/archiver", post(archiver_formulaire))
@@ -113,7 +126,10 @@ async fn definir_preferences(
         .map_err(map_db)
 }
 
-async fn lire_reglages_fins(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglagesFinsDto>> {
+async fn lire_reglages_fins(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<ReglagesFinsDto>> {
     ent(&s)
         .mes_reglages_fins_notification(se.etablissement_id, se.user_id)
         .await
@@ -274,7 +290,11 @@ async fn bilan_campagne(
         .map(|v| {
             Json(
                 v.into_iter()
-                    .map(|(canal, statut, nombre)| LigneBilan { canal, statut, nombre })
+                    .map(|(canal, statut, nombre)| LigneBilan {
+                        canal,
+                        statut,
+                        nombre,
+                    })
                     .collect(),
             )
         })
@@ -321,7 +341,11 @@ async fn enseignants_classe(
         .map(|v| {
             Json(
                 v.into_iter()
-                    .map(|(user_id, nom, matieres)| EnseignantClasse { user_id, nom, matieres })
+                    .map(|(user_id, nom, matieres)| EnseignantClasse {
+                        user_id,
+                        nom,
+                        matieres,
+                    })
                     .collect(),
             )
         })
@@ -459,7 +483,13 @@ async fn annuler_reservation(
 ) -> Res<Json<LignePlanning>> {
     let motif = body.and_then(|Json(b)| b.motif);
     let ligne = ent(&s)
-        .annuler_reservation(se.etablissement_id, se.user_id, &se.role, id, motif.as_deref())
+        .annuler_reservation(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            motif.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     // Socle 33 (R-VI3) : la salle de visio du rendez-vous annulé ne reste pas ouverte.
@@ -520,7 +550,10 @@ async fn fil_creneau(
 
 // ----- Formulaires et consentements -------------------------------------------
 
-async fn lister_formulaires(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<Formulaire>>> {
+async fn lister_formulaires(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<Formulaire>>> {
     ent(&s)
         .formulaires_gestion(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -556,7 +589,13 @@ async fn publier_formulaire(
 ) -> Res<Json<Formulaire>> {
     let changement = corps.and_then(|Json(p)| p.changement);
     ent(&s)
-        .publier_formulaire_qualifie(se.etablissement_id, se.user_id, &se.role, id, changement.as_deref())
+        .publier_formulaire_qualifie(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            changement.as_deref(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -616,7 +655,13 @@ async fn consentements_classe(
     Path((objet, classe_id)): Path<(String, Uuid)>,
 ) -> Res<Json<Vec<ConsentementEleve>>> {
     ent(&s)
-        .consentements_classe_for_actor(se.etablissement_id, se.user_id, &se.role, &objet, classe_id)
+        .consentements_classe_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &objet,
+            classe_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)

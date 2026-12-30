@@ -54,14 +54,20 @@ pub struct InvitationVisio {
 
 impl std::fmt::Debug for InvitationVisio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("InvitationVisio").field("invite_id", &self.invite_id).finish_non_exhaustive()
+        f.debug_struct("InvitationVisio")
+            .field("invite_id", &self.invite_id)
+            .finish_non_exhaustive()
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntreeInvite {
     EnAttente,
-    Admis { role: RoleSalle, nom_media: String, jeton: JetonMedia },
+    Admis {
+        role: RoleSalle,
+        nom_media: String,
+        jeton: JetonMedia,
+    },
 }
 
 fn empreinte(etab: Uuid, invite: Uuid, secret: &str) -> String {
@@ -71,13 +77,22 @@ fn empreinte(etab: Uuid, invite: Uuid, secret: &str) -> String {
 
 fn masquer(adresse: &str) -> String {
     match adresse.split_once('@') {
-        Some((local, domaine)) => format!("{}…@{domaine}", local.chars().take(1).collect::<String>()),
+        Some((local, domaine)) => {
+            format!("{}…@{domaine}", local.chars().take(1).collect::<String>())
+        }
         None => "…".to_string(),
     }
 }
 
 fn contexte_invitable(c: Contexte) -> bool {
-    matches!(c, Contexte::Rdv | Contexte::Reunion | Contexte::Seance | Contexte::Instance | Contexte::Conseil)
+    matches!(
+        c,
+        Contexte::Rdv
+            | Contexte::Reunion
+            | Contexte::Seance
+            | Contexte::Instance
+            | Contexte::Conseil
+    )
 }
 
 impl PgEnt {
@@ -94,9 +109,13 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<InvitationVisio, EntDbError> {
         if !contexte_invitable(contexte) {
-            return Err(refus("on n'invite personne de l'extérieur dans ce type de salle"));
+            return Err(refus(
+                "on n'invite personne de l'extérieur dans ce type de salle",
+            ));
         }
-        let acces = self.visio_classe_acces(etab, actor, role, contexte, contexte_id, maintenant).await?;
+        let acces = self
+            .visio_classe_acces(etab, actor, role, contexte, contexte_id, maintenant)
+            .await?;
         if !matches!(acces.role, RoleSalle::Hote | RoleSalle::Cohote) {
             return Err(EntDbError::Forbidden);
         }
@@ -107,22 +126,37 @@ impl PgEnt {
         let adresse = match (n.personne_id, n.adresse.as_deref().map(str::trim)) {
             (Some(p), None) => {
                 // Parent : une personne liée à l'élève du rendez-vous ou de la réunion, sans lien suspendu.
-                self.visio_adresse_parent(etab, contexte, contexte_id, p).await?
+                self.visio_adresse_parent(etab, contexte, contexte_id, p)
+                    .await?
             }
             (None, Some(a)) => {
-                self.fin_exiger(etab, actor, role, Action::VisioInviterExterne).await?;
-                if !a.contains('@') || a.len() > 254 || a.chars().any(|c| c.is_whitespace() || c == ',' || c == ';') {
+                self.fin_exiger(etab, actor, role, Action::VisioInviterExterne)
+                    .await?;
+                if !a.contains('@')
+                    || a.len() > 254
+                    || a.chars().any(|c| c.is_whitespace() || c == ',' || c == ';')
+                {
                     return Err(refus("adresse électronique invalide"));
                 }
                 a.to_string()
             }
-            _ => return Err(refus("une personne de l'établissement ou une adresse, pas les deux")),
+            _ => {
+                return Err(refus(
+                    "une personne de l'établissement ou une adresse, pas les deux",
+                ))
+            }
         };
-        let fin = acces.horaire.map_or(maintenant + Duration::days(1), |(_, f)| f + Duration::hours(1));
+        let fin = acces
+            .horaire
+            .map_or(maintenant + Duration::days(1), |(_, f)| {
+                f + Duration::hours(1)
+            });
         if fin <= maintenant {
             return Err(conflit("la rencontre est passée"));
         }
-        let salle = self.visio_salle_pour_a(etab, contexte, contexte_id, Some(actor), maintenant).await?;
+        let salle = self
+            .visio_salle_pour_a(etab, contexte, contexte_id, Some(actor), maintenant)
+            .await?;
         let invite_id = Uuid::new_v4();
         let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let code = crate::documents::generer_code_verification();
@@ -148,7 +182,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(salle.id), None, Some(actor), "invitation", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(salle.id),
+            None,
+            Some(actor),
+            "invitation",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(InvitationVisio {
             invite_id,
@@ -171,8 +214,14 @@ impl PgEnt {
             Contexte::Rdv => {
                 "SELECT eleve_id FROM ent_agenda_rdv WHERE etablissement_id = $1 AND id = $2"
             }
-            Contexte::Reunion => "SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2",
-            _ => return Err(refus("un parent n'est invité qu'à un rendez-vous ou une réunion")),
+            Contexte::Reunion => {
+                "SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2"
+            }
+            _ => {
+                return Err(refus(
+                    "un parent n'est invité qu'à un rendez-vous ou une réunion",
+                ))
+            }
         };
         let eleve: Option<(Option<Uuid>,)> = sqlx::query_as(sql)
             .bind(etab)
@@ -193,7 +242,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        l.and_then(|(a,)| a).ok_or_else(|| refus("aucune adresse connue pour cette personne"))
+        l.and_then(|(a,)| a)
+            .ok_or_else(|| refus("aucune adresse connue pour cette personne"))
     }
 
     /// Envoie le lien et le code à l'invité. Vrai si le courriel est parti (ou simulé en labo).
@@ -242,7 +292,9 @@ impl PgEnt {
         let (salle, par, contexte, contexte_id, cle) = l.ok_or_else(introuvable)?;
         if par != actor {
             let contexte = Contexte::depuis_code(&contexte).ok_or_else(introuvable)?;
-            let a: Acces = self.visio_classe_acces(etab, actor, role, contexte, contexte_id, maintenant).await?;
+            let a: Acces = self
+                .visio_classe_acces(etab, actor, role, contexte, contexte_id, maintenant)
+                .await?;
             if !matches!(a.role, RoleSalle::Hote | RoleSalle::Cohote) {
                 return Err(EntDbError::Forbidden);
             }
@@ -264,7 +316,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(salle), None, Some(actor), "invitation_revoquee", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(salle),
+            None,
+            Some(actor),
+            "invitation_revoquee",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let _ = serveur.retirer(&ent_visio::regles::nom_media(cle), invite_id);
         Ok(())
@@ -280,7 +341,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<EntreeInvite, EntDbError> {
         let mut parties = lien.trim().split('.');
-        let (Some(etab), Some(id), Some(secret), None) = (parties.next(), parties.next(), parties.next(), parties.next()) else {
+        let (Some(etab), Some(id), Some(secret), None) = (
+            parties.next(),
+            parties.next(),
+            parties.next(),
+            parties.next(),
+        ) else {
             return Err(introuvable());
         };
         let (Ok(etab), Ok(id)) = (Uuid::parse_str(etab), Uuid::parse_str(id)) else {
@@ -319,14 +385,27 @@ impl PgEnt {
         {
             return Err(introuvable());
         }
-        if !inv.code_empreinte.as_deref().is_some_and(|c| ent_auth::ct_eq(c, &empreinte(etab, id, &code))) {
+        if !inv
+            .code_empreinte
+            .as_deref()
+            .is_some_and(|c| ent_auth::ct_eq(c, &empreinte(etab, id, &code)))
+        {
             sqlx::query("UPDATE ent_visio_invite SET essais = essais + 1 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            journaliser(&mut tx, etab, Some(inv.salle_id), None, None, "jeton_refuse", maintenant).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(inv.salle_id),
+                None,
+                None,
+                "jeton_refuse",
+                maintenant,
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
             return Err(introuvable());
         }
@@ -365,7 +444,11 @@ impl PgEnt {
         }
         let presents = participations(&mut tx, etab, session_id).await?;
         let role = RoleSalle::depuis_code(&inv.role).unwrap_or(RoleSalle::Observateur);
-        let qualite = if inv.personne_id.is_some() { Qualite::ParentSansCompte } else { Qualite::Exterieur };
+        let qualite = if inv.personne_id.is_some() {
+            Qualite::ParentSansCompte
+        } else {
+            Qualite::Exterieur
+        };
         let moi: Participation = match presents.iter().find(|p| p.qui == id) {
             Some(p) => p.clone(),
             None => {
@@ -383,7 +466,16 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                journaliser(&mut tx, etab, Some(inv.salle_id), Some(session_id), None, "entree", maintenant).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    Some(inv.salle_id),
+                    Some(session_id),
+                    None,
+                    "entree",
+                    maintenant,
+                )
+                .await?;
                 tx.commit().await.map_err(db)?;
                 return Ok(EntreeInvite::EnAttente);
             }
@@ -405,9 +497,24 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         // La composition reste exigée : un extérieur n'est jamais avec des mineurs sans adulte (R-VI18).
         let s = self.visio_session(etab, session_id).await?;
-        let compo: Vec<Qualite> = presents.iter().filter(|p| p.admis).map(Participation::qualite).collect();
+        let compo: Vec<Qualite> = presents
+            .iter()
+            .filter(|p| p.admis)
+            .map(Participation::qualite)
+            .collect();
         composition_valide(s.contexte()?, &compo).map_err(|e| conflit(e.message()))?;
-        let jeton = self.visio_classe_jeton(&s, &moi, s.nom_media(), inv.nom_affiche, serveur, maintenant)?;
-        Ok(EntreeInvite::Admis { role, nom_media: s.nom_media(), jeton })
+        let jeton = self.visio_classe_jeton(
+            &s,
+            &moi,
+            s.nom_media(),
+            inv.nom_affiche,
+            serveur,
+            maintenant,
+        )?;
+        Ok(EntreeInvite::Admis {
+            role,
+            nom_media: s.nom_media(),
+            jeton,
+        })
     }
 }

@@ -24,8 +24,18 @@ pub struct ReferencesPostbac {
 }
 
 impl PgEnt {
-    async fn postbac_lecteur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts] {
+    async fn postbac_lecteur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        for a in [
+            Action::PostbacUnites,
+            Action::PostbacCpge,
+            Action::PostbacColles,
+            Action::PostbacBts,
+        ] {
             if self.a_action_etablissement(etab, acteur, role, a).await? {
                 return Ok(());
             }
@@ -34,15 +44,21 @@ impl PgEnt {
     }
 
     /// Année courante, groupes de l'année, matières et agents (pour choisir un colleur).
-    pub async fn postbac_references(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReferencesPostbac, EntDbError> {
+    pub async fn postbac_references(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ReferencesPostbac, EntDbError> {
         self.postbac_lecteur(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let annee: Option<(Uuid, String)> =
-            sqlx::query_as("SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let annee: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let groupes = match &annee {
             Some((a, _)) => sqlx::query_as::<_, Choix>(
                 "SELECT id, libelle FROM ent_groupe WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY libelle LIMIT 500",
@@ -103,7 +119,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ids: Vec<Uuid> = v.iter().map(|c| c.id).collect();
-        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(v.into_iter().filter(|c| !caches.contains(&c.id)).collect())
     }

@@ -732,10 +732,14 @@ async fn alerter_direction_caduque_tx(
 /// sources, comme `droits_effectifs` : le **modèle par défaut du rôle** et les **attributions de rôle** en cours (jour de
 /// l'établissement). Les délégations datées ne sont pas consultées (pas de destinataire désigné par délégation) : limite
 /// documentée. Une porte `accorde` : une action qui en implique une autre (`accordee_par`) compte.
-async fn destinataires_de_repli_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+async fn destinataires_de_repli_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     use crate::droits_ctx::accorde;
     use ent_auth::{modele_par_defaut, Portee};
-    let suffit = |a: Action, p: Portee| p == Portee::Etablissement && accorde(a, Action::InscriptionsGerer);
+    let suffit =
+        |a: Action, p: Portee| p == Portee::Etablissement && accorde(a, Action::InscriptionsGerer);
     let membres: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT m.user_id, m.role FROM ent_membership m
           WHERE m.etablissement_id = $1 AND ent_acces_ouvert(m.user_id, $1)",
@@ -766,7 +770,9 @@ async fn destinataires_de_repli_tx(conn: &mut PgConnection, etab: Uuid) -> Resul
     let mut ids: Vec<Uuid> = membres
         .into_iter()
         .filter(|(_, role)| {
-            Role::parse(role).is_some_and(|r| r.is_staff() && modele_par_defaut(r).into_iter().any(|(a, p)| suffit(a, p)))
+            Role::parse(role).is_some_and(|r| {
+                r.is_staff() && modele_par_defaut(r).into_iter().any(|(a, p)| suffit(a, p))
+            })
         })
         .map(|(u, _)| u)
         .collect();
@@ -802,7 +808,14 @@ pub(crate) async fn publier_decision_tx(
     .map_err(db)?;
     if let Some((dossier, offre)) = dossier_lu {
         let offres_en_plus: Vec<Uuid> = offre.into_iter().collect();
-        crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &[dossier], &offres_en_plus).await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(
+            conn,
+            etab,
+            None,
+            &[dossier],
+            &offres_en_plus,
+        )
+        .await?;
     }
     // Garde de l'état courant (passe 3, correctif 3) : une décision prise puis programmée correspondait à l'état du
     // dossier **à ce moment** ; si le dossier a bougé depuis (annulé, retiré, repris), elle est caduque. Le dossier
@@ -841,10 +854,25 @@ pub(crate) async fn publier_decision_tx(
         .await
         .map_err(db)?;
         // Une place désignée pour cette décision ne part jamais : la proposition ouverte tombe, avec sa trace.
-        crate::inscriptions_attente::annuler_propositions_ouvertes_tx(conn, etab, dossier, "décision caduque")
-            .await?;
+        crate::inscriptions_attente::annuler_propositions_ouvertes_tx(
+            conn,
+            etab,
+            dossier,
+            "décision caduque",
+        )
+        .await?;
         // Interne seulement : la famille ne lit rien d'une décision qu'elle n'a jamais vue.
-        suivi_tx(conn, etab, dossier, "decision", None, Some(&motif), false, par).await?;
+        suivi_tx(
+            conn,
+            etab,
+            dossier,
+            "decision",
+            None,
+            Some(&motif),
+            false,
+            par,
+        )
+        .await?;
         alerter_direction_caduque_tx(conn, etab, decision_id, dossier).await?;
         return Ok(Publication::Caduque);
     }
@@ -1095,7 +1123,8 @@ impl PgEnt {
         let (_, decider, _) = self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
+            .await?;
         // Historique dans l'ordre de la **chaîne** des remplacements (règle 4), jamais d'un tri sur l'heure.
         let rows = sqlx::query_as::<_, LigneDecision>(&format!(
             "{CHAINE} SELECT {COLS_DECISION} FROM chaine ORDER BY rang_chaine"
@@ -1220,7 +1249,8 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         dossier_visible_tx(&mut tx, etab, actor, r.0).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, r.0).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, r.0)
+            .await?;
         let (objet, corps) = rediger_courrier(
             &r.1,
             &r.2,
@@ -1323,7 +1353,8 @@ impl PgEnt {
         let (_, decider, _) = self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
+            .await?;
         let rows: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, bool)> = sqlx::query_as(
             "SELECT a.id, a.dossier_id, a.auteur_id, a.contexte, a.sens, a.texte, a.cree_le,
                     EXISTS (SELECT 1 FROM ent_inscription_deport x
@@ -1370,7 +1401,8 @@ impl PgEnt {
         if !deporte {
             // Introuvable si le dossier n'est pas de l'établissement, ou si le lecteur en est écarté (lien).
             dossier_visible_tx(&mut tx, etab, actor, id).await?;
-            self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
+            self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
+                .await?;
         }
         // Un lien avec le candidat est un déport **d'office** : la garde ci-dessus répond « introuvable » ; il n'y a
         // donc pas de « conflit possible » à suggérer (D-069 F8 : le champ est supprimé).
@@ -1398,7 +1430,8 @@ impl PgEnt {
             return Ok(DeportEtatDto { deporte: true });
         }
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
+            .await?;
         sqlx::query(
             "INSERT INTO ent_inscription_deport (id, etablissement_id, dossier_id, membre_id, motif)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT (dossier_id, membre_id) DO NOTHING",
@@ -1490,7 +1523,10 @@ impl PgEnt {
         .map_err(db)?;
         ajouter_dossiers_tx(&mut tx, etab, actor, id, b.campagne_id, &b.dossier_ids).await?;
         let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| {
+            d.dossier_id
+        })
+        .await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1506,7 +1542,10 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| {
+            d.dossier_id
+        })
+        .await?;
         Ok(dto)
     }
 
@@ -1533,7 +1572,10 @@ impl PgEnt {
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
-            self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+            self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| {
+                d.dossier_id
+            })
+            .await?;
             out.push(dto);
         }
         Ok(out)
@@ -1606,7 +1648,10 @@ impl PgEnt {
             .map_err(db)?;
         }
         let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| {
+            d.dossier_id
+        })
+        .await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1810,7 +1855,10 @@ impl PgEnt {
         )
         .await?;
         let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| {
+            d.dossier_id
+        })
+        .await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1850,7 +1898,8 @@ impl PgEnt {
             (None, None, Vec::new(), Vec::new())
         } else {
             let position =
-                crate::inscriptions_attente::rang_lu_par_la_famille_tx(&mut tx, etab, id, &d.etat).await?;
+                crate::inscriptions_attente::rang_lu_par_la_famille_tx(&mut tx, etab, id, &d.etat)
+                    .await?;
             let proposition =
                 crate::inscriptions_attente::proposition_famille_tx(&mut tx, etab, id).await?;
             let conditions =
@@ -1938,7 +1987,10 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if ecarte_tx(&mut tx, etab, dossier, actor).await?
-            || !self.dossiers_caches_tx(&mut tx, etab, actor, role, &[dossier]).await?.is_empty()
+            || !self
+                .dossiers_caches_tx(&mut tx, etab, actor, role, &[dossier])
+                .await?
+                .is_empty()
         {
             return Err(introuvable());
         }
@@ -1956,7 +2008,9 @@ impl PgEnt {
         dossier: impl Fn(&T) -> Uuid + Send,
     ) -> Result<(), EntDbError> {
         let ids: Vec<Uuid> = liste.iter().map(&dossier).collect();
-        let caches = self.dossiers_caches_tx(conn, etab, actor, role, &ids).await?;
+        let caches = self
+            .dossiers_caches_tx(conn, etab, actor, role, &ids)
+            .await?;
         liste.retain(|x| !caches.contains(&dossier(x)));
         Ok(())
     }
@@ -1970,7 +2024,11 @@ impl PgEnt {
         role: &str,
         dossier: Uuid,
     ) -> Result<(), EntDbError> {
-        if self.dossiers_caches_tx(conn, etab, actor, role, &[dossier]).await?.is_empty() {
+        if self
+            .dossiers_caches_tx(conn, etab, actor, role, &[dossier])
+            .await?
+            .is_empty()
+        {
             Ok(())
         } else {
             Err(introuvable())
@@ -1997,8 +2055,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let eleves: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
-        let caches = self.eleves_caches_au_tiers_conn(conn, etab, actor, role, &eleves).await?;
-        Ok(lignes.into_iter().filter(|l| caches.contains(&l.1)).map(|l| l.0).collect())
+        let caches = self
+            .eleves_caches_au_tiers_conn(conn, etab, actor, role, &eleves)
+            .await?;
+        Ok(lignes
+            .into_iter()
+            .filter(|l| caches.contains(&l.1))
+            .map(|l| l.0)
+            .collect())
     }
 
     /// Applique la visibilité famille à des résumés de dossiers (espace et démarche de la famille).
@@ -2086,13 +2150,24 @@ async fn publier_ou_programmer_tx(
     if !ignorer_ecartes && !ecartes.is_empty() {
         return Err(introuvable());
     }
-    let a_verrouiller: Vec<Uuid> = tous.iter().copied().filter(|d| !ecartes.contains(d)).collect();
+    let a_verrouiller: Vec<Uuid> = tous
+        .iter()
+        .copied()
+        .filter(|d| !ecartes.contains(d))
+        .collect();
     let offres_en_plus: Vec<Uuid> = offre_de_decision
         .iter()
         .filter(|(d, _)| !ecartes.contains(d))
         .map(|(_, o)| *o)
         .collect();
-    crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &a_verrouiller, &offres_en_plus).await?;
+    crate::inscriptions_attente::verrouiller_dossiers_tx(
+        conn,
+        etab,
+        None,
+        &a_verrouiller,
+        &offres_en_plus,
+    )
+    .await?;
     for (id, dossier_de) in &dossier_de_decision {
         let etat: Option<(Option<DateTime<Utc>>, bool, bool)> = sqlx::query_as(
             "SELECT d.publiee_le, d.caduque_le IS NOT NULL, EXISTS (SELECT 1 FROM ent_inscription_decision y
@@ -2115,7 +2190,9 @@ async fn publier_ou_programmer_tx(
             return Err(conflit("décision déjà publiée"));
         }
         if caduque {
-            return Err(conflit("décision caduque : l'état du dossier a changé, elle ne se publie plus"));
+            return Err(conflit(
+                "décision caduque : l'état du dossier a changé, elle ne se publie plus",
+            ));
         }
         if remplacee {
             return Err(conflit("décision remplacée : elle ne se publie plus"));

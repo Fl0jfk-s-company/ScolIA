@@ -49,7 +49,11 @@ pub struct PageCahierJournal {
 }
 
 impl PgEnt {
-    async fn page_lire_tx(tx: &mut TenantTx<'_>, etab: Uuid, id: Uuid) -> Result<PageCahierJournal, EntDbError> {
+    async fn page_lire_tx(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<PageCahierJournal, EntDbError> {
         let p = sqlx::query(
             "SELECT id, classe_id, jour, visa_le FROM public.ent_ecole_cahier_journal WHERE etablissement_id = $1 AND id = $2",
         )
@@ -80,7 +84,9 @@ impl PgEnt {
             id: p.get("id"),
             classe_id: p.get("classe_id"),
             jour: p.get("jour"),
-            visee: p.get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le").is_some(),
+            visee: p
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le")
+                .is_some(),
             entrees,
             peut_viser: false,
         })
@@ -117,8 +123,19 @@ impl PgEnt {
         if jour > domain_eleve::horloge::jour_paris() + chrono::Duration::days(1) {
             return Err(invalide("pas de page au-delà de demain"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, jour, Action::CahierEcrire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            jour,
+            Action::CahierEcrire,
+        )
+        .await?;
         let ecole: Option<Uuid> = sqlx::query_scalar(
             "SELECT p.id FROM public.ent_classe c
                JOIN public.ent_ecole_profil p ON p.etablissement_id = c.etablissement_id AND p.site_id = c.site_id
@@ -182,8 +199,16 @@ impl PgEnt {
             .map_err(db)?;
         }
         let mut r = Self::page_lire_tx(&mut tx, etablissement_id, page).await?;
-        r.peut_viser =
-            Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe_id, Action::CahierViser).await.is_ok();
+        r.peut_viser = Self::exiger_visa_ecole(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            Action::CahierViser,
+        )
+        .await
+        .is_ok();
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -199,8 +224,19 @@ impl PgEnt {
         if !Self::porte_classe_ouverte(role, Action::CahierLire) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, jour, Action::CahierLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            jour,
+            Action::CahierLire,
+        )
+        .await?;
         let id: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM public.ent_ecole_cahier_journal WHERE etablissement_id = $1 AND classe_id = $2 AND jour = $3",
         )
@@ -214,10 +250,16 @@ impl PgEnt {
             None => Ok(None),
             Some(id) => {
                 let mut p = Self::page_lire_tx(&mut tx, etablissement_id, id).await?;
-                p.peut_viser =
-                    Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe_id, Action::CahierViser)
-                        .await
-                        .is_ok();
+                p.peut_viser = Self::exiger_visa_ecole(
+                    &mut tx,
+                    etablissement_id,
+                    role,
+                    user_id,
+                    classe_id,
+                    Action::CahierViser,
+                )
+                .await
+                .is_ok();
                 Ok(Some(p))
             }
         }
@@ -240,8 +282,19 @@ impl PgEnt {
         if au < du || (au - du).num_days() > 200 {
             return Err(invalide("période : de 1 à 200 jours"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, au, Action::CahierLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            au,
+            Action::CahierLire,
+        )
+        .await?;
         let classe: String = sqlx::query_scalar(
             "SELECT libelle FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2",
         )
@@ -251,7 +304,13 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(invalide("classe inconnue"))?;
-        let rows: Vec<(NaiveDate, Option<chrono::DateTime<chrono::Utc>>, String, String, String)> = sqlx::query_as(
+        let rows: Vec<(
+            NaiveDate,
+            Option<chrono::DateTime<chrono::Utc>>,
+            String,
+            String,
+            String,
+        )> = sqlx::query_as(
             "SELECT j.jour, j.visa_le, e.demi_journee, e.domaine, e.contenu
                FROM public.ent_ecole_cahier_journal j
                JOIN public.ent_ecole_cahier_entree e
@@ -276,7 +335,11 @@ impl PgEnt {
         })
         .avec_en_tete(&classe);
         doc.titre("Cahier journal");
-        doc.paragraphe(&format!("{classe}, du {} au {}", du.format("%d/%m/%Y"), au.format("%d/%m/%Y")));
+        doc.paragraphe(&format!(
+            "{classe}, du {} au {}",
+            du.format("%d/%m/%Y"),
+            au.format("%d/%m/%Y")
+        ));
         let mut courant = None;
         for (jour, visa, demi, domaine, contenu) in rows {
             if courant != Some(jour) {
@@ -284,12 +347,24 @@ impl PgEnt {
                 doc.espace(8.0);
                 let v = visa.map_or_else(
                     || "non visée".to_string(),
-                    |v| format!("visée le {}", domain_eleve::heure_paris(v).date().format("%d/%m/%Y")),
+                    |v| {
+                        format!(
+                            "visée le {}",
+                            domain_eleve::heure_paris(v).date().format("%d/%m/%Y")
+                        )
+                    },
                 );
                 doc.paragraphe(&format!("{} ({v})", jour.format("%d/%m/%Y")));
             }
-            let demi = if demi == "matin" { "Matin" } else { "Après-midi" };
-            doc.paragraphe(&format!("{demi} - {} : {contenu}", crate::ecole_e3::libelle_domaine(&domaine)));
+            let demi = if demi == "matin" {
+                "Matin"
+            } else {
+                "Après-midi"
+            };
+            doc.paragraphe(&format!(
+                "{demi} - {} : {contenu}",
+                crate::ecole_e3::libelle_domaine(&domaine)
+            ));
         }
         Ok(doc.octets())
     }
@@ -305,9 +380,19 @@ impl PgEnt {
         if !Self::porte_classe_ouverte(role, Action::CahierViser) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let p = Self::page_lire_tx(&mut tx, etablissement_id, page_id).await?;
-        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, p.classe_id, Action::CahierViser).await?;
+        Self::exiger_visa_ecole(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            p.classe_id,
+            Action::CahierViser,
+        )
+        .await?;
         if p.visee {
             return Err(conflit("page déjà visée"));
         }
@@ -339,9 +424,19 @@ impl PgEnt {
         if !Self::porte_classe_ouverte(role, Action::CahierViser) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let p = Self::page_lire_tx(&mut tx, etablissement_id, page_id).await?;
-        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, p.classe_id, Action::CahierViser).await?;
+        Self::exiger_visa_ecole(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            p.classe_id,
+            Action::CahierViser,
+        )
+        .await?;
         if !p.visee {
             return Err(conflit("page non visée"));
         }

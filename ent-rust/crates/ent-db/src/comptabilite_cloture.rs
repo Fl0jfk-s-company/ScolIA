@@ -291,23 +291,39 @@ async fn evaluer(
         ));
     }
     // Exhaustivité (CGA-227) : aucune pièce ni règlement de l'exercice ne reste sans écriture.
-    let manquantes = crate::comptabilite_faits::pieces_sans_ecriture(&mut *conn, etab, du, au).await?;
+    let manquantes =
+        crate::comptabilite_faits::pieces_sans_ecriture(&mut *conn, etab, du, au).await?;
     controles.push(controle(
         "pieces_comptabilisees",
         "Factures, règlements et rejets tous comptabilisés",
         manquantes.is_empty(),
         (!manquantes.is_empty()).then(|| {
             let debut: Vec<&str> = manquantes.iter().take(10).map(String::as_str).collect();
-            format!("{} pièce(s) sans écriture : {}{}", manquantes.len(), debut.join(", "), if manquantes.len() > 10 { "…" } else { "" })
+            format!(
+                "{} pièce(s) sans écriture : {}{}",
+                manquantes.len(),
+                debut.join(", "),
+                if manquantes.len() > 10 { "…" } else { "" }
+            )
         }),
     ));
-    if crate::comptabilite_inventaire::reglages_cloture(&mut *conn, etab).await?.cloture_exige_inventaire {
-        let restantes = crate::comptabilite_inventaire::propositions_fnp(&mut *conn, etab, exercice, au).await?;
+    if crate::comptabilite_inventaire::reglages_cloture(&mut *conn, etab)
+        .await?
+        .cloture_exige_inventaire
+    {
+        let restantes =
+            crate::comptabilite_inventaire::propositions_fnp(&mut *conn, etab, exercice, au)
+                .await?;
         controles.push(controle(
             "factures_non_parvenues",
             "Livraisons sans facture rattachées",
             restantes.is_empty(),
-            (!restantes.is_empty()).then(|| format!("{} commande(s) à rattacher en facture non parvenue", restantes.len())),
+            (!restantes.is_empty()).then(|| {
+                format!(
+                    "{} commande(s) à rattacher en facture non parvenue",
+                    restantes.len()
+                )
+            }),
         ));
     }
     // Les à-nouveaux se datent du premier jour de la première période ouverte de l'exercice suivant (une période close ne se rouvre pas).
@@ -425,18 +441,17 @@ impl PgEnt {
         let mut lignes: Vec<LigneAn> = Vec::new();
         for (compte, tiers, solde) in soldes {
             let detail = ouvertes.remove(&(compte, tiers));
-            let reporte: i64 = detail
-                .iter()
-                .flatten()
-                .map(|l| l.debit - l.credit)
-                .sum();
+            let reporte: i64 = detail.iter().flatten().map(|l| l.debit - l.credit).sum();
             lignes.extend(detail.into_iter().flatten());
             if solde != reporte {
                 lignes.push(LigneAn::solde(compte, tiers, solde - reporte));
             }
         }
         // Livre d'inventaire scellé puis extournes, tant que l'exercice est ouvert.
-        crate::comptabilite_inventaire::a_la_cloture(&mut tx, etab, actor, exercice, date_an, maintenant).await?;
+        crate::comptabilite_inventaire::a_la_cloture(
+            &mut tx, etab, actor, exercice, date_an, maintenant,
+        )
+        .await?;
         let mut ecriture_id = None;
         let mut nb_lignes = 0_i64;
         if !lignes.is_empty() || e.resultat != 0 {

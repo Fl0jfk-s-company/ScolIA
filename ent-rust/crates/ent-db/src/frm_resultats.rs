@@ -481,12 +481,17 @@ impl PgEnt {
         if f.confidentialite == "confidentiel" {
             return Ok(HashSet::new());
         }
-        let mut hors = self.eleves_caches_au_tiers_conn(&mut *conn, etab, user, role, ids).await?;
+        let mut hors = self
+            .eleves_caches_au_tiers_conn(&mut *conn, etab, user, role, ids)
+            .await?;
         if f.auteur_user_id != user
-            && !self.a_action_etablissement_conn(&mut *conn, etab, user, role, Action::FormulairesGerer).await?
+            && !self
+                .a_action_etablissement_conn(&mut *conn, etab, user, role, Action::FormulairesGerer)
+                .await?
         {
-            if let Some(portee) =
-                self.eleves_autorises_conn(&mut *conn, etab, user, role, Action::FormulairesCreer).await?
+            if let Some(portee) = self
+                .eleves_autorises_conn(&mut *conn, etab, user, role, Action::FormulairesCreer)
+                .await?
             {
                 hors.extend(ids.iter().filter(|e| !portee.contains(e)));
             }
@@ -508,7 +513,9 @@ impl PgEnt {
             .a_action_etablissement(etab, user, role, Action::FormulairesValider)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
+        let f = self
+            .frm_pour_resultats(&mut tx, etab, user, role, id)
+            .await?;
         let mut s = Self::frm_version_a_lire(&mut tx, etab, &f, numero).await?;
         if !direction {
             sans_c2(&mut s);
@@ -558,7 +565,9 @@ impl PgEnt {
             .a_action_etablissement(etab, user, role, Action::FormulairesValider)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
+        let f = self
+            .frm_pour_resultats(&mut tx, etab, user, role, id)
+            .await?;
         if f.confidentialite == "anonyme" {
             return Err(conflit(
                 "un sondage anonyme ne se ventile pas : ses réponses ne portent aucune classe",
@@ -634,7 +643,9 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<SuiviVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
+        let f = self
+            .frm_pour_resultats(&mut tx, etab, user, role, id)
+            .await?;
         acces_nominatif(&f, user)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let rows: Vec<(Uuid, String, String, Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
@@ -659,9 +670,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Les totaux portent sur toute la cible ; seules les lignes nominatives sont restreintes.
-        let (cibles, repondus) = (rows.len() as i64, rows.iter().filter(|r| r.4.is_some()).count() as i64);
+        let (cibles, repondus) = (
+            rows.len() as i64,
+            rows.iter().filter(|r| r.4.is_some()).count() as i64,
+        );
         let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
-        let hors = self.frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids).await?;
+        let hors = self
+            .frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids)
+            .await?;
         let lignes: Vec<LigneSuivi> = rows
             .into_iter()
             .filter(|r| !hors.contains(&r.0))
@@ -696,7 +712,9 @@ impl PgEnt {
             .a_action_etablissement(etab, user, role, Action::FormulairesValider)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let f = self.frm_pour_resultats(&mut tx, etab, user, role, id).await?;
+        let f = self
+            .frm_pour_resultats(&mut tx, etab, user, role, id)
+            .await?;
         let s = Self::frm_version_a_lire(&mut tx, etab, &f, None).await?;
         anonyme_clos(&f)?;
         let anonyme = f.confidentialite == "anonyme";
@@ -781,7 +799,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let ids: Vec<Uuid> = rows.iter().map(|r| r.6).collect();
-            let hors = self.frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids).await?;
+            let hors = self
+                .frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids)
+                .await?;
             rows.retain(|r| !hors.contains(&r.6));
             let libelles_option: HashMap<Uuid, &str> = questions
                 .iter()
@@ -1164,6 +1184,10 @@ mod tests {
         let (_, res) = agreger(&s, &soums, &vals, Some(SEUIL_ANONYMAT), false);
         assert_eq!(res[0].options[0].nombre, None);
         let (_, res) = agreger(&s, &soums, &vals, None, false);
-        assert_eq!(res[0].options[0].nombre, Some(2), "nominatif : compte montré");
+        assert_eq!(
+            res[0].options[0].nombre,
+            Some(2),
+            "nominatif : compte montré"
+        );
     }
 }

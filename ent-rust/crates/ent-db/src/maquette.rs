@@ -218,13 +218,14 @@ impl PgEnt {
         .map_err(db)?;
         offre.ok_or_else(introuvable)?;
         if let Some(n) = s.niveau_id {
-            let connu: Option<i32> =
-                sqlx::query_scalar("SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(n)
-                    .fetch_optional(&mut *t)
-                    .await
-                    .map_err(db)?;
+            let connu: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(n)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
             connu.ok_or_else(introuvable)?;
         }
         sqlx::query(
@@ -266,13 +267,14 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         annee_ouverte(&mut t, a.etablissement_id, annee).await?;
-        let n = sqlx::query("DELETE FROM ent_maquette_horaire WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        let n =
+            sqlx::query("DELETE FROM ent_maquette_horaire WHERE etablissement_id = $1 AND id = $2")
+                .bind(a.etablissement_id)
+                .bind(id)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?
+                .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
@@ -289,7 +291,9 @@ impl PgEnt {
             return Err(saisie_fausse("nature de dotation inconnue"));
         }
         let h = heures_valides(s.heures, 0.25, 99_999.0)?;
-        let source = s.source.map(|v| v.trim().chars().take(200).collect::<String>());
+        let source = s
+            .source
+            .map(|v| v.trim().chars().take(200).collect::<String>());
         let mut t = tx(self, a).await?;
         annee_ouverte(&mut t, a.etablissement_id, s.annee_id).await?;
         sqlx::query(

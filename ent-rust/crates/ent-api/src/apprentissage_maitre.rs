@@ -25,8 +25,14 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/apprentissage/maitre/{jeton}", get(accueil))
         .route("/apprentissage/maitre/{jeton}/assiduite", get(assiduite))
-        .route("/apprentissage/maitre/{jeton}/informations", get(informations))
-        .route("/apprentissage/maitre/{jeton}/attestations", post(attestation_deposer))
+        .route(
+            "/apprentissage/maitre/{jeton}/informations",
+            get(informations),
+        )
+        .route(
+            "/apprentissage/maitre/{jeton}/attestations",
+            post(attestation_deposer),
+        )
         .route(
             "/apprentissage/maitre/{jeton}/livret",
             get(livret).post(livret_saisir),
@@ -124,7 +130,10 @@ async fn assiduite(State(st): State<AppState>, Path(jeton): Path<String>) -> Res
 async fn informations(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
     let v = st.ent.lien_infos_employeur(&jeton).await.map_err(map_db)?;
     Ok(publique(
-        json!(v.iter().map(crate::apprentissage_financement::info_json).collect::<Vec<_>>()),
+        json!(v
+            .iter()
+            .map(crate::apprentissage_financement::info_json)
+            .collect::<Vec<_>>()),
         StatusCode::OK,
     ))
 }

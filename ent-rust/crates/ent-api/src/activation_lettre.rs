@@ -36,27 +36,54 @@ pub fn routes() -> Router<AppState> {
 fn discret<T: Serialize>(v: &T) -> Res<Response> {
     serde_json::to_vec(v)
         .map(|o| secret(o, "application/json"))
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Erreur interne.".to_string()))
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Erreur interne.".to_string(),
+            )
+        })
 }
 
-async fn saisir(State(s): State<AppState>, t: TenantHote, Json(b): Json<SaisirLettre>) -> Res<Response> {
+async fn saisir(
+    State(s): State<AppState>,
+    t: TenantHote,
+    Json(b): Json<SaisirLettre>,
+) -> Res<Response> {
     let etab = t.etablissement_effectif(b.etablissement_id)?;
     discret(&s.ent.lettre_saisir(etab, &b).await.map_err(map_db)?)
 }
 
-async fn confirmer(State(s): State<AppState>, t: TenantHote, Json(b): Json<ConfirmerLettre>) -> Res<Response> {
+async fn confirmer(
+    State(s): State<AppState>,
+    t: TenantHote,
+    Json(b): Json<ConfirmerLettre>,
+) -> Res<Response> {
     let etab = t.etablissement_effectif(b.etablissement_id)?;
     discret(&s.ent.lettre_confirmer(etab, &b).await.map_err(map_db)?)
 }
 
 async fn lettres(State(s): State<AppState>, se: EntSession) -> Res<Json<LettresVue>> {
-    s.ent.lettres_vue(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .lettres_vue(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn imprimer(State(s): State<AppState>, se: EntSession, Json(b): Json<ImprimerLettres>) -> Res<Response> {
+async fn imprimer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ImprimerLettres>,
+) -> Res<Response> {
     let (octets, _) = s
         .ent
-        .lettres_imprimer(se.etablissement_id, se.user_id, &se.role, &b, &base_url_publique())
+        .lettres_imprimer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &b,
+            &base_url_publique(),
+        )
         .await
         .map_err(map_db)?;
     let mut r = secret(octets, "application/pdf");
@@ -68,14 +95,34 @@ async fn imprimer(State(s): State<AppState>, se: EntSession, Json(b): Json<Impri
 }
 
 async fn seances(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ClasseSeance>>> {
-    s.ent.seances_activation(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .seances_activation(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn seance_ouvrir(State(s): State<AppState>, se: EntSession, Json(b): Json<OuvrirSeance>) -> Res<Response> {
-    discret(&s.ent.seance_activation_ouvrir(se.etablissement_id, se.user_id, &se.role, b.classe_id).await.map_err(map_db)?)
+async fn seance_ouvrir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<OuvrirSeance>,
+) -> Res<Response> {
+    discret(
+        &s.ent
+            .seance_activation_ouvrir(se.etablissement_id, se.user_id, &se.role, b.classe_id)
+            .await
+            .map_err(map_db)?,
+    )
 }
 
-async fn seance_fermer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.seance_activation_fermer(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+async fn seance_fermer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .seance_activation_fermer(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -199,7 +199,8 @@ impl PgEnt {
 /// Au plus ce nombre de classes par impression de masques.
 pub const MASQUES_CLASSES_MAX: usize = 80;
 
-const MASQUES_PERIMETRE: &str = "Vous ne suivez qu'une partie des élèves : un masque serait incomplet. \
+const MASQUES_PERIMETRE: &str =
+    "Vous ne suivez qu'une partie des élèves : un masque serait incomplet. \
     Demandez-le à la vie scolaire ou au secrétariat.";
 
 /// Les élèves d'une classe dans l'ordre des encoches ; `None` = élève non nommé (« Réservé »), placé à la fin pour que
@@ -226,10 +227,17 @@ impl PgEnt {
         classes: &[String],
     ) -> Result<MasquesPrepares, EntDbError> {
         let parsed = ent_auth::Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if !(PgEnt::role_can_manage_eleves(role) || parsed.can_read_all_eleves() || parsed.can_faire_appel()) {
+        if !(PgEnt::role_can_manage_eleves(role)
+            || parsed.can_read_all_eleves()
+            || parsed.can_faire_appel())
+        {
             return Err(EntDbError::Forbidden);
         }
-        if self.eleves_suivis_restreints(etab, acteur, role).await?.is_some() {
+        if self
+            .eleves_suivis_restreints(etab, acteur, role)
+            .await?
+            .is_some()
+        {
             return Err(EntDbError::Refus(RefusMetier::Interdit, MASQUES_PERIMETRE));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -271,13 +279,13 @@ impl PgEnt {
         let mut vues = std::collections::HashSet::new();
         noms.retain(|n| vues.insert(n.clone()));
         if noms.len() > MASQUES_CLASSES_MAX {
-            return Err(EntDbError::SaisieInvalide("plus de 80 classes : choisissez-en moins"));
+            return Err(EntDbError::SaisieInvalide(
+                "plus de 80 classes : choisissez-en moins",
+            ));
         }
         let mut out = Vec::with_capacity(noms.len());
         for classe in noms {
-            let liste = self
-                .list_trombi_classe_brute(etab, &classe, jour)
-                .await?;
+            let liste = self.list_trombi_classe_brute(etab, &classe, jour).await?;
             let ids: Vec<Uuid> = liste.iter().map(|e| e.0).collect();
             let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
             let non_nommes = proteges.len();
@@ -287,9 +295,17 @@ impl PgEnt {
                 .map(|(_, nom, prenom)| Some((nom, prenom)))
                 .collect();
             eleves.extend(std::iter::repeat_with(|| None).take(non_nommes));
-            out.push(ClasseAMasquer { classe, eleves, non_nommes });
+            out.push(ClasseAMasquer {
+                classe,
+                eleves,
+                non_nommes,
+            });
         }
-        Ok(MasquesPrepares { modele, jour, classes: out })
+        Ok(MasquesPrepares {
+            modele,
+            jour,
+            classes: out,
+        })
     }
 
     /// Identifiants et noms des élèves présents dans la classe ce jour-là, protégés compris : à n'utiliser que pour

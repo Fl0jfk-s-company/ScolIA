@@ -1107,9 +1107,15 @@ impl PgEnt {
 
     /// Les classes qui ont cours ce jour, leurs séances et leurs élèves, à imprimer en cas de panne (CA-62). Réservée à
     /// qui vérifie l'appel ; aucune information sur l'élève hors son nom ; préparée à la demande, jamais d'office.
-    pub async fn assiduite_feuille_secours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate)
-        -> Result<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+    pub async fn assiduite_feuille_secours_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         let seances = self.seances_du_jour(etab, jour).await?;
         let mut par_classe: std::collections::BTreeMap<String, Vec<String>> = Default::default();
         for s in seances {
@@ -1137,8 +1143,16 @@ impl PgEnt {
         Ok(par_classe
             .into_iter()
             .map(|(classe, seances)| {
-                let eleves = eleves.iter().filter(|e| e.0 == classe).map(|e| e.1.clone()).collect();
-                ent_types::assiduite::FeuilleSecoursClasseDto { classe, seances, eleves }
+                let eleves = eleves
+                    .iter()
+                    .filter(|e| e.0 == classe)
+                    .map(|e| e.1.clone())
+                    .collect();
+                ent_types::assiduite::FeuilleSecoursClasseDto {
+                    classe,
+                    seances,
+                    eleves,
+                }
             })
             .collect())
     }
@@ -1147,8 +1161,12 @@ impl PgEnt {
 
     /// Élèves des classes dont l'acteur est professeur principal aujourd'hui, avec leurs comptes de l'année scolaire.
     /// Liste vide pour qui n'est pas professeur principal ; aucun motif ni détail d'absence.
-    pub async fn assiduite_ma_classe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<ent_types::assiduite::LigneMaClasseDto>, EntDbError> {
+    pub async fn assiduite_ma_classe_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ent_types::assiduite::LigneMaClasseDto>, EntDbError> {
         if matches!(role, "parent" | "eleve") {
             return Err(EntDbError::Forbidden);
         }
@@ -1223,7 +1241,9 @@ impl PgEnt {
                     non_justifiees: siennes.clone().filter(|d| d.non_justifiee).count() as i64,
                     retards: retards.iter().find(|r| r.0 == eleve_id).map_or(0, |r| r.1),
                     recentes: siennes.clone().filter(|d| d.jour >= limite).count() as i64,
-                    precedentes: siennes.filter(|d| d.jour >= avant && d.jour < limite).count() as i64,
+                    precedentes: siennes
+                        .filter(|d| d.jour >= avant && d.jour < limite)
+                        .count() as i64,
                 }
             })
             .collect())
@@ -1451,7 +1471,9 @@ impl PgEnt {
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let courant = bornes_mois(aujourdhui).0;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let jour_arret = crate::structure_etab::structure::entier(&mut tx, etab, "assiduite.arret_mois_jour").await?;
+        let jour_arret =
+            crate::structure_etab::structure::entier(&mut tx, etab, "assiduite.arret_mois_jour")
+                .await?;
         tx.commit().await.map_err(db)?;
         let mut n = 0;
         let mut m = courant;

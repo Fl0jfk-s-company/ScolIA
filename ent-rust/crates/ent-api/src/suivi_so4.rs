@@ -65,7 +65,11 @@ async fn reglage(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageA
     )
 }
 
-async fn regler(State(st): State<AppState>, s: EntSession, Json(r): Json<ReglageAvis>) -> Res<StatusCode> {
+async fn regler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(r): Json<ReglageAvis>,
+) -> Res<StatusCode> {
     sans_contenu(
         st.ent
             .demande_reglage_ecrire(s.etablissement_id, s.user_id, &s.role, r.avis_destinataire)

@@ -35,8 +35,21 @@ pub struct Traduction {
     pub sms: &'static str,
 }
 
-const fn t(nature: &'static str, langue: Langue, titre: &'static str, corps: &'static str, sms: &'static str) -> Traduction {
-    Traduction { nature, langue, falc: false, titre, corps, sms }
+const fn t(
+    nature: &'static str,
+    langue: Langue,
+    titre: &'static str,
+    corps: &'static str,
+    sms: &'static str,
+) -> Traduction {
+    Traduction {
+        nature,
+        langue,
+        falc: false,
+        titre,
+        corps,
+        sms,
+    }
 }
 
 const ABS: &str = "vie_scolaire.absence_constatee";
@@ -198,10 +211,18 @@ pub const TRADUCTIONS: &[Traduction] = &[
 pub fn variante(n: &NatureAvisDecl, langue: Langue, falc: bool) -> Option<Variante<'_>> {
     if langue == Langue::Fr && !falc {
         let g = &n.gabarit;
-        return Some(Variante { titre: g.titre, corps: g.corps, sms: g.sms });
+        return Some(Variante {
+            titre: g.titre,
+            corps: g.corps,
+            sms: g.sms,
+        });
     }
     TRADUCTIONS
         .iter()
         .find(|x| x.nature == n.code && x.langue == langue && x.falc == falc)
-        .map(|x| Variante { titre: x.titre, corps: x.corps, sms: x.sms })
+        .map(|x| Variante {
+            titre: x.titre,
+            corps: x.corps,
+            sms: x.sms,
+        })
 }

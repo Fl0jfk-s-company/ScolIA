@@ -75,29 +75,73 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             None,
         ),
         ("GET", format!("/comptabilite/exercices/{id}/fec"), None),
-        ("GET", "/comptabilite/reglementation/parametres".into(), None),
+        (
+            "GET",
+            "/comptabilite/reglementation/parametres".into(),
+            None,
+        ),
         (
             "POST",
             "/comptabilite/reglementation/parametres".into(),
-            Some(json!({ "cle": "tva_taux_normal", "valide_du": "2030-01-01", "valeur_bp": 2100, "source": "loi" })),
+            Some(
+                json!({ "cle": "tva_taux_normal", "valide_du": "2030-01-01", "valeur_bp": 2100, "source": "loi" }),
+            ),
         ),
-        ("GET", "/comptabilite/reglementation/parametres/historique?cle=tva_taux_normal".into(), None),
-        ("POST", "/comptabilite/reglementation/initialiser".into(), None),
+        (
+            "GET",
+            "/comptabilite/reglementation/parametres/historique?cle=tva_taux_normal".into(),
+            None,
+        ),
+        (
+            "POST",
+            "/comptabilite/reglementation/initialiser".into(),
+            None,
+        ),
         ("GET", "/comptabilite/reglementation/notes".into(), None),
         (
             "POST",
             "/comptabilite/reglementation/notes".into(),
             Some(json!({ "titre": "Seuil", "contenu": "Relevé", "date_effet": "2026-04-01" })),
         ),
-        ("GET", format!("/comptabilite/exercices/{id}/preparation-cloture"), None),
-        ("POST", format!("/comptabilite/exercices/{id}/cloturer"), None),
-        ("POST", format!("/comptabilite/exercices/{id}/sceller"), None),
+        (
+            "GET",
+            format!("/comptabilite/exercices/{id}/preparation-cloture"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/exercices/{id}/cloturer"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/exercices/{id}/sceller"),
+            None,
+        ),
         ("GET", format!("/comptabilite/exercices/{id}/archive"), None),
-        ("POST", format!("/comptabilite/exercices/{id}/reprise"), Some(json!({ "reference": "r", "total_debit_centimes": 1, "total_credit_centimes": 1, "lignes": [] }))),
+        (
+            "POST",
+            format!("/comptabilite/exercices/{id}/reprise"),
+            Some(
+                json!({ "reference": "r", "total_debit_centimes": 1, "total_credit_centimes": 1, "lignes": [] }),
+            ),
+        ),
         ("GET", format!("/comptabilite/exercices/{id}/sceaux"), None),
-        ("GET", format!("/comptabilite/exercices/{id}/comptes-annuels"), None),
-        ("POST", format!("/comptabilite/exercices/{id}/comptes-annuels"), None),
-        ("POST", format!("/comptabilite/comptes-annuels/{id}/figer"), None),
+        (
+            "GET",
+            format!("/comptabilite/exercices/{id}/comptes-annuels"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/exercices/{id}/comptes-annuels"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/comptabilite/comptes-annuels/{id}/figer"),
+            None,
+        ),
         (
             "POST",
             format!("/comptabilite/exercices/{id}/fec/enregistrer"),
@@ -117,10 +161,28 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         ("GET", "/comptabilite/plan".into(), None),
         ("GET", "/comptabilite/analytique/axes".into(), None),
         ("GET", "/comptabilite/analytique/cles".into(), None),
-        ("PUT", "/comptabilite/analytique/cles".into(), Some(json!({ "code": "surface", "libelle": "Surface", "mode": "surface", "parts": [] }))),
-        ("POST", format!("/comptabilite/analytique/lignes/{id}/cle"), Some(json!({ "cle_code": "surface" }))),
-        ("GET", format!("/comptabilite/analytique/synthese?{exercice}&axe=activite"), None),
-        ("PUT", format!("/comptabilite/exercices/{id}/unites"), Some(json!({ "section_id": id, "code": "repas", "quantite": 1 }))),
+        (
+            "PUT",
+            "/comptabilite/analytique/cles".into(),
+            Some(
+                json!({ "code": "surface", "libelle": "Surface", "mode": "surface", "parts": [] }),
+            ),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/analytique/lignes/{id}/cle"),
+            Some(json!({ "cle_code": "surface" })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/analytique/synthese?{exercice}&axe=activite"),
+            None,
+        ),
+        (
+            "PUT",
+            format!("/comptabilite/exercices/{id}/unites"),
+            Some(json!({ "section_id": id, "code": "repas", "quantite": 1 })),
+        ),
         ("POST", "/comptabilite/analytique/initialiser".into(), None),
         (
             "POST",
@@ -191,8 +253,16 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             format!("/comptabilite/etats/grand-livre?{exercice}&compte=706100"),
             None,
         ),
-        ("GET", format!("/comptabilite/etats/journaux?{exercice}"), None),
-        ("GET", format!("/comptabilite/etats/balance?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/etats/journaux?{exercice}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/comptabilite/etats/balance?{exercice}"),
+            None,
+        ),
         (
             "GET",
             format!("/comptabilite/etats/balance-agee?{exercice}&au=2026-12-31"),
@@ -298,7 +368,9 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         (
             "POST",
             "/comptabilite/immobilisations".into(),
-            Some(json!({ "libelle": "Bien", "categorie": "materiel", "mise_en_service": "2026-09-01", "cout_centimes": 100, "duree_mois": 12 })),
+            Some(
+                json!({ "libelle": "Bien", "categorie": "materiel", "mise_en_service": "2026-09-01", "cout_centimes": 100, "duree_mois": 12 }),
+            ),
         ),
         (
             "POST",
@@ -308,14 +380,20 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         (
             "PUT",
             format!("/comptabilite/immobilisations/{id}"),
-            Some(json!({ "cout_centimes": 100, "mise_en_service": "2026-09-01", "duree_mois": 12 })),
+            Some(
+                json!({ "cout_centimes": 100, "mise_en_service": "2026-09-01", "duree_mois": 12 }),
+            ),
         ),
         (
             "POST",
             format!("/comptabilite/immobilisations/{id}/dotations/{id}/annuler"),
             Some(json!({ "motif": "coût erroné" })),
         ),
-        ("GET", format!("/comptabilite/immobilisations/{id}/plan"), None),
+        (
+            "GET",
+            format!("/comptabilite/immobilisations/{id}/plan"),
+            None,
+        ),
         (
             "POST",
             format!("/comptabilite/immobilisations/{id}/sortir"),
@@ -325,14 +403,22 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         (
             "POST",
             "/comptabilite/subventions".into(),
-            Some(json!({ "objet": "Région", "nature": "investissement", "publique": true, "montant_centimes": 100, "notifiee_le": "2026-09-01" })),
+            Some(
+                json!({ "objet": "Région", "nature": "investissement", "publique": true, "montant_centimes": 100, "notifiee_le": "2026-09-01" }),
+            ),
         ),
         (
             "POST",
             format!("/comptabilite/subventions/{id}/recevoir"),
-            Some(json!({ "montant_centimes": 100, "date_reception": "2026-09-01", "piece_ref": "RB" })),
+            Some(
+                json!({ "montant_centimes": 100, "date_reception": "2026-09-01", "piece_ref": "RB" }),
+            ),
         ),
-        ("GET", format!("/comptabilite/fonds-dedies?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/fonds-dedies?{exercice}"),
+            None,
+        ),
         (
             "PUT",
             "/comptabilite/fonds-dedies".into(),
@@ -394,40 +480,120 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         ),
         // CG12 : commande publique.
         ("GET", "/comptabilite/commande-publique".into(), None),
-        ("PUT", "/comptabilite/commande-publique".into(), Some(json!({ "actif": true }))),
-        ("GET", "/comptabilite/commande-publique/engagements".into(), None),
-        ("GET", format!("/comptabilite/achats/commandes/{id}/service-fait"), None),
+        (
+            "PUT",
+            "/comptabilite/commande-publique".into(),
+            Some(json!({ "actif": true })),
+        ),
+        (
+            "GET",
+            "/comptabilite/commande-publique/engagements".into(),
+            None,
+        ),
+        (
+            "GET",
+            format!("/comptabilite/achats/commandes/{id}/service-fait"),
+            None,
+        ),
         // CG2 : enveloppes, scénario et document du conseil.
         ("GET", "/comptabilite/enveloppes".into(), None),
-        ("POST", "/comptabilite/enveloppes".into(), Some(json!({ "exercice_id": id, "nature": "projet", "libelle": "P", "postes": [] }))),
-        ("POST", "/comptabilite/enveloppes/virements".into(), Some(json!({ "source_enveloppe_id": id, "source_poste": "a", "cible_enveloppe_id": id, "cible_poste": "b", "montant_centimes": 1, "motif": "m" }))),
-        ("POST", format!("/comptabilite/enveloppes/{id}/demandes"), Some(json!({ "demande_id": id }))),
-        ("POST", format!("/comptabilite/enveloppes/{id}/depassements"), Some(json!({ "poste": "a", "montant_centimes": 1, "motif": "m" }))),
-        ("POST", format!("/comptabilite/enveloppes/depassements/{id}/decision"), Some(json!({ "accorde": true }))),
-        ("POST", format!("/comptabilite/budgets/{id}/variation"), Some(json!({ "charges_bp": 0, "produits_bp": 0 }))),
-        ("GET", format!("/comptabilite/budgets/{id}/presentation"), None),
+        (
+            "POST",
+            "/comptabilite/enveloppes".into(),
+            Some(json!({ "exercice_id": id, "nature": "projet", "libelle": "P", "postes": [] })),
+        ),
+        (
+            "POST",
+            "/comptabilite/enveloppes/virements".into(),
+            Some(
+                json!({ "source_enveloppe_id": id, "source_poste": "a", "cible_enveloppe_id": id, "cible_poste": "b", "montant_centimes": 1, "motif": "m" }),
+            ),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/enveloppes/{id}/demandes"),
+            Some(json!({ "demande_id": id })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/enveloppes/{id}/depassements"),
+            Some(json!({ "poste": "a", "montant_centimes": 1, "motif": "m" })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/enveloppes/depassements/{id}/decision"),
+            Some(json!({ "accorde": true })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/budgets/{id}/variation"),
+            Some(json!({ "charges_bp": 0, "produits_bp": 0 })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/budgets/{id}/presentation"),
+            None,
+        ),
         // CG9b : lettrage, balance du cabinet, dossier de révision.
         ("GET", "/comptabilite/lettrage".into(), None),
-        ("GET", "/comptabilite/lettrage/lignes?compte=411000".into(), None),
-        ("POST", "/comptabilite/lettrage".into(), Some(json!({ "ligne_ids": [id, id] }))),
-        ("POST", "/comptabilite/lettrage/automatique".into(), Some(json!({ "appliquer": false }))),
-        ("POST", format!("/comptabilite/lettrage/{id}/delettrer"), Some(json!({ "motif": "erreur" }))),
-        ("GET", format!("/comptabilite/rapprochement-cabinet?{exercice}"), None),
+        (
+            "GET",
+            "/comptabilite/lettrage/lignes?compte=411000".into(),
+            None,
+        ),
+        (
+            "POST",
+            "/comptabilite/lettrage".into(),
+            Some(json!({ "ligne_ids": [id, id] })),
+        ),
+        (
+            "POST",
+            "/comptabilite/lettrage/automatique".into(),
+            Some(json!({ "appliquer": false })),
+        ),
+        (
+            "POST",
+            format!("/comptabilite/lettrage/{id}/delettrer"),
+            Some(json!({ "motif": "erreur" })),
+        ),
+        (
+            "GET",
+            format!("/comptabilite/rapprochement-cabinet?{exercice}"),
+            None,
+        ),
         (
             "POST",
             "/comptabilite/rapprochement-cabinet".into(),
-            Some(json!({ "exercice_id": id, "date_balance": "2026-10-31", "source": "Cabinet", "csv": "411000;;1,00;" })),
+            Some(
+                json!({ "exercice_id": id, "date_balance": "2026-10-31", "source": "Cabinet", "csv": "411000;;1,00;" }),
+            ),
         ),
-        ("GET", format!("/comptabilite/rapprochement-cabinet/{id}"), None),
+        (
+            "GET",
+            format!("/comptabilite/rapprochement-cabinet/{id}"),
+            None,
+        ),
         (
             "POST",
             format!("/comptabilite/rapprochement-cabinet/{id}/justifier"),
             Some(json!({ "compte_numero": "411000", "justification": "en transit" })),
         ),
-        ("POST", format!("/comptabilite/rapprochement-cabinet/{id}/annuler"), Some(json!({ "motif": "erreur" }))),
+        (
+            "POST",
+            format!("/comptabilite/rapprochement-cabinet/{id}/annuler"),
+            Some(json!({ "motif": "erreur" })),
+        ),
         ("GET", format!("/comptabilite/revision?{exercice}"), None),
-        ("POST", "/comptabilite/revision/preparer".into(), Some(json!({ "exercice_id": id, "compte_numero": "411000" }))),
-        ("POST", "/comptabilite/revision/viser".into(), Some(json!({ "exercice_id": id, "compte_numero": "411000" }))),
+        (
+            "POST",
+            "/comptabilite/revision/preparer".into(),
+            Some(json!({ "exercice_id": id, "compte_numero": "411000" })),
+        ),
+        (
+            "POST",
+            "/comptabilite/revision/viser".into(),
+            Some(json!({ "exercice_id": id, "compte_numero": "411000" })),
+        ),
     ];
     for (m, u, c) in &routes {
         assert_eq!(

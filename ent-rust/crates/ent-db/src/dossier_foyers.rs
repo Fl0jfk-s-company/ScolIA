@@ -12,8 +12,8 @@
 //! * Hors de ce lot : protection d'une adresse (ADM-25), base d'adresses locale (ADM-27), propositions de
 //!   la famille (A7), vacances dans le rythme (R-A3).
 
-use super::*;
 use super::contact::attribuer_acteur_tx;
+use super::*;
 use crate::service::RefusMetier;
 use crate::tenant_tx::TenantTx;
 use domain_eleve::residence::{
@@ -241,8 +241,16 @@ pub(crate) fn ligne_courrier(
     if let Some(l) = lignes_libres {
         return l.join(", ");
     }
-    let rue = [numero, indice, voie].into_iter().flatten().collect::<Vec<_>>().join(" ");
-    let ville = [code, commune].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let rue = [numero, indice, voie]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ville = [code, commune]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
     [Some(rue.as_str()), c1, c2, Some(ville.as_str())]
         .into_iter()
         .flatten()
@@ -284,10 +292,7 @@ async fn adresse_courante_tx(
     Ok(r.map(|r| {
         let c: Vec<Option<String>> = (0..7).map(|i| r.get::<Option<String>, _>(i)).collect();
         let libres: Option<Vec<String>> = r.get(7);
-        ligne_courrier(
-            std::array::from_fn(|i| c[i].as_deref()),
-            libres.as_deref(),
-        )
+        ligne_courrier(std::array::from_fn(|i| c[i].as_deref()), libres.as_deref())
     }))
 }
 
@@ -531,9 +536,9 @@ async fn foyer_dto_tx(
                 du,
                 // Rien n'est comparé pour qui ne voit pas les adresses.
                 adresse_differente: adresses_visibles
-                    && adresse.filter(|a| !a.trim().is_empty()).is_some_and(|a| {
-                        du_foyer.as_deref().is_none_or(|f| !meme_adresse(&a, f))
-                    }),
+                    && adresse
+                        .filter(|a| !a.trim().is_empty())
+                        .is_some_and(|a| du_foyer.as_deref().is_none_or(|f| !meme_adresse(&a, f))),
             })
             .collect(),
         adresses,
@@ -1270,7 +1275,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         foyer_ouvert_tx(&mut tx, etab, b.foyer_id, false).await?;
-        let id = residence_inserer_tx(&mut tx, etab, actor, eleve, &r, b.fondement.trim(), motif.as_deref()).await?;
+        let id = residence_inserer_tx(
+            &mut tx,
+            etab,
+            actor,
+            eleve,
+            &r,
+            b.fondement.trim(),
+            motif.as_deref(),
+        )
+        .await?;
         let lignes = residences_tx(&mut tx, etab, eleve).await?;
         let ligne = lignes
             .iter()
@@ -1364,7 +1378,12 @@ impl PgEnt {
             return Err(invalide("la fin précède le début"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let max = crate::structure_etab::structure::entier(&mut tx, etab, "dossier.echange_garde_jours_max").await?;
+        let max = crate::structure_etab::structure::entier(
+            &mut tx,
+            etab,
+            "dossier.echange_garde_jours_max",
+        )
+        .await?;
         if (b.au - b.du).num_days() + 1 > max {
             return Err(invalide(
                 "cet échange ponctuel est trop long : au-delà de la durée permise, définir une résidence",
@@ -1557,9 +1576,7 @@ async fn residence_inserer_tx(
         let fixe = |m: ModeResidence| {
             matches!(
                 m,
-                ModeResidence::Principale
-                    | ModeResidence::Accueil
-                    | ModeResidence::InternatTiers
+                ModeResidence::Principale | ModeResidence::Accueil | ModeResidence::InternatTiers
             )
         };
         let refus = match (fixe(e.mode), fixe(r.mode), e.mode, r.mode) {

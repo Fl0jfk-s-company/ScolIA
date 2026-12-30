@@ -6,8 +6,8 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::pilotage::Diffusion;
-use ent_auth::Action;
 use domain_eleve::DomainError;
+use ent_auth::Action;
 use uuid::Uuid;
 
 /// Plancher d'un chiffre publié aux familles, en plus des seuils de la porte : aucune base de moins de dix personnes ou foyers.
@@ -70,8 +70,17 @@ fn mettre_en_forme(n: f64, unite: &str) -> String {
 }
 
 impl PgEnt {
-    async fn pil_exiger_action(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    async fn pil_exiger_action(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -79,8 +88,15 @@ impl PgEnt {
     }
 
     /// L'activité de l'appelant, et de lui seul : il n'y a volontairement pas de paramètre désignant une autre personne.
-    pub async fn pilotage_mon_activite(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<MonActivite, EntDbError> {
-        self.pil_exiger_action(etab, acteur, role, Action::PilotageMonActivite).await?;
+    pub async fn pilotage_mon_activite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<MonActivite, EntDbError> {
+        self.pil_exiger_action(etab, acteur, role, Action::PilotageMonActivite)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = sqlx::query_as::<_, MonActivite>(
             "WITH p AS (SELECT coalesce((SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND $3 BETWEEN date_debut AND date_fin \
@@ -107,21 +123,38 @@ impl PgEnt {
 
     /// Chiffres que la direction peut publier pour une période : non sensibles, à l'échelle de l'établissement, publiables par la porte
     /// unique et portant sur au moins `PLANCHER_PUBLICATION` personnes.
-    pub async fn pilotage_publiables(&self, etab: Uuid, acteur: Uuid, role: &str, periode: Uuid) -> Result<Vec<ChiffrePublie>, EntDbError> {
-        self.pil_exiger_action(etab, acteur, role, Action::PilotagePublier).await?;
+    pub async fn pilotage_publiables(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        periode: Uuid,
+    ) -> Result<Vec<ChiffrePublie>, EntDbError> {
+        self.pil_exiger_action(etab, acteur, role, Action::PilotagePublier)
+            .await?;
         let mut chiffres = Vec::new();
         for i in self.pilotage_catalogue(etab, acteur, role).await? {
             if i.sensibilite != "S0" {
                 continue;
             }
-            let valeurs = match self.pilotage_valeur(etab, acteur, role, &i.code, periode).await {
+            let valeurs = match self
+                .pilotage_valeur(etab, acteur, role, &i.code, periode)
+                .await
+            {
                 Ok(v) => v,
                 // Sans le droit du domaine (finances, discipline) : le chiffre n'est simplement pas proposé.
                 Err(EntDbError::Forbidden) => continue,
                 Err(e) => return Err(e),
             };
-            let Some(v) = valeurs.into_iter().find(|v| v.modalite_1.is_none() && v.modalite_2.is_none()) else { continue };
-            if v.diffusion != Diffusion::Publiable || v.effectif_base.is_none_or(|b| b < PLANCHER_PUBLICATION) {
+            let Some(v) = valeurs
+                .into_iter()
+                .find(|v| v.modalite_1.is_none() && v.modalite_2.is_none())
+            else {
+                continue;
+            };
+            if v.diffusion != Diffusion::Publiable
+                || v.effectif_base.is_none_or(|b| b < PLANCHER_PUBLICATION)
+            {
                 continue;
             }
             let valeur = match (&v.taux, v.numerateur) {
@@ -129,7 +162,11 @@ impl PgEnt {
                 (None, Some(n)) if i.unite != "taux" => mettre_en_forme(n, &i.unite),
                 _ => continue,
             };
-            chiffres.push(ChiffrePublie { indicateur_code: i.code, libelle: i.libelle, valeur });
+            chiffres.push(ChiffrePublie {
+                indicateur_code: i.code,
+                libelle: i.libelle,
+                valeur,
+            });
         }
         Ok(chiffres)
     }
@@ -147,9 +184,13 @@ impl PgEnt {
         codes: &[String],
         confirme: bool,
     ) -> Result<Uuid, EntDbError> {
-        let publiables = self.pilotage_publiables(etab, acteur, role, periode).await?;
+        let publiables = self
+            .pilotage_publiables(etab, acteur, role, periode)
+            .await?;
         if !confirme {
-            return Err(refus("Confirmez la publication : la page sera lisible par les familles et les élèves."));
+            return Err(refus(
+                "Confirmez la publication : la page sera lisible par les familles et les élèves.",
+            ));
         }
         let (titre, presentation) = (titre.trim(), presentation.trim());
         if !(3..=150).contains(&titre.chars().count()) {
@@ -166,7 +207,10 @@ impl PgEnt {
             let Some(c) = publiables.iter().find(|c| &c.indicateur_code == code) else {
                 return Err(refus("Un des chiffres choisis ne peut pas être publié (sensible, masqué, pas calculé ou trop petit)."));
             };
-            if !choisis.iter().any(|x: &&ChiffrePublie| x.indicateur_code == *code) {
+            if !choisis
+                .iter()
+                .any(|x: &&ChiffrePublie| x.indicateur_code == *code)
+            {
                 choisis.push(c);
             }
         }
@@ -199,8 +243,15 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn pilotage_retirer_publication(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.pil_exiger_action(etab, acteur, role, Action::PilotagePublier).await?;
+    pub async fn pilotage_retirer_publication(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.pil_exiger_action(etab, acteur, role, Action::PilotagePublier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE pil_publication SET retiree_le = now(), retiree_par_user_id = $3 WHERE etablissement_id = $1 AND id = $2 AND retiree_le IS NULL")
             .bind(etab)
@@ -240,7 +291,15 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            sortie.push(Publication { id, titre, presentation, publiee_le, debut, fin, chiffres });
+            sortie.push(Publication {
+                id,
+                titre,
+                presentation,
+                publiee_le,
+                debut,
+                fin,
+                chiffres,
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(sortie)

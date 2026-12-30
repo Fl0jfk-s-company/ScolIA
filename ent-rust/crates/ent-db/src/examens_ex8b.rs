@@ -12,9 +12,9 @@ use chrono::NaiveDate;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::evaluations_v10::{creer_commune_tx, NouvelleCommune};
 use crate::evaluations_v3::types_v3;
 use crate::evaluations_v3_eval::publier_evt;
-use crate::evaluations_v10::{creer_commune_tx, NouvelleCommune};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -41,10 +41,19 @@ impl PgEnt {
         self.exa_gestion(etab, acteur, role).await?;
         self.eva_v10_exiger_direction(etab, acteur, role).await?;
         if bareme_m <= 0 || bareme_m > 1_000_000 || bareme_m % 10 != 0 {
-            return Err(refus(RefusMetier::Invalide, "barème invalide (de 0,01 à 1000 points)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "barème invalide (de 0,01 à 1000 points)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (libelle, matiere, jour, etat, anonymat): (String, Option<Uuid>, NaiveDate, String, bool) = sqlx::query_as(
+        let (libelle, matiere, jour, etat, anonymat): (
+            String,
+            Option<Uuid>,
+            NaiveDate,
+            String,
+            bool,
+        ) = sqlx::query_as(
             "SELECT libelle, matiere_id, ent_aujourdhui_etab($1, debut), etat, anonymat
                FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE",
         )
@@ -57,7 +66,12 @@ impl PgEnt {
         if etat == "annulee" {
             return Err(refus(RefusMetier::Invalide, "l'épreuve est annulée"));
         }
-        let matiere = matiere.ok_or_else(|| refus(RefusMetier::Invalide, "l'épreuve n'a pas de matière : créez les évaluations à la main"))?;
+        let matiere = matiere.ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "l'épreuve n'a pas de matière : créez les évaluations à la main",
+            )
+        })?;
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve_commune WHERE etablissement_id = $1 AND epreuve_id = $2)",
         )
@@ -67,7 +81,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "Les évaluations de cette épreuve existent déjà."));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "Les évaluations de cette épreuve existent déjà.",
+            ));
         }
         if anonymat {
             let levee: bool = sqlx::query_scalar(
@@ -79,7 +96,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !levee {
-                return Err(refus(RefusMetier::Invalide, "levez d'abord l'anonymat : la saisie des notes se fait par nom"));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "levez d'abord l'anonymat : la saisie des notes se fait par nom",
+                ));
             }
         }
         let candidats: Vec<Uuid> = sqlx::query_scalar(
@@ -127,13 +147,23 @@ impl PgEnt {
         }
         par_cours.retain(|_, v| !v.2.is_empty());
         let annee = par_cours.values().next().map(|v| v.0).ok_or_else(|| {
-            refus(RefusMetier::Invalide, "aucun candidat n'a de cours de cette matière à la date de l'épreuve")
+            refus(
+                RefusMetier::Invalide,
+                "aucun candidat n'a de cours de cette matière à la date de l'épreuve",
+            )
         })?;
         // Même règle que la création à la main (CE-47) : pas d'évaluation dans une période arrêtée pour tous.
         if par_cours.keys().any(|c| !ouverts.contains(c)) {
-            return Err(refus(RefusMetier::Invalide, "la période est arrêtée pour les candidats d'un des cours à la date de l'épreuve"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la période est arrêtée pour les candidats d'un des cours à la date de l'épreuve",
+            ));
         }
-        let titre: String = libelle.chars().take(160).collect::<String>().replace('\n', " ");
+        let titre: String = libelle
+            .chars()
+            .take(160)
+            .collect::<String>()
+            .replace('\n', " ");
         let mut ids = Vec::new();
         for (cours, (annee_cours, effectif, eleves)) in &par_cours {
             let id = Uuid::new_v4();
@@ -174,7 +204,13 @@ impl PgEnt {
             &mut tx,
             etab,
             acteur,
-            &NouvelleCommune { annee, libelle: &titre, date_eval: jour, bareme_m, examen_blanc: false },
+            &NouvelleCommune {
+                annee,
+                libelle: &titre,
+                date_eval: jour,
+                bareme_m,
+                examen_blanc: false,
+            },
             &ids,
         )
         .await?;
@@ -191,6 +227,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(EvaluationsEpreuve { commune_id: commune.id, evaluations: ids.len(), sans_cours: candidats.len() - places.len() })
+        Ok(EvaluationsEpreuve {
+            commune_id: commune.id,
+            evaluations: ids.len(),
+            sans_cours: candidats.len() - places.len(),
+        })
     }
 }

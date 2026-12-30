@@ -10,18 +10,18 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use ent_types::evaluations::{
-    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
-    AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
-    BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
-    DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
-    PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
-    ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
-    StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
-    AvisBilanBody, BilanClasseDto, BilanDossierDto, ConnaissancePapierBody, RouvrirBilanBody,
-};
 use ent_types::bulletin_reglages::{
     EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
+};
+use ent_types::evaluations::{
+    AppreciationBody, AppreciationDto, AvisBilanBody, AvisVoeuBody, BilanClasseDto, BilanCycleBody,
+    BilanCycleDto, BilanDossierDto, BulletinDetailDto, BulletinDto, CoefMatiereBody,
+    CoefficientsDto, ConnaissancePapierBody, ConseilDto, CreerConseilBody, DecisionConseilBody,
+    DecisionConseilDto, DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto,
+    ExportLivretDto, GenererBulletinsBody, PeriodeNotesDto, PreparationConseilDto,
+    PublierBulletinsBody, RapportBulletinsDto, ReglesCalculDto, ReleveEleveDto, ReponseDemandeDto,
+    ReponseFamilleBody, RouvrirBilanBody, ServiceEvaluationDto, StatutPeriodeBody,
+    TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -43,7 +43,10 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/periodes/{id}/statut", put(statut_periode))
         .route("/evaluations/periodes/{id}/journal", get(journal_periode))
         .route("/evaluations/regles", get(regles).put(definir_regles))
-        .route("/evaluations/coefficients", get(coefficients).put(coefficient))
+        .route(
+            "/evaluations/coefficients",
+            get(coefficients).put(coefficient),
+        )
         // Grille
         .route("/evaluations/grille", get(grille))
         .route("/evaluations/devoirs", post(creer_devoir))
@@ -64,17 +67,38 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/eleves/{id}/orientation", get(orientation))
         .route("/evaluations/avis/{id}/reponse", post(reponse_avis))
         .route("/evaluations/bilans-cycle", post(saisir_bilan))
-        .route("/evaluations/bilans-cycle/{id}/valider", post(valider_bilan))
+        .route(
+            "/evaluations/bilans-cycle/{id}/valider",
+            post(valider_bilan),
+        )
         .route("/evaluations/eleves/{id}/bilans-cycle", get(bilans_eleve))
-        .route("/evaluations/eleves/{id}/bilans-cycle/dossier", get(bilan_dossier))
-        .route("/evaluations/eleves/{id}/bilans-cycle/avis", post(bilan_avis))
-        .route("/evaluations/eleves/{eleve}/bilans-cycle/{id}/connaissance", post(bilan_connaissance))
+        .route(
+            "/evaluations/eleves/{id}/bilans-cycle/dossier",
+            get(bilan_dossier),
+        )
+        .route(
+            "/evaluations/eleves/{id}/bilans-cycle/avis",
+            post(bilan_avis),
+        )
+        .route(
+            "/evaluations/eleves/{eleve}/bilans-cycle/{id}/connaissance",
+            post(bilan_connaissance),
+        )
         .route("/evaluations/bilans-cycle/classes", get(bilan_classes))
         .route("/evaluations/bilans-cycle/classes/{id}", get(bilan_classe))
-        .route("/evaluations/bilans-cycle/classes/{id}/relance", post(bilan_relance))
+        .route(
+            "/evaluations/bilans-cycle/classes/{id}/relance",
+            post(bilan_relance),
+        )
         .route("/evaluations/bilans-cycle/{id}/viser", post(bilan_viser))
-        .route("/evaluations/bilans-cycle/{id}/rouvrir", post(bilan_rouvrir))
-        .route("/evaluations/bilans-cycle/{id}/connaissance-papier", post(bilan_papier))
+        .route(
+            "/evaluations/bilans-cycle/{id}/rouvrir",
+            post(bilan_rouvrir),
+        )
+        .route(
+            "/evaluations/bilans-cycle/{id}/connaissance-papier",
+            post(bilan_papier),
+        )
         // Bulletins
         .route("/evaluations/bulletins", get(bulletins_classe))
         .route("/evaluations/bulletins/generer", post(generer_bulletins))
@@ -83,8 +107,14 @@ pub fn routes() -> Router<AppState> {
             "/evaluations/bulletins/reglages",
             get(reglages_bulletin).put(enregistrer_reglages_bulletin),
         )
-        .route("/evaluations/bulletins/reglages/classe", put(type_classe_bulletin))
-        .route("/evaluations/bulletins/reglages/apercu", post(apercu_bulletin))
+        .route(
+            "/evaluations/bulletins/reglages/classe",
+            put(type_classe_bulletin),
+        )
+        .route(
+            "/evaluations/bulletins/reglages/apercu",
+            post(apercu_bulletin),
+        )
         .route("/evaluations/bulletins/{id}", get(bulletin))
         .route("/evaluations/bulletins/{id}/pdf", get(bulletin_pdf))
         .route(
@@ -121,7 +151,10 @@ struct ExportBody {
     periode_id: Uuid,
 }
 
-async fn services(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ServiceEvaluationDto>>> {
+async fn services(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ServiceEvaluationDto>>> {
     s.ent
         .services_evaluables_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -129,8 +162,15 @@ async fn services(State(s): State<AppState>, session: EntSession) -> Res<Json<Ve
         .map_err(map_db)
 }
 
-async fn periodes(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<PeriodeNotesDto>>> {
-    s.ent.periodes_notes(session.etablissement_id).await.map(Json).map_err(map_db)
+async fn periodes(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<PeriodeNotesDto>>> {
+    s.ent
+        .periodes_notes(session.etablissement_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn statut_periode(
@@ -179,7 +219,12 @@ async fn definir_regles(
     Json(b): Json<ReglesCalculDto>,
 ) -> Res<Json<ReglesCalculDto>> {
     s.ent
-        .definir_regles_calcul_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .definir_regles_calcul_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -202,7 +247,12 @@ async fn coefficient(
     Json(b): Json<CoefMatiereBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .definir_coef_matiere_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .definir_coef_matiere_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -235,7 +285,13 @@ async fn vue_classe(
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<VueClasseDto>> {
     s.ent
-        .vue_classe_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id)
+        .vue_classe_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -248,7 +304,13 @@ async fn releve(
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<ReleveEleveDto>> {
     s.ent
-        .releve_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id)
+        .releve_eleve_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -260,7 +322,12 @@ async fn appreciation(
     Json(b): Json<AppreciationBody>,
 ) -> Res<Json<AppreciationDto>> {
     s.ent
-        .saisir_appreciation_eva_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .saisir_appreciation_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -272,7 +339,12 @@ async fn conseils(
     Query(q): Query<ClasseQuery>,
 ) -> Res<Json<Vec<ConseilDto>>> {
     s.ent
-        .conseils_eva_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id)
+        .conseils_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.classe_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -309,7 +381,13 @@ async fn decider(
     Json(b): Json<DecisionConseilBody>,
 ) -> Res<Json<DecisionConseilDto>> {
     s.ent
-        .decider_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .decider_conseil_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -322,7 +400,13 @@ async fn tenir(
     Json(b): Json<TenirConseilBody>,
 ) -> Res<Json<ConseilDto>> {
     s.ent
-        .tenir_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .tenir_conseil_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -335,7 +419,13 @@ async fn avis_voeu(
     Json(b): Json<AvisVoeuBody>,
 ) -> Res<Json<VoeuAvisDto>> {
     s.ent
-        .avis_voeu_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .avis_voeu_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -360,7 +450,13 @@ async fn reponse_avis(
     Json(b): Json<ReponseFamilleBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .repondre_avis_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.reponse)
+        .repondre_avis_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b.reponse,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -402,40 +498,120 @@ async fn bilans_eleve(
         .map_err(map_db)
 }
 
-async fn bilan_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanDossierDto>> {
-    s.ent.c4_dossier_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn bilan_dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BilanDossierDto>> {
+    s.ent
+        .c4_dossier_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_avis(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AvisBilanBody>) -> Res<StatusCode> {
-    s.ent.c4_avis_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn bilan_avis(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AvisBilanBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .c4_avis_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn bilan_connaissance(State(s): State<AppState>, se: EntSession, Path((eleve, id)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
-    s.ent.c4_connaissance_for_actor(se.etablissement_id, se.user_id, &se.role, eleve, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn bilan_connaissance(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((eleve, id)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    s.ent
+        .c4_connaissance_for_actor(se.etablissement_id, se.user_id, &se.role, eleve, id)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn bilan_classes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<(Uuid, String)>>> {
-    s.ent.c4_classes_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+async fn bilan_classes(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<(Uuid, String)>>> {
+    s.ent
+        .c4_classes_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_classe(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanClasseDto>> {
-    s.ent.c4_classe_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn bilan_classe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BilanClasseDto>> {
+    s.ent
+        .c4_classe_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_relance(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
-    s.ent.c4_relancer_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn bilan_relance(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<usize>> {
+    s.ent
+        .c4_relancer_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_viser(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanCycleDto>> {
-    s.ent.c4_viser_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn bilan_viser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BilanCycleDto>> {
+    s.ent
+        .c4_viser_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_rouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<RouvrirBilanBody>) -> Res<Json<BilanCycleDto>> {
-    s.ent.c4_rouvrir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.motif).await.map(Json).map_err(map_db)
+async fn bilan_rouvrir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RouvrirBilanBody>,
+) -> Res<Json<BilanCycleDto>> {
+    s.ent
+        .c4_rouvrir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.motif)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn bilan_papier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ConnaissancePapierBody>) -> Res<StatusCode> {
-    s.ent.c4_connaissance_papier_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.signataire).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn bilan_papier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConnaissancePapierBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .c4_connaissance_papier_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b.signataire,
+        )
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
 async fn demandes_bulletin(
@@ -457,13 +633,22 @@ async fn demander_explication(
     Json(b): Json<DemandeExplicationSaisieDto>,
 ) -> Res<Json<DemandeExplicationDto>> {
     s.ent
-        .demander_explication_bulletin_a(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .demander_explication_bulletin_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn demandes_a_traiter(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<DemandeATraiterDto>>> {
+async fn demandes_a_traiter(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<DemandeATraiterDto>>> {
     s.ent
         .demandes_a_traiter_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -478,7 +663,13 @@ async fn repondre_demande(
     Json(b): Json<ReponseDemandeDto>,
 ) -> Res<Json<DemandeExplicationDto>> {
     s.ent
-        .repondre_demande_bulletin_a(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .repondre_demande_bulletin_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -490,7 +681,13 @@ async fn bulletins_classe(
     Query(q): Query<ClassePeriodeQuery>,
 ) -> Res<Json<Vec<BulletinDto>>> {
     s.ent
-        .bulletins_classe_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id)
+        .bulletins_classe_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.classe_id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -531,7 +728,12 @@ async fn reglages_bulletin(
     Query(q): Query<TypeClasseQuery>,
 ) -> Res<Json<EcranReglagesBulletinDto>> {
     s.ent
-        .ecran_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &q.type_classe)
+        .ecran_reglages_bulletin_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &q.type_classe,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -543,7 +745,12 @@ async fn enregistrer_reglages_bulletin(
     Json(b): Json<EnregistrerReglagesBulletinBody>,
 ) -> Res<Json<EcranReglagesBulletinDto>> {
     s.ent
-        .enregistrer_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .enregistrer_reglages_bulletin_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -555,7 +762,12 @@ async fn type_classe_bulletin(
     Json(b): Json<TypeClasseBulletinBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .choisir_type_classe_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .choisir_type_classe_bulletin_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -586,7 +798,11 @@ async fn bulletin(
         .map_err(map_db)
 }
 
-async fn bulletin_pdf(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+async fn bulletin_pdf(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
     let (nom, octets) = s
         .ent
         .bulletin_pdf_for_actor(session.etablissement_id, session.user_id, &session.role, id)

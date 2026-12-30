@@ -103,6 +103,8 @@ impl Cadre {
 
 fn regles_simples() -> ReglesActiviteBody {
     ReglesActiviteBody {
+        eleves_par_encadrant: None,
+        accueil_mineurs: None,
         organisateur_id: None,
         payeur: "famille".into(),
         accord_objet_code: None,
@@ -198,7 +200,10 @@ async fn tirage_apercu_confirmation_et_rejeu() {
         )
         .await
         .unwrap();
-    assert_eq!((refait.graine, &refait.rangs), (apercu.graine, &apercu.rangs));
+    assert_eq!(
+        (refait.graine, &refait.rangs),
+        (apercu.graine, &apercu.rangs)
+    );
     assert!(!apercu.applique);
     assert_eq!(apercu.rangs.iter().filter(|r| r.retenu).count(), 2);
     assert!(

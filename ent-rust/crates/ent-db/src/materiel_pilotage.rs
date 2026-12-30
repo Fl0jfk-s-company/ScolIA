@@ -69,14 +69,21 @@ pub(crate) async fn materiel_pilotage_tracer(
     Ok(())
 }
 
-async fn annee_courante(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+async fn annee_courante(
+    c: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<(NaiveDate, NaiveDate), EntDbError> {
     let l: Option<(NaiveDate, NaiveDate)> =
         sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
             .bind(etab)
             .fetch_optional(c)
             .await
             .map_err(db)?;
-    Ok(l.unwrap_or((jour.checked_sub_months(Months::new(12)).unwrap_or(jour), jour)))
+    Ok(l.unwrap_or((
+        jour.checked_sub_months(Months::new(12)).unwrap_or(jour),
+        jour,
+    )))
 }
 
 async fn periode(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CfcPeriodeDto, EntDbError> {
@@ -89,11 +96,20 @@ async fn periode(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CfcPeriod
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    Ok(CfcPeriodeDto { id, du, au, effectif_declare })
+    Ok(CfcPeriodeDto {
+        id,
+        du,
+        au,
+        effectif_declare,
+    })
 }
 
 /// Période ouverte à la saisie le jour donné.
-async fn periode_ouverte(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Option<CfcPeriodeDto>, EntDbError> {
+async fn periode_ouverte(
+    c: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Option<CfcPeriodeDto>, EntDbError> {
     let l: Option<(Uuid, NaiveDate, NaiveDate, i32)> = sqlx::query_as(
         "SELECT id, du, au, effectif_declare FROM ent_materiel_pilotage_cfc_periode
           WHERE etablissement_id = $1 AND du <= $2 AND au + $3::int >= $2 ORDER BY du DESC LIMIT 1",
@@ -104,14 +120,32 @@ async fn periode_ouverte(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> R
     .fetch_optional(c)
     .await
     .map_err(db)?;
-    Ok(l.map(|(id, du, au, effectif_declare)| CfcPeriodeDto { id, du, au, effectif_declare }))
+    Ok(l.map(|(id, du, au, effectif_declare)| CfcPeriodeDto {
+        id,
+        du,
+        au,
+        effectif_declare,
+    }))
 }
 
-type LigneOeuvre = (Option<Uuid>, String, String, Option<String>, Option<String>, i32, i64);
+type LigneOeuvre = (
+    Option<Uuid>,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    i32,
+    i64,
+);
 
 /// Œuvres d'une période : pré-remplies depuis les tirages imprimés, puis compléments saisis. `auteur_saisie` borne aux
 /// demandes et aux lignes d'une seule personne.
-async fn oeuvres(c: &mut PgConnection, etab: Uuid, p: &CfcPeriodeDto, auteur_saisie: Option<Uuid>) -> Result<Vec<CfcOeuvreDto>, EntDbError> {
+async fn oeuvres(
+    c: &mut PgConnection,
+    etab: Uuid,
+    p: &CfcPeriodeDto,
+    auteur_saisie: Option<Uuid>,
+) -> Result<Vec<CfcOeuvreDto>, EntDbError> {
     let l: Vec<LigneOeuvre> = sqlx::query_as(
         "SELECT NULL::uuid, o.genre, o.titre, o.auteur, o.editeur, o.pages_copiees, sum(r.exemplaires_total)::bigint
            FROM ent_dem_repro r
@@ -137,15 +171,17 @@ async fn oeuvres(c: &mut PgConnection, etab: Uuid, p: &CfcPeriodeDto, auteur_sai
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|(ligne_id, genre, titre, auteur, editeur, pages_copiees, exemplaires)| CfcOeuvreDto {
-            ligne_id,
-            genre,
-            titre,
-            auteur,
-            editeur,
-            pages_copiees,
-            exemplaires,
-        })
+        .map(
+            |(ligne_id, genre, titre, auteur, editeur, pages_copiees, exemplaires)| CfcOeuvreDto {
+                ligne_id,
+                genre,
+                titre,
+                auteur,
+                editeur,
+                pages_copiees,
+                exemplaires,
+            },
+        )
         .collect())
 }
 
@@ -174,8 +210,16 @@ async fn durees(c: &mut PgConnection, etab: Uuid) -> Result<Option<ConservationD
 /// Prêts, casiers et réservations dont la durée est dépassée au jour donné, hors gels, verrouillés.
 type Echus = (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
 
-async fn echus(c: &mut PgConnection, etab: Uuid, jour: NaiveDate, d: ConservationDto) -> Result<Echus, EntDbError> {
-    let avant = |mois: i16| jour.checked_sub_months(Months::new(mois.max(0) as u32)).ok_or(saisie("La date est invalide."));
+async fn echus(
+    c: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+    d: ConservationDto,
+) -> Result<Echus, EntDbError> {
+    let avant = |mois: i16| {
+        jour.checked_sub_months(Months::new(mois.max(0) as u32))
+            .ok_or(saisie("La date est invalide."))
+    };
     // Facturé : durée comptable ; remise de clé : durée des clés ; sinon prêt ordinaire.
     let prets: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT x.id FROM ent_materiel_pret x WHERE x.etablissement_id = $1 AND x.retour_le <
@@ -222,13 +266,21 @@ async fn echus(c: &mut PgConnection, etab: Uuid, jour: NaiveDate, d: Conservatio
 }
 
 impl PgEnt {
-    async fn materiel_pilotage_droit(&self, a: &Acteur<'_>, action: Action) -> Result<bool, EntDbError> {
-        self.a_action_etablissement(a.etablissement_id, a.user_id, a.role, action).await
+    async fn materiel_pilotage_droit(
+        &self,
+        a: &Acteur<'_>,
+        action: Action,
+    ) -> Result<bool, EntDbError> {
+        self.a_action_etablissement(a.etablissement_id, a.user_id, a.role, action)
+            .await
     }
 
     // ───────────────────────── RM10 : indicateurs ─────────────────────────
 
-    pub async fn materiel_pilotage_indicateurs(&self, a: &Acteur<'_>) -> Result<IndicateursDto, EntDbError> {
+    pub async fn materiel_pilotage_indicateurs(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<IndicateursDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let jour = self.jour_etablissement(a.etablissement_id).await?;
         let mut t = tx(self, a).await?;
@@ -290,16 +342,28 @@ impl PgEnt {
             dangers_ouverts: c.6,
             demandes: demandes
                 .into_iter()
-                .map(|(urgence, ouvertes, en_depassement, jours_moyens_resolution)| IndicateurDemandesDto {
-                    urgence,
-                    ouvertes,
-                    en_depassement,
-                    jours_moyens_resolution,
-                })
+                .map(
+                    |(urgence, ouvertes, en_depassement, jours_moyens_resolution)| {
+                        IndicateurDemandesDto {
+                            urgence,
+                            ouvertes,
+                            en_depassement,
+                            jours_moyens_resolution,
+                        }
+                    },
+                )
                 .collect(),
             copies: copies
                 .into_iter()
-                .map(|(mois, site, couleur, demandes, copies)| IndicateurCopiesDto { mois, site, couleur, demandes, copies })
+                .map(
+                    |(mois, site, couleur, demandes, copies)| IndicateurCopiesDto {
+                        mois,
+                        site,
+                        couleur,
+                        demandes,
+                        copies,
+                    },
+                )
                 .collect(),
         })
     }
@@ -361,17 +425,29 @@ impl PgEnt {
             tranche_pages: tranche.unwrap_or(100),
             compteurs: compteurs
                 .into_iter()
-                .map(|(libelle, pages_par_eleve)| CfcCompteurDto { libelle, pages_par_eleve })
+                .map(|(libelle, pages_par_eleve)| CfcCompteurDto {
+                    libelle,
+                    pages_par_eleve,
+                })
                 .collect(),
             extraits_sans_classe: sans_classe,
             periodes: periodes
                 .into_iter()
-                .map(|(id, du, au, effectif_declare)| CfcPeriodeDto { id, du, au, effectif_declare })
+                .map(|(id, du, au, effectif_declare)| CfcPeriodeDto {
+                    id,
+                    du,
+                    au,
+                    effectif_declare,
+                })
                 .collect(),
         })
     }
 
-    pub async fn materiel_pilotage_cfc_reglage(&self, a: &Acteur<'_>, s: CfcReglageDto) -> Result<CfcReglageDto, EntDbError> {
+    pub async fn materiel_pilotage_cfc_reglage(
+        &self,
+        a: &Acteur<'_>,
+        s: CfcReglageDto,
+    ) -> Result<CfcReglageDto, EntDbError> {
         self.materiel_gerer(a).await?;
         if !matches!(s.tranche_pages, 100 | 180) {
             return Err(saisie("La tranche est de 100 ou 180 pages."));
@@ -393,18 +469,26 @@ impl PgEnt {
     }
 
     /// Active une période de quatre semaines (établissement tiré dans l'échantillon, CRM-45).
-    pub async fn materiel_pilotage_cfc_periode_creer(&self, a: &Acteur<'_>, s: CfcPeriodeSaisieDto) -> Result<CfcPeriodeDto, EntDbError> {
+    pub async fn materiel_pilotage_cfc_periode_creer(
+        &self,
+        a: &Acteur<'_>,
+        s: CfcPeriodeSaisieDto,
+    ) -> Result<CfcPeriodeDto, EntDbError> {
         self.materiel_gerer(a).await?;
         if !(1..=20000).contains(&s.effectif_declare) {
             return Err(saisie("Le nombre d'élèves déclaré est invalide."));
         }
-        let au = s.du.checked_add_days(Days::new(27)).ok_or(saisie("La date est invalide."))?;
+        let au =
+            s.du.checked_add_days(Days::new(27))
+                .ok_or(saisie("La date est invalide."))?;
         let mut t = tx(self, a).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('materiel_cfc:' || $1::text, 0))")
-            .bind(a.etablissement_id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('materiel_cfc:' || $1::text, 0))",
+        )
+        .bind(a.etablissement_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
         let chevauche: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_materiel_pilotage_cfc_periode WHERE etablissement_id = $1 AND du <= $3 AND au >= $2)",
         )
@@ -429,11 +513,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(CfcPeriodeDto { id, du: s.du, au, effectif_declare: s.effectif_declare })
+        Ok(CfcPeriodeDto {
+            id,
+            du: s.du,
+            au,
+            effectif_declare: s.effectif_declare,
+        })
     }
 
     /// Ce que la personne connectée a déclaré pour la période ouverte.
-    pub async fn materiel_pilotage_cfc_mes_oeuvres(&self, a: &Acteur<'_>) -> Result<CfcMesOeuvresDto, EntDbError> {
+    pub async fn materiel_pilotage_cfc_mes_oeuvres(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<CfcMesOeuvresDto, EntDbError> {
         self.materiel_signaler(a).await?;
         let jour = self.jour_etablissement(a.etablissement_id).await?;
         let mut t = tx(self, a).await?;
@@ -443,16 +535,25 @@ impl PgEnt {
             None => Vec::new(),
         };
         t.commit().await.map_err(db)?;
-        Ok(CfcMesOeuvresDto { periode: p, oeuvres: l })
+        Ok(CfcMesOeuvresDto {
+            periode: p,
+            oeuvres: l,
+        })
     }
 
-    pub async fn materiel_pilotage_cfc_ligne_ajouter(&self, a: &Acteur<'_>, s: CfcLigneSaisieDto) -> Result<Uuid, EntDbError> {
+    pub async fn materiel_pilotage_cfc_ligne_ajouter(
+        &self,
+        a: &Acteur<'_>,
+        s: CfcLigneSaisieDto,
+    ) -> Result<Uuid, EntDbError> {
         self.materiel_signaler(a).await?;
         if !matches!(s.genre.as_str(), "livre" | "revue") {
             return Err(saisie("Le genre de l'œuvre est « livre » ou « revue »."));
         }
         if !(1..=5000).contains(&s.pages_copiees) || !(1..=5000).contains(&s.exemplaires) {
-            return Err(saisie("Le nombre de pages et d'exemplaires doit être compris entre 1 et 5000."));
+            return Err(saisie(
+                "Le nombre de pages et d'exemplaires doit être compris entre 1 et 5000.",
+            ));
         }
         let titre = texte(&s.titre, 200)?;
         let auteur = texte_opt(s.auteur.as_deref(), 120)?;
@@ -482,11 +583,17 @@ impl PgEnt {
     }
 
     /// Retire une ligne ajoutée par soi, tant que la période est ouverte.
-    pub async fn materiel_pilotage_cfc_ligne_retirer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn materiel_pilotage_cfc_ligne_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.materiel_signaler(a).await?;
         let jour = self.jour_etablissement(a.etablissement_id).await?;
         let mut t = tx(self, a).await?;
-        let p = periode_ouverte(&mut t, a.etablissement_id, jour).await?.ok_or_else(introuvable)?;
+        let p = periode_ouverte(&mut t, a.etablissement_id, jour)
+            .await?
+            .ok_or_else(introuvable)?;
         let n = sqlx::query("DELETE FROM ent_materiel_pilotage_cfc_ligne WHERE etablissement_id = $1 AND id = $2 AND periode_id = $3 AND saisie_par_user_id = $4")
             .bind(a.etablissement_id)
             .bind(id)
@@ -504,13 +611,19 @@ impl PgEnt {
     }
 
     /// Export de la déclaration : œuvres et quantités, ni enseignant ni élève. Format du CFC non vérifié [NV].
-    pub async fn materiel_pilotage_cfc_export(&self, a: &Acteur<'_>, id: Uuid) -> Result<CfcExportDto, EntDbError> {
+    pub async fn materiel_pilotage_cfc_export(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<CfcExportDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let p = periode(&mut t, a.etablissement_id, id).await?;
         let l = oeuvres(&mut t, a.etablissement_id, &p, None).await?;
         t.commit().await.map_err(db)?;
-        let mut csv = String::from("genre;titre;auteur;editeur;pages_par_exemplaire;exemplaires;pages_totales\n");
+        let mut csv = String::from(
+            "genre;titre;auteur;editeur;pages_par_exemplaire;exemplaires;pages_totales\n",
+        );
         for o in &l {
             csv.push_str(&format!(
                 "{};{};{};{};{};{};{}\n",
@@ -523,7 +636,10 @@ impl PgEnt {
                 i64::from(o.pages_copiees) * o.exemplaires
             ));
         }
-        Ok(CfcExportDto { nom_fichier: format!("declaration-cfc-{}.csv", p.du.format("%Y-%m-%d")), csv })
+        Ok(CfcExportDto {
+            nom_fichier: format!("declaration-cfc-{}.csv", p.du.format("%Y-%m-%d")),
+            csv,
+        })
     }
 
     // ───────────────────────── RM12 : droit d'accès ─────────────────────────
@@ -540,7 +656,11 @@ impl PgEnt {
             return Err(saisie("Indiquez un compte ou un élève, pas les deux."));
         }
         let autrui = eleve.is_some() || compte.is_some_and(|c| c != a.user_id);
-        if autrui && !self.materiel_pilotage_droit(a, Action::DroitsTraiter).await? {
+        if autrui
+            && !self
+                .materiel_pilotage_droit(a, Action::DroitsTraiter)
+                .await?
+        {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -600,7 +720,10 @@ impl PgEnt {
                 .fetch_all(&mut *t)
                 .await
                 .map_err(db)?;
-            sections.push(DonneesSectionDto { titre: titre.to_string(), lignes });
+            sections.push(DonneesSectionDto {
+                titre: titre.to_string(),
+                lignes,
+            });
         }
         t.commit().await.map_err(db)?;
         Ok(DonneesPersonneDto { sections })
@@ -609,19 +732,32 @@ impl PgEnt {
     // ───────────────────────── RM12 : durées de conservation et purge ─────────────────────────
 
     async fn materiel_pilotage_lecture_purge(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
-        let valide = self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await?;
-        if !(valide || self.materiel_pilotage_droit(a, Action::DroitsTraiter).await?) {
+        let valide = self
+            .materiel_pilotage_droit(a, Action::ConservationLotsValider)
+            .await?;
+        if !(valide
+            || self
+                .materiel_pilotage_droit(a, Action::DroitsTraiter)
+                .await?)
+        {
             return Err(interdit());
         }
         Ok(valide)
     }
 
-    pub async fn materiel_pilotage_conservation(&self, a: &Acteur<'_>) -> Result<ConservationEtatDto, EntDbError> {
+    pub async fn materiel_pilotage_conservation(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<ConservationEtatDto, EntDbError> {
         let modifiable = self.materiel_pilotage_lecture_purge(a).await?;
         let mut t = tx(self, a).await?;
         let d = durees(&mut t, a.etablissement_id).await?;
         t.commit().await.map_err(db)?;
-        Ok(ConservationEtatDto { enregistree: d.is_some(), modifiable, durees: d.unwrap_or_default() })
+        Ok(ConservationEtatDto {
+            enregistree: d.is_some(),
+            modifiable,
+            durees: d.unwrap_or_default(),
+        })
     }
 
     pub async fn materiel_pilotage_conservation_regler(
@@ -629,7 +765,10 @@ impl PgEnt {
         a: &Acteur<'_>,
         s: ConservationDto,
     ) -> Result<ConservationEtatDto, EntDbError> {
-        if !self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await? {
+        if !self
+            .materiel_pilotage_droit(a, Action::ConservationLotsValider)
+            .await?
+        {
             return Err(interdit());
         }
         self.materiel_pilotage_conservation_ecrire(a, s).await
@@ -677,16 +816,24 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(ConservationEtatDto { enregistree: true, modifiable: true, durees: s })
+        Ok(ConservationEtatDto {
+            enregistree: true,
+            modifiable: true,
+            durees: s,
+        })
     }
 
     /// Sans durées enregistrées, l'aperçu compte avec les valeurs proposées mais annonce la purge éteinte.
-    pub async fn materiel_pilotage_purge_apercu(&self, a: &Acteur<'_>) -> Result<PurgeDto, EntDbError> {
+    pub async fn materiel_pilotage_purge_apercu(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<PurgeDto, EntDbError> {
         self.materiel_pilotage_lecture_purge(a).await?;
         let jour = self.jour_etablissement(a.etablissement_id).await?;
         let mut t = tx(self, a).await?;
         let d = durees(&mut t, a.etablissement_id).await?;
-        let (prets, casiers, reservations) = echus(&mut t, a.etablissement_id, jour, d.unwrap_or_default()).await?;
+        let (prets, casiers, reservations) =
+            echus(&mut t, a.etablissement_id, jour, d.unwrap_or_default()).await?;
         t.commit().await.map_err(db)?;
         Ok(PurgeDto {
             active: d.is_some(),
@@ -697,12 +844,20 @@ impl PgEnt {
     }
 
     /// Détruit ce que l'aperçu annonce. Refusée si le total a changé depuis l'aperçu.
-    pub async fn materiel_pilotage_purger(&self, a: &Acteur<'_>, s: PurgeConfirmationDto) -> Result<PurgeDto, EntDbError> {
-        if !self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await? {
+    pub async fn materiel_pilotage_purger(
+        &self,
+        a: &Acteur<'_>,
+        s: PurgeConfirmationDto,
+    ) -> Result<PurgeDto, EntDbError> {
+        if !self
+            .materiel_pilotage_droit(a, Action::ConservationLotsValider)
+            .await?
+        {
             return Err(interdit());
         }
         let jour = self.jour_etablissement(a.etablissement_id).await?;
-        self.materiel_pilotage_purger_au(a, jour, s.total_attendu).await
+        self.materiel_pilotage_purger_au(a, jour, s.total_attendu)
+            .await
     }
 
     /// Cœur de la purge, droit déjà vérifié par l'appelant.
@@ -713,10 +868,12 @@ impl PgEnt {
         total_attendu: i64,
     ) -> Result<PurgeDto, EntDbError> {
         let mut t = tx(self, a).await?;
-        let d = durees(&mut t, a.etablissement_id).await?.ok_or(EntDbError::Refus(
-            RefusMetier::Conflit,
-            "La suppression est éteinte : enregistrez d'abord les durées de conservation.",
-        ))?;
+        let d = durees(&mut t, a.etablissement_id)
+            .await?
+            .ok_or(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "La suppression est éteinte : enregistrez d'abord les durées de conservation.",
+            ))?;
         let (prets, casiers, reservations) = echus(&mut t, a.etablissement_id, jour, d).await?;
         let bilan = PurgeDto {
             active: true,
@@ -762,7 +919,10 @@ impl PgEnt {
                     .map_err(db)?;
             }
         }
-        let detail = format!("prêts {}, casiers {}, réservations {}", bilan.prets, bilan.casiers, bilan.reservations);
+        let detail = format!(
+            "prêts {}, casiers {}, réservations {}",
+            bilan.prets, bilan.casiers, bilan.reservations
+        );
         materiel_pilotage_tracer(&mut t, a, "purge", None, Some(&detail)).await?;
         t.commit().await.map_err(db)?;
         Ok(bilan)
@@ -770,8 +930,14 @@ impl PgEnt {
 
     // ───────────────────────── RM12 : journal des consultations ─────────────────────────
 
-    pub async fn materiel_pilotage_consultations(&self, a: &Acteur<'_>) -> Result<Vec<ConsultationDto>, EntDbError> {
-        if !self.materiel_pilotage_droit(a, Action::DroitsTraiter).await? {
+    pub async fn materiel_pilotage_consultations(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<ConsultationDto>, EntDbError> {
+        if !self
+            .materiel_pilotage_droit(a, Action::DroitsTraiter)
+            .await?
+        {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -787,7 +953,12 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(quand, qui, objet, detail)| ConsultationDto { quand, qui, objet, detail })
+            .map(|(quand, qui, objet, detail)| ConsultationDto {
+                quand,
+                qui,
+                objet,
+                detail,
+            })
             .collect())
     }
 }

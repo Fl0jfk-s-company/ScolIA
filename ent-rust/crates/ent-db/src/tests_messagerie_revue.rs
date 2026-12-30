@@ -18,21 +18,41 @@ use uuid::Uuid;
 
 /// Curseur de départ du flux : tout ce qui est sous la borne `xmin` est connu. Aucune horloge de l'appelant.
 pub(super) async fn depart(ent: &PgEnt, etab: Uuid) -> String {
-    ent.messages.position_depart_flux(etab).await.expect("position de départ").encoder()
+    ent.messages
+        .position_depart_flux(etab)
+        .await
+        .expect("position de départ")
+        .encoder()
 }
 
-pub(super) async fn flux(ent: &PgEnt, etab: Uuid, user: Uuid, r: Role, apres: &str) -> crate::FluxMessagerie {
-    ent.flux_messagerie_for_actor(etab, user, role(r), Some(apres), 0).await.expect("flux")
+pub(super) async fn flux(
+    ent: &PgEnt,
+    etab: Uuid,
+    user: Uuid,
+    r: Role,
+    apres: &str,
+) -> crate::FluxMessagerie {
+    ent.flux_messagerie_for_actor(etab, user, role(r), Some(apres), 0)
+        .await
+        .expect("flux")
 }
 
 async fn fils_du_flux(ent: &PgEnt, etab: Uuid, user: Uuid, r: Role, apres: &str) -> Vec<Uuid> {
-    flux(ent, etab, user, r, apres).await.fils.into_iter().map(|f| f.fil_id).collect()
+    flux(ent, etab, user, r, apres)
+        .await
+        .fils
+        .into_iter()
+        .map(|f| f.fil_id)
+        .collect()
 }
 
 /// Réglages de test : une « seconde » du flux dure `ms` millisecondes (temps injecté, aucune attente réelle de 25 s) ;
 /// `fils_max` petit pour provoquer la troncature.
 pub(super) fn reglages(ms: u64, fils_max: i64) -> crate::ReglagesFlux {
-    crate::ReglagesFlux { seconde: std::time::Duration::from_millis(ms), fils_max }
+    crate::ReglagesFlux {
+        seconde: std::time::Duration::from_millis(ms),
+        fils_max,
+    }
 }
 
 /// Compte les requêtes SQL émises par un futur (événements `sqlx::query` de `tracing`) : l'absence de N+1 se prouve en
@@ -71,7 +91,13 @@ mod compte_requetes {
 }
 
 /// Un message différé (remise dans une heure) de la direction dans le fil de Lily ; rend l'identifiant du message.
-pub(super) async fn message_differe(ent: &PgEnt, etab: Uuid, dir: Uuid, fil: Uuid, corps: &str) -> Uuid {
+pub(super) async fn message_differe(
+    ent: &PgEnt,
+    etab: Uuid,
+    dir: Uuid,
+    fil: Uuid,
+    corps: &str,
+) -> Uuid {
     assert!(ecrit(ent, etab, dir, Role::Direction, fil, corps).await);
     let m = dernier_message(ent, etab, fil, dir).await;
     sqlx::query("UPDATE ent_msg SET remise_prevue_le = now() + interval '1 hour' WHERE id = $1")
@@ -89,7 +115,12 @@ async fn revue_m1_flux_suit_le_jugement_de_lecture_avec_le_role() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily, harry) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (etab, dir, lily, harry) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Flux et droits").await;
     // Participant **sans droit de lecture**, construit explicitement : un professeur d'une autre classe que celle de
     // l'élève du fil (le labo en compte plusieurs), ajouté à la participation. La vue de participation le voit, le
@@ -100,7 +131,10 @@ async fn revue_m1_flux_suit_le_jugement_de_lecture_avec_le_role() {
         .map(|p| p.user_id)
         .find(|u| *u != cast.prof.user_id)
         .expect("un second professeur dans le labo");
-    assert!(!lit(&ent, etab, prof, Role::Prof, fil).await, "précondition : ce professeur n'a pas le droit de lire ce fil");
+    assert!(
+        !lit(&ent, etab, prof, Role::Prof, fil).await,
+        "précondition : ce professeur n'a pas le droit de lire ce fil"
+    );
     sqlx::query("SELECT ent_msg_ajouter_participant($1, $2, 'ajoute', 'a_ecrit')")
         .bind(fil)
         .bind(prof)
@@ -111,23 +145,54 @@ async fn revue_m1_flux_suit_le_jugement_de_lecture_avec_le_role() {
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Après l'ajout").await);
     // Témoin : Lily lit et reçoit.
     assert!(lit(&ent, etab, lily, Role::Parent, fil).await);
-    assert_eq!(fils_du_flux(&ent, etab, lily, Role::Parent, &avant).await, vec![fil], "témoin : la famille participante");
+    assert_eq!(
+        fils_du_flux(&ent, etab, lily, Role::Parent, &avant).await,
+        vec![fil],
+        "témoin : la famille participante"
+    );
     // Le flux n'annonce que ce que la lecture accorde, pour chaque compte, avec son rôle de session.
-    for (qui, r) in [(prof, Role::Prof), (cast.cpe.user_id, Role::Cpe), (cast.administratif.user_id, Role::Administratif)] {
+    for (qui, r) in [
+        (prof, Role::Prof),
+        (cast.cpe.user_id, Role::Cpe),
+        (cast.administratif.user_id, Role::Administratif),
+    ] {
         let peut_lire = lit(&ent, etab, qui, r, fil).await;
-        let recu = fils_du_flux(&ent, etab, qui, r, &avant).await.contains(&fil);
-        assert!(!recu || peut_lire, "le flux révèle un fil que la lecture refuse ({r:?})");
+        let recu = fils_du_flux(&ent, etab, qui, r, &avant)
+            .await
+            .contains(&fil);
+        assert!(
+            !recu || peut_lire,
+            "le flux révèle un fil que la lecture refuse ({r:?})"
+        );
     }
-    assert!(!lit(&ent, etab, prof, Role::Prof, fil).await, "toujours sans droit après l'ajout");
-    assert!(fils_du_flux(&ent, etab, prof, Role::Prof, &avant).await.is_empty(), "participant sans droit : rien");
+    assert!(
+        !lit(&ent, etab, prof, Role::Prof, fil).await,
+        "toujours sans droit après l'ajout"
+    );
+    assert!(
+        fils_du_flux(&ent, etab, prof, Role::Prof, &avant)
+            .await
+            .is_empty(),
+        "participant sans droit : rien"
+    );
     // Le même compte avec un rôle de session qui n'est pas celui de sa lecture ne reçoit rien non plus : le rôle
     // transmis est celui de la session (un compte « parent » n'est pas jugé comme un personnel).
-    assert!(fils_du_flux(&ent, etab, prof, Role::Parent, &avant).await.is_empty());
+    assert!(fils_du_flux(&ent, etab, prof, Role::Parent, &avant)
+        .await
+        .is_empty());
 
     // Droit retiré : une interdiction de communication vise Lily, la lecture se ferme, le flux se tait aussitôt.
     poser_interdiction(&ent, etab, harry, lily, dir).await;
-    assert!(!lit(&ent, etab, lily, Role::Parent, fil).await, "lecture refusée après l'interdiction");
-    assert!(fils_du_flux(&ent, etab, lily, Role::Parent, &avant).await.is_empty(), "plus rien dans le flux");
+    assert!(
+        !lit(&ent, etab, lily, Role::Parent, fil).await,
+        "lecture refusée après l'interdiction"
+    );
+    assert!(
+        fils_du_flux(&ent, etab, lily, Role::Parent, &avant)
+            .await
+            .is_empty(),
+        "plus rien dans le flux"
+    );
 }
 
 // ───────────────────────── M2 : troncature, ordre total, fenêtre ─────────────────────────
@@ -137,7 +202,11 @@ async fn revue_m2_liste_tronquee_le_curseur_ne_saute_aucun_evenement() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let mut fils = Vec::new();
     for i in 0..4 {
         fils.push(fil_de_lily(&ent, &cast, &format!("Troncature {i}")).await.0);
@@ -153,7 +222,14 @@ async fn revue_m2_liste_tronquee_le_curseur_ne_saute_aucun_evenement() {
     let (mut tours, mut tronquees) = (0, 0);
     while fils.iter().any(|f| !vus.contains(f)) {
         let r = ent
-            .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&pos), 0, reglages(1, 2))
+            .flux_messagerie_reglages(
+                etab,
+                lily,
+                role(Role::Parent),
+                Some(&pos),
+                0,
+                reglages(1, 2),
+            )
             .await
             .expect("flux");
         assert!(r.fils.len() <= 2);
@@ -195,12 +271,16 @@ async fn revue_m2_liste_tronquee_le_curseur_ne_saute_aucun_evenement() {
         ids.push(id);
     }
     tx.commit().await.unwrap();
-    let distincts: i64 = sqlx::query_scalar("SELECT count(DISTINCT msg_xid) FROM ent_msg WHERE id = ANY($1)")
-        .bind(&ids)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
-    assert_eq!(distincts, 1, "précondition : un seul identifiant de transaction");
+    let distincts: i64 =
+        sqlx::query_scalar("SELECT count(DISTINCT msg_xid) FROM ent_msg WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(
+        distincts, 1,
+        "précondition : un seul identifiant de transaction"
+    );
     let mut vus = Vec::new();
     let mut pos = avant;
     for tour in 0..400 {
@@ -209,7 +289,14 @@ async fn revue_m2_liste_tronquee_le_curseur_ne_saute_aucun_evenement() {
         }
         assert!(tour < 399, "pas de boucle");
         let r = ent
-            .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&pos), 0, reglages(1, 1))
+            .flux_messagerie_reglages(
+                etab,
+                lily,
+                role(Role::Parent),
+                Some(&pos),
+                0,
+                reglages(1, 1),
+            )
             .await
             .unwrap();
         vus.extend(r.fils.iter().map(|f| f.fil_id));
@@ -221,17 +308,29 @@ async fn revue_m2_liste_tronquee_le_curseur_ne_saute_aucun_evenement() {
 
     // Fenêtre maximale : un curseur émis il y a plus longtemps (âge porté par le curseur lui-même, aucune horloge
     // réelle) demande la resynchronisation complète ; un ancien format ou une valeur fabriquée aussi.
-    let mut vieux = crate::PositionFlux::decoder(&depart(&ent, etab).await).expect("curseur lisible");
+    let mut vieux =
+        crate::PositionFlux::decoder(&depart(&ent, etab).await).expect("curseur lisible");
     vieux.emis -= Duration::seconds(crate::msg_repo::FLUX_FENETRE_SECONDES as i64 + 60);
     let r = flux(&ent, etab, lily, Role::Parent, &vieux.encoder()).await;
     assert!(r.resynchro && r.fils.is_empty() && !r.tronque);
     for illisible in ["2026-11-22T10:00:00Z", "v2.x.-.-.0.-.0", ""] {
         let r = flux(&ent, etab, lily, Role::Parent, illisible).await;
-        assert!(r.resynchro && r.fils.is_empty(), "curseur illisible « {illisible} » : resynchronisation");
-        assert!(crate::PositionFlux::decoder(&r.curseur).is_some(), "le curseur rendu repart d'une base saine");
+        assert!(
+            r.resynchro && r.fils.is_empty(),
+            "curseur illisible « {illisible} » : resynchronisation"
+        );
+        assert!(
+            crate::PositionFlux::decoder(&r.curseur).is_some(),
+            "le curseur rendu repart d'une base saine"
+        );
     }
     let recent = depart(&ent, etab).await;
-    assert!(!flux(&ent, etab, lily, Role::Parent, &recent).await.resynchro, "témoin : un curseur récent ne l'exige pas");
+    assert!(
+        !flux(&ent, etab, lily, Role::Parent, &recent)
+            .await
+            .resynchro,
+        "témoin : un curseur récent ne l'exige pas"
+    );
 }
 
 #[tokio::test]
@@ -239,7 +338,11 @@ async fn revue_m2_transaction_longue_valide_tard_est_servie_au_tour_suivant_avec
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (f_long, _) = fil_de_lily(&ent, &cast, "Transaction longue").await;
     let (f_court, _) = fil_de_lily(&ent, &cast, "Transaction courte").await;
     let c0 = depart(&ent, etab).await;
@@ -256,20 +359,40 @@ async fn revue_m2_transaction_longue_valide_tard_est_servie_au_tour_suivant_avec
         .await
         .unwrap();
     // Pendant ce temps, une transaction **plus récente** (xid plus grand) écrit et valide.
-    assert!(ecrit(&ent, etab, dir, Role::Direction, f_court, "Écrit après, validé avant").await);
+    assert!(
+        ecrit(
+            &ent,
+            etab,
+            dir,
+            Role::Direction,
+            f_court,
+            "Écrit après, validé avant"
+        )
+        .await
+    );
     // Un tour passe pendant que la transaction est ouverte : le message validé APRÈS elle n'est pas servi (son xid est
     // au-delà de la borne) et le curseur ne dépasse pas la transaction ouverte.
     let r1 = flux(&ent, etab, lily, Role::Parent, &c0).await;
     assert!(!r1.resynchro);
-    assert!(!r1.fils.iter().any(|f| f.fil_id == f_court), "pas servi tant qu'un xid plus ancien est ouvert : {r1:?}");
-    assert!(!r1.fils.iter().any(|f| f.fil_id == f_long), "le message non validé est invisible");
+    assert!(
+        !r1.fils.iter().any(|f| f.fil_id == f_court),
+        "pas servi tant qu'un xid plus ancien est ouvert : {r1:?}"
+    );
+    assert!(
+        !r1.fils.iter().any(|f| f.fil_id == f_long),
+        "le message non validé est invisible"
+    );
     let p1 = crate::PositionFlux::decoder(&r1.curseur).unwrap();
     // F-2 : le xid de la transaction ouverte, lu **à l'intérieur** de celle-ci : le curseur ne peut pas le dépasser.
     let xid_ouverte: i64 = sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint")
         .fetch_one(&mut *longue)
         .await
         .unwrap();
-    assert!(p1.xid as i64 <= xid_ouverte, "le curseur ({}) reste sous la transaction ouverte ({xid_ouverte})", p1.xid);
+    assert!(
+        p1.xid as i64 <= xid_ouverte,
+        "le curseur ({}) reste sous la transaction ouverte ({xid_ouverte})",
+        p1.xid
+    );
 
     // La transaction valide : au tour suivant, **les deux** sont servis, dans l'ordre des xid, malgré une troncature
     // à un événement par réponse (le message écrit tôt d'abord, rien ne saute).
@@ -283,7 +406,10 @@ async fn revue_m2_transaction_longue_valide_tard_est_servie_au_tour_suivant_avec
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert!(plus_ancien, "précondition : le message écrit tôt a le xid le plus ancien, bien qu'il soit validé après");
+    assert!(
+        plus_ancien,
+        "précondition : le message écrit tôt a le xid le plus ancien, bien qu'il soit validé après"
+    );
     let mut ordre = Vec::new();
     let mut pos = r1.curseur.clone();
     let mut tronquees = 0;
@@ -293,16 +419,35 @@ async fn revue_m2_transaction_longue_valide_tard_est_servie_au_tour_suivant_avec
         }
         assert!(tour < 199, "pas de boucle");
         let r = ent
-            .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&pos), 0, reglages(1, 1))
+            .flux_messagerie_reglages(
+                etab,
+                lily,
+                role(Role::Parent),
+                Some(&pos),
+                0,
+                reglages(1, 1),
+            )
             .await
             .unwrap();
         tronquees += usize::from(r.tronque);
-        ordre.extend(r.fils.iter().map(|f| f.fil_id).filter(|f| *f == f_long || *f == f_court));
+        ordre.extend(
+            r.fils
+                .iter()
+                .map(|f| f.fil_id)
+                .filter(|f| *f == f_long || *f == f_court),
+        );
         pos = r.curseur;
     }
-    assert_eq!(ordre, vec![f_long, f_court], "écrit tôt, validé tard : servi, avant le plus récent ({tronquees} troncatures)");
+    assert_eq!(
+        ordre,
+        vec![f_long, f_court],
+        "écrit tôt, validé tard : servi, avant le plus récent ({tronquees} troncatures)"
+    );
     // F-2 : le titre « avec troncature » est prouvé, pas seulement affiché.
-    assert!(tronquees >= 1, "la troncature a eu lieu au moins une fois (fils_max = 1), vue : {tronquees}");
+    assert!(
+        tronquees >= 1,
+        "la troncature a eu lieu au moins une fois (fils_max = 1), vue : {tronquees}"
+    );
 }
 
 // ───────────────────────── M3 : plus de répétition, plus de boucle serrée ─────────────────────────
@@ -312,20 +457,40 @@ async fn revue_m3_un_evenement_n_est_servi_qu_une_fois_et_le_rappel_attend() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Rappel").await;
     let c0 = depart(&ent, etab).await;
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Un événement").await);
     // Une « seconde » du flux = 20 ms (temps injecté) : l'attente de 5 s demandée dure 100 ms.
     let r = reglages(20, 200);
-    let r1 = ent.flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&c0), 5, r).await.unwrap();
-    assert!(r1.fils.iter().any(|f| f.fil_id == fil), "premier rappel : l'événement");
+    let r1 = ent
+        .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&c0), 5, r)
+        .await
+        .unwrap();
+    assert!(
+        r1.fils.iter().any(|f| f.fil_id == fil),
+        "premier rappel : l'événement"
+    );
     // Second rappel avec le curseur rendu : pas le même événement, et l'appel **attend** (jamais de réponse immédiate).
     let t0 = tokio::time::Instant::now();
-    let (r2, requetes_attente) =
-        compte_requetes::compter(ent.flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&r1.curseur), 5, r)).await;
+    let (r2, requetes_attente) = compte_requetes::compter(ent.flux_messagerie_reglages(
+        etab,
+        lily,
+        role(Role::Parent),
+        Some(&r1.curseur),
+        5,
+        r,
+    ))
+    .await;
     let r2 = r2.unwrap();
-    assert!(!r2.fils.iter().any(|f| f.fil_id == fil), "l'événement déjà rendu n'est pas répété : {r2:?}");
+    assert!(
+        !r2.fils.iter().any(|f| f.fil_id == fil),
+        "l'événement déjà rendu n'est pas répété : {r2:?}"
+    );
     assert!(
         t0.elapsed() >= r.seconde * 5,
         "le rappel suivant attend la durée demandée ({:?} < {:?})",
@@ -333,19 +498,35 @@ async fn revue_m3_un_evenement_n_est_servi_qu_une_fois_et_le_rappel_attend() {
         r.seconde * 5
     );
     // Pas de boucle serrée : l'attente relit au pas de 2 « secondes », pas en continu (comparaison avec un appel sans attente).
-    let (_, requetes_une) =
-        compte_requetes::compter(ent.flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&r1.curseur), 0, r)).await;
+    let (_, requetes_une) = compte_requetes::compter(ent.flux_messagerie_reglages(
+        etab,
+        lily,
+        role(Role::Parent),
+        Some(&r1.curseur),
+        0,
+        r,
+    ))
+    .await;
     assert!(requetes_attente >= requetes_une, "au moins une relecture");
     assert!(
         requetes_attente <= requetes_une * 6,
         "relectures bornées au pas : {requetes_attente} requêtes contre {requetes_une} pour une seule"
     );
     // La position ne recule jamais, et un nouvel événement est servi (témoin).
-    let (p1, p2) = (crate::PositionFlux::decoder(&r1.curseur).unwrap(), crate::PositionFlux::decoder(&r2.curseur).unwrap());
+    let (p1, p2) = (
+        crate::PositionFlux::decoder(&r1.curseur).unwrap(),
+        crate::PositionFlux::decoder(&r2.curseur).unwrap(),
+    );
     assert!(p2.xid >= p1.xid, "le curseur ne recule pas");
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Un second événement").await);
-    let r3 = ent.flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&r2.curseur), 5, r).await.unwrap();
-    assert!(r3.fils.iter().any(|f| f.fil_id == fil), "un événement postérieur est servi");
+    let r3 = ent
+        .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&r2.curseur), 5, r)
+        .await
+        .unwrap();
+    assert!(
+        r3.fils.iter().any(|f| f.fil_id == fil),
+        "un événement postérieur est servi"
+    );
 }
 
 #[tokio::test]
@@ -353,12 +534,19 @@ async fn revue_differe_une_echeance_est_servie_une_fois_et_pas_avant() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Échéance").await;
     let differe = message_differe(&ent, etab, dir, fil, "Plus tard").await;
     let c0 = depart(&ent, etab).await;
     let r1 = flux(&ent, etab, lily, Role::Parent, &c0).await;
-    assert!(!r1.fils.iter().any(|f| f.fil_id == fil), "avant l'échéance : muet");
+    assert!(
+        !r1.fils.iter().any(|f| f.fil_id == fil),
+        "avant l'échéance : muet"
+    );
     // L'échéance arrive (sans horloge réelle : la base la ramène à l'instant de l'UPDATE).
     sqlx::query("UPDATE ent_msg SET remise_prevue_le = clock_timestamp() WHERE id = $1")
         .bind(differe)
@@ -366,11 +554,23 @@ async fn revue_differe_une_echeance_est_servie_une_fois_et_pas_avant() {
         .await
         .unwrap();
     let r2 = flux(&ent, etab, lily, Role::Parent, &r1.curseur).await;
-    assert_eq!(r2.fils.iter().filter(|f| f.fil_id == fil && f.genre == "nouveau").count(), 1, "{r2:?}");
+    assert_eq!(
+        r2.fils
+            .iter()
+            .filter(|f| f.fil_id == fil && f.genre == "nouveau")
+            .count(),
+        1,
+        "{r2:?}"
+    );
     let r3 = flux(&ent, etab, lily, Role::Parent, &r2.curseur).await;
-    assert!(!r3.fils.iter().any(|f| f.fil_id == fil), "servi une seule fois : {r3:?}");
+    assert!(
+        !r3.fils.iter().any(|f| f.fil_id == fil),
+        "servi une seule fois : {r3:?}"
+    );
     // L'auteur, lui, n'est pas averti de son propre message.
-    assert!(!fils_du_flux(&ent, etab, dir, Role::Direction, &c0).await.contains(&fil));
+    assert!(!fils_du_flux(&ent, etab, dir, Role::Direction, &c0)
+        .await
+        .contains(&fil));
 }
 
 #[tokio::test]
@@ -384,13 +584,21 @@ async fn revue_m3_created_at_vient_de_la_base() {
     let mut m = dernier_message(&ent, etab, fil, dir).await;
     m.id = Uuid::new_v4();
     m.created_at = Utc::now() - Duration::days(3650);
-    ent.messages.insert_message_remise(&m, None, None).await.expect("insertion");
-    let (ecart,): (f64,) = sqlx::query_as("SELECT extract(epoch FROM (now() - created_at))::float8 FROM ent_msg WHERE id = $1")
-        .bind(m.id)
-        .fetch_one(ent.pool_verif())
+    ent.messages
+        .insert_message_remise(&m, None, None)
         .await
-        .unwrap();
-    assert!((0.0..300.0).contains(&ecart), "created_at posé par la base, pas par l'application : {ecart} s");
+        .expect("insertion");
+    let (ecart,): (f64,) = sqlx::query_as(
+        "SELECT extract(epoch FROM (now() - created_at))::float8 FROM ent_msg WHERE id = $1",
+    )
+    .bind(m.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(
+        (0.0..300.0).contains(&ecart),
+        "created_at posé par la base, pas par l'application : {ecart} s"
+    );
 }
 
 // ───────────────────────── F2 : ni ses propres messages, retrait signalé sans contenu ─────────────────────────
@@ -400,32 +608,68 @@ async fn revue_f2_flux_n_annonce_pas_ses_propres_messages_et_signale_un_retrait(
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Auteur et lecteur").await;
     let avant = depart(&ent, etab).await;
-    assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Corps secret du retrait").await);
+    assert!(
+        ecrit(
+            &ent,
+            etab,
+            dir,
+            Role::Direction,
+            fil,
+            "Corps secret du retrait"
+        )
+        .await
+    );
     // L'auteur ne reçoit pas l'annonce de son propre message ; le destinataire, si.
-    assert!(fils_du_flux(&ent, etab, dir, Role::Direction, &avant).await.is_empty(), "l'auteur n'est pas averti de lui-même");
+    assert!(
+        fils_du_flux(&ent, etab, dir, Role::Direction, &avant)
+            .await
+            .is_empty(),
+        "l'auteur n'est pas averti de lui-même"
+    );
     let f = flux(&ent, etab, lily, Role::Parent, &avant).await;
     assert_eq!(f.fils.len(), 1);
     assert_eq!(f.fils[0].genre, "nouveau");
     // Retrait : signalé au destinataire (genre `retire`), sans contenu ; pas à celui qui retire.
     let m = dernier_message(&ent, etab, fil, dir).await;
     let apres_envoi = depart(&ent, etab).await;
-    ent.retirer_message_for_actor(etab, dir, role(Role::Direction), m.id, None).await.expect("retrait");
-    // Le retrait porte l'identifiant de sa propre transaction (déclencheur), postérieur à celui du message.
-    let posterieur: bool = sqlx::query_scalar("SELECT retire_xid > msg_xid FROM ent_msg WHERE id = $1")
-        .bind(m.id)
-        .fetch_one(ent.pool_verif())
+    ent.retirer_message_for_actor(etab, dir, role(Role::Direction), m.id, None)
         .await
-        .unwrap();
-    assert!(posterieur, "retire_xid posé par le déclencheur, après msg_xid");
+        .expect("retrait");
+    // Le retrait porte l'identifiant de sa propre transaction (déclencheur), postérieur à celui du message.
+    let posterieur: bool =
+        sqlx::query_scalar("SELECT retire_xid > msg_xid FROM ent_msg WHERE id = $1")
+            .bind(m.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(
+        posterieur,
+        "retire_xid posé par le déclencheur, après msg_xid"
+    );
     let f = flux(&ent, etab, lily, Role::Parent, &apres_envoi).await;
     assert_eq!(f.fils.len(), 1, "{f:?}");
-    assert_eq!((f.fils[0].fil_id, f.fils[0].genre.as_str()), (fil, "retire"));
+    assert_eq!(
+        (f.fils[0].fil_id, f.fils[0].genre.as_str()),
+        (fil, "retire")
+    );
     let json = serde_json::to_string(&f).unwrap();
-    assert!(!json.contains("secret") && !json.contains("retrait"), "aucun contenu : {json}");
-    assert!(fils_du_flux(&ent, etab, dir, Role::Direction, &apres_envoi).await.is_empty(), "celui qui retire n'est pas averti");
+    assert!(
+        !json.contains("secret") && !json.contains("retrait"),
+        "aucun contenu : {json}"
+    );
+    assert!(
+        fils_du_flux(&ent, etab, dir, Role::Direction, &apres_envoi)
+            .await
+            .is_empty(),
+        "celui qui retire n'est pas averti"
+    );
     // Un message retiré ne compte plus comme « nouveau » : depuis `avant`, un seul événement (le retrait).
     let tout = flux(&ent, etab, lily, Role::Parent, &avant).await;
     assert!(tout.fils.iter().all(|f| f.genre == "retire"), "{tout:?}");
@@ -456,15 +700,35 @@ async fn revue_f1_depot_direct_par_un_autre_que_l_auteur_d_un_differe_exige_mess
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Dépôt direct").await;
     let differe = message_differe(&ent, etab, dir, fil, "Plus tard").await;
     // Niveau dépôt (aucun contrôle du domaine) : `created_by` autre que l'auteur d'un message différé.
-    let r = ent.messages.insert_piece(&piece_directe(etab, fil, differe, lily), 5).await.expect("dépôt");
+    let r = ent
+        .messages
+        .insert_piece(&piece_directe(etab, fil, differe, lily), 5)
+        .await
+        .expect("dépôt");
     assert_eq!(r, crate::msg_repo::InsertionPiece::MessageDiffere);
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1", &[differe]).await, 0);
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1",
+            &[differe]
+        )
+        .await,
+        0
+    );
     // Témoin : l'auteur, lui, peut.
-    let r = ent.messages.insert_piece(&piece_directe(etab, fil, differe, dir), 5).await.expect("dépôt de l'auteur");
+    let r = ent
+        .messages
+        .insert_piece(&piece_directe(etab, fil, differe, dir), 5)
+        .await
+        .expect("dépôt de l'auteur");
     assert_eq!(r, crate::msg_repo::InsertionPiece::Inseree);
 }
 
@@ -473,25 +737,65 @@ async fn revue_message_differe_d_autrui_est_un_404_pas_un_refus_d_auteur() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Existence").await;
     let differe = message_differe(&ent, etab, dir, fil, "Programmé").await;
     // Un non-auteur qui vise le message différé reçoit exactement ce que reçoit un identifiant inconnu.
-    let e_differe = deposer(&ent, etab, differe, lily, Role::Parent, "x.pdf", "application/pdf", PDF_REEL)
-        .await
-        .expect_err("refus");
-    let e_inconnu = deposer(&ent, etab, Uuid::new_v4(), lily, Role::Parent, "x.pdf", "application/pdf", PDF_REEL)
-        .await
-        .expect_err("refus");
-    assert!(matches!(e_differe, EntDbError::Domain(DomainError::NotFound)), "{e_differe:?}");
-    assert!(matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)), "{e_inconnu:?}");
+    let e_differe = deposer(
+        &ent,
+        etab,
+        differe,
+        lily,
+        Role::Parent,
+        "x.pdf",
+        "application/pdf",
+        PDF_REEL,
+    )
+    .await
+    .expect_err("refus");
+    let e_inconnu = deposer(
+        &ent,
+        etab,
+        Uuid::new_v4(),
+        lily,
+        Role::Parent,
+        "x.pdf",
+        "application/pdf",
+        PDF_REEL,
+    )
+    .await
+    .expect_err("refus");
+    assert!(
+        matches!(e_differe, EntDbError::Domain(DomainError::NotFound)),
+        "{e_differe:?}"
+    );
+    assert!(
+        matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)),
+        "{e_inconnu:?}"
+    );
     // Sur un message **remis** et visible du non-auteur : le refus d'auteur reste exact.
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Remis").await);
     let remis = dernier_message(&ent, etab, fil, dir).await;
-    let e = deposer(&ent, etab, remis.id, lily, Role::Parent, "x.pdf", "application/pdf", PDF_REEL)
-        .await
-        .expect_err("refus");
-    assert!(matches!(e, EntDbError::Domain(DomainError::MsgPiecePasAuteur)), "{e:?}");
+    let e = deposer(
+        &ent,
+        etab,
+        remis.id,
+        lily,
+        Role::Parent,
+        "x.pdf",
+        "application/pdf",
+        PDF_REEL,
+    )
+    .await
+    .expect_err("refus");
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::MsgPiecePasAuteur)),
+        "{e:?}"
+    );
 }
 
 #[tokio::test]
@@ -499,26 +803,67 @@ async fn revue_pieces_du_differe_invisibles_avant_remise_quarantaine_apres() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Pièce différée").await;
     let differe = message_differe(&ent, etab, dir, fil, "Avec pièce").await;
-    let piece = deposer(&ent, etab, differe, dir, Role::Direction, "joint.pdf", "application/pdf", PDF_REEL)
-        .await
-        .expect("l'auteur joint une pièce à son message différé");
-    let pieces_vues = |lues: &[domain_eleve::MessageLue]| -> usize { lues.iter().map(|m| m.pieces.len()).sum() };
+    let piece = deposer(
+        &ent,
+        etab,
+        differe,
+        dir,
+        Role::Direction,
+        "joint.pdf",
+        "application/pdf",
+        PDF_REEL,
+    )
+    .await
+    .expect("l'auteur joint une pièce à son message différé");
+    let pieces_vues =
+        |lues: &[domain_eleve::MessageLue]| -> usize { lues.iter().map(|m| m.pieces.len()).sum() };
     // Avant la remise : ni le message ni les métadonnées de la pièce n'existent pour le destinataire.
-    let (_, lues) = ent.list_messages_for_actor(etab, lily, role(Role::Parent), fil).await.unwrap();
-    assert!(lues.iter().all(|m| m.message.id != differe), "message invisible");
-    assert_eq!(pieces_vues(&lues), 0, "métadonnées de pièce invisibles du destinataire");
-    let json = serde_json::to_string(&lues.iter().map(|m| m.pieces.clone()).collect::<Vec<_>>()).unwrap();
-    assert!(!json.contains("joint.pdf") && !json.contains(&piece.id.to_string()), "{json}");
+    let (_, lues) = ent
+        .list_messages_for_actor(etab, lily, role(Role::Parent), fil)
+        .await
+        .unwrap();
+    assert!(
+        lues.iter().all(|m| m.message.id != differe),
+        "message invisible"
+    );
+    assert_eq!(
+        pieces_vues(&lues),
+        0,
+        "métadonnées de pièce invisibles du destinataire"
+    );
+    let json =
+        serde_json::to_string(&lues.iter().map(|m| m.pieces.clone()).collect::<Vec<_>>()).unwrap();
+    assert!(
+        !json.contains("joint.pdf") && !json.contains(&piece.id.to_string()),
+        "{json}"
+    );
     // L'auteur, lui, voit sa pièce.
-    let (_, siennes) = ent.list_messages_for_actor(etab, dir, role(Role::Direction), fil).await.unwrap();
+    let (_, siennes) = ent
+        .list_messages_for_actor(etab, dir, role(Role::Direction), fil)
+        .await
+        .unwrap();
     assert_eq!(pieces_vues(&siennes), 1, "témoin : l'auteur voit sa pièce");
     // Le téléchargement par le destinataire est refusé avec exactement la réponse d'une pièce inconnue.
-    let e = ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id).await.expect_err("refus");
-    let inconnue = ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), Uuid::new_v4()).await.expect_err("refus");
-    assert_eq!(format!("{e:?}"), format!("{inconnue:?}"), "pas de fuite d'existence");
+    let e = ent
+        .telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id)
+        .await
+        .expect_err("refus");
+    let inconnue = ent
+        .telecharger_piece_for_actor(etab, lily, role(Role::Parent), Uuid::new_v4())
+        .await
+        .expect_err("refus");
+    assert_eq!(
+        format!("{e:?}"),
+        format!("{inconnue:?}"),
+        "pas de fuite d'existence"
+    );
 
     // Remise passée : le message paraît, la pièce aussi, mais encore **en quarantaine** : non téléchargeable.
     sqlx::query("UPDATE ent_msg SET remise_prevue_le = now() - interval '1 second' WHERE id = $1")
@@ -526,13 +871,26 @@ async fn revue_pieces_du_differe_invisibles_avant_remise_quarantaine_apres() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let (_, lues) = ent.list_messages_for_actor(etab, lily, role(Role::Parent), fil).await.unwrap();
-    assert_eq!(pieces_vues(&lues), 1, "après la remise, la pièce est listée");
-    let e = ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id).await.expect_err("quarantaine");
+    let (_, lues) = ent
+        .list_messages_for_actor(etab, lily, role(Role::Parent), fil)
+        .await
+        .unwrap();
+    assert_eq!(
+        pieces_vues(&lues),
+        1,
+        "après la remise, la pièce est listée"
+    );
+    let e = ent
+        .telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id)
+        .await
+        .expect_err("quarantaine");
     assert!(est_conflit(&e), "quarantaine : {e:?}");
     // Analyse saine : elle est enfin servie.
     lever_quarantaine(&ent, etab).await;
-    let servie = ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id).await.expect("servie une fois saine");
+    let servie = ent
+        .telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id)
+        .await
+        .expect("servie une fois saine");
     assert!(!servie.contenu.is_empty());
 }
 
@@ -547,29 +905,77 @@ async fn revue_differe_plafond_de_cinq_pieces_et_annulation_detruit_les_objets()
     let mut pieces = Vec::new();
     for i in 0..5 {
         pieces.push(
-            deposer(&ent, etab, differe, dir, Role::Direction, &format!("p{i}.pdf"), "application/pdf", PDF_REEL)
-                .await
-                .unwrap_or_else(|e| panic!("pièce {i} : {e:?}")),
+            deposer(
+                &ent,
+                etab,
+                differe,
+                dir,
+                Role::Direction,
+                &format!("p{i}.pdf"),
+                "application/pdf",
+                PDF_REEL,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("pièce {i} : {e:?}")),
         );
     }
-    let e = deposer(&ent, etab, differe, dir, Role::Direction, "sixieme.pdf", "application/pdf", PDF_REEL)
-        .await
-        .expect_err("plafond");
+    let e = deposer(
+        &ent,
+        etab,
+        differe,
+        dir,
+        Role::Direction,
+        "sixieme.pdf",
+        "application/pdf",
+        PDF_REEL,
+    )
+    .await
+    .expect_err("plafond");
     assert!(matches!(e, EntDbError::SaisieInvalide(_)), "{e:?}");
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1", &[differe]).await, 5);
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1",
+            &[differe]
+        )
+        .await,
+        5
+    );
     // Annulation du différé : message, pièces et objets disparaissent (rien d'orphelin).
-    let cles: Vec<String> = sqlx::query_scalar("SELECT storage_key FROM ent_msg_piece WHERE message_id = $1")
-        .bind(differe)
-        .fetch_all(ent.pool_verif())
-        .await
-        .unwrap();
+    let cles: Vec<String> =
+        sqlx::query_scalar("SELECT storage_key FROM ent_msg_piece WHERE message_id = $1")
+            .bind(differe)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(cles.len(), 5);
     for c in &cles {
-        assert!(ent.objet_existe(c).await.unwrap(), "témoin : l'objet existe avant l'annulation");
+        assert!(
+            ent.objet_existe(c).await.unwrap(),
+            "témoin : l'objet existe avant l'annulation"
+        );
     }
-    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), differe).await.expect("annulation");
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg WHERE id = $1", &[differe]).await, 0);
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1", &[differe]).await, 0);
+    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), differe)
+        .await
+        .expect("annulation");
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_msg WHERE id = $1",
+            &[differe]
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_msg_piece WHERE message_id = $1",
+            &[differe]
+        )
+        .await,
+        0
+    );
     for c in &cles {
         assert!(!ent.objet_existe(c).await.unwrap(), "objet détruit : {c}");
     }
@@ -582,7 +988,11 @@ async fn revue_f4_position_a_trois_termes_aucun_saut_entre_genres() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Genres").await;
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "À retirer").await);
     let a_retirer = dernier_message(&ent, etab, fil, dir).await.id;
@@ -623,14 +1033,30 @@ async fn revue_f4_position_a_trois_termes_aucun_saut_entre_genres() {
         }
         assert!(tour < 399, "pas de boucle");
         let r = ent
-            .flux_messagerie_reglages(etab, lily, role(Role::Parent), Some(&pos), 0, reglages(1, 1))
+            .flux_messagerie_reglages(
+                etab,
+                lily,
+                role(Role::Parent),
+                Some(&pos),
+                0,
+                reglages(1, 1),
+            )
             .await
             .unwrap();
-        genres.extend(r.fils.iter().filter(|f| f.fil_id == fil).map(|f| f.genre.clone()));
+        genres.extend(
+            r.fils
+                .iter()
+                .filter(|f| f.fil_id == fil)
+                .map(|f| f.genre.clone()),
+        );
         pos = r.curseur;
     }
     genres.sort();
-    assert_eq!(genres, vec!["nouveau".to_string(), "retire".to_string()], "les deux genres du même (xid, fil) sont rendus");
+    assert_eq!(
+        genres,
+        vec!["nouveau".to_string(), "retire".to_string()],
+        "les deux genres du même (xid, fil) sont rendus"
+    );
 }
 
 // ───────────────────────── M-C : règle 3 sur annuler, corriger, retirer ─────────────────────────
@@ -640,36 +1066,90 @@ async fn revue_mc_differe_d_autrui_est_un_404_sur_annuler_corriger_et_retirer() 
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (etab, dir, lily) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
     let (fil, _) = fil_de_lily(&ent, &cast, "Règle 3").await;
     let differe = message_differe(&ent, etab, dir, fil, "Programmé").await;
     let r = role(Role::Parent);
     let inconnu = Uuid::new_v4();
     // Annuler.
-    let e_differe = ent.annuler_message_differe_for_actor(etab, lily, r, differe).await.expect_err("refus");
-    let e_inconnu = ent.annuler_message_differe_for_actor(etab, lily, r, inconnu).await.expect_err("refus");
-    assert!(matches!(e_differe, EntDbError::Domain(DomainError::NotFound)), "annuler : {e_differe:?}");
-    assert!(matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)), "annuler : {e_inconnu:?}");
+    let e_differe = ent
+        .annuler_message_differe_for_actor(etab, lily, r, differe)
+        .await
+        .expect_err("refus");
+    let e_inconnu = ent
+        .annuler_message_differe_for_actor(etab, lily, r, inconnu)
+        .await
+        .expect_err("refus");
+    assert!(
+        matches!(e_differe, EntDbError::Domain(DomainError::NotFound)),
+        "annuler : {e_differe:?}"
+    );
+    assert!(
+        matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)),
+        "annuler : {e_inconnu:?}"
+    );
     // Corriger.
-    let e_differe = ent.corriger_message_fil_for_actor(etab, lily, r, differe, "Autre texte").await.expect_err("refus");
-    let e_inconnu = ent.corriger_message_fil_for_actor(etab, lily, r, inconnu, "Autre texte").await.expect_err("refus");
-    assert!(matches!(e_differe, EntDbError::Domain(DomainError::NotFound)), "corriger : {e_differe:?}");
-    assert!(matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)), "corriger : {e_inconnu:?}");
+    let e_differe = ent
+        .corriger_message_fil_for_actor(etab, lily, r, differe, "Autre texte")
+        .await
+        .expect_err("refus");
+    let e_inconnu = ent
+        .corriger_message_fil_for_actor(etab, lily, r, inconnu, "Autre texte")
+        .await
+        .expect_err("refus");
+    assert!(
+        matches!(e_differe, EntDbError::Domain(DomainError::NotFound)),
+        "corriger : {e_differe:?}"
+    );
+    assert!(
+        matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)),
+        "corriger : {e_inconnu:?}"
+    );
     // Retirer.
-    let e_differe = ent.retirer_message_for_actor(etab, lily, r, differe, None).await.expect_err("refus");
-    let e_inconnu = ent.retirer_message_for_actor(etab, lily, r, inconnu, None).await.expect_err("refus");
-    assert!(matches!(e_differe, EntDbError::Domain(DomainError::NotFound)), "retirer : {e_differe:?}");
-    assert!(matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)), "retirer : {e_inconnu:?}");
+    let e_differe = ent
+        .retirer_message_for_actor(etab, lily, r, differe, None)
+        .await
+        .expect_err("refus");
+    let e_inconnu = ent
+        .retirer_message_for_actor(etab, lily, r, inconnu, None)
+        .await
+        .expect_err("refus");
+    assert!(
+        matches!(e_differe, EntDbError::Domain(DomainError::NotFound)),
+        "retirer : {e_differe:?}"
+    );
+    assert!(
+        matches!(e_inconnu, EntDbError::Domain(DomainError::NotFound)),
+        "retirer : {e_inconnu:?}"
+    );
     // Le différé n'a pas bougé ; l'auteur, lui, garde la main (témoin).
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg WHERE id = $1 AND retire_le IS NULL AND corps = 'Programmé'", &[differe]).await, 1);
-    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), differe).await.expect("l'auteur annule");
+    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), differe)
+        .await
+        .expect("l'auteur annule");
     // Sur un message **remis** et visible du non-auteur, le refus d'auteur reste exact (`Forbidden`).
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Remis").await);
     let remis = dernier_message(&ent, etab, fil, dir).await.id;
-    let e = ent.retirer_message_for_actor(etab, lily, r, remis, None).await.expect_err("refus");
-    assert!(matches!(e, EntDbError::Forbidden), "retirer un message remis d'autrui : {e:?}");
-    let e = ent.corriger_message_fil_for_actor(etab, lily, r, remis, "x").await.expect_err("refus");
-    assert!(matches!(e, EntDbError::Forbidden), "corriger un message remis d'autrui : {e:?}");
+    let e = ent
+        .retirer_message_for_actor(etab, lily, r, remis, None)
+        .await
+        .expect_err("refus");
+    assert!(
+        matches!(e, EntDbError::Forbidden),
+        "retirer un message remis d'autrui : {e:?}"
+    );
+    let e = ent
+        .corriger_message_fil_for_actor(etab, lily, r, remis, "x")
+        .await
+        .expect_err("refus");
+    assert!(
+        matches!(e, EntDbError::Forbidden),
+        "corriger un message remis d'autrui : {e:?}"
+    );
 }
 
 // ───────────────────────── F-5 : une seule horloge, ordre stable ─────────────────────────
@@ -685,12 +1165,21 @@ async fn revue_f5_delais_sur_l_horloge_de_la_base_et_ordre_stable() {
         assert!(ecrit(&ent, etab, dir, Role::Direction, fil, corps).await);
     }
     // Ordre : insertion strictement croissante (instant propre à chaque message, identifiant en second critère).
-    let (_, lus) = ent.list_messages_for_actor(etab, dir, role(Role::Direction), fil).await.unwrap();
+    let (_, lus) = ent
+        .list_messages_for_actor(etab, dir, role(Role::Direction), fil)
+        .await
+        .unwrap();
     let corps: Vec<&str> = lus.iter().map(|m| m.message.corps.as_str()).collect();
     let rang = |c: &str| corps.iter().position(|x| *x == c).unwrap();
-    assert!(rang("Un") < rang("Deux") && rang("Deux") < rang("Trois"), "{corps:?}");
+    assert!(
+        rang("Un") < rang("Deux") && rang("Deux") < rang("Trois"),
+        "{corps:?}"
+    );
     let instants: Vec<_> = lus.iter().map(|m| m.message.created_at).collect();
-    assert!(instants.windows(2).all(|w| w[0] < w[1]), "instants distincts et croissants : {instants:?}");
+    assert!(
+        instants.windows(2).all(|w| w[0] < w[1]),
+        "instants distincts et croissants : {instants:?}"
+    );
     // Délais : le retrait (10 min) et la correction (15 min) se mesurent sur l'horloge de la base. Un message
     // dont `created_at` (base) a 12 minutes : correction encore possible, retrait refusé — sans horloge d'application.
     let m = dernier_message(&ent, etab, fil, dir).await.id;
@@ -699,15 +1188,25 @@ async fn revue_f5_delais_sur_l_horloge_de_la_base_et_ordre_stable() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let e = ent.retirer_message_for_actor(etab, dir, role(Role::Direction), m, None).await.expect_err("12 min : retrait refusé");
+    let e = ent
+        .retirer_message_for_actor(etab, dir, role(Role::Direction), m, None)
+        .await
+        .expect_err("12 min : retrait refusé");
     assert!(matches!(e, EntDbError::ConflitDossier(_)), "{e:?}");
-    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Trois, corrigé").await.expect("12 min : correction permise");
+    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Trois, corrigé")
+        .await
+        .expect("12 min : correction permise");
     sqlx::query("UPDATE ent_msg SET created_at = now() - interval '16 minutes' WHERE id = $1")
         .bind(m)
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Trop tard").await.is_err(), "16 min : correction refusée");
+    assert!(
+        ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Trop tard")
+            .await
+            .is_err(),
+        "16 min : correction refusée"
+    );
 }
 
 // ───────────────────────── F-6 : jugement de lecture groupé, sans N+1 ─────────────────────────
@@ -719,8 +1218,13 @@ async fn revue_f6_jugement_groupe_equivaut_a_la_boucle_sur_tous_les_cas_et_sans_
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    let (etab, dir, lily, harry, draco) =
-        (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let (etab, dir, lily, harry, draco) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+        cast.eleve_tom_id,
+    );
     // Un parent **sans lien communicant** avec Harry (lien de test sans droit de communication particulier) et un
     // responsable d'un autre élève : la famille n'est pas un bloc.
     let sans_lien = nouvel_utilisateur(&ent, etab, "parent", "SansLien").await;
@@ -732,13 +1236,23 @@ async fn revue_f6_jugement_groupe_equivaut_a_la_boucle_sur_tous_les_cas_et_sans_
         ids.push(fil_de_lily(&ent, &cast, &format!("Candidat {i}")).await.0);
     }
     // Un autre élève (Draco).
-    ids.extend(ouvrir(&ent, etab, Role::Direction, dir, draco, "Autre élève").await.iter().map(|f| f.fil.id));
+    ids.extend(
+        ouvrir(&ent, etab, Role::Direction, dir, draco, "Autre élève")
+            .await
+            .iter()
+            .map(|f| f.fil.id),
+    );
     // Un fil **réservé** : Lily écrit à l'établissement (fil privé, lisible des seuls rôles réservés).
-    let reserve = ouvrir_un(&ent, etab, Role::Parent, lily, harry, "Fil réservé").await.fil.id;
+    let reserve = ouvrir_un(&ent, etab, Role::Parent, lily, harry, "Fil réservé")
+        .await
+        .fil
+        .id;
     ids.push(reserve);
     // Un fil de **boîte** : la CPE est membre de la boîte, le professeur non.
     let (b, _) = boite(&ent, etab, dir, "vie_scolaire", &[cast.cpe.user_id]).await;
-    let fil_boite = ouvrir_boite(&ent, etab, lily, Role::Parent, b, harry, "Boîte").await.fil_id;
+    let fil_boite = ouvrir_boite(&ent, etab, lily, Role::Parent, b, harry, "Boîte")
+        .await
+        .fil_id;
     ids.push(fil_boite);
     // Un élève **protégé** : le fil de Draco devient celui d'un élève protégé pour les tiers.
     ent.poser_confidentialite_a(
@@ -757,7 +1271,12 @@ async fn revue_f6_jugement_groupe_equivaut_a_la_boucle_sur_tous_les_cas_et_sans_
     .await
     .expect("mesure posée");
 
-    let autre_prof = cast.profs.iter().map(|p| p.user_id).find(|u| *u != cast.prof.user_id).expect("second professeur");
+    let autre_prof = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|u| *u != cast.prof.user_id)
+        .expect("second professeur");
     let acteurs: Vec<(Uuid, Role)> = vec![
         (lily, Role::Parent),
         (cast.parent_tom.user_id, Role::Parent),
@@ -773,42 +1292,119 @@ async fn revue_f6_jugement_groupe_equivaut_a_la_boucle_sur_tous_les_cas_et_sans_
     // Équivalence avec le jugement individuel, acteur par acteur et fil par fil, sur tous les cas.
     let (mut accordes, mut refuses) = (0usize, 0usize);
     for (user, r) in &acteurs {
-        let lot = ent.actor_can_access_fils_lot(etab, *user, role(*r), &candidats).await.unwrap();
+        let lot = ent
+            .actor_can_access_fils_lot(etab, *user, role(*r), &candidats)
+            .await
+            .unwrap();
         for f in &candidats {
-            let seul = ent.actor_can_access_fil(etab, *user, role(*r), f).await.unwrap();
-            assert_eq!(lot.contains(&f.id), seul, "lot ≠ individuel pour {r:?} ({user}) sur le fil {} ({})", f.id, f.sujet);
-            if seul { accordes += 1 } else { refuses += 1 }
+            let seul = ent
+                .actor_can_access_fil(etab, *user, role(*r), f)
+                .await
+                .unwrap();
+            assert_eq!(
+                lot.contains(&f.id),
+                seul,
+                "lot ≠ individuel pour {r:?} ({user}) sur le fil {} ({})",
+                f.id,
+                f.sujet
+            );
+            if seul {
+                accordes += 1
+            } else {
+                refuses += 1
+            }
         }
     }
-    assert!(accordes > 0 && refuses > 0, "le jeu couvre des accès accordés et refusés ({accordes} / {refuses})");
+    assert!(
+        accordes > 0 && refuses > 0,
+        "le jeu couvre des accès accordés et refusés ({accordes} / {refuses})"
+    );
     // Préconditions des cas voulus : le fil de boîte est lu par un membre, pas par un autre professeur ; le fil réservé
     // l'est par la CPE, pas par un professeur.
     let fil = |id: Uuid| candidats.iter().find(|f| f.id == id).unwrap();
-    assert!(ent.actor_can_access_fil(etab, cast.cpe.user_id, role(Role::Cpe), fil(fil_boite)).await.unwrap());
-    assert!(!ent.actor_can_access_fil(etab, autre_prof, role(Role::Prof), fil(fil_boite)).await.unwrap());
-    assert!(!ent.actor_can_access_fil(etab, autre_prof, role(Role::Prof), fil(reserve)).await.unwrap());
+    assert!(ent
+        .actor_can_access_fil(etab, cast.cpe.user_id, role(Role::Cpe), fil(fil_boite))
+        .await
+        .unwrap());
+    assert!(!ent
+        .actor_can_access_fil(etab, autre_prof, role(Role::Prof), fil(fil_boite))
+        .await
+        .unwrap());
+    assert!(!ent
+        .actor_can_access_fil(etab, autre_prof, role(Role::Prof), fil(reserve))
+        .await
+        .unwrap());
 
     // Sans N+1 : on COMPTE les requêtes. Le jugement groupé ne dépend pas du nombre de fils (mêmes élèves, mêmes
     // boîtes) ; la boucle, elle, en émet au moins une par fil.
-    let (_, groupe_peu) = compte_requetes::compter(ent.actor_can_access_fils_lot(etab, dir, role(Role::Direction), &candidats[..10])).await;
-    let (_, groupe_tout) = compte_requetes::compter(ent.actor_can_access_fils_lot(etab, dir, role(Role::Direction), &candidats)).await;
+    let (_, groupe_peu) = compte_requetes::compter(ent.actor_can_access_fils_lot(
+        etab,
+        dir,
+        role(Role::Direction),
+        &candidats[..10],
+    ))
+    .await;
+    let (_, groupe_tout) = compte_requetes::compter(ent.actor_can_access_fils_lot(
+        etab,
+        dir,
+        role(Role::Direction),
+        &candidats,
+    ))
+    .await;
     assert!(groupe_peu > 0, "le compteur voit les requêtes");
-    assert_eq!(groupe_peu, groupe_tout, "personnel : même nombre de requêtes pour 10 et {} fils", candidats.len());
+    assert_eq!(
+        groupe_peu,
+        groupe_tout,
+        "personnel : même nombre de requêtes pour 10 et {} fils",
+        candidats.len()
+    );
     let (_, boucle) = compte_requetes::compter(async {
         for f in &candidats {
-            ent.actor_can_access_fil(etab, dir, role(Role::Direction), f).await.unwrap();
+            ent.actor_can_access_fil(etab, dir, role(Role::Direction), f)
+                .await
+                .unwrap();
         }
     })
     .await;
-    assert!(boucle >= candidats.len(), "la boucle émet au moins une requête par fil ({boucle})");
-    assert!(groupe_tout * 5 < boucle, "groupé {groupe_tout} requêtes contre {boucle} pour la boucle");
+    assert!(
+        boucle >= candidats.len(),
+        "la boucle émet au moins une requête par fil ({boucle})"
+    );
+    assert!(
+        groupe_tout * 5 < boucle,
+        "groupé {groupe_tout} requêtes contre {boucle} pour la boucle"
+    );
     // Famille : une série par **élève distinct**, jamais par fil (les 40 fils de Harry coûtent comme 10).
-    let harry_peu: Vec<_> = candidats.iter().filter(|f| f.eleve_id == harry).take(10).cloned().collect();
-    let harry_tout: Vec<_> = candidats.iter().filter(|f| f.eleve_id == harry).cloned().collect();
+    let harry_peu: Vec<_> = candidats
+        .iter()
+        .filter(|f| f.eleve_id == harry)
+        .take(10)
+        .cloned()
+        .collect();
+    let harry_tout: Vec<_> = candidats
+        .iter()
+        .filter(|f| f.eleve_id == harry)
+        .cloned()
+        .collect();
     assert!(harry_tout.len() > harry_peu.len());
-    let (_, fam_peu) = compte_requetes::compter(ent.actor_can_access_fils_lot(etab, lily, role(Role::Parent), &harry_peu)).await;
-    let (_, fam_tout) = compte_requetes::compter(ent.actor_can_access_fils_lot(etab, lily, role(Role::Parent), &harry_tout)).await;
-    assert_eq!(fam_peu, fam_tout, "famille : le coût suit les élèves, pas les fils");
+    let (_, fam_peu) = compte_requetes::compter(ent.actor_can_access_fils_lot(
+        etab,
+        lily,
+        role(Role::Parent),
+        &harry_peu,
+    ))
+    .await;
+    let (_, fam_tout) = compte_requetes::compter(ent.actor_can_access_fils_lot(
+        etab,
+        lily,
+        role(Role::Parent),
+        &harry_tout,
+    ))
+    .await;
+    assert_eq!(
+        fam_peu, fam_tout,
+        "famille : le coût suit les élèves, pas les fils"
+    );
 }
 
 // ───────────────────────── E1 : corriger puis annuler un différé ─────────────────────────
@@ -846,7 +1442,9 @@ async fn e1_corriger_puis_annuler_ne_remet_rien_et_ne_laisse_ni_version_ni_carte
     let eleve = w.eleve("Henry", "Maël").await;
     w.lier(eleve, &w.lily, true).await;
     let doc = w.certificat(eleve).await;
-    let fils = super::tests_messagerie_m1::ouvrir(&w.ent, etab, Role::Direction, dir, eleve, "Hésitation").await;
+    let fils =
+        super::tests_messagerie_m1::ouvrir(&w.ent, etab, Role::Direction, dir, eleve, "Hésitation")
+            .await;
     let fil = fils[0].fil.id;
     assert!(ecrit(&w.ent, etab, dir, Role::Direction, fil, "Premier jet").await);
     let m = dernier_message(&w.ent, etab, fil, dir).await.id;
@@ -880,7 +1478,17 @@ async fn e1_corriger_puis_annuler_ne_remet_rien_et_ne_laisse_ni_version_ni_carte
         .await
         .expect("correction d'un différé");
     let avant = restes(&w.ent, m).await;
-    assert_eq!(avant, vec![("message", 1), ("version", 1), ("carte", 1), ("pièce", 0), ("avis planifié", 1)], "précondition");
+    assert_eq!(
+        avant,
+        vec![
+            ("message", 1),
+            ("version", 1),
+            ("carte", 1),
+            ("pièce", 0),
+            ("avis planifié", 1)
+        ],
+        "précondition"
+    );
     // Puis il **annule** : l'annulation est totale.
     w.ent
         .annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m)
@@ -888,19 +1496,36 @@ async fn e1_corriger_puis_annuler_ne_remet_rien_et_ne_laisse_ni_version_ni_carte
         .expect("annulation après correction (E1)");
     assert_eq!(
         restes(&w.ent, m).await,
-        vec![("message", 0), ("version", 0), ("carte", 0), ("pièce", 0), ("avis planifié", 0)],
+        vec![
+            ("message", 0),
+            ("version", 0),
+            ("carte", 0),
+            ("pièce", 0),
+            ("avis planifié", 0)
+        ],
         "plus rien : ni message, ni version, ni carte, ni avis planifié"
     );
     // Rien n'est remis : même une fois l'échéance passée, la famille ne voit aucun message de ce fil.
-    let (_, lues) = w.ent.list_messages_for_actor(etab, lily, role(Role::Parent), fil).await.unwrap();
-    assert!(lues.iter().all(|l| l.message.id != m && l.message.corps != "Deuxième jet"), "aucune remise");
+    let (_, lues) = w
+        .ent
+        .list_messages_for_actor(etab, lily, role(Role::Parent), fil)
+        .await
+        .unwrap();
+    assert!(
+        lues.iter()
+            .all(|l| l.message.id != m && l.message.corps != "Deuxième jet"),
+        "aucune remise"
+    );
     let avis_annule = compter(
         &w.ent,
         "SELECT count(*) FROM ent_notification_envoi WHERE source_id = $1 AND statut = 'annule'",
         &[m],
     )
     .await;
-    assert_eq!(avis_annule, 1, "l'avis planifié est annulé, pas laissé en attente");
+    assert_eq!(
+        avis_annule, 1,
+        "l'avis planifié est annulé, pas laissé en attente"
+    );
 }
 
 #[tokio::test]
@@ -912,21 +1537,49 @@ async fn e1_corriger_deux_fois_puis_annuler() {
     let (fil, _) = fil_de_lily(&ent, &cast, "Deux corrections").await;
     let m = message_differe(&ent, etab, dir, fil, "Version 1").await;
     for texte in ["Version 2", "Version 3"] {
-        ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, texte).await.expect("correction");
+        ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, texte)
+            .await
+            .expect("correction");
     }
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg_version WHERE message_id = $1", &[m]).await, 2, "précondition");
-    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m).await.expect("annulation");
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_msg_version WHERE message_id = $1",
+            &[m]
+        )
+        .await,
+        2,
+        "précondition"
+    );
+    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m)
+        .await
+        .expect("annulation");
     assert_eq!(
         restes(&ent, m).await,
-        vec![("message", 0), ("version", 0), ("carte", 0), ("pièce", 0), ("avis planifié", 0)]
+        vec![
+            ("message", 0),
+            ("version", 0),
+            ("carte", 0),
+            ("pièce", 0),
+            ("avis planifié", 0)
+        ]
     );
     // Les versions d'un message remis restent en ajout seul, même avec le réglage d'annulation (garde bornée).
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Remis").await);
     let remis = dernier_message(&ent, etab, fil, dir).await.id;
-    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), remis, "Remis, corrigé").await.expect("correction");
+    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), remis, "Remis, corrigé")
+        .await
+        .expect("correction");
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SELECT set_config('ent.msg_annulation', $1, true)").bind(remis.to_string()).execute(&mut *tx).await.unwrap();
-    let r = sqlx::query("DELETE FROM ent_msg_version WHERE message_id = $1").bind(remis).execute(&mut *tx).await;
+    sqlx::query("SELECT set_config('ent.msg_annulation', $1, true)")
+        .bind(remis.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let r = sqlx::query("DELETE FROM ent_msg_version WHERE message_id = $1")
+        .bind(remis)
+        .execute(&mut *tx)
+        .await;
     // F-3 : le refus exact (23514 et le texte), pas n'importe quelle erreur (connexion, droit).
     let e = r.expect_err("l'exception ne couvre pas un message déjà remis");
     let d = e.as_database_error().expect("erreur de la base");
@@ -948,11 +1601,20 @@ async fn e1_annuler_apres_la_remise_est_refuse_explicitement() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let e = ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m).await.expect_err("refus");
+    let e = ent
+        .annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m)
+        .await
+        .expect_err("refus");
     assert!(conflit_exact(&e, "message déjà remis : retire-le"), "{e:?}");
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_msg WHERE id = $1", &[m]).await, 1, "rien n'est supprimé");
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_msg WHERE id = $1", &[m]).await,
+        1,
+        "rien n'est supprimé"
+    );
     // La voie indiquée marche : le retrait.
-    ent.retirer_message_for_actor(etab, dir, role(Role::Direction), m, None).await.expect("retire-le");
+    ent.retirer_message_for_actor(etab, dir, role(Role::Direction), m, None)
+        .await
+        .expect("retire-le");
 }
 
 #[tokio::test]
@@ -963,7 +1625,9 @@ async fn e1_si_la_base_refuse_l_annulation_elle_n_a_pas_lieu_et_l_auteur_le_sait
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let (fil, _) = fil_de_lily(&ent, &cast, "Refus de la base").await;
     let m = message_differe(&ent, etab, dir, fil, "Version 1").await;
-    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Version 2").await.expect("correction");
+    ent.corriger_message_fil_for_actor(etab, dir, role(Role::Direction), m, "Version 2")
+        .await
+        .expect("correction");
     // Une référence que l'annulation ne connaît pas (table de test) : la suppression du message viole une clé étrangère.
     let table = format!("e1_ref_{}", Uuid::new_v4().simple());
     sqlx::query(&format!(
@@ -973,17 +1637,36 @@ async fn e1_si_la_base_refuse_l_annulation_elle_n_a_pas_lieu_et_l_auteur_le_sait
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    sqlx::query(&format!("INSERT INTO {table} VALUES ($1, $2)")).bind(etab).bind(m).execute(ent.pool_verif()).await.unwrap();
-    let e = ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m).await.err();
+    sqlx::query(&format!("INSERT INTO {table} VALUES ($1, $2)"))
+        .bind(etab)
+        .bind(m)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let e = ent
+        .annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m)
+        .await
+        .err();
     // F-3 : la table de test est supprimée avant toute assertion (aucun reste dans la base partagée en cas d'échec).
-    sqlx::query(&format!("DROP TABLE {table}")).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query(&format!("DROP TABLE {table}"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     let e = e.expect("refus");
     assert!(
-        conflit_exact(&e, "annulation refusée : le message n'a pas été annulé et sera remis normalement"),
+        conflit_exact(
+            &e,
+            "annulation refusée : le message n'a pas été annulé et sera remis normalement"
+        ),
         "erreur métier exploitable, pas ReferenceInconnue : {e:?}"
     );
-    assert!(!matches!(e, EntDbError::Domain(DomainError::ReferenceInconnue)));
+    assert!(!matches!(
+        e,
+        EntDbError::Domain(DomainError::ReferenceInconnue)
+    ));
     // Rien n'a été supprimé (tout ou rien) : le message, sa version, et l'auteur peut réessayer ou le retirer.
     assert_eq!(restes(&ent, m).await[..2], [("message", 1), ("version", 1)]);
-    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m).await.expect("la référence a disparu : annulation");
+    ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), m)
+        .await
+        .expect("la référence a disparu : annulation");
 }

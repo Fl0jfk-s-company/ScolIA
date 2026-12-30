@@ -11,7 +11,9 @@
 //! Le remboursement lui-même (virement à l'agent) se fait hors lot SEPA : la comptabilité ne conserve pas l'IBAN des agents ; le
 //! règlement consigne le moyen, la référence et l'écriture de banque.
 
-use crate::comptabilite::{date_et_exercice, compte_par_numero, compteur_suivant, entite_id, geste, valider_une};
+use crate::comptabilite::{
+    compte_par_numero, compteur_suivant, date_et_exercice, entite_id, geste, valider_une,
+};
 use crate::comptabilite_demandes::{base_engagement, introuvable};
 use crate::comptabilite_fournisseurs::{compteur, jour_paris_db};
 use crate::comptabilite_plan::{Source, SCHEMAS};
@@ -25,7 +27,15 @@ use ent_types::comptabilite_notes_frais::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-const NATURES: [&str; 7] = ["repas", "transport", "hebergement", "peage_parking", "fournitures", "autre", "kilometrique"];
+const NATURES: [&str; 7] = [
+    "repas",
+    "transport",
+    "hebergement",
+    "peage_parking",
+    "fournitures",
+    "autre",
+    "kilometrique",
+];
 const MAX_LIGNES: usize = 100;
 const MAX_TTC_CENTIMES: i64 = 100_000_000; // 1 M€ : au-delà, ce n'est plus une note de frais.
 
@@ -49,7 +59,15 @@ fn compte_defaut(nature: &str) -> &'static str {
 }
 
 /// Indemnité cumulée (centimes) pour `d` kilomètres sur l'année : d × t1 jusqu'à d1, d × t2 + forfait jusqu'à d2, d × t3 au-delà.
-pub(crate) fn indemnite_cumulee(d: i64, d1: i64, d2: i64, t1: i64, t2: i64, forfait: i64, t3: i64) -> i64 {
+pub(crate) fn indemnite_cumulee(
+    d: i64,
+    d1: i64,
+    d2: i64,
+    t1: i64,
+    t2: i64,
+    forfait: i64,
+    t3: i64,
+) -> i64 {
     // milli-euro par km → centimes : ÷ 10, arrondi à la demie supérieure.
     let c = |km: i64, milli: i64| (km * milli + 5) / 10;
     if d <= d1 {
@@ -67,7 +85,11 @@ pub(crate) fn decomposer_ttc(ttc: i64, tva_bp: i32) -> (i64, i64) {
     (ht, ttc - ht)
 }
 
-fn texte_opt(t: &Option<String>, max: usize, msg: &'static str) -> Result<Option<String>, EntDbError> {
+fn texte_opt(
+    t: &Option<String>,
+    max: usize,
+    msg: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match t.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() > max => Err(refus(msg)),
@@ -85,7 +107,11 @@ fn motif_requis(t: &Option<String>) -> Result<String, EntDbError> {
 
 // ───────────────────────── Réglages et barème ─────────────────────────
 
-async fn parametres(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<NoteFraisParametreDto, EntDbError> {
+async fn parametres(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+) -> Result<NoteFraisParametreDto, EntDbError> {
     sqlx::query("INSERT INTO ent_cg_note_frais_parametre (etablissement_id, entite_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(entite)
@@ -101,7 +127,11 @@ async fn parametres(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result
     .fetch_one(conn)
     .await
     .map_err(db)?;
-    Ok(NoteFraisParametreDto { plafond_note_centimes: r.0, plafond_ligne_centimes: r.1, anciennete_max_jours: r.2 })
+    Ok(NoteFraisParametreDto {
+        plafond_note_centimes: r.0,
+        plafond_ligne_centimes: r.1,
+        anciennete_max_jours: r.2,
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -141,7 +171,13 @@ const COLONNES_BAREME: &str = "id, annee, cv_min, cv_max, d1_max_km, d2_max_km, 
                                tranche3_milli, a_confirmer";
 
 /// Barème d'une année : créé au premier usage, par copie du plus récent déjà paramétré (sinon du barème livré), à confirmer.
-async fn assurer_bareme(conn: &mut PgConnection, etab: Uuid, entite: Uuid, annee: i32, le: DateTime<Utc>) -> Result<(), EntDbError> {
+async fn assurer_bareme(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    annee: i32,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
     // Deux agents peuvent créer en même temps le premier barème de l'année : on sérialise la création.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::TEXT, 0))")
         .bind(format!("nf-bareme:{etab}:{entite}:{annee}"))
@@ -209,7 +245,14 @@ async fn assurer_bareme(conn: &mut PgConnection, etab: Uuid, entite: Uuid, annee
     Ok(())
 }
 
-async fn bareme_pour(conn: &mut PgConnection, etab: Uuid, entite: Uuid, annee: i32, cv: i16, le: DateTime<Utc>) -> Result<BaremeBrut, EntDbError> {
+async fn bareme_pour(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    annee: i32,
+    cv: i16,
+    le: DateTime<Utc>,
+) -> Result<BaremeBrut, EntDbError> {
     assurer_bareme(conn, etab, entite, annee, le).await?;
     let b: Option<BaremeBrut> = sqlx::query_as(&format!(
         "SELECT {COLONNES_BAREME} FROM ent_cg_note_frais_bareme WHERE etablissement_id = $1 AND entite_id = $2 AND annee = $3 \
@@ -226,7 +269,14 @@ async fn bareme_pour(conn: &mut PgConnection, etab: Uuid, entite: Uuid, annee: i
 }
 
 /// Kilomètres déjà indemnisés pour l'agent sur l'année : lignes des **autres** notes soumises (ni refusées, ni annulées, ni en brouillon).
-async fn cumul_km(conn: &mut PgConnection, etab: Uuid, entite: Uuid, agent: Uuid, annee: i32, hors_note: Option<Uuid>) -> Result<i32, EntDbError> {
+async fn cumul_km(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    agent: Uuid,
+    annee: i32,
+    hors_note: Option<Uuid>,
+) -> Result<i32, EntDbError> {
     let n: Option<i64> = sqlx::query_scalar(
         "SELECT sum(l.distance_km)::BIGINT FROM ent_cg_note_frais_ligne l \
            JOIN ent_cg_note_frais n ON n.etablissement_id = l.etablissement_id AND n.id = l.note_id \
@@ -247,7 +297,15 @@ async fn cumul_km(conn: &mut PgConnection, etab: Uuid, entite: Uuid, agent: Uuid
 
 fn indemnite(b: &BaremeBrut, cumul: i64, d: i64) -> i64 {
     let f = |x: i64| {
-        indemnite_cumulee(x, i64::from(b.d1_max_km), i64::from(b.d2_max_km), i64::from(b.tranche1_milli), i64::from(b.tranche2_milli), b.tranche2_forfait_centimes, i64::from(b.tranche3_milli))
+        indemnite_cumulee(
+            x,
+            i64::from(b.d1_max_km),
+            i64::from(b.d2_max_km),
+            i64::from(b.tranche1_milli),
+            i64::from(b.tranche2_milli),
+            b.tranche2_forfait_centimes,
+            i64::from(b.tranche3_milli),
+        )
     };
     (f(cumul + d) - f(cumul)).max(0)
 }
@@ -315,7 +373,9 @@ async fn controler_justificatif(
     .await
     .map_err(db)?;
     if deja.is_some() {
-        return Err(conflit("ce justificatif figure déjà sur une autre note de frais"));
+        return Err(conflit(
+            "ce justificatif figure déjà sur une autre note de frais",
+        ));
     }
     Ok(())
 }
@@ -346,7 +406,9 @@ async fn resoudre_lignes(
         if libelle.is_empty() || libelle.chars().count() > 200 {
             return Err(refus("libellé de ligne : 1 à 200 caractères"));
         }
-        let date = l.date_depense.ok_or_else(|| refus("date de la dépense obligatoire"))?;
+        let date = l
+            .date_depense
+            .ok_or_else(|| refus("date de la dépense obligatoire"))?;
         if date > jour {
             return Err(refus("dépense datée du futur"));
         }
@@ -368,27 +430,33 @@ async fn resoudre_lignes(
                 Some(o)
             }
         };
-        let numero_compte = match texte_opt(&l.compte_numero, 20, "compte : 20 caractères au plus")? {
+        let numero_compte = match texte_opt(&l.compte_numero, 20, "compte : 20 caractères au plus")?
+        {
             Some(n) => n,
             None => compte_defaut(nature).to_string(),
         };
-        let (compte_id, actif, nature_compte) = compte_par_numero(conn, etab, entite, &numero_compte).await?;
+        let (compte_id, actif, nature_compte) =
+            compte_par_numero(conn, etab, entite, &numero_compte).await?;
         if !actif || nature_compte != "general" || !numero_compte.starts_with('6') {
             return Err(refus("le compte d'imputation d'une note de frais est un compte de charge actif (classe 6)"));
         }
         if nature == "kilometrique" {
-            let trajet = texte_opt(&l.trajet, 200, "trajet : 200 caractères au plus")?.ok_or_else(|| refus("trajet obligatoire pour des frais kilométriques"))?;
+            let trajet = texte_opt(&l.trajet, 200, "trajet : 200 caractères au plus")?
+                .ok_or_else(|| refus("trajet obligatoire pour des frais kilométriques"))?;
             let d = l.distance_km.ok_or_else(|| refus("distance obligatoire"))?;
             if !(1..=5000).contains(&d) {
                 return Err(refus("distance : 1 à 5 000 km par ligne"));
             }
-            let cv = l.cv_fiscaux.ok_or_else(|| refus("puissance fiscale obligatoire"))?;
+            let cv = l
+                .cv_fiscaux
+                .ok_or_else(|| refus("puissance fiscale obligatoire"))?;
             if !(1..=50).contains(&cv) {
                 return Err(refus("puissance fiscale : 1 à 50 CV"));
             }
             let annee = date.year();
             let b = bareme_pour(conn, etab, entite, annee, cv, le).await?;
-            let deja = cumul_km(conn, etab, entite, agent, annee, note).await? + dans_la_note.get(&annee).copied().unwrap_or(0);
+            let deja = cumul_km(conn, etab, entite, agent, annee, note).await?
+                + dans_la_note.get(&annee).copied().unwrap_or(0);
             let montant = indemnite(&b, i64::from(deja), i64::from(d));
             if montant <= 0 {
                 return Err(refus("indemnité nulle : vérifier la distance et le barème"));
@@ -412,7 +480,9 @@ async fn resoudre_lignes(
             });
             continue;
         }
-        let ttc = l.montant_ttc_centimes.ok_or_else(|| refus("montant TTC obligatoire"))?;
+        let ttc = l
+            .montant_ttc_centimes
+            .ok_or_else(|| refus("montant TTC obligatoire"))?;
         if ttc <= 0 || ttc > MAX_TTC_CENTIMES {
             return Err(refus("montant TTC : de 1 centime à 1 million d'euros"));
         }
@@ -422,7 +492,9 @@ async fn resoudre_lignes(
         }
         let (ht, tva) = decomposer_ttc(ttc, tva_bp);
         if ht <= 0 {
-            return Err(refus("montant trop faible : le hors-taxe doit être d'au moins un centime"));
+            return Err(refus(
+                "montant trop faible : le hors-taxe doit être d'au moins un centime",
+            ));
         }
         out.push(LigneResolue {
             date_depense: date,
@@ -445,7 +517,13 @@ async fn resoudre_lignes(
 }
 
 /// Remplace les lignes d'une note (brouillon ou « à compléter ») et met ses totaux à jour.
-async fn ecrire_lignes(conn: &mut PgConnection, etab: Uuid, note: Uuid, lignes: &[LigneResolue], le: DateTime<Utc>) -> Result<(), EntDbError> {
+async fn ecrire_lignes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    note: Uuid,
+    lignes: &[LigneResolue],
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
     sqlx::query("DELETE FROM ent_cg_note_frais_ligne WHERE etablissement_id = $1 AND note_id = $2")
         .bind(etab)
         .bind(note)
@@ -562,18 +640,44 @@ impl From<NoteBrute> for NoteFraisDto {
     }
 }
 
-async fn note_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<NoteFraisDto, EntDbError> {
-    let r: Option<NoteBrute> = sqlx::query_as(&format!("{SELECT_NOTE} WHERE n.etablissement_id = $1 AND n.id = $2"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?;
+async fn note_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<NoteFraisDto, EntDbError> {
+    let r: Option<NoteBrute> = sqlx::query_as(&format!(
+        "{SELECT_NOTE} WHERE n.etablissement_id = $1 AND n.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     r.map(NoteFraisDto::from).ok_or_else(introuvable)
 }
 
-async fn lignes_de(conn: &mut PgConnection, etab: Uuid, note: Uuid) -> Result<Vec<LigneNoteFraisDto>, EntDbError> {
-    type L = (Uuid, i16, NaiveDate, String, String, i64, i32, i64, i64, String, Option<String>, Option<i32>, Option<i16>, Option<i32>, Option<Uuid>);
+async fn lignes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    note: Uuid,
+) -> Result<Vec<LigneNoteFraisDto>, EntDbError> {
+    type L = (
+        Uuid,
+        i16,
+        NaiveDate,
+        String,
+        String,
+        i64,
+        i32,
+        i64,
+        i64,
+        String,
+        Option<String>,
+        Option<i32>,
+        Option<i16>,
+        Option<i32>,
+        Option<Uuid>,
+    );
     let l: Vec<L> = sqlx::query_as(
         "SELECT l.id, l.ordre, l.date_depense, l.nature, l.libelle, l.montant_ht_centimes, l.tva_bp, l.montant_tva_centimes, l.montant_ttc_centimes, \
                 c.numero, l.trajet, l.distance_km, l.cv_fiscaux, l.cumul_avant_km, l.justificatif_objet_id \
@@ -606,7 +710,13 @@ async fn lignes_de(conn: &mut PgConnection, etab: Uuid, note: Uuid) -> Result<Ve
         .collect())
 }
 
-async fn detail(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid, jour: NaiveDate) -> Result<NoteFraisDetailDto, EntDbError> {
+async fn detail(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    id: Uuid,
+    jour: NaiveDate,
+) -> Result<NoteFraisDetailDto, EntDbError> {
     let note = note_dto(conn, etab, id).await?;
     let lignes = lignes_de(conn, etab, id).await?;
     let d: Vec<(String, String, Uuid, DateTime<Utc>, Option<String>)> = sqlx::query_as(
@@ -636,7 +746,10 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid, jou
             alertes.push(format!("ligne {} : au-dessus du plafond de ligne", l.ordre));
         }
         if (jour - l.date_depense).num_days() > i64::from(p.anciennete_max_jours) {
-            alertes.push(format!("ligne {} : dépense de plus de {} jours", l.ordre, p.anciennete_max_jours));
+            alertes.push(format!(
+                "ligne {} : dépense de plus de {} jours",
+                l.ordre, p.anciennete_max_jours
+            ));
         }
     }
     if note.total_ttc_centimes > p.plafond_note_centimes {
@@ -647,7 +760,13 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid, jou
         lignes,
         decisions: d
             .into_iter()
-            .map(|x| DecisionNoteFraisDto { etape: x.0, decision: x.1, par_user_id: x.2, le: x.3, motif: x.4 })
+            .map(|x| DecisionNoteFraisDto {
+                etape: x.0,
+                decision: x.1,
+                par_user_id: x.2,
+                le: x.3,
+                motif: x.4,
+            })
             .collect(),
         reglement: r.map(|x| ReglementNoteFraisDto {
             moyen: x.0,
@@ -661,7 +780,16 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid, jou
     })
 }
 
-async fn journaliser(conn: &mut PgConnection, etab: Uuid, note: Uuid, etape: &str, decision: &str, par: Uuid, motif: Option<&str>, le: DateTime<Utc>) -> Result<(), EntDbError> {
+async fn journaliser(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    note: Uuid,
+    etape: &str,
+    decision: &str,
+    par: Uuid,
+    motif: Option<&str>,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_cg_note_frais_decision (id, etablissement_id, note_id, etape, decision, par_user_id, le, motif) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
@@ -682,7 +810,12 @@ async fn journaliser(conn: &mut PgConnection, etab: Uuid, note: Uuid, etape: &st
 /// Note verrouillée : (agent, état, étape attendue, niveau requis, valide_1).
 type Verrou = (Uuid, String, Option<String>, Option<String>, Option<Uuid>);
 
-async fn note_verrouillee(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<Verrou, EntDbError> {
+async fn note_verrouillee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    id: Uuid,
+) -> Result<Verrou, EntDbError> {
     let l: Option<Verrou> = sqlx::query_as(
         "SELECT agent_user_id, etat, etape_attendue, niveau_requis, valide_1_par_user_id FROM ent_cg_note_frais \
           WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
@@ -696,7 +829,11 @@ async fn note_verrouillee(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id:
     l.ok_or_else(introuvable)
 }
 
-async fn verrou_agent(conn: &mut PgConnection, entite: Uuid, agent: Uuid) -> Result<(), EntDbError> {
+async fn verrou_agent(
+    conn: &mut PgConnection,
+    entite: Uuid,
+    agent: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_note_frais:' || $1::TEXT || ':' || $2::TEXT, 0))")
         .bind(entite)
         .bind(agent)
@@ -707,7 +844,13 @@ async fn verrou_agent(conn: &mut PgConnection, entite: Uuid, agent: Uuid) -> Res
 }
 
 /// Schéma comptable d'un type de fait, semé à la demande pour les entités créées avant ce lot.
-async fn assurer_schema(conn: &mut PgConnection, etab: Uuid, entite: Uuid, type_fait: &str, le: DateTime<Utc>) -> Result<(), EntDbError> {
+async fn assurer_schema(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    type_fait: &str,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
     let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_schema WHERE etablissement_id = $1 AND entite_id = $2 AND type_fait = $3)")
         .bind(etab)
         .bind(entite)
@@ -718,7 +861,10 @@ async fn assurer_schema(conn: &mut PgConnection, etab: Uuid, entite: Uuid, type_
     if existe {
         return Ok(());
     }
-    let def = SCHEMAS.iter().find(|s| s.type_fait == type_fait).ok_or_else(|| refus("schéma comptable inconnu"))?;
+    let def = SCHEMAS
+        .iter()
+        .find(|s| s.type_fait == type_fait)
+        .ok_or_else(|| refus("schéma comptable inconnu"))?;
     let sid = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_cg_schema (id, etablissement_id, entite_id, type_fait, libelle, journal_type, version, du, cree_le) \
@@ -736,7 +882,10 @@ async fn assurer_schema(conn: &mut PgConnection, etab: Uuid, entite: Uuid, type_
     .map_err(db)?;
     for (i, lg) in def.lignes.iter().enumerate() {
         let (source, compte) = match lg.source {
-            Source::Fixe(n) => ("fixe", Some(compte_par_numero(conn, etab, entite, n).await?.0)),
+            Source::Fixe(n) => (
+                "fixe",
+                Some(compte_par_numero(conn, etab, entite, n).await?.0),
+            ),
             Source::Fait => ("fait", None),
             Source::Tiers => ("tiers", None),
         };
@@ -761,7 +910,13 @@ async fn assurer_schema(conn: &mut PgConnection, etab: Uuid, entite: Uuid, type_
 }
 
 /// Tiers « personnel » de l'agent pour l'entité (créé au besoin, numéro lisible `S000012`, jamais de nom, R-CG21).
-async fn tiers_agent(conn: &mut PgConnection, etab: Uuid, entite: Uuid, agent: Uuid, le: DateTime<Utc>) -> Result<Uuid, EntDbError> {
+async fn tiers_agent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    agent: Uuid,
+    le: DateTime<Utc>,
+) -> Result<Uuid, EntDbError> {
     // Deux notes du même agent comptabilisées en parallèle ne créent qu'un seul tiers.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::TEXT, 0))")
         .bind(format!("nf-tiers:{etab}:{entite}:{agent}"))
@@ -780,7 +935,9 @@ async fn tiers_agent(conn: &mut PgConnection, etab: Uuid, entite: Uuid, agent: U
     }
     let (collectif, actif, nature) = compte_par_numero(conn, etab, entite, "421000").await?;
     if !actif || nature != "tiers_collectif" {
-        return Err(conflit("compte 421000 absent ou inactif : tiers « personnel » impossible"));
+        return Err(conflit(
+            "compte 421000 absent ou inactif : tiers « personnel » impossible",
+        ));
     }
     let n = compteur_suivant(conn, etab, entite, "tiers:S").await?;
     let id = Uuid::new_v4();
@@ -811,21 +968,48 @@ async fn tiers_agent(conn: &mut PgConnection, etab: Uuid, entite: Uuid, agent: U
 // ───────────────────────── Service ─────────────────────────
 
 impl PgEnt {
-    async fn note_a_droit(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<bool, EntDbError> {
+    async fn note_a_droit(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        a: Action,
+    ) -> Result<bool, EntDbError> {
         self.a_action_etablissement(etab, actor, role, a).await
     }
 
-    async fn note_est_comptable(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<bool, EntDbError> {
-        Ok(self.note_a_droit(etab, actor, role, Action::ComptabiliteSaisir).await? || self.note_a_droit(etab, actor, role, Action::ComptabiliteValider).await?)
+    async fn note_est_comptable(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        Ok(self
+            .note_a_droit(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?
+            || self
+                .note_a_droit(etab, actor, role, Action::ComptabiliteValider)
+                .await?)
     }
 
     /// Réglages (lecture : un agent qui dépose, un valideur, la comptabilité).
-    pub async fn cg_note_frais_parametres_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<NoteFraisParametreDto, EntDbError> {
+    pub async fn cg_note_frais_parametres_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<NoteFraisParametreDto, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[Action::AchatsDemander, Action::AchatsValider, Action::ComptabiliteSaisir, Action::ComptabiliteLire, Action::ComptabiliteParametrer],
+            &[
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteParametrer,
+            ],
         )
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -844,13 +1028,18 @@ impl PgEnt {
         b: &ModifierNoteFraisParametreBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisParametreDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        if b.plafond_note_centimes.is_some_and(|v| !(0..=100_000_000_000).contains(&v))
-            || b.plafond_ligne_centimes.is_some_and(|v| !(0..=100_000_000_000).contains(&v))
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
+        if b.plafond_note_centimes
+            .is_some_and(|v| !(0..=100_000_000_000).contains(&v))
+            || b.plafond_ligne_centimes
+                .is_some_and(|v| !(0..=100_000_000_000).contains(&v))
         {
             return Err(refus("plafond : de 0 à 1 milliard d'euros"));
         }
-        if b.anciennete_max_jours.is_some_and(|v| !(1..=3650).contains(&v)) {
+        if b.anciennete_max_jours
+            .is_some_and(|v| !(1..=3650).contains(&v))
+        {
             return Err(refus("ancienneté maximale : 1 à 3 650 jours"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -870,19 +1059,41 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "note_frais_parametre_modifie", None, None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_parametre_modifie",
+            None,
+            None,
+            maintenant,
+        )
+        .await?;
         let p = parametres(&mut tx, etab, entite).await?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }
 
     /// Barème kilométrique d'une année (créé au premier usage, à confirmer).
-    pub async fn cg_note_frais_bareme_a(&self, etab: Uuid, actor: Uuid, role: &str, annee: i32, maintenant: DateTime<Utc>) -> Result<Vec<BaremeKmDto>, EntDbError> {
+    pub async fn cg_note_frais_bareme_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        annee: i32,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<BaremeKmDto>, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[Action::AchatsDemander, Action::AchatsValider, Action::ComptabiliteSaisir, Action::ComptabiliteLire, Action::ComptabiliteParametrer],
+            &[
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteParametrer,
+            ],
         )
         .await?;
         if !(2000..=2100).contains(&annee) {
@@ -914,13 +1125,21 @@ impl PgEnt {
         b: &ModifierBaremeKmBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BaremeKmDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        for m in [b.tranche1_milli, b.tranche2_milli, b.tranche3_milli].into_iter().flatten() {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
+        for m in [b.tranche1_milli, b.tranche2_milli, b.tranche3_milli]
+            .into_iter()
+            .flatten()
+        {
             if !(1..=5000).contains(&m) {
-                return Err(refus("coefficient : 1 à 5 000 millièmes d'euro par kilomètre"));
+                return Err(refus(
+                    "coefficient : 1 à 5 000 millièmes d'euro par kilomètre",
+                ));
             }
         }
-        if b.tranche2_forfait_centimes.is_some_and(|v| !(0..=10_000_000).contains(&v)) {
+        if b.tranche2_forfait_centimes
+            .is_some_and(|v| !(0..=10_000_000).contains(&v))
+        {
             return Err(refus("forfait : de 0 à 100 000 €"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -955,7 +1174,16 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(&mut tx, etab, actor, "note_frais_bareme_modifie", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_bareme_modifie",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let r: BaremeBrut = sqlx::query_as(&format!("SELECT {COLONNES_BAREME} FROM ent_cg_note_frais_bareme WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(id)
@@ -967,10 +1195,20 @@ impl PgEnt {
     }
 
     /// Indemnité d'un trajet pour l'agent (cumul de l'année compris), avant de saisir la ligne.
-    pub async fn cg_note_frais_estimer_km_a(&self, etab: Uuid, actor: Uuid, role: &str, q: &EstimerKmQuery, maintenant: DateTime<Utc>) -> Result<EstimationKmDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+    pub async fn cg_note_frais_estimer_km_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        q: &EstimerKmQuery,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EstimationKmDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         if !(1..=5000).contains(&q.distance_km) || !(1..=50).contains(&q.cv_fiscaux) {
-            return Err(refus("distance : 1 à 5 000 km ; puissance fiscale : 1 à 50 CV"));
+            return Err(refus(
+                "distance : 1 à 5 000 km ; puissance fiscale : 1 à 50 CV",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -992,8 +1230,16 @@ impl PgEnt {
     // ── Saisie ──
 
     /// Crée une note en brouillon (`achats.demander`) : l'agent est l'auteur.
-    pub async fn cg_creer_note_frais_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &CreerNoteFraisBody, maintenant: DateTime<Utc>) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+    pub async fn cg_creer_note_frais_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &CreerNoteFraisBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<NoteFraisDetailDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let objet = b.objet.trim();
         if objet.is_empty() || objet.chars().count() > 200 {
             return Err(refus("objet : 1 à 200 caractères"));
@@ -1002,7 +1248,10 @@ impl PgEnt {
         let entite = entite_id(&mut tx, etab).await?;
         verrou_agent(&mut tx, entite, actor).await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
-        let lignes = resoudre_lignes(&mut tx, etab, entite, actor, None, &b.lignes, jour, maintenant).await?;
+        let lignes = resoudre_lignes(
+            &mut tx, etab, entite, actor, None, &b.lignes, jour, maintenant,
+        )
+        .await?;
         let annee = jour.format("%Y").to_string();
         let n = compteur(&mut tx, etab, entite, &format!("note_frais:{annee}")).await?;
         let numero = format!("NF-{annee}-{n:05}");
@@ -1021,7 +1270,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         ecrire_lignes(&mut tx, etab, id, &lignes, maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_creee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_creee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1037,10 +1295,13 @@ impl PgEnt {
         b: &ModifierNoteFraisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let objet = match b.objet.as_deref().map(str::trim) {
             None => None,
-            Some(o) if o.is_empty() || o.chars().count() > 200 => return Err(refus("objet : 1 à 200 caractères")),
+            Some(o) if o.is_empty() || o.chars().count() > 200 => {
+                return Err(refus("objet : 1 à 200 caractères"))
+            }
             Some(o) => Some(o.to_string()),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1065,10 +1326,21 @@ impl PgEnt {
                 .map_err(db)?;
         }
         if let Some(l) = &b.lignes {
-            let lignes = resoudre_lignes(&mut tx, etab, entite, actor, Some(id), l, jour, maintenant).await?;
+            let lignes =
+                resoudre_lignes(&mut tx, etab, entite, actor, Some(id), l, jour, maintenant)
+                    .await?;
             ecrire_lignes(&mut tx, etab, id, &lignes, maintenant).await?;
         }
-        geste(&mut tx, etab, actor, "note_frais_modifiee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_modifiee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1084,9 +1356,16 @@ impl PgEnt {
         b: &SoumettreNoteFraisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
-        let derogation = texte_opt(&b.derogation_plafond_motif, 300, "motif de dérogation : 300 caractères au plus")?;
-        let direction = self.note_a_droit(etab, actor, role, Action::BudgetVoter).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
+        let derogation = texte_opt(
+            &b.derogation_plafond_motif,
+            300,
+            "motif de dérogation : 300 caractères au plus",
+        )?;
+        let direction = self
+            .note_a_droit(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_agent(&mut tx, entite, actor).await?;
@@ -1118,19 +1397,40 @@ impl PgEnt {
                 justificatif_objet_id: x.justificatif_objet_id,
             })
             .collect();
-        let lignes = resoudre_lignes(&mut tx, etab, entite, actor, Some(id), &saisies, jour, maintenant).await?;
+        let lignes = resoudre_lignes(
+            &mut tx,
+            etab,
+            entite,
+            actor,
+            Some(id),
+            &saisies,
+            jour,
+            maintenant,
+        )
+        .await?;
         ecrire_lignes(&mut tx, etab, id, &lignes, maintenant).await?;
         let p = parametres(&mut tx, etab, entite).await?;
-        if l.iter().any(|x| x.nature != "kilometrique" && x.justificatif_objet_id.is_none()) {
-            return Err(conflit("chaque dépense porte son justificatif (la photo du ticket ou de la facture)"));
+        if l.iter()
+            .any(|x| x.nature != "kilometrique" && x.justificatif_objet_id.is_none())
+        {
+            return Err(conflit(
+                "chaque dépense porte son justificatif (la photo du ticket ou de la facture)",
+            ));
         }
-        if lignes.iter().any(|x| (jour - x.date_depense).num_days() > i64::from(p.anciennete_max_jours)) {
-            return Err(conflit("une dépense est trop ancienne pour être remboursée : voir le comptable"));
+        if lignes
+            .iter()
+            .any(|x| (jour - x.date_depense).num_days() > i64::from(p.anciennete_max_jours))
+        {
+            return Err(conflit(
+                "une dépense est trop ancienne pour être remboursée : voir le comptable",
+            ));
         }
         let total: i64 = lignes.iter().map(|x| x.ttc).sum();
         let depasse_ligne = lignes.iter().any(|x| x.ttc > p.plafond_ligne_centimes);
         if depasse_ligne && derogation.is_none() {
-            return Err(conflit("une ligne dépasse le plafond : un motif de dérogation est demandé"));
+            return Err(conflit(
+                "une ligne dépasse le plafond : un motif de dérogation est demandé",
+            ));
         }
         // R-CG46 : la note d'un détenteur de `budget.voter` se valide directement par la direction (une autre personne).
         let (niveau, etape) = if direction {
@@ -1154,8 +1454,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, id, "soumission", "soumise", actor, None, maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_soumise", Some(id), None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            id,
+            "soumission",
+            "soumise",
+            actor,
+            None,
+            maintenant,
+        )
+        .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_soumise",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1163,24 +1482,48 @@ impl PgEnt {
 
     /// Valide l'étape attendue : responsable (`achats.valider`) puis, si le plafond l'exige, direction (`budget.voter`). Jamais par
     /// l'agent, ni deux fois par la même personne (R-CG23).
-    pub async fn cg_valider_note_frais_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::AchatsValider, Action::BudgetVoter]).await?;
+    pub async fn cg_valider_note_frais_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<NoteFraisDetailDto, EntDbError> {
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[Action::AchatsValider, Action::BudgetVoter],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        let (agent, etat, etape, niveau, valide_1) = note_verrouillee(&mut tx, etab, entite, id).await?;
+        let (agent, etat, etape, niveau, valide_1) =
+            note_verrouillee(&mut tx, etab, entite, id).await?;
         if etat != "soumise" {
             return Err(conflit("seule une note soumise se valide"));
         }
         let etape = etape.unwrap_or_else(|| "responsable".into());
-        let droit = if etape == "direction" { Action::BudgetVoter } else { Action::AchatsValider };
+        let droit = if etape == "direction" {
+            Action::BudgetVoter
+        } else {
+            Action::AchatsValider
+        };
         if !self.note_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
         if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
-            return Err(conflit("personne ne valide sa propre note de frais (R-CG23)"));
+            return Err(conflit(
+                "personne ne valide sa propre note de frais (R-CG23)",
+            ));
         }
-        if etape == "direction" && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await? {
-            return Err(conflit("la direction est une autre personne que le responsable (R-CG23)"));
+        if etape == "direction"
+            && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await?
+        {
+            return Err(conflit(
+                "la direction est une autre personne que le responsable (R-CG23)",
+            ));
         }
         if etape == "responsable" {
             let fin = niveau.as_deref() != Some("direction");
@@ -1223,7 +1566,16 @@ impl PgEnt {
             .map_err(db)?;
         }
         journaliser(&mut tx, etab, id, &etape, "valide", actor, None, maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_validee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_validee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
@@ -1241,7 +1593,13 @@ impl PgEnt {
         b: &DecisionNoteFraisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::AchatsValider, Action::BudgetVoter]).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[Action::AchatsValider, Action::BudgetVoter],
+        )
+        .await?;
         let motif = motif_requis(&b.motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -1250,15 +1608,24 @@ impl PgEnt {
             return Err(conflit("seule une note soumise se refuse ou se renvoie"));
         }
         let etape = etape.unwrap_or_else(|| "responsable".into());
-        let droit = if etape == "direction" { Action::BudgetVoter } else { Action::AchatsValider };
+        let droit = if etape == "direction" {
+            Action::BudgetVoter
+        } else {
+            Action::AchatsValider
+        };
         if !self.note_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
         if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
-            return Err(conflit("personne ne décide de sa propre note de frais (R-CG23)"));
+            return Err(conflit(
+                "personne ne décide de sa propre note de frais (R-CG23)",
+            ));
         }
-        let (nouvel_etat, decision, nom) =
-            if renvoyer { ("a_completer", "a_completer", "note_frais_a_completer") } else { ("refusee", "refuse", "note_frais_refusee") };
+        let (nouvel_etat, decision, nom) = if renvoyer {
+            ("a_completer", "a_completer", "note_frais_a_completer")
+        } else {
+            ("refusee", "refuse", "note_frais_refusee")
+        };
         sqlx::query("UPDATE ent_cg_note_frais SET etat = $3, motif_decision = $4, etape_attendue = NULL, maj_le = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1268,7 +1635,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, id, &etape, decision, actor, Some(&motif), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            id,
+            &etape,
+            decision,
+            actor,
+            Some(&motif),
+            maintenant,
+        )
+        .await?;
         geste(&mut tx, etab, actor, nom, Some(id), None, maintenant).await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
@@ -1286,16 +1663,35 @@ impl PgEnt {
         b: &DecisionNoteFraisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::AchatsDemander, Action::AchatsValider, Action::ComptabiliteSaisir, Action::ComptabiliteValider]).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteValider,
+            ],
+        )
+        .await?;
         let motif = motif_requis(&b.motif)?;
-        let valideur = self.note_a_droit(etab, actor, role, Action::AchatsValider).await? || self.note_est_comptable(etab, actor, role).await?;
+        let valideur = self
+            .note_a_droit(etab, actor, role, Action::AchatsValider)
+            .await?
+            || self.note_est_comptable(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (agent, etat, ..) = note_verrouillee(&mut tx, etab, entite, id).await?;
-        let autorise = (agent == actor && ["brouillon", "a_completer", "soumise"].contains(&etat.as_str()))
+        let autorise = (agent == actor
+            && ["brouillon", "a_completer", "soumise"].contains(&etat.as_str()))
             || (valideur && ["soumise", "validee"].contains(&etat.as_str()));
         if !autorise {
-            return if agent == actor || valideur { Err(conflit("cette note ne s'annule plus à ce stade")) } else { Err(EntDbError::Forbidden) };
+            return if agent == actor || valideur {
+                Err(conflit("cette note ne s'annule plus à ce stade"))
+            } else {
+                Err(EntDbError::Forbidden)
+            };
         }
         sqlx::query("UPDATE ent_cg_note_frais SET etat = 'annulee', annulee_motif = $3, etape_attendue = NULL, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -1305,8 +1701,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, id, "annulation", "annulee", actor, Some(&motif), maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_annulee", Some(id), None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            id,
+            "annulation",
+            "annulee",
+            actor,
+            Some(&motif),
+            maintenant,
+        )
+        .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_annulee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
@@ -1314,7 +1729,14 @@ impl PgEnt {
     }
 
     /// Comptabilise une note validée (`comptabilite.saisir`) : tiers « personnel » de l'agent, écriture d'achat validée dans la foulée.
-    pub async fn cg_comptabiliser_note_frais_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<NoteFraisDetailDto, EntDbError> {
+    pub async fn cg_comptabiliser_note_frais_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<NoteFraisDetailDto, EntDbError> {
         if !self.note_est_comptable(etab, actor, role).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1325,16 +1747,20 @@ impl PgEnt {
             return Err(conflit("seule une note validée se comptabilise"));
         }
         if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
-            return Err(conflit("personne ne comptabilise sa propre note de frais (R-CG23)"));
+            return Err(conflit(
+                "personne ne comptabilise sa propre note de frais (R-CG23)",
+            ));
         }
         let n = note_dto(&mut tx, etab, id).await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
-        let regime: String = sqlx::query_scalar("SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(entite)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let regime: String = sqlx::query_scalar(
+            "SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(entite)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let recuperable = regime == "recuperable";
         let tiers = tiers_agent(&mut tx, etab, entite, agent, maintenant).await?;
         assurer_schema(&mut tx, etab, entite, "note_frais", maintenant).await?;
@@ -1346,17 +1772,40 @@ impl PgEnt {
             tva_tot += l.montant_tva_centimes;
             imp.push(ImputationFait {
                 role: "ht".into(),
-                montant_centimes: base_engagement(if recuperable { "recuperable" } else { "non_recuperable" }, l.montant_ht_centimes, l.montant_tva_centimes),
+                montant_centimes: base_engagement(
+                    if recuperable {
+                        "recuperable"
+                    } else {
+                        "non_recuperable"
+                    },
+                    l.montant_ht_centimes,
+                    l.montant_tva_centimes,
+                ),
                 compte_numero: Some(l.compte_numero.clone()),
                 tiers_id: None,
             });
         }
         if recuperable && tva_tot > 0 {
-            imp.push(ImputationFait { role: "tva".into(), montant_centimes: tva_tot, compte_numero: None, tiers_id: None });
+            imp.push(ImputationFait {
+                role: "tva".into(),
+                montant_centimes: tva_tot,
+                compte_numero: None,
+                tiers_id: None,
+            });
         }
-        imp.push(ImputationFait { role: "ttc".into(), montant_centimes: ttc, compte_numero: None, tiers_id: Some(tiers) });
+        imp.push(ImputationFait {
+            role: "ttc".into(),
+            montant_centimes: ttc,
+            compte_numero: None,
+            tiers_id: Some(tiers),
+        });
         // Dépense d'un exercice clos ou antérieur au premier exercice : l'écriture est datée du jour, la pièce garde sa date.
-        let date_piece = lignes.iter().map(|l| l.date_depense).max().unwrap_or(jour).min(jour);
+        let date_piece = lignes
+            .iter()
+            .map(|l| l.date_depense)
+            .max()
+            .unwrap_or(jour)
+            .min(jour);
         let date_fait = match date_et_exercice(&mut tx, etab, entite, date_piece).await {
             Ok(_) => date_piece,
             Err(_) => jour,
@@ -1368,12 +1817,17 @@ impl PgEnt {
             date_fait,
             date_piece: Some(date_piece),
             piece_ref: Some(n.numero.clone()),
-            libelle: format!("Note de frais {} {}", n.numero, n.objet).chars().take(200).collect(),
+            libelle: format!("Note de frais {} {}", n.numero, n.objet)
+                .chars()
+                .take(200)
+                .collect(),
             journal_code: None,
             parallele: false,
             imputations: imp,
         };
-        let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
+        let e = self
+            .cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
+            .await?;
         valider_une(&mut tx, etab, actor, e.id, maintenant).await?;
         sqlx::query(
             "UPDATE ent_cg_note_frais SET etat = 'comptabilisee', tiers_id = $3, ecriture_id = $4, comptabilisee_par_user_id = $5, comptabilisee_le = $6, maj_le = $6 \
@@ -1388,8 +1842,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, id, "comptabilisation", "comptabilisee", actor, None, maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_comptabilisee", Some(id), None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            id,
+            "comptabilisation",
+            "comptabilisee",
+            actor,
+            None,
+            maintenant,
+        )
+        .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_comptabilisee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1405,7 +1878,8 @@ impl PgEnt {
         b: &ReglerNoteFraisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<NoteFraisDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider]).await?;
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider])
+            .await?;
         if b.moyen != "virement" && b.moyen != "cheque" {
             return Err(refus("moyen de règlement : virement ou chèque"));
         }
@@ -1417,15 +1891,19 @@ impl PgEnt {
             return Err(conflit("seule une note comptabilisée se règle"));
         }
         if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
-            return Err(conflit("personne ne règle sa propre note de frais (R-CG23)"));
+            return Err(conflit(
+                "personne ne règle sa propre note de frais (R-CG23)",
+            ));
         }
         let n = note_dto(&mut tx, etab, id).await?;
-        let tiers: Uuid = sqlx::query_scalar("SELECT tiers_id FROM ent_cg_note_frais WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let tiers: Uuid = sqlx::query_scalar(
+            "SELECT tiers_id FROM ent_cg_note_frais WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         assurer_schema(&mut tx, etab, entite, "reglement_note_frais", maintenant).await?;
         let fait = FaitComptable {
@@ -1438,9 +1916,16 @@ impl PgEnt {
             libelle: format!("Remboursement {}", n.numero),
             journal_code: None,
             parallele: false,
-            imputations: vec![ImputationFait { role: "montant".into(), montant_centimes: n.total_ttc_centimes, compte_numero: None, tiers_id: Some(tiers) }],
+            imputations: vec![ImputationFait {
+                role: "montant".into(),
+                montant_centimes: n.total_ttc_centimes,
+                compte_numero: None,
+                tiers_id: Some(tiers),
+            }],
         };
-        let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
+        let e = self
+            .cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
+            .await?;
         valider_une(&mut tx, etab, actor, e.id, maintenant).await?;
         sqlx::query(
             "INSERT INTO ent_cg_note_frais_reglement (id, etablissement_id, note_id, moyen, montant_centimes, date_reglement, reference, ecriture_id, \
@@ -1466,8 +1951,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, id, "reglement", "reglee", actor, None, maintenant).await?;
-        geste(&mut tx, etab, actor, "note_frais_reglee", Some(id), None, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            id,
+            "reglement",
+            "reglee",
+            actor,
+            None,
+            maintenant,
+        )
+        .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "note_frais_reglee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1477,12 +1981,24 @@ impl PgEnt {
 
     /// Notes visibles selon la portée : les siennes (défaut), à valider (à son étape), à comptabiliser, à régler, ou toutes (valideur,
     /// comptable). Une note d'un autre agent n'apparaît jamais hors de ces portées (R-CG54).
-    pub async fn cg_notes_frais_a(&self, etab: Uuid, actor: Uuid, role: &str, f: &FiltreNotesFrais) -> Result<Vec<NoteFraisDto>, EntDbError> {
+    pub async fn cg_notes_frais_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        f: &FiltreNotesFrais,
+    ) -> Result<Vec<NoteFraisDto>, EntDbError> {
         let portee = f.portee.as_deref().unwrap_or("mes");
-        let valideur = self.note_a_droit(etab, actor, role, Action::AchatsValider).await?;
-        let direction = self.note_a_droit(etab, actor, role, Action::BudgetVoter).await?;
+        let valideur = self
+            .note_a_droit(etab, actor, role, Action::AchatsValider)
+            .await?;
+        let direction = self
+            .note_a_droit(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let comptable = self.note_est_comptable(etab, actor, role).await?;
-        let regleur = self.note_a_droit(etab, actor, role, Action::PaiementsFournisseursValider).await?;
+        let regleur = self
+            .note_a_droit(etab, actor, role, Action::PaiementsFournisseursValider)
+            .await?;
         let (clause, ok): (&str, bool) = match portee {
             "mes" => ("n.agent_user_id = $2", self.note_a_droit(etab, actor, role, Action::AchatsDemander).await?),
             "a_valider" => (
@@ -1498,7 +2014,18 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if let Some(e) = &f.etat {
-            if !["brouillon", "soumise", "a_completer", "validee", "refusee", "comptabilisee", "payee", "annulee"].contains(&e.as_str()) {
+            if ![
+                "brouillon",
+                "soumise",
+                "a_completer",
+                "validee",
+                "refusee",
+                "comptabilisee",
+                "payee",
+                "annulee",
+            ]
+            .contains(&e.as_str())
+            {
                 return Err(refus("état inconnu"));
             }
         }
@@ -1522,31 +2049,65 @@ impl PgEnt {
 
     /// Détail d'une note : son agent, le valideur, le comptable, ou la direction à son étape ; toute consultation par un autre que
     /// l'agent est journalisée (CGA-281).
-    pub async fn cg_note_frais_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<NoteFraisDetailDto, EntDbError> {
+    pub async fn cg_note_frais_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<NoteFraisDetailDto, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[Action::AchatsDemander, Action::AchatsValider, Action::BudgetVoter, Action::ComptabiliteSaisir, Action::ComptabiliteValider, Action::PaiementsFournisseursValider],
+            &[
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::BudgetVoter,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteValider,
+                Action::PaiementsFournisseursValider,
+            ],
         )
         .await?;
-        let valideur = self.note_a_droit(etab, actor, role, Action::AchatsValider).await?;
-        let direction = self.note_a_droit(etab, actor, role, Action::BudgetVoter).await?;
+        let valideur = self
+            .note_a_droit(etab, actor, role, Action::AchatsValider)
+            .await?;
+        let direction = self
+            .note_a_droit(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let comptable = self.note_est_comptable(etab, actor, role).await?;
-        let regleur = self.note_a_droit(etab, actor, role, Action::PaiementsFournisseursValider).await?;
+        let regleur = self
+            .note_a_droit(etab, actor, role, Action::PaiementsFournisseursValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let n = note_dto(&mut tx, etab, id).await?;
         // Qui règle ne voit que les notes comptabilisées ou déjà réglées.
         let regleur = regleur && matches!(n.etat.as_str(), "comptabilisee" | "payee");
-        let a_son_etape = direction && (n.etape_attendue.as_deref() == Some("direction") || n.valide_2_par_user_id == Some(actor) || n.valide_1_par_user_id == Some(actor));
+        let a_son_etape = direction
+            && (n.etape_attendue.as_deref() == Some("direction")
+                || n.valide_2_par_user_id == Some(actor)
+                || n.valide_1_par_user_id == Some(actor));
         // Le brouillon d'un agent n'est visible que de lui (R-CG54) : il n'a pas été soumis.
-        if n.agent_user_id != actor && (n.etat == "brouillon" || !(valideur || comptable || regleur || a_son_etape)) {
+        if n.agent_user_id != actor
+            && (n.etat == "brouillon" || !(valideur || comptable || regleur || a_son_etape))
+        {
             // Même réponse qu'une note inexistante : on ne révèle pas l'existence d'une note à qui n'y a pas droit.
             return Err(introuvable());
         }
         if n.agent_user_id != actor {
-            geste(&mut tx, etab, actor, "note_frais_consultee", Some(id), None, maintenant).await?;
+            geste(
+                &mut tx,
+                etab,
+                actor,
+                "note_frais_consultee",
+                Some(id),
+                None,
+                maintenant,
+            )
+            .await?;
         }
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, jour).await?;
@@ -1556,12 +2117,23 @@ impl PgEnt {
 
     /// Totaux par personne (R-CG54) : la direction et la comptabilité voient des montants, jamais le détail des notes. Notes soumises
     /// et suivantes, hors refusées et annulées.
-    pub async fn cg_notes_frais_totaux_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<TotalNotesFraisAgentDto>, EntDbError> {
+    pub async fn cg_notes_frais_totaux_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<TotalNotesFraisAgentDto>, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[Action::BudgetVoter, Action::AchatsValider, Action::ComptabiliteLire, Action::ComptabiliteSaisir, Action::ComptabiliteValider],
+            &[
+                Action::BudgetVoter,
+                Action::AchatsValider,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteValider,
+            ],
         )
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1577,7 +2149,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|r| TotalNotesFraisAgentDto { agent_user_id: r.0, nb_notes: r.1, total_ttc_centimes: r.2 }).collect())
+        Ok(l.into_iter()
+            .map(|r| TotalNotesFraisAgentDto {
+                agent_user_id: r.0,
+                nb_notes: r.1,
+                total_ttc_centimes: r.2,
+            })
+            .collect())
     }
 }
 
@@ -1600,7 +2178,11 @@ mod tests_purs {
         let f = |d| indemnite_cumulee(d, 5000, 20000, 636, 357, 139_500, 427);
         assert_eq!(f(100), 6_360);
         assert_eq!(f(5000), 318_000);
-        assert_eq!((5000 * 357 + 5) / 10 + 139_500, 318_000, "continuité à la première borne");
+        assert_eq!(
+            (5000 * 357 + 5) / 10 + 139_500,
+            318_000,
+            "continuité à la première borne"
+        );
         assert!(f(5001) > f(5000) && f(20001) > f(20000));
         assert_eq!(f(0), 0);
     }

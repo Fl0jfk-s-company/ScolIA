@@ -110,10 +110,7 @@ async fn annuler(
     Path(id): Path<Uuid>,
 ) -> Res<StatusCode> {
     let (e, u, r) = acteur!(se);
-    s.ent
-        .part_annuler_famille(e, u, r, id)
-        .await
-        .map_err(map)?;
+    s.ent.part_annuler_famille(e, u, r, id).await.map_err(map)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

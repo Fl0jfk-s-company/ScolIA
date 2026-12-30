@@ -6,7 +6,9 @@
 //! lignes d'une personne retirée restent, à son nom (CCG-73).
 
 use crate::comptabilite::{entite_id, geste};
-use crate::comptabilite_demandes::{demande_verrouillee, introuvable, resoudre_lignes, LigneResolue};
+use crate::comptabilite_demandes::{
+    demande_verrouillee, introuvable, resoudre_lignes, LigneResolue,
+};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -18,7 +20,11 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// La demande a au moins un contributeur, ou une ligne ajoutée par un autre : ses lignes ne se remplacent plus en bloc.
-pub(crate) async fn est_partagee(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn est_partagee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_cg_demande_contributeur WHERE etablissement_id = $1 AND demande_id = $2 AND retire_le IS NULL) \
              OR EXISTS (SELECT 1 FROM ent_cg_demande_ligne WHERE etablissement_id = $1 AND demande_id = $2 AND ajoutee_par_user_id IS NOT NULL)",
@@ -30,7 +36,12 @@ pub(crate) async fn est_partagee(conn: &mut PgConnection, etab: Uuid, demande: U
     .map_err(db)
 }
 
-pub(crate) async fn est_contributeur(conn: &mut PgConnection, etab: Uuid, demande: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn est_contributeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_cg_demande_contributeur \
           WHERE etablissement_id = $1 AND demande_id = $2 AND user_id = $3 AND retire_le IS NULL)",
@@ -44,7 +55,12 @@ pub(crate) async fn est_contributeur(conn: &mut PgConnection, etab: Uuid, demand
 }
 
 /// Contributeur, actuel ou retiré, ou auteur d'une ligne.
-pub(crate) async fn a_contribue(conn: &mut PgConnection, etab: Uuid, demande: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn a_contribue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_cg_demande_ligne WHERE etablissement_id = $1 AND demande_id = $2 AND ajoutee_par_user_id = $3) \
              OR EXISTS (SELECT 1 FROM ent_cg_demande_contributeur WHERE etablissement_id = $1 AND demande_id = $2 AND user_id = $3 \
@@ -96,10 +112,21 @@ async fn partage(
     Ok(PartageDemandeDto {
         demande_id: demande,
         coordinateur_user_id: coordinateur,
-        contributeurs: contributeurs.into_iter().map(|(user_id, nom)| PersonneDto { user_id, nom }).collect(),
+        contributeurs: contributeurs
+            .into_iter()
+            .map(|(user_id, nom)| PersonneDto { user_id, nom })
+            .collect(),
         lignes: lignes
             .into_iter()
-            .map(|(ligne_id, ordre, designation, user_id, nom)| AuteurLigneDto { ligne_id, ordre, designation, user_id, nom })
+            .map(
+                |(ligne_id, ordre, designation, user_id, nom)| AuteurLigneDto {
+                    ligne_id,
+                    ordre,
+                    designation,
+                    user_id,
+                    nom,
+                },
+            )
             .collect(),
         ouverte: etat == "brouillon" || etat == "a_completer",
         je_coordonne: coordinateur == lecteur,
@@ -122,7 +149,12 @@ async fn ajouter_lignes(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    if usize::try_from(nb).unwrap_or(usize::MAX).saturating_add(lignes.len()) > 100 || i64::from(dernier) + lignes.len() as i64 > 100 {
+    if usize::try_from(nb)
+        .unwrap_or(usize::MAX)
+        .saturating_add(lignes.len())
+        > 100
+        || i64::from(dernier) + lignes.len() as i64 > 100
+    {
         return Err(refus("100 lignes au plus par demande"));
     }
     let mut ordre = dernier;
@@ -183,12 +215,22 @@ async fn totaux(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<()
 
 /// Montant écrit à la française (« 1 234,50 € ») en centimes. Jamais de flottant.
 pub(crate) fn centimes_de(texte: &str) -> Option<i64> {
-    let s: String = texte.chars().filter(|c| !c.is_whitespace() && *c != '€').collect::<String>().replace(',', ".");
+    let s: String = texte
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '€')
+        .collect::<String>()
+        .replace(',', ".");
     let (entier, decimales) = match s.split_once('.') {
         Some((e, d)) => (e, d),
         None => (s.as_str(), ""),
     };
-    if entier.is_empty() || entier.len() > 9 || decimales.len() > 2 || !entier.chars().chain(decimales.chars()).all(|c| c.is_ascii_digit())
+    if entier.is_empty()
+        || entier.len() > 9
+        || decimales.len() > 2
+        || !entier
+            .chars()
+            .chain(decimales.chars())
+            .all(|c| c.is_ascii_digit())
     {
         return None;
     }
@@ -197,7 +239,11 @@ pub(crate) fn centimes_de(texte: &str) -> Option<i64> {
 }
 
 /// Lit le texte collé : lignes comprises et raisons des rejets. La première ligne est ignorée si c'est un en-tête.
-pub(crate) fn lire_devis(texte: &str, tva_defaut: i32, ttc: bool) -> (Vec<LigneImporteeDto>, Vec<String>) {
+pub(crate) fn lire_devis(
+    texte: &str,
+    tva_defaut: i32,
+    ttc: bool,
+) -> (Vec<LigneImporteeDto>, Vec<String>) {
     let (mut lignes, mut rejets) = (Vec::new(), Vec::new());
     for (i, brut) in texte.lines().enumerate() {
         if brut.trim().is_empty() {
@@ -207,10 +253,15 @@ pub(crate) fn lire_devis(texte: &str, tva_defaut: i32, ttc: bool) -> (Vec<LigneI
         let c: Vec<&str> = brut.split(sep).map(str::trim).collect();
         let n = i + 1;
         if c.len() < 3 {
-            rejets.push(format!("ligne {n} : désignation, quantité et prix attendus"));
+            rejets.push(format!(
+                "ligne {n} : désignation, quantité et prix attendus"
+            ));
             continue;
         }
-        let quantite = c[1].parse::<i32>().ok().filter(|q| (1..=1_000_000).contains(q));
+        let quantite = c[1]
+            .parse::<i32>()
+            .ok()
+            .filter(|q| (1..=1_000_000).contains(q));
         if quantite.is_none() && i == 0 && !c[1].chars().any(|x| x.is_ascii_digit()) {
             continue; // en-tête
         }
@@ -222,10 +273,17 @@ pub(crate) fn lire_devis(texte: &str, tva_defaut: i32, ttc: bool) -> (Vec<LigneI
             rejets.push(format!("ligne {n} : désignation de 1 à 200 caractères"));
             continue;
         }
-        let tva_bp = match c.get(3).map(|t| t.trim_end_matches('%').trim()).filter(|t| !t.is_empty()) {
+        let tva_bp = match c
+            .get(3)
+            .map(|t| t.trim_end_matches('%').trim())
+            .filter(|t| !t.is_empty())
+        {
             None => tva_defaut,
             // « 5,5 » % → 550 points de base : même lecture que les montants.
-            Some(t) => match centimes_de(t).and_then(|v| i32::try_from(v).ok()).filter(|v| (0..=3000).contains(v)) {
+            Some(t) => match centimes_de(t)
+                .and_then(|v| i32::try_from(v).ok())
+                .filter(|v| (0..=3000).contains(v))
+            {
                 Some(v) => v,
                 None => {
                     rejets.push(format!("ligne {n} : taux de TVA illisible"));
@@ -243,15 +301,26 @@ pub(crate) fn lire_devis(texte: &str, tva_defaut: i32, ttc: bool) -> (Vec<LigneI
         } else {
             prix
         };
-        lignes.push(LigneImporteeDto { designation: c[0].to_string(), quantite, pu_ht_centimes, tva_bp });
+        lignes.push(LigneImporteeDto {
+            designation: c[0].to_string(),
+            quantite,
+            pu_ht_centimes,
+            tva_bp,
+        });
     }
     (lignes, rejets)
 }
 
 impl PgEnt {
     /// Collègues à qui ouvrir une demande (`achats.demander`) : les personnels qui ont eux-mêmes ce droit.
-    pub async fn cg_contributeurs_possibles_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<PersonneDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+    pub async fn cg_contributeurs_possibles_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<PersonneDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<Uuid> = self
             .porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander)
@@ -265,7 +334,13 @@ impl PgEnt {
     }
 
     /// Partage d'une demande : son coordinateur, ses contributeurs, ou qui valide.
-    pub async fn cg_partage_demande_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<PartageDemandeDto, EntDbError> {
+    pub async fn cg_partage_demande_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<PartageDemandeDto, EntDbError> {
         // Le contrôle de lecture est celui du détail de la demande.
         self.cg_demande_a(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -284,7 +359,8 @@ impl PgEnt {
         b: &AjouterContributeurBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PartageDemandeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -294,8 +370,15 @@ impl PgEnt {
         if etat != "brouillon" && etat != "a_completer" {
             return Err(conflit("demande soumise : elle ne se partage plus"));
         }
-        if b.user_id == actor || !self.porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander).await?.contains(&b.user_id) {
-            return Err(refus("choisir un collègue qui a le droit de demander des achats"));
+        if b.user_id == actor
+            || !self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander)
+                .await?
+                .contains(&b.user_id)
+        {
+            return Err(refus(
+                "choisir un collègue qui a le droit de demander des achats",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_cg_demande_contributeur (id, etablissement_id, demande_id, user_id, ajoute_par_user_id, cree_le) \
@@ -311,7 +394,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "demande_partagee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "demande_partagee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = partage(&mut tx, etab, id, actor).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -327,7 +419,8 @@ impl PgEnt {
         user: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<PartageDemandeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, _) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -349,7 +442,16 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(&mut tx, etab, actor, "demande_contributeur_retire", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "demande_contributeur_retire",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = partage(&mut tx, etab, id, actor).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -365,7 +467,8 @@ impl PgEnt {
         b: &AjouterLigneDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PartageDemandeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -378,7 +481,16 @@ impl PgEnt {
         let lignes = resoudre_lignes(&mut tx, etab, entite, std::slice::from_ref(&b.ligne)).await?;
         let auteur = (demandeur != actor).then_some(actor);
         ajouter_lignes(&mut tx, etab, id, &lignes, auteur).await?;
-        geste(&mut tx, etab, actor, "demande_ligne_ajoutee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "demande_ligne_ajoutee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = partage(&mut tx, etab, id, actor).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -394,7 +506,8 @@ impl PgEnt {
         ligne: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<PartageDemandeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -422,7 +535,16 @@ impl PgEnt {
             return Err(introuvable());
         }
         totaux(&mut tx, etab, id).await?;
-        geste(&mut tx, etab, actor, "demande_ligne_retiree", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "demande_ligne_retiree",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = partage(&mut tx, etab, id, actor).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -439,7 +561,8 @@ impl PgEnt {
         b: &ImporterLignesBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ImportLignesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
+            .await?;
         if b.texte.len() > 40_000 {
             return Err(refus("texte trop long : 100 lignes au plus"));
         }
@@ -449,7 +572,11 @@ impl PgEnt {
         }
         let (lues, rejets) = lire_devis(&b.texte, tva, b.prix_ttc);
         if b.apercu || !rejets.is_empty() {
-            return Ok(ImportLignesDto { lignes: lues, rejets, importe: false });
+            return Ok(ImportLignesDto {
+                lignes: lues,
+                rejets,
+                importe: false,
+            });
         }
         if lues.is_empty() {
             return Err(refus("aucune ligne à importer"));
@@ -478,14 +605,30 @@ impl PgEnt {
         let resolues = resoudre_lignes(&mut tx, etab, entite, &corps).await?;
         let auteur = (demandeur != actor).then_some(actor);
         ajouter_lignes(&mut tx, etab, id, &resolues, auteur).await?;
-        geste(&mut tx, etab, actor, "demande_lignes_importees", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "demande_lignes_importees",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ImportLignesDto { lignes: lues, rejets, importe: true })
+        Ok(ImportLignesDto {
+            lignes: lues,
+            rejets,
+            importe: true,
+        })
     }
 }
 
 /// Noms affichés de comptes, triés.
-pub(crate) async fn personnes(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<PersonneDto>, EntDbError> {
+pub(crate) async fn personnes(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<PersonneDto>, EntDbError> {
     let l: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT u.id, COALESCE(NULLIF(btrim(u.display_name), ''), u.email) FROM ent_user u WHERE u.id = ANY($1) ORDER BY 2, 1",
     )
@@ -493,7 +636,9 @@ pub(crate) async fn personnes(conn: &mut PgConnection, ids: &[Uuid]) -> Result<V
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(user_id, nom)| PersonneDto { user_id, nom }).collect())
+    Ok(l.into_iter()
+        .map(|(user_id, nom)| PersonneDto { user_id, nom })
+        .collect())
 }
 
 #[cfg(test)]
@@ -512,7 +657,11 @@ mod tests_purs {
 
     #[test]
     fn devis_colle_avec_entete_ttc_et_rejets() {
-        let (l, r) = lire_devis("Désignation;Qté;Prix\nCahiers;10;1,20\nColle\t3\t2,40\t5,5\nStylos;x;1\n", 2000, true);
+        let (l, r) = lire_devis(
+            "Désignation;Qté;Prix\nCahiers;10;1,20\nColle\t3\t2,40\t5,5\nStylos;x;1\n",
+            2000,
+            true,
+        );
         assert_eq!(l.len(), 2);
         assert_eq!((l[0].pu_ht_centimes, l[0].tva_bp), (100, 2000));
         assert_eq!((l[1].pu_ht_centimes, l[1].tva_bp), (227, 550));

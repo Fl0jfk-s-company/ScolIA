@@ -185,20 +185,33 @@ impl PgEnt {
 
     /// Écriture sur la fiche d'un élève : introuvable s'il est protégé pour cet agent, refusée en cas de conflit
     /// d'intérêts.
-    async fn depart_exiger_eleve(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+    async fn depart_exiger_eleve(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exiger_eleve_visible(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await
     }
 
     /// Même contrôle quand seule la fiche de départ est désignée.
-    async fn depart_exiger_fiche(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        let eleve: Option<Uuid> =
-            sqlx::query_scalar("SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await
-                .map_err(db)?;
+    async fn depart_exiger_fiche(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let eleve: Option<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
         match eleve {
             Some(e) => self.depart_exiger_eleve(etab, actor, role, e).await,
             None => Ok(()),
@@ -333,7 +346,8 @@ impl PgEnt {
                 }
             })
             .collect();
-        self.retirer_eleves_caches(etab, actor, role, &mut fiches, |f| f.eleve_id).await?;
+        self.retirer_eleves_caches(etab, actor, role, &mut fiches, |f| f.eleve_id)
+            .await?;
         Ok(fiches)
     }
 
@@ -349,7 +363,8 @@ impl PgEnt {
         if motif.is_some_and(|m| m.chars().count() > 1000) {
             return Err(invalide());
         }
-        self.depart_exiger_eleve(etab, actor, role, b.eleve_id).await?;
+        self.depart_exiger_eleve(etab, actor, role, b.eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let present: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 AND date_sortie IS NULL)",
@@ -515,7 +530,8 @@ impl PgEnt {
         }
         // La fiche est prise **avant** la sortie : si la famille revient au même instant sur son annonce, une seule des deux
         // actions passe. Une sortie refusée la rend.
-        self.depart_changer_statut(etab, id, "prepare", "confirme").await?;
+        self.depart_changer_statut(etab, id, "prepare", "confirme")
+            .await?;
         let sortie = self
             .cloturer_scolarisation(
                 role,
@@ -554,7 +570,8 @@ impl PgEnt {
             Err(e) => Err(e),
         };
         if let Err(e) = sortie {
-            self.depart_changer_statut(etab, id, "confirme", "prepare").await?;
+            self.depart_changer_statut(etab, id, "confirme", "prepare")
+                .await?;
             return Err(e);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -614,8 +631,14 @@ impl PgEnt {
             rouvert = crate::inscriptions::rouvrir_apres_depart_tx(&mut tx, etab, d, actor).await?;
         }
         tx.commit().await.map_err(db)?;
-        self.journal_depart(etab, eleve, actor, "depart_ecarte", "Fiche de départ écartée")
-            .await;
+        self.journal_depart(
+            etab,
+            eleve,
+            actor,
+            "depart_ecarte",
+            "Fiche de départ écartée",
+        )
+        .await;
         if rouvert {
             self.prevenir_autres_titulaires(
                 etab,
@@ -676,16 +699,23 @@ confirmer dans votre espace.",
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let eleve: Uuid =
-            sqlx::query_scalar("SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.journal_depart(etab, eleve, actor, "depart_liste", "Liste de départ mise à jour")
-            .await;
+        self.journal_depart(
+            etab,
+            eleve,
+            actor,
+            "depart_liste",
+            "Liste de départ mise à jour",
+        )
+        .await;
         Ok(())
     }
 }

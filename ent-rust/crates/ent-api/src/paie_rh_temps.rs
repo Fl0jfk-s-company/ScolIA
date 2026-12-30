@@ -154,14 +154,23 @@ async fn reglages_defaut(
     Json(b): Json<ReglagesDefautBody>,
 ) -> Res<Json<Vec<RegleAcquisitionDto>>> {
     st.ent
-        .rh_installer_reglages_conges_a(s.etablissement_id, s.user_id, &s.role, b.depuis, Utc::now())
+        .rh_installer_reglages_conges_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            b.depuis,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
 /// `POST /rh/compteurs/passage` (`rh.temps.gerer`) : le passage de la tâche planifiée, tout de suite.
-async fn passer_compteurs(State(st): State<AppState>, s: EntSession) -> Res<Json<PassageCompteursDto>> {
+async fn passer_compteurs(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<PassageCompteursDto>> {
     st.ent
         .rh_passer_compteurs_a(s.etablissement_id, s.user_id, &s.role, Utc::now())
         .await

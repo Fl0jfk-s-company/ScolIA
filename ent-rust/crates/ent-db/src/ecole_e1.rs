@@ -5,7 +5,8 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use domain_eleve::{
-    compter_non_justifiees, periode_comptage, valider_ligne, AbsenceDemiJournee, DemiJournee, RefusLigne, StatutAppel,
+    compter_non_justifiees, periode_comptage, valider_ligne, AbsenceDemiJournee, DemiJournee,
+    RefusLigne, StatutAppel,
 };
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
@@ -76,9 +77,13 @@ impl PgEnt {
         }
     }
     fn exiger_appel_ecole_lire(role: &str) -> Result<(), EntDbError> {
-        if [Action::AppelFaireTout, Action::AppelCorriger, Action::AssiduiteSuivre]
-            .into_iter()
-            .any(|a| Self::peut_etablissement(role, a))
+        if [
+            Action::AppelFaireTout,
+            Action::AppelCorriger,
+            Action::AssiduiteSuivre,
+        ]
+        .into_iter()
+        .any(|a| Self::peut_etablissement(role, a))
         {
             Ok(())
         } else {
@@ -111,7 +116,11 @@ impl PgEnt {
         .map_err(db)
     }
 
-    async fn appel_lire_tx(tx: &mut TenantTx<'_>, etab: Uuid, appel: Uuid) -> Result<AppelEcole, EntDbError> {
+    async fn appel_lire_tx(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        appel: Uuid,
+    ) -> Result<AppelEcole, EntDbError> {
         let a = sqlx::query(
             "SELECT id, classe_id, jour, demi_journee, cloture_le FROM public.ent_ecole_appel
               WHERE etablissement_id = $1 AND id = $2",
@@ -142,14 +151,18 @@ impl PgEnt {
         .collect();
         let attendus = Self::eleves_attendus(tx, etab, classe, jour).await?;
         let demi: String = a.get("demi_journee");
-        let en_sortie = crate::ecole_e1b::eleves_en_sortie(tx, etab, &attendus, jour, &demi).await?;
-        let departs = crate::ecole_e1b::departs_de_la_demi_journee(tx, etab, &attendus, jour, &demi).await?;
+        let en_sortie =
+            crate::ecole_e1b::eleves_en_sortie(tx, etab, &attendus, jour, &demi).await?;
+        let departs =
+            crate::ecole_e1b::departs_de_la_demi_journee(tx, etab, &attendus, jour, &demi).await?;
         Ok(AppelEcole {
             id: a.get("id"),
             classe_id: classe,
             jour,
             demi_journee: demi,
-            cloture: a.get::<Option<chrono::DateTime<chrono::Utc>>, _>("cloture_le").is_some(),
+            cloture: a
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("cloture_le")
+                .is_some(),
             lignes,
             attendus,
             en_sortie,
@@ -168,12 +181,24 @@ impl PgEnt {
         demi_journee: &str,
     ) -> Result<AppelEcole, EntDbError> {
         Self::exiger_appel_ecole_faire(role)?;
-        let dj = DemiJournee::parse(demi_journee).ok_or(invalide("demi-journée : matin ou après-midi"))?;
+        let dj = DemiJournee::parse(demi_journee)
+            .ok_or(invalide("demi-journée : matin ou après-midi"))?;
         if jour > domain_eleve::horloge::jour_paris() {
             return Err(invalide("pas d'appel pour un jour à venir"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, jour, Action::AppelFaireTout).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            jour,
+            Action::AppelFaireTout,
+        )
+        .await?;
         let profil = sqlx::query(
             "SELECT p.ouvert_lun, p.ouvert_mar, p.ouvert_mer, p.ouvert_jeu, p.ouvert_ven, p.ouvert_sam, p.ouvert_dim
                FROM public.ent_classe c
@@ -195,17 +220,27 @@ impl PgEnt {
             sam: profil.get("ouvert_sam"),
             dim: profil.get("ouvert_dim"),
         };
-        let site: Uuid = sqlx::query_scalar("SELECT site_id FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2")
-            .bind(etablissement_id)
-            .bind(classe_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if !crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours).await?.actif_le(jour) {
+        let site: Uuid = sqlx::query_scalar(
+            "SELECT site_id FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(classe_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours)
+            .await?
+            .actif_le(jour)
+        {
             return Err(invalide("l'école n'a pas classe ce jour-là"));
         }
-        if crate::ecole_tableau::jour_sans_classe(&mut tx, etablissement_id, site, jour).await?.is_some() {
-            return Err(invalide("pas de classe ce jour-là (férié, vacances ou fermeture)"));
+        if crate::ecole_tableau::jour_sans_classe(&mut tx, etablissement_id, site, jour)
+            .await?
+            .is_some()
+        {
+            return Err(invalide(
+                "pas de classe ce jour-là (férié, vacances ou fermeture)",
+            ));
         }
         let existant: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM public.ent_ecole_appel
@@ -251,7 +286,16 @@ impl PgEnt {
         };
         let mut r = Self::appel_lire_tx(&mut tx, etablissement_id, id).await?;
         if !r.cloture {
-            crate::ecole_e1b::preremplir_tx(&mut tx, etablissement_id, id, &r.attendus, jour, dj.as_str(), user_id).await?;
+            crate::ecole_e1b::preremplir_tx(
+                &mut tx,
+                etablissement_id,
+                id,
+                &r.attendus,
+                jour,
+                dj.as_str(),
+                user_id,
+            )
+            .await?;
             r = Self::appel_lire_tx(&mut tx, etablissement_id, id).await?;
         }
         tx.commit().await.map_err(db)?;
@@ -271,14 +315,26 @@ impl PgEnt {
         if lignes.is_empty() {
             return Err(invalide("aucune ligne à saisir"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let a = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, a.classe_id, a.jour, Action::AppelFaireTout).await?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            a.classe_id,
+            a.jour,
+            Action::AppelFaireTout,
+        )
+        .await?;
         if a.cloture {
             return Err(conflit("appel clôturé : le rouvrir d'abord"));
         }
         for l in lignes {
-            let statut = StatutAppel::parse(&l.statut).ok_or(invalide("statut : présent, absent ou retard"))?;
+            let statut = StatutAppel::parse(&l.statut)
+                .ok_or(invalide("statut : présent, absent ou retard"))?;
             let motif = l.motif.as_deref().unwrap_or("inconnu");
             valider_ligne(statut, l.heure_arrivee.is_some(), motif).map_err(|e| {
                 invalide(match e {
@@ -324,13 +380,27 @@ impl PgEnt {
         appel_id: Uuid,
     ) -> Result<AppelEcole, EntDbError> {
         Self::exiger_appel_ecole_faire(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let a = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, a.classe_id, a.jour, Action::AppelFaireTout).await?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            a.classe_id,
+            a.jour,
+            Action::AppelFaireTout,
+        )
+        .await?;
         if a.cloture {
             return Err(conflit("appel déjà clôturé"));
         }
-        if a.attendus.iter().any(|e| !a.lignes.iter().any(|l| l.eleve_id == *e)) {
+        if a.attendus
+            .iter()
+            .any(|e| !a.lignes.iter().any(|l| l.eleve_id == *e))
+        {
             return Err(conflit("des élèves attendus n'ont pas de ligne d'appel"));
         }
         // Double envoi : la seconde clôture attend la première, puis ne trouve plus d'appel ouvert.
@@ -362,7 +432,8 @@ impl PgEnt {
         let r = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
         // Les absences et retards constatés entrent dans la vie scolaire commune : la famille les voit, est
         // prévenue et les justifie comme au second degré. Même transaction que la clôture.
-        self.ecole_appel_repercuter_tx(&mut tx, etablissement_id, &r, user_id).await?;
+        self.ecole_appel_repercuter_tx(&mut tx, etablissement_id, &r, user_id)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -379,10 +450,19 @@ impl PgEnt {
         if !Self::peut_etablissement(role, Action::AppelCorriger) {
             return Err(EntDbError::Forbidden);
         }
-        if !["erreur_saisie", "information_tardive", "demande_famille", "autre"].contains(&motif) {
+        if ![
+            "erreur_saisie",
+            "information_tardive",
+            "demande_famille",
+            "autre",
+        ]
+        .contains(&motif)
+        {
             return Err(invalide("motif de réouverture : liste codée"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let a = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
         if !a.cloture {
             return Err(conflit("appel déjà ouvert"));
@@ -420,7 +500,9 @@ impl PgEnt {
         appel_id: Uuid,
     ) -> Result<AppelEcole, EntDbError> {
         Self::exiger_appel_ecole_lire(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await
     }
 
@@ -435,7 +517,9 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<CompteAbsences, EntDbError> {
         Self::exiger_appel_ecole_lire(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         // Réglage de l'école où l'élève est affecté ce jour-là.
         let reglage = sqlx::query(
             "SELECT p.seuil_signalement, p.mois_signalement
@@ -489,6 +573,13 @@ impl PgEnt {
             })
             .collect();
         let n = compter_non_justifiees(&absences, debut, fin);
-        Ok(CompteAbsences { eleve_id, debut, fin, non_justifiees: n, seuil, seuil_atteint: n as i64 >= i64::from(seuil) })
+        Ok(CompteAbsences {
+            eleve_id,
+            debut,
+            fin,
+            non_justifiees: n,
+            seuil,
+            seuil_atteint: n as i64 >= i64::from(seuil),
+        })
     }
 }

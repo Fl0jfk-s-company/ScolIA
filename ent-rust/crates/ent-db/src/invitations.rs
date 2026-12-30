@@ -9,8 +9,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::accueil_public::{invitation_ics, mettre_en_file, tracer, Message};
-use crate::inscriptions_reactions::base_publique;
 use crate::inscriptions::{commit, db, invalide, normaliser_email};
+use crate::inscriptions_reactions::base_publique;
 use crate::portes_ouvertes::ligne_csv;
 use crate::rdv_inscription::{destinataires, texte};
 use crate::service::{EntDbError, PgEnt};
@@ -318,7 +318,11 @@ async fn contacts(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|(invite, repondu, adresses)| Contact { invite, repondu, adresses })
+        .map(|(invite, repondu, adresses)| Contact {
+            invite,
+            repondu,
+            adresses,
+        })
         .collect())
 }
 
@@ -749,7 +753,15 @@ impl PgEnt {
                 envoyes += 1;
             }
         }
-        tracer(&mut tx, etab, actor, role, "inv_liens", "Liens personnels envoyés").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "inv_liens",
+            "Liens personnels envoyés",
+        )
+        .await?;
         commit(tx).await?;
         Ok((envoyes, sans_adresse))
     }
@@ -769,7 +781,15 @@ impl PgEnt {
             return Err(conflit("l'événement est passé"));
         }
         let lien = poser_lien(&mut tx, etab, &e, invite).await?;
-        tracer(&mut tx, etab, actor, role, "inv_lien", "Lien personnel créé").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "inv_lien",
+            "Lien personnel créé",
+        )
+        .await?;
         commit(tx).await?;
         Ok(lien)
     }
@@ -792,7 +812,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tracer(&mut tx, etab, actor, role, "inv_lien_annuler", "Lien personnel annulé").await?;
+        tracer(
+            &mut tx,
+            etab,
+            actor,
+            role,
+            "inv_lien_annuler",
+            "Lien personnel annulé",
+        )
+        .await?;
         commit(tx).await
     }
 
@@ -816,7 +844,11 @@ impl PgEnt {
         .map_err(db)?;
         commit(tx).await?;
         let evenement = evenement.ok_or_else(introuvable)?;
-        if self.inv_caches(etab, actor, role, evenement).await?.contains(&invite) {
+        if self
+            .inv_caches(etab, actor, role, evenement)
+            .await?
+            .contains(&invite)
+        {
             return Err(introuvable());
         }
         Ok(evenement)
@@ -1078,14 +1110,16 @@ impl PgEnt {
             invites: invites
                 .into_iter()
                 .filter(|x| !caches.contains(&x.0))
-                .map(|(id, prenom, nom, classe, presence, lien_actif)| InvInviteDto {
-                    id,
-                    prenom,
-                    nom,
-                    classe,
-                    presence,
-                    lien_actif,
-                })
+                .map(
+                    |(id, prenom, nom, classe, presence, lien_actif)| InvInviteDto {
+                        id,
+                        prenom,
+                        nom,
+                        classe,
+                        presence,
+                        lien_actif,
+                    },
+                )
                 .collect(),
             reponses: reponses
                 .into_iter()
@@ -1207,7 +1241,11 @@ impl PgEnt {
         .map_err(db)?;
         commit(lecture).await?;
         if let Some((evenement, Some(i))) = vise {
-            if self.inv_caches(etab, actor, role, evenement).await?.contains(&i) {
+            if self
+                .inv_caches(etab, actor, role, evenement)
+                .await?
+                .contains(&i)
+            {
                 return Err(introuvable());
             }
         }
@@ -1320,7 +1358,11 @@ impl PgEnt {
         .map_err(db)?;
         commit(lecture).await?;
         if let Some((evenement, Some(i))) = vise {
-            if self.inv_caches(etab, actor, role, evenement).await?.contains(&i) {
+            if self
+                .inv_caches(etab, actor, role, evenement)
+                .await?
+                .contains(&i)
+            {
                 return Err(introuvable());
             }
         }

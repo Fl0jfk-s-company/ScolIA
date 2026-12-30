@@ -448,7 +448,12 @@ impl PgEnt {
 
     /// L'assiduité de l'année en cours : la période et le nombre de demi-journées sans motif légitime (les jours
     /// dispensés d'un étudiant ne comptent pas).
-    async fn lignes_assiduite(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Vec<DonneeRendu>, EntDbError> {
+    async fn lignes_assiduite(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Vec<DonneeRendu>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let debut: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT date_debut FROM ent_annee_scolaire
@@ -459,7 +464,12 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let debut = debut.ok_or_else(|| refus(RefusMetier::Conflit, "aucune année scolaire en cours : adressez-vous au secrétariat"))?;
+        let debut = debut.ok_or_else(|| {
+            refus(
+                RefusMetier::Conflit,
+                "aucune année scolaire en cours : adressez-vous au secrétariat",
+            )
+        })?;
         let n: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_asd_demi_journee d
               WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.compte AND d.non_justifiee AND d.jour BETWEEN $3 AND $4
@@ -479,11 +489,18 @@ impl PgEnt {
         } else {
             format!("Demi-journées d'absence sans motif légitime relevées : {n}.")
         };
-        let periode = format!("Période : du {} au {}.", debut.format("%d/%m/%Y"), jour.format("%d/%m/%Y"));
+        let periode = format!(
+            "Période : du {} au {}.",
+            debut.format("%d/%m/%Y"),
+            jour.format("%d/%m/%Y")
+        );
         Ok([periode, bilan]
             .into_iter()
             .enumerate()
-            .map(|(i, valeur)| DonneeRendu { cle: format!("{PREFIXE_LIGNE}{i:02}"), valeur })
+            .map(|(i, valeur)| DonneeRendu {
+                cle: format!("{PREFIXE_LIGNE}{i:02}"),
+                valeur,
+            })
             .collect())
     }
 
@@ -650,7 +667,10 @@ impl PgEnt {
         let titre = format!("{} — {} {}", n.libelle, d.prenom, d.nom);
         let mut donnees = d.en_donnees();
         if n.code == ATTESTATION_ASSIDUITE.code {
-            donnees.extend(self.lignes_assiduite(a.etablissement_id, eleve_id, jour).await?);
+            donnees.extend(
+                self.lignes_assiduite(a.etablissement_id, eleve_id, jour)
+                    .await?,
+            );
         }
         Ok(DemandeEmission {
             nature_code: n.code.to_string(),
@@ -755,7 +775,11 @@ impl PgEnt {
         )
         .await?;
         // Éliminé : les données figées n'existent plus, seule l'authenticité se dit encore.
-        let mode = if etat_doc == "elimine" { Verification::AuthenticiteSeule } else { mode };
+        let mode = if etat_doc == "elimine" {
+            Verification::AuthenticiteSeule
+        } else {
+            mode
+        };
         let reponse = match mode {
             Verification::AuthenticiteSeule => ReponseVerification::Authentique {
                 emetteur,

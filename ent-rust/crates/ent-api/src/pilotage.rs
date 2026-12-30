@@ -45,7 +45,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/pilotage/epingles", post(epingler))
         .route("/pilotage/commentaires", get(commentaires).post(commenter))
-        .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
+        .route(
+            "/pilotage/commentaires/{id}",
+            axum::routing::delete(retirer_commentaire),
+        )
         .route("/pilotage/export", get(exporter))
         .route("/pilotage/vigies", get(vigies).put(regler_vigie))
         .route("/pilotage/rapports", get(rapports).post(creer_rapport))
@@ -54,11 +57,20 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/rapports/{id}/figer", post(figer_rapport))
         .route("/pilotage/rapports/{id}/document", get(document_rapport))
         .route("/pilotage/campagnes", get(campagnes).post(ouvrir_campagne))
-        .route("/pilotage/campagnes/{id}", get(lignes_campagne).put(saisir_ligne))
+        .route(
+            "/pilotage/campagnes/{id}",
+            get(lignes_campagne).put(saisir_ligne),
+        )
         .route("/pilotage/campagnes/{id}/etape", post(etape_campagne))
-        .route("/pilotage/concordance", get(concordance_lots).post(concordance_importer))
+        .route(
+            "/pilotage/concordance",
+            get(concordance_lots).post(concordance_importer),
+        )
         .route("/pilotage/concordance/{id}", get(concordance_ecarts))
-        .route("/pilotage/concordance/ecarts/{id}", put(concordance_expliquer))
+        .route(
+            "/pilotage/concordance/ecarts/{id}",
+            put(concordance_expliquer),
+        )
         .route("/pilotage/alertes", get(alertes))
         .route("/pilotage/alertes/{id}", put(suivre_alerte))
         .route("/pilotage/objectifs", get(objectifs).post(fixer_objectif))
@@ -67,7 +79,10 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/mon-activite", get(mon_activite))
         .route("/pilotage/publiables", get(publiables))
         .route("/pilotage/publications", get(publications).post(publier))
-        .route("/pilotage/publications/{id}", axum::routing::delete(retirer_publication))
+        .route(
+            "/pilotage/publications/{id}",
+            axum::routing::delete(retirer_publication),
+        )
         .route(
             "/pilotage/epingles/{code}",
             axum::routing::delete(desepingler),
@@ -280,12 +295,24 @@ async fn comparaison(
     }))
 }
 
-async fn fiche(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<ent_db::pilotage_pi1::FicheIndicateur>> {
-    st.ent.pilotage_fiche(s.etablissement_id, s.user_id, &s.role, &code).await.map(Json).map_err(map_db)
+async fn fiche(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(code): Path<String>,
+) -> Res<Json<ent_db::pilotage_pi1::FicheIndicateur>> {
+    st.ent
+        .pilotage_fiche(s.etablissement_id, s.user_id, &s.role, &code)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn profils(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<&'static str>>> {
-    st.ent.pilotage_profils(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+    st.ent
+        .pilotage_profils(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -431,7 +458,11 @@ async fn desepingler(
 
 async fn mon_activite(State(st): State<AppState>, s: EntSession) -> Res<Json<MonActiviteDto>> {
     let jour = domain_eleve::horloge::jour_paris();
-    let a = st.ent.pilotage_mon_activite(s.etablissement_id, s.user_id, &s.role, jour).await.map_err(map_db)?;
+    let a = st
+        .ent
+        .pilotage_mon_activite(s.etablissement_id, s.user_id, &s.role, jour)
+        .await
+        .map_err(map_db)?;
     Ok(Json(MonActiviteDto {
         appels_annee: a.appels_annee,
         appels_mois: a.appels_mois,
@@ -448,17 +479,33 @@ struct FiltrePubliables {
 }
 
 fn chiffre(c: ent_db::pilotage_pi9::ChiffrePublie) -> ChiffrePublieDto {
-    ChiffrePublieDto { indicateur_code: c.indicateur_code, libelle: c.libelle, valeur: c.valeur }
+    ChiffrePublieDto {
+        indicateur_code: c.indicateur_code,
+        libelle: c.libelle,
+        valeur: c.valeur,
+    }
 }
 
-async fn publiables(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePubliables>) -> Res<Json<Vec<ChiffrePublieDto>>> {
-    let l = st.ent.pilotage_publiables(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+async fn publiables(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePubliables>,
+) -> Res<Json<Vec<ChiffrePublieDto>>> {
+    let l = st
+        .ent
+        .pilotage_publiables(s.etablissement_id, s.user_id, &s.role, f.periode_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(l.into_iter().map(chiffre).collect()))
 }
 
 /// Tout membre connecté de l'établissement, familles comprises : uniquement des chiffres figés par la direction.
 async fn publications(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PublicationDto>>> {
-    let l = st.ent.pilotage_publications(s.etablissement_id).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .pilotage_publications(s.etablissement_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|p| PublicationDto {
@@ -466,28 +513,54 @@ async fn publications(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec
                 titre: p.titre,
                 presentation: p.presentation,
                 publiee_le: date_heure_fr(p.publiee_le),
-                periode: format!("{} au {}", p.debut.format("%d/%m/%Y"), p.fin.format("%d/%m/%Y")),
+                periode: format!(
+                    "{} au {}",
+                    p.debut.format("%d/%m/%Y"),
+                    p.fin.format("%d/%m/%Y")
+                ),
                 chiffres: p.chiffres.into_iter().map(chiffre).collect(),
             })
             .collect(),
     ))
 }
 
-async fn publier(State(st): State<AppState>, s: EntSession, Json(b): Json<PublierBody>) -> Res<StatusCode> {
+async fn publier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<PublierBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_publier(s.etablissement_id, s.user_id, &s.role, b.periode_id, &b.titre, &b.presentation, &b.codes, b.confirme)
+        .pilotage_publier(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            b.periode_id,
+            &b.titre,
+            &b.presentation,
+            &b.codes,
+            b.confirme,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn retirer_publication(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.pilotage_retirer_publication(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn retirer_publication(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_retirer_publication(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 fn date_heure_fr(d: chrono::DateTime<chrono::Utc>) -> String {
-    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d))).format("%d/%m/%Y %H:%M").to_string()
+    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d)))
+        .format("%d/%m/%Y %H:%M")
+        .to_string()
 }
 
 #[derive(Debug, Deserialize)]
@@ -495,47 +568,110 @@ struct FiltrePeriode {
     periode_id: Uuid,
 }
 
-async fn commentaires(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<CommentaireDto>>> {
-    let l = st.ent.pilotage_commentaires(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+async fn commentaires(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriode>,
+) -> Res<Json<Vec<CommentaireDto>>> {
+    let l = st
+        .ent
+        .pilotage_commentaires(s.etablissement_id, s.user_id, &s.role, f.periode_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
-            .map(|c| CommentaireDto { id: c.id, indicateur_code: c.indicateur_code, texte: c.texte, auteur: c.auteur, date: date_heure_fr(c.cree_le) })
+            .map(|c| CommentaireDto {
+                id: c.id,
+                indicateur_code: c.indicateur_code,
+                texte: c.texte,
+                auteur: c.auteur,
+                date: date_heure_fr(c.cree_le),
+            })
             .collect(),
     ))
 }
 
-async fn commenter(State(st): State<AppState>, s: EntSession, Json(b): Json<CommenterBody>) -> Res<StatusCode> {
+async fn commenter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CommenterBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_commenter(s.etablissement_id, s.user_id, &s.role, b.periode_id, b.indicateur_code.as_deref(), &b.texte)
+        .pilotage_commenter(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            b.periode_id,
+            b.indicateur_code.as_deref(),
+            &b.texte,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn retirer_commentaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.pilotage_commentaire_retirer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn retirer_commentaire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_commentaire_retirer(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreValeurs>) -> Res<impl axum::response::IntoResponse> {
-    let csv = st.ent.pilotage_exporter(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id).await.map_err(map_db)?;
+async fn exporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreValeurs>,
+) -> Res<impl axum::response::IntoResponse> {
+    let csv = st
+        .ent
+        .pilotage_exporter(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &f.code,
+            f.periode_id,
+        )
+        .await
+        .map_err(map_db)?;
     Ok((
         [
-            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"pilotage.csv\"".to_string()),
-            (axum::http::header::CACHE_CONTROL, "private, no-store".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/csv; charset=utf-8".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"pilotage.csv\"".to_string(),
+            ),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "private, no-store".to_string(),
+            ),
         ],
         format!("\u{feff}{csv}"),
     ))
 }
 
 async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ExportTraceDto>>> {
-    let l = st.ent.pilotage_exports(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .pilotage_exports(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|e| ExportTraceDto {
                 indicateur_code: e.indicateur_code,
-                periode: format!("{} au {}", e.debut.format("%d/%m/%Y"), e.fin.format("%d/%m/%Y")),
+                periode: format!(
+                    "{} au {}",
+                    e.debut.format("%d/%m/%Y"),
+                    e.fin.format("%d/%m/%Y")
+                ),
                 auteur: e.auteur,
                 date: date_heure_fr(e.cree_le),
             })
@@ -544,20 +680,53 @@ async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Expo
 }
 
 async fn vigies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<VigieDto>>> {
-    let l = st.ent.pilotage_vigies(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
-    Ok(Json(l.into_iter().map(|v| VigieDto { indicateur_code: v.indicateur_code, sens: v.sens, seuil: v.seuil, active: v.active }).collect()))
+    let l = st
+        .ent
+        .pilotage_vigies(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|v| VigieDto {
+                indicateur_code: v.indicateur_code,
+                sens: v.sens,
+                seuil: v.seuil,
+                active: v.active,
+            })
+            .collect(),
+    ))
 }
 
-async fn regler_vigie(State(st): State<AppState>, s: EntSession, Json(b): Json<VigieDto>) -> Res<StatusCode> {
+async fn regler_vigie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<VigieDto>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_vigie_regler(s.etablissement_id, s.user_id, &s.role, &b.indicateur_code, &b.sens, b.seuil, b.active)
+        .pilotage_vigie_regler(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &b.indicateur_code,
+            &b.sens,
+            b.seuil,
+            b.active,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn alertes(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<AlerteVigieDto>>> {
-    let l = st.ent.pilotage_vigies_alertes(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+async fn alertes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriode>,
+) -> Res<Json<Vec<AlerteVigieDto>>> {
+    let l = st
+        .ent
+        .pilotage_vigies_alertes(s.etablissement_id, s.user_id, &s.role, f.periode_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|a| AlerteVigieDto {
@@ -568,27 +737,57 @@ async fn alertes(State(st): State<AppState>, s: EntSession, Query(f): Query<Filt
                 valeur: a.valeur,
                 etat: a.etat,
                 commentaire: a.commentaire,
-                periode: format!("{} au {}", a.debut.format("%d/%m/%Y"), a.fin.format("%d/%m/%Y")),
+                periode: format!(
+                    "{} au {}",
+                    a.debut.format("%d/%m/%Y"),
+                    a.fin.format("%d/%m/%Y")
+                ),
             })
             .collect(),
     ))
 }
 
-async fn suivre_alerte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SuivreAlerteBody>) -> Res<StatusCode> {
+async fn suivre_alerte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SuivreAlerteBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_vigie_suivre(s.etablissement_id, s.user_id, &s.role, id, &b.etat, b.commentaire.as_deref())
+        .pilotage_vigie_suivre(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.etat,
+            b.commentaire.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn objectifs(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<ObjectifDto>>> {
-    let l = st.ent.pilotage_objectifs(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+async fn objectifs(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriode>,
+) -> Res<Json<Vec<ObjectifDto>>> {
+    let l = st
+        .ent
+        .pilotage_objectifs(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     let mut sortie = Vec::with_capacity(l.len());
     for o in l {
         let valeur_actuelle = st
             .ent
-            .pilotage_mesure(s.etablissement_id, s.user_id, &s.role, &o.indicateur_code, f.periode_id)
+            .pilotage_mesure(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                &o.indicateur_code,
+                f.periode_id,
+            )
             .await
             .map_err(map_db)?;
         sortie.push(ObjectifDto {
@@ -610,7 +809,11 @@ async fn objectifs(State(st): State<AppState>, s: EntSession, Query(f): Query<Fi
     Ok(Json(sortie))
 }
 
-async fn fixer_objectif(State(st): State<AppState>, s: EntSession, Json(b): Json<FixerObjectifBody>) -> Res<StatusCode> {
+async fn fixer_objectif(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<FixerObjectifBody>,
+) -> Res<StatusCode> {
     let o = ent_db::pilotage_pi8::NouvelObjectif {
         intitule: b.intitule,
         axe: b.axe,
@@ -620,26 +823,53 @@ async fn fixer_objectif(State(st): State<AppState>, s: EntSession, Json(b): Json
         cible: b.cible,
         echeance: b.echeance,
     };
-    st.ent.pilotage_objectif_fixer(s.etablissement_id, s.user_id, &s.role, o, b.precedent_id).await.map_err(map_db)?;
+    st.ent
+        .pilotage_objectif_fixer(s.etablissement_id, s.user_id, &s.role, o, b.precedent_id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn statut_objectif(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<StatutObjectifBody>) -> Res<StatusCode> {
+async fn statut_objectif(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<StatutObjectifBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_objectif_statut(s.etablissement_id, s.user_id, &s.role, id, &b.statut, b.adopte_le, b.texte.as_deref())
+        .pilotage_objectif_statut(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.statut,
+            b.adopte_le,
+            b.texte.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn concordance_lots(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<LotConcordanceDto>>> {
-    let l = st.ent.pilotage_concordance_lots(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+async fn concordance_lots(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<LotConcordanceDto>>> {
+    let l = st
+        .ent
+        .pilotage_concordance_lots(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|x| LotConcordanceDto {
                 id: x.id,
                 source: x.source,
-                periode: format!("{} au {}", x.debut.format("%d/%m/%Y"), x.fin.format("%d/%m/%Y")),
+                periode: format!(
+                    "{} au {}",
+                    x.debut.format("%d/%m/%Y"),
+                    x.fin.format("%d/%m/%Y")
+                ),
                 date: date_heure_fr(x.importe_le),
                 total: x.total,
                 identiques: x.identiques,
@@ -649,16 +879,35 @@ async fn concordance_lots(State(st): State<AppState>, s: EntSession) -> Res<Json
     ))
 }
 
-async fn concordance_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ImporterConcordanceBody>) -> Res<StatusCode> {
+async fn concordance_importer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ImporterConcordanceBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_concordance_importer(s.etablissement_id, s.user_id, &s.role, &b.source, b.periode_id, &b.texte)
+        .pilotage_concordance_importer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &b.source,
+            b.periode_id,
+            &b.texte,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn concordance_ecarts(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartConcordanceDto>>> {
-    let l = st.ent.pilotage_concordance_ecarts(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn concordance_ecarts(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<EcartConcordanceDto>>> {
+    let l = st
+        .ent
+        .pilotage_concordance_ecarts(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|e| EcartConcordanceDto {
@@ -674,9 +923,21 @@ async fn concordance_ecarts(State(st): State<AppState>, s: EntSession, Path(id):
     ))
 }
 
-async fn concordance_expliquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ExpliquerEcartBody>) -> Res<StatusCode> {
+async fn concordance_expliquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ExpliquerEcartBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_concordance_expliquer(s.etablissement_id, s.user_id, &s.role, id, &b.cause, b.commentaire.as_deref())
+        .pilotage_concordance_expliquer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.cause,
+            b.commentaire.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -695,42 +956,104 @@ fn rapport_dto(r: ent_db::pilotage_pi6::Rapport) -> RapportDto {
 }
 
 async fn rapports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RapportDto>>> {
-    let l = st.ent.pilotage_rapports(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .pilotage_rapports(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(l.into_iter().map(rapport_dto).collect()))
 }
 
-async fn creer_rapport(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerRapportBody>) -> Res<StatusCode> {
-    st.ent.pilotage_rapport_creer(s.etablissement_id, s.user_id, &s.role, &b.trame, b.periode_id).await.map_err(map_db)?;
+async fn creer_rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerRapportBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_rapport_creer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &b.trame,
+            b.periode_id,
+        )
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RapportDetailDto>> {
-    let d = st.ent.pilotage_rapport(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RapportDetailDto>> {
+    let d = st
+        .ent
+        .pilotage_rapport(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(RapportDetailDto {
         rapport: rapport_dto(d.rapport),
         sections: d
             .sections
             .into_iter()
-            .map(|(x, chiffres)| SectionRapportDto { id: x.id, titre: x.titre, texte: x.texte, indicateur_code: x.indicateur_code, chiffres })
+            .map(|(x, chiffres)| SectionRapportDto {
+                id: x.id,
+                titre: x.titre,
+                texte: x.texte,
+                indicateur_code: x.indicateur_code,
+                chiffres,
+            })
             .collect(),
-        errata: d.errata.into_iter().map(|(t, date)| (date_heure_fr(date), t)).collect(),
+        errata: d
+            .errata
+            .into_iter()
+            .map(|(t, date)| (date_heure_fr(date), t))
+            .collect(),
     }))
 }
 
-async fn section_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SectionBody>) -> Res<StatusCode> {
+async fn section_rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SectionBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_rapport_section(s.etablissement_id, s.user_id, &s.role, id, b.id, &b.titre, &b.texte, b.indicateur_code.as_deref(), b.retirer)
+        .pilotage_rapport_section(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.id,
+            &b.titre,
+            &b.texte,
+            b.indicateur_code.as_deref(),
+            b.retirer,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn figer_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.pilotage_rapport_figer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn figer_rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_rapport_figer(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn suite_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SuiteRapportBody>) -> Res<StatusCode> {
+async fn suite_rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SuiteRapportBody>,
+) -> Res<StatusCode> {
     st.ent
         .pilotage_rapport_suite(
             s.etablissement_id,
@@ -747,20 +1070,41 @@ async fn suite_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn document_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<impl axum::response::IntoResponse> {
-    let html = st.ent.pilotage_rapport_html(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn document_rapport(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl axum::response::IntoResponse> {
+    let html = st
+        .ent
+        .pilotage_rapport_html(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok((
         [
-            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
-            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"rapport.html\"".to_string()),
-            (axum::http::header::CACHE_CONTROL, "private, no-store".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/html; charset=utf-8".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"rapport.html\"".to_string(),
+            ),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "private, no-store".to_string(),
+            ),
         ],
         html,
     ))
 }
 
 async fn campagnes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CampagneDto>>> {
-    let l = st.ent.pilotage_campagnes(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .pilotage_campagnes(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
             .map(|c| CampagneDto {
@@ -777,24 +1121,56 @@ async fn campagnes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Ca
     ))
 }
 
-async fn ouvrir_campagne(State(st): State<AppState>, s: EntSession, Json(b): Json<OuvrirCampagneBody>) -> Res<StatusCode> {
+async fn ouvrir_campagne(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<OuvrirCampagneBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_campagne_ouvrir(s.etablissement_id, s.user_id, &s.role, &b.modele, b.periode_id, b.echeance, b.precedent_id, b.motif.as_deref())
+        .pilotage_campagne_ouvrir(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &b.modele,
+            b.periode_id,
+            b.echeance,
+            b.precedent_id,
+            b.motif.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn lignes_campagne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LigneEnqueteDto>>> {
-    let l = st.ent.pilotage_campagne_lignes(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn lignes_campagne(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneEnqueteDto>>> {
+    let l = st
+        .ent
+        .pilotage_campagne_lignes(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         l.into_iter()
-            .map(|x| LigneEnqueteDto { id: x.id, rubrique: x.rubrique, valeur: x.valeur, source: x.source, explication: x.explication })
+            .map(|x| LigneEnqueteDto {
+                id: x.id,
+                rubrique: x.rubrique,
+                valeur: x.valeur,
+                source: x.source,
+                explication: x.explication,
+            })
             .collect(),
     ))
 }
 
-async fn saisir_ligne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SaisirLigneBody>) -> Res<StatusCode> {
+async fn saisir_ligne(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SaisirLigneBody>,
+) -> Res<StatusCode> {
     st.ent
         .pilotage_campagne_saisir(
             s.etablissement_id,
@@ -811,9 +1187,22 @@ async fn saisir_ligne(State(st): State<AppState>, s: EntSession, Path(id): Path<
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn etape_campagne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<EtapeCampagneBody>) -> Res<StatusCode> {
+async fn etape_campagne(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EtapeCampagneBody>,
+) -> Res<StatusCode> {
     st.ent
-        .pilotage_campagne_etape(s.etablissement_id, s.user_id, &s.role, id, &b.etape, b.date, b.texte.as_deref())
+        .pilotage_campagne_etape(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.etape,
+            b.date,
+            b.texte.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

@@ -118,7 +118,10 @@ async fn semaine_type(b: &Banc, eleve: Uuid) {
 }
 
 fn generer(eleve: Uuid) -> BilanGenererDto {
-    BilanGenererDto { eleve_id: eleve, semaine_du: lundi() }
+    BilanGenererDto {
+        eleve_id: eleve,
+        semaine_du: lundi(),
+    }
 }
 
 fn textes(d: &BilanDto) -> Vec<String> {
@@ -130,23 +133,47 @@ async fn bilan_brouillon_calcule() {
     let Some(b) = banc().await else { return };
     let e = b.a[0];
     semaine_type(&b, e).await;
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     assert_eq!(d.etat, "brouillon");
     let t = textes(&d);
     assert_eq!(t.len(), 4, "nuits, retard, absence, sortie : {t:?}");
-    assert!(t[0].contains("4 sur 4"), "l'infirmerie n'est pas comptée : {t:?}");
+    assert!(
+        t[0].contains("4 sur 4"),
+        "l'infirmerie n'est pas comptée : {t:?}"
+    );
     assert!(t[1].contains("05/03"));
     assert!(t[2].contains("07/03") && t[2].contains("08/03"));
-    assert!(t[3].contains("11/03") && t[3].contains("14:00"), "heure murale d'hiver : {t:?}");
-    assert!(!t.iter().any(|x| x.contains("06/03") || x.to_lowercase().contains("infirmerie")));
+    assert!(
+        t[3].contains("11/03") && t[3].contains("14:00"),
+        "heure murale d'hiver : {t:?}"
+    );
+    assert!(!t
+        .iter()
+        .any(|x| x.contains("06/03") || x.to_lowercase().contains("infirmerie")));
     // Idempotent : une seconde génération remplace les lignes calculées, sans doublon.
-    let d2 = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d2 = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     assert_eq!(d2.id, d.id);
     assert_eq!(textes(&d2), t);
     // Génération en lot : l'élève du banc sans fait n'a que des lignes calculées vides, donc un bilan vide.
     let r = b
         .ent
-        .generer_bilans_semaine_a(b.etab, b.cpe, CPE, &BilanSemaineGenererDto { semaine_du: lundi() }, vendredi())
+        .generer_bilans_semaine_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            &BilanSemaineGenererDto {
+                semaine_du: lundi(),
+            },
+            vendredi(),
+        )
         .await
         .unwrap();
     assert!(r.generes >= 6 && r.deja_publies == 0, "{r:?}");
@@ -157,15 +184,32 @@ async fn bilan_relecture_publication_et_gel() {
     let Some(b) = banc().await else { return };
     let (e, autre) = (b.a[0], b.a[1]);
     semaine_type(&b, e).await;
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     let f = liaison(&b, e, j(3), false).await;
     let masque = liaison(&b, e, j(4), true).await;
     let ailleurs = liaison(&b, autre, j(3), false).await;
     let hors_semaine = liaison(&b, e, NaiveDate::from_ymd_opt(2026, 2, 27).unwrap(), false).await;
-    for (l, frag) in [(masque, "masqué"), (ailleurs, "autre élève"), (hors_semaine, "semaine")] {
+    for (l, frag) in [
+        (masque, "masqué"),
+        (ailleurs, "autre élève"),
+        (hors_semaine, "semaine"),
+    ] {
         let r = b
             .ent
-            .ajouter_fait_bilan_a(b.etab, b.cpe, CPE, d.id, &BilanFaitAjoutDto { liaison_id: l, texte: None })
+            .ajouter_fait_bilan_a(
+                b.etab,
+                b.cpe,
+                CPE,
+                d.id,
+                &BilanFaitAjoutDto {
+                    liaison_id: l,
+                    texte: None,
+                },
+            )
             .await;
         assert!(refus_de(&r, frag));
     }
@@ -176,47 +220,112 @@ async fn bilan_relecture_publication_et_gel() {
             b.cpe,
             CPE,
             d.id,
-            &BilanFaitAjoutDto { liaison_id: f, texte: Some("  A aidé un camarade en étude.  ".into()) },
+            &BilanFaitAjoutDto {
+                liaison_id: f,
+                texte: Some("  A aidé un camarade en étude.  ".into()),
+            },
         )
         .await
         .unwrap();
-    assert_eq!(d.lignes.last().unwrap().texte, "A aidé un camarade en étude.");
+    assert_eq!(
+        d.lignes.last().unwrap().texte,
+        "A aidé un camarade en étude."
+    );
     assert_eq!(d.lignes.last().unwrap().nature, "fait_publie");
     // Un fait ne se publie qu'une fois.
-    let r = b.ent.ajouter_fait_bilan_a(b.etab, b.cpe, CPE, d.id, &BilanFaitAjoutDto { liaison_id: f, texte: None }).await;
+    let r = b
+        .ent
+        .ajouter_fait_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            &BilanFaitAjoutDto {
+                liaison_id: f,
+                texte: None,
+            },
+        )
+        .await;
     assert!(refus_de(&r, "déjà publié"));
     // Régénérer garde le fait choisi.
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     assert_eq!(d.lignes.len(), 5);
     // Correction, retrait.
     let nuits = d.lignes[0].id;
     let d = b
         .ent
-        .modifier_ligne_bilan_a(b.etab, b.cpe, CPE, d.id, nuits, &BilanLigneTexteDto { texte: "Quatre nuits à l'internat.".into() })
+        .modifier_ligne_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            nuits,
+            &BilanLigneTexteDto {
+                texte: "Quatre nuits à l'internat.".into(),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(d.lignes[0].texte, "Quatre nuits à l'internat.");
     let r = b
         .ent
-        .modifier_ligne_bilan_a(b.etab, b.cpe, CPE, d.id, nuits, &BilanLigneTexteDto { texte: "x".repeat(501) })
+        .modifier_ligne_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            nuits,
+            &BilanLigneTexteDto {
+                texte: "x".repeat(501),
+            },
+        )
         .await;
     assert!(refus_de(&r, "500"));
-    let sortie = d.lignes.iter().find(|l| l.nature == "sortie_a_venir").unwrap().id;
-    let d = b.ent.retirer_ligne_bilan_a(b.etab, b.cpe, CPE, d.id, sortie).await.unwrap();
+    let sortie = d
+        .lignes
+        .iter()
+        .find(|l| l.nature == "sortie_a_venir")
+        .unwrap()
+        .id;
+    let d = b
+        .ent
+        .retirer_ligne_bilan_a(b.etab, b.cpe, CPE, d.id, sortie)
+        .await
+        .unwrap();
     assert_eq!(d.lignes.len(), 4);
     // Publication.
     assert!(b.evenements("internat.bilan_hebdomadaire").await.is_empty());
-    let p = b.ent.publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi()).await.unwrap();
+    let p = b
+        .ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi())
+        .await
+        .unwrap();
     assert_eq!(p.etat, "publie");
     let ev = b.evenements("internat.bilan_hebdomadaire").await;
     assert_eq!(ev.len(), 1);
-    assert!(!ev[0].to_string().contains("camarade"), "jamais de texte dans l'événement");
+    assert!(
+        !ev[0].to_string().contains("camarade"),
+        "jamais de texte dans l'événement"
+    );
     // Figé : service et base.
-    let r = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await;
+    let r = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await;
     assert!(refus_de(&r, "déjà publié"));
-    let r = b.ent.retirer_ligne_bilan_a(b.etab, b.cpe, CPE, p.id, nuits).await;
+    let r = b
+        .ent
+        .retirer_ligne_bilan_a(b.etab, b.cpe, CPE, p.id, nuits)
+        .await;
     assert!(refus_de(&r, "publié"));
-    let r = b.ent.publier_bilan_a(b.etab, b.cpe, CPE, p.id, vendredi()).await;
+    let r = b
+        .ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, p.id, vendredi())
+        .await;
     assert!(refus_de(&r, "publié"));
     for sql in [
         "UPDATE ent_internat_bilan_ligne SET texte = 'x' WHERE bilan_id = $1",
@@ -243,72 +352,185 @@ async fn bilan_famille_et_eleve() {
     let (p0, _) = parent(&b, e, false).await;
     let (p1, _) = parent(&b, b.a[1], false).await;
     let moi = compte_eleve(&b, e, NaiveDate::from_ymd_opt(2010, 3, 1).unwrap()).await;
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     let f = liaison(&b, e, j(3), false).await;
     b.ent
-        .ajouter_fait_bilan_a(b.etab, b.cpe, CPE, d.id, &BilanFaitAjoutDto { liaison_id: f, texte: None })
+        .ajouter_fait_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            &BilanFaitAjoutDto {
+                liaison_id: f,
+                texte: None,
+            },
+        )
         .await
         .unwrap();
     // Brouillon : invisible.
-    assert!(b.ent.bilans_famille_a(b.etab, p0, PARENT, e, vendredi()).await.unwrap().is_empty());
-    b.ent.publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi()).await.unwrap();
-    let v = b.ent.bilans_famille_a(b.etab, p0, PARENT, e, vendredi()).await.unwrap();
+    assert!(b
+        .ent
+        .bilans_famille_a(b.etab, p0, PARENT, e, vendredi())
+        .await
+        .unwrap()
+        .is_empty());
+    b.ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi())
+        .await
+        .unwrap();
+    let v = b
+        .ent
+        .bilans_famille_a(b.etab, p0, PARENT, e, vendredi())
+        .await
+        .unwrap();
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].lignes.len(), 5);
     assert!(v[0].lignes.iter().any(|l| l.texte == "A aidé un camarade"));
-    assert!(!serde_json::to_string(&v).unwrap().contains("texte libre interne"));
-    assert_eq!(b.ent.bilans_famille_a(b.etab, moi, ELEVE, e, vendredi()).await.unwrap().len(), 1);
+    assert!(!serde_json::to_string(&v)
+        .unwrap()
+        .contains("texte libre interne"));
+    assert_eq!(
+        b.ent
+            .bilans_famille_a(b.etab, moi, ELEVE, e, vendredi())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     // Autre famille, autre élève, personnel : refusés.
-    assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, p1, PARENT, e, vendredi()).await));
-    assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, moi, ELEVE, b.a[1], vendredi()).await));
-    assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, b.cpe, CPE, e, vendredi()).await));
+    assert!(est_interdit(
+        &b.ent
+            .bilans_famille_a(b.etab, p1, PARENT, e, vendredi())
+            .await
+    ));
+    assert!(est_interdit(
+        &b.ent
+            .bilans_famille_a(b.etab, moi, ELEVE, b.a[1], vendredi())
+            .await
+    ));
+    assert!(est_interdit(
+        &b.ent
+            .bilans_famille_a(b.etab, b.cpe, CPE, e, vendredi())
+            .await
+    ));
     // Majeur opposé à l'information de ses parents : le parent ne voit plus le bilan.
     let majeur = b.a[2];
     let (p2, _) = parent(&b, majeur, false).await;
     compte_eleve(&b, majeur, NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()).await;
     semaine_type(&b, majeur).await;
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(majeur), vendredi()).await.unwrap();
-    b.ent.publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(majeur), vendredi())
+        .await
+        .unwrap();
+    b.ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi())
+        .await
+        .unwrap();
     // Défaut (« si_a_charge ») : refusé, et aucun avis aux titulaires.
-    assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi()).await));
-    assert_eq!(b.evenements("internat.bilan_hebdomadaire").await.len(), 1, "seul l'avis du mineur");
+    assert!(est_interdit(
+        &b.ent
+            .bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi())
+            .await
+    ));
+    assert_eq!(
+        b.evenements("internat.bilan_hebdomadaire").await.len(),
+        1,
+        "seul l'avis du mineur"
+    );
     // Règlement « toujours » : le parent lit.
     sqlx::query("INSERT INTO ent_internat_parametres (etablissement_id, majeur_info_parents) VALUES ($1,'toujours') ON CONFLICT (etablissement_id) DO UPDATE SET majeur_info_parents = 'toujours'")
         .bind(b.etab)
         .execute(b.ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(b.ent.bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi()).await.unwrap().len(), 1);
+    assert_eq!(
+        b.ent
+            .bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     sqlx::query("UPDATE ent_internat_parametres SET majeur_info_parents = 'jamais' WHERE etablissement_id = $1")
         .bind(b.etab)
         .execute(b.ent.pool_verif())
         .await
         .unwrap();
-    assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi()).await));
+    assert!(est_interdit(
+        &b.ent
+            .bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi())
+            .await
+    ));
 }
 
 #[tokio::test]
 async fn bilan_gardes_et_droits() {
     let Some(b) = banc().await else { return };
     let e = b.a[0];
-    let r = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &BilanGenererDto { eleve_id: e, semaine_du: j(3) }, vendredi()).await;
+    let r = b
+        .ent
+        .generer_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            &BilanGenererDto {
+                eleve_id: e,
+                semaine_du: j(3),
+            },
+            vendredi(),
+        )
+        .await;
     assert!(refus_de(&r, "lundi"));
     let r = b
         .ent
-        .generer_bilan_a(b.etab, b.cpe, CPE, &BilanGenererDto { eleve_id: e, semaine_du: j(9) }, vendredi())
+        .generer_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            &BilanGenererDto {
+                eleve_id: e,
+                semaine_du: j(9),
+            },
+            vendredi(),
+        )
         .await;
     assert!(refus_de(&r, "jeudi"));
     let externe = eleve_fixe(&b.ent, b.etab, "Externe").await;
-    let r = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(externe), vendredi()).await;
+    let r = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(externe), vendredi())
+        .await;
     assert!(refus_de(&r, "pas logé"));
-    assert!(est_interdit(&b.ent.generer_bilan_a(b.etab, b.prof, PROF, &generer(e), vendredi()).await));
+    assert!(est_interdit(
+        &b.ent
+            .generer_bilan_a(b.etab, b.prof, PROF, &generer(e), vendredi())
+            .await
+    ));
     let (p0, _) = parent(&b, e, false).await;
-    assert!(est_interdit(&b.ent.generer_bilan_a(b.etab, p0, PARENT, &generer(e), vendredi()).await));
-    assert!(est_interdit(&b.ent.bilans_semaine_a(b.etab, p0, PARENT, lundi()).await));
+    assert!(est_interdit(
+        &b.ent
+            .generer_bilan_a(b.etab, p0, PARENT, &generer(e), vendredi())
+            .await
+    ));
+    assert!(est_interdit(
+        &b.ent.bilans_semaine_a(b.etab, p0, PARENT, lundi()).await
+    ));
     // Un bilan sans ligne ne se publie pas.
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(b.a[3]), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(b.a[3]), vendredi())
+        .await
+        .unwrap();
     assert!(d.lignes.is_empty());
-    let r = b.ent.publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi()).await;
+    let r = b
+        .ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi())
+        .await;
     assert!(refus_de(&r, "sans ligne"));
     // Le lundi doit être un lundi côté base aussi.
     let r = sqlx::query("INSERT INTO ent_internat_bilan (id, etablissement_id, eleve_id, semaine_du, genere_le, genere_par) VALUES ($1,$2,$3,'2026-03-03',now(),$4)")
@@ -329,25 +551,52 @@ async fn bilan_masquage_tardif_jeudi_et_peremption() {
     let e = b.a[0];
     semaine_type(&b, e).await;
     let mercredi = utc(2026, 3, 4, 17, 0);
-    let r = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), mercredi).await;
+    let r = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), mercredi)
+        .await;
     assert!(refus_de(&r, "jeudi"));
-    let d = b.ent.generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi()).await.unwrap();
+    let d = b
+        .ent
+        .generer_bilan_a(b.etab, b.cpe, CPE, &generer(e), vendredi())
+        .await
+        .unwrap();
     let f = liaison(&b, e, j(3), false).await;
     let d = b
         .ent
-        .ajouter_fait_bilan_a(b.etab, b.cpe, CPE, d.id, &BilanFaitAjoutDto { liaison_id: f, texte: None })
+        .ajouter_fait_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            &BilanFaitAjoutDto {
+                liaison_id: f,
+                texte: None,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(d.lignes.len(), 5);
-    sqlx::query("UPDATE ent_internat_liaison SET masque_le = now(), masque_par_user_id = $2 WHERE id = $1")
-        .bind(f)
-        .bind(b.cpe)
-        .execute(b.ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_internat_liaison SET masque_le = now(), masque_par_user_id = $2 WHERE id = $1",
+    )
+    .bind(f)
+    .bind(b.cpe)
+    .execute(b.ent.pool_verif())
+    .await
+    .unwrap();
     // Une ligne corrigée à la main, puis une absence annulée : la publication demande de régénérer.
     b.ent
-        .modifier_ligne_bilan_a(b.etab, b.cpe, CPE, d.id, d.lignes[0].id, &BilanLigneTexteDto { texte: "Quatre nuits.".into() })
+        .modifier_ligne_bilan_a(
+            b.etab,
+            b.cpe,
+            CPE,
+            d.id,
+            d.lignes[0].id,
+            &BilanLigneTexteDto {
+                texte: "Quatre nuits.".into(),
+            },
+        )
         .await
         .unwrap();
     sqlx::query("UPDATE ent_internat_absence SET statut = 'annulee' WHERE etablissement_id = $1 AND eleve_id = $2")
@@ -356,6 +605,9 @@ async fn bilan_masquage_tardif_jeudi_et_peremption() {
         .execute(b.ent.pool_verif())
         .await
         .unwrap();
-    let r = b.ent.publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi()).await;
+    let r = b
+        .ent
+        .publier_bilan_a(b.etab, b.cpe, CPE, d.id, vendredi())
+        .await;
     assert!(refus_de(&r, "régénérez"));
 }

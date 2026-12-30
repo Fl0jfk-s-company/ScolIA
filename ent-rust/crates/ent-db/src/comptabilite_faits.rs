@@ -556,8 +556,17 @@ impl PgEnt {
                 motif,
             })
             .collect();
-        self.comptabiliser_cfa(&mut tx, etab, actor, entite, b.du, b.au, maintenant, &mut rapport)
-            .await?;
+        self.comptabiliser_cfa(
+            &mut tx,
+            etab,
+            actor,
+            entite,
+            b.du,
+            b.au,
+            maintenant,
+            &mut rapport,
+        )
+        .await?;
         let detail = format!(
             "f{}_a{}_r{}_j{}_x{}",
             rapport.factures,

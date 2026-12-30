@@ -69,10 +69,7 @@ async fn adhesion_autorisation_convocation_et_presence() {
         .as_mon_adhesion_for_actor(etab, parent, &MonAdhesionAsBody { eleve_id: e1 })
         .await
         .unwrap();
-    assert_eq!(
-        (a.etat.as_str(), a.tarif_centimes),
-        ("valide", Some(2500))
-    );
+    assert_eq!((a.etat.as_str(), a.tarif_centimes), ("valide", Some(2500)));
     // Sans autorisation : en attente.
     let b = ent
         .as_adherer_for_actor(

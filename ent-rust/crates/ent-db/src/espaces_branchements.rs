@@ -11,8 +11,8 @@ use ent_types::cahier_c5::RemiseLueDto;
 use uuid::Uuid;
 
 use crate::cahier::FichierDepot;
-use crate::ref_commun::Acteur;
 use crate::cahier_c5::DepotEntree;
+use crate::ref_commun::Acteur;
 use crate::{EntDbError, PgEnt};
 
 /// Ce qu'on peut recopier d'un espace : au-delà, on passe par un lien (les modules qui reçoivent ont des plafonds plus bas).
@@ -27,11 +27,32 @@ impl PgEnt {
         travail_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<RemiseLueDto, EntDbError> {
-        let fichier = self.espaces_fichier_a_joindre(a.etablissement_id, a.user_id, a.role, element_id, TAILLE_MAX_JOINTE, maintenant).await?;
+        let fichier = self
+            .espaces_fichier_a_joindre(
+                a.etablissement_id,
+                a.user_id,
+                a.role,
+                element_id,
+                TAILLE_MAX_JOINTE,
+                maintenant,
+            )
+            .await?;
         // Le texte et le commentaire déjà saisis sont repris : l'enregistrement du brouillon les remplace.
         let lue = self.cdt_remise_lire(a, travail_id, None).await?;
-        let (texte, commentaire) = lue.brouillon.map(|b| (b.texte, b.commentaire)).unwrap_or((None, None));
-        self.cdt_brouillon_enregistrer(a, travail_id, DepotEntree { texte, commentaire, fichiers: vec![fichier] }).await
+        let (texte, commentaire) = lue
+            .brouillon
+            .map(|b| (b.texte, b.commentaire))
+            .unwrap_or((None, None));
+        self.cdt_brouillon_enregistrer(
+            a,
+            travail_id,
+            DepotEntree {
+                texte,
+                commentaire,
+                fichiers: vec![fichier],
+            },
+        )
+        .await
     }
 
     /// ETR-191 : joint le document à un message déjà écrit (mêmes droits que pour joindre un fichier de l'appareil).
@@ -44,8 +65,24 @@ impl PgEnt {
         message_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<MsgPieceMeta, EntDbError> {
-        let FichierDepot { nom, mime_type, contenu } =
-            self.espaces_fichier_a_joindre(etab, user, role, element_id, TAILLE_MAX_JOINTE, maintenant).await?;
-        self.attacher_piece_for_actor(role, AttacherPiece { etablissement_id: etab, message_id, nom, mime_type, contenu, actor_user_id: user }).await
+        let FichierDepot {
+            nom,
+            mime_type,
+            contenu,
+        } = self
+            .espaces_fichier_a_joindre(etab, user, role, element_id, TAILLE_MAX_JOINTE, maintenant)
+            .await?;
+        self.attacher_piece_for_actor(
+            role,
+            AttacherPiece {
+                etablissement_id: etab,
+                message_id,
+                nom,
+                mime_type,
+                contenu,
+                actor_user_id: user,
+            },
+        )
+        .await
     }
 }

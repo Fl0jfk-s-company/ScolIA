@@ -25,12 +25,19 @@ fn introuvable() -> EntDbError {
 }
 
 fn empreinte_collision(iban: &str) -> Result<String, EntDbError> {
-    let normalise: String = iban.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    let normalise: String = iban
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_uppercase();
     Ok(ent_auth::SecretBox::from_env()?.hmac_hex("cg-collision-iban-v1", normalise.as_bytes())?)
 }
 
 /// Empreintes des IBAN de personnes physiques de l'établissement : empreinte → catégories (`salarie`, `payeur`).
-pub(crate) async fn empreintes_personnes(conn: &mut PgConnection, etab: Uuid) -> Result<BTreeMap<String, BTreeSet<&'static str>>, EntDbError> {
+pub(crate) async fn empreintes_personnes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<BTreeMap<String, BTreeSet<&'static str>>, EntDbError> {
     let coffre = ChampsSensibles::depuis_env();
     let mut out: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
     let sources: [(&str, &str, &str, &str); 3] = [
@@ -42,18 +49,29 @@ pub(crate) async fn empreintes_personnes(conn: &mut PgConnection, etab: Uuid) ->
          "SELECT id, iban FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND preuve_id IS NOT NULL"),
     ];
     for (categorie, table, colonne, requete) in sources {
-        let l: Vec<(Uuid, String)> = sqlx::query_as(requete).bind(etab).fetch_all(&mut *conn).await.map_err(db)?;
+        let l: Vec<(Uuid, String)> = sqlx::query_as(requete)
+            .bind(etab)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
         for (id, scelle) in l {
             // Une valeur illisible ne bloque pas le contrôle des autres.
-            let Ok(iban) = coffre.ouvrir(table, colonne, id, &scelle) else { continue };
-            out.entry(empreinte_collision(&iban)?).or_default().insert(categorie);
+            let Ok(iban) = coffre.ouvrir(table, colonne, id, &scelle) else {
+                continue;
+            };
+            out.entry(empreinte_collision(&iban)?)
+                .or_default()
+                .insert(categorie);
         }
     }
     Ok(out)
 }
 
 /// (fournisseur, numéro, raison sociale, empreinte) de chaque IBAN de fournisseur en cours.
-async fn ibans_fournisseurs(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<(Uuid, String, String, String)>, EntDbError> {
+async fn ibans_fournisseurs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<(Uuid, String, String, String)>, EntDbError> {
     let coffre = ChampsSensibles::depuis_env();
     let l: Vec<(Uuid, String, Uuid, String, String)> = sqlx::query_as(
         "SELECT b.id, b.iban_chiffre, f.id, f.numero, f.raison_sociale FROM ent_cg_fournisseur_banque b \
@@ -66,13 +84,18 @@ async fn ibans_fournisseurs(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<(
     .map_err(db)?;
     let mut out = Vec::new();
     for (banque, scelle, fournisseur, numero, nom) in l {
-        let Ok(iban) = coffre.ouvrir(T_BANQUE, "iban_chiffre", banque, &scelle) else { continue };
+        let Ok(iban) = coffre.ouvrir(T_BANQUE, "iban_chiffre", banque, &scelle) else {
+            continue;
+        };
         out.push((fournisseur, numero, nom, empreinte_collision(&iban)?));
     }
     Ok(out)
 }
 
-async fn collisions(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<(CollisionIbanDto, String)>, EntDbError> {
+async fn collisions(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<(CollisionIbanDto, String)>, EntDbError> {
     let personnes = empreintes_personnes(conn, etab).await?;
     let fournisseurs = ibans_fournisseurs(conn, etab).await?;
     let levees: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
@@ -85,11 +108,15 @@ async fn collisions(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<(Collisio
     let mut vus = BTreeSet::new();
     let mut out = Vec::new();
     for (fournisseur_id, numero, raison_sociale, empreinte) in fournisseurs {
-        let Some(categories) = personnes.get(&empreinte) else { continue };
+        let Some(categories) = personnes.get(&empreinte) else {
+            continue;
+        };
         if !vus.insert((fournisseur_id, empreinte.clone())) {
             continue;
         }
-        let levee = levees.iter().find(|l| l.0 == fournisseur_id && l.1 == empreinte);
+        let levee = levees
+            .iter()
+            .find(|l| l.0 == fournisseur_id && l.1 == empreinte);
         out.push((
             CollisionIbanDto {
                 fournisseur_id,
@@ -119,10 +146,15 @@ impl PgEnt {
         banque: Uuid,
         iban: &str,
     ) -> Result<bool, EntDbError> {
-        if !empreintes_personnes(conn, etab).await?.contains_key(&empreinte_collision(iban)?) {
+        if !empreintes_personnes(conn, etab)
+            .await?
+            .contains_key(&empreinte_collision(iban)?)
+        {
             return Ok(false);
         }
-        let comptes = self.porteurs_du_droit_conn(conn, etab, Action::BudgetVoter).await?;
+        let comptes = self
+            .porteurs_du_droit_conn(conn, etab, Action::BudgetVoter)
+            .await?;
         let avis = Avis {
             etablissement_id: etab,
             kind: "compta.collision_iban",
@@ -136,12 +168,32 @@ impl PgEnt {
         Ok(true)
     }
 
-    async fn cg_lit_controles(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::BudgetVoter, Action::ComptabiliteParametrer, Action::FournisseursIbanValider]).await
+    async fn cg_lit_controles(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::BudgetVoter,
+                Action::ComptabiliteParametrer,
+                Action::FournisseursIbanValider,
+            ],
+        )
+        .await
     }
 
     /// Collisions d'IBAN en cours (direction, trésorier).
-    pub async fn cg_collisions_iban_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CollisionIbanDto>, EntDbError> {
+    pub async fn cg_collisions_iban_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<CollisionIbanDto>, EntDbError> {
         self.cg_lit_controles(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let out = collisions(&mut tx, etab).await?;
@@ -201,7 +253,16 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                    geste(&mut tx, etab, actor, "collision_levee_proposee", Some(fournisseur), None, maintenant).await?;
+                    geste(
+                        &mut tx,
+                        etab,
+                        actor,
+                        "collision_levee_proposee",
+                        Some(fournisseur),
+                        None,
+                        maintenant,
+                    )
+                    .await?;
                 }
                 Some(p) => {
                     if crate::individu::meme_individu(&mut tx, etab, p, actor).await? {
@@ -219,7 +280,16 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                    geste(&mut tx, etab, actor, "collision_levee_confirmee", Some(fournisseur), None, maintenant).await?;
+                    geste(
+                        &mut tx,
+                        etab,
+                        actor,
+                        "collision_levee_confirmee",
+                        Some(fournisseur),
+                        None,
+                        maintenant,
+                    )
+                    .await?;
                 }
             }
         }
@@ -230,7 +300,12 @@ impl PgEnt {
 
     // ───────────────────────── Déclarations d'intérêts ─────────────────────────
 
-    pub async fn cg_interets_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<InteretDto>, EntDbError> {
+    pub async fn cg_interets_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<InteretDto>, EntDbError> {
         self.cg_lit_controles(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let out = interets(&mut tx, etab).await?;
@@ -247,11 +322,23 @@ impl PgEnt {
         b: &DeclarerInteretBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<InteretDto>, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::BudgetVoter, Action::ComptabiliteParametrer]).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[Action::BudgetVoter, Action::ComptabiliteParametrer],
+        )
+        .await?;
         let nom = b.declarant_nom.trim();
         let nature = b.nature.trim();
-        if nom.is_empty() || nom.chars().count() > 120 || nature.is_empty() || nature.chars().count() > 300 {
-            return Err(refus("nom (120 au plus) et nature de l'intérêt (300 au plus) obligatoires"));
+        if nom.is_empty()
+            || nom.chars().count() > 120
+            || nature.is_empty()
+            || nature.chars().count() > 300
+        {
+            return Err(refus(
+                "nom (120 au plus) et nature de l'intérêt (300 au plus) obligatoires",
+            ));
         }
         if !matches!(b.qualite.as_str(), "administrateur" | "dirigeant" | "autre") {
             return Err(refus("qualité : administrateur, dirigeant ou autre"));
@@ -287,7 +374,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "interet_declare", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "interet_declare",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = interets(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -303,7 +399,13 @@ impl PgEnt {
         fin: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<InteretDto>, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::BudgetVoter, Action::ComptabiliteParametrer]).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[Action::BudgetVoter, Action::ComptabiliteParametrer],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_cg_declaration_interet SET fin = $3 WHERE etablissement_id = $1 AND id = $2 AND fin IS NULL AND debut <= $3",
@@ -316,16 +418,32 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit("déclaration déjà close, ou date de fin antérieure au début"));
+            return Err(conflit(
+                "déclaration déjà close, ou date de fin antérieure au début",
+            ));
         }
-        geste(&mut tx, etab, actor, "interet_clos", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "interet_clos",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = interets(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
 
     /// Commandes passées à un fournisseur déclaré pendant la déclaration (liste du commissaire aux comptes).
-    pub async fn cg_commandes_signalees_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CommandeSignaleeDto>, EntDbError> {
+    pub async fn cg_commandes_signalees_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<CommandeSignaleeDto>, EntDbError> {
         self.cg_lit_controles(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, DateTime<Utc>, String, String, String)> = sqlx::query_as(
@@ -342,21 +460,41 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|r| CommandeSignaleeDto { commande_numero: r.0, cree_le: r.1, fournisseur: r.2, declarant_nom: r.3, nature: r.4 })
+            .map(|r| CommandeSignaleeDto {
+                commande_numero: r.0,
+                cree_le: r.1,
+                fournisseur: r.2,
+                declarant_nom: r.3,
+                nature: r.4,
+            })
             .collect())
     }
 
     // ───────────────────────── Chaîne de suppléance ─────────────────────────
 
-    async fn cg_valideurs_conn(&self, conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
-        let mut ids = self.porteurs_du_droit_conn(conn, etab, Action::PaiementsFournisseursValider).await?;
-        ids.extend(self.porteurs_du_droit_conn(conn, etab, Action::BudgetVoter).await?);
+    async fn cg_valideurs_conn(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        let mut ids = self
+            .porteurs_du_droit_conn(conn, etab, Action::PaiementsFournisseursValider)
+            .await?;
+        ids.extend(
+            self.porteurs_du_droit_conn(conn, etab, Action::BudgetVoter)
+                .await?,
+        );
         ids.sort_unstable();
         ids.dedup();
         Ok(ids)
     }
 
-    async fn cg_suppleance_conn(&self, conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<SuppleanceDto, EntDbError> {
+    async fn cg_suppleance_conn(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        entite: Uuid,
+    ) -> Result<SuppleanceDto, EntDbError> {
         let possibles = self.cg_valideurs_conn(conn, etab).await?;
         let moins_de_deux = possibles.len() < 2;
         let chaine: Vec<(Uuid, String)> = sqlx::query_as(
@@ -369,15 +507,32 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(SuppleanceDto {
-            chaine: chaine.into_iter().map(|(user_id, nom)| PersonneDto { user_id, nom }).collect(),
+            chaine: chaine
+                .into_iter()
+                .map(|(user_id, nom)| PersonneDto { user_id, nom })
+                .collect(),
             possibles: personnes(conn, &possibles).await?,
             moins_de_deux,
         })
     }
 
-    pub async fn cg_suppleance_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<SuppleanceDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteParametrer, Action::BudgetVoter, Action::PaiementsFournisseursPreparer])
-            .await?;
+    pub async fn cg_suppleance_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<SuppleanceDto, EntDbError> {
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::ComptabiliteParametrer,
+                Action::BudgetVoter,
+                Action::PaiementsFournisseursPreparer,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let out = self.cg_suppleance_conn(&mut tx, etab, entite).await?;
@@ -394,15 +549,20 @@ impl PgEnt {
         b: &DefinirSuppleanceBody,
         maintenant: DateTime<Utc>,
     ) -> Result<SuppleanceDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        if b.user_ids.len() > 20 || b.user_ids.iter().collect::<BTreeSet<_>>().len() != b.user_ids.len() {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
+        if b.user_ids.len() > 20
+            || b.user_ids.iter().collect::<BTreeSet<_>>().len() != b.user_ids.len()
+        {
             return Err(refus("20 personnes au plus, chacune une fois"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let valideurs = self.cg_valideurs_conn(&mut tx, etab).await?;
         if b.user_ids.iter().any(|u| !valideurs.contains(u)) {
-            return Err(refus("chaque suppléant doit avoir le droit de valider les paiements"));
+            return Err(refus(
+                "chaque suppléant doit avoir le droit de valider les paiements",
+            ));
         }
         sqlx::query("DELETE FROM ent_cg_suppleant WHERE etablissement_id = $1 AND entite_id = $2")
             .bind(etab)
@@ -426,7 +586,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        geste(&mut tx, etab, actor, "suppleance_definie", None, None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "suppleance_definie",
+            None,
+            None,
+            maintenant,
+        )
+        .await?;
         let out = self.cg_suppleance_conn(&mut tx, etab, entite).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -434,7 +603,11 @@ impl PgEnt {
 
     /// Lots en attente de validation : après chaque délai (S-4828) sans décision, la personne suivante de la chaîne est prévenue
     /// (CCG-78), une seule fois par lot et par rang. Rend le nombre de sollicitations envoyées à ce passage ou déjà faites.
-    pub async fn cg_solliciter_suppleants_systeme(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn cg_solliciter_suppleants_systeme(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lots: Vec<(Uuid, DateTime<Utc>, Uuid, Option<Uuid>, i32, Uuid)> = sqlx::query_as(
             "SELECT l.id, l.soumis_le, l.prepare_par_user_id, l.valide_1_par_user_id, COALESCE(r.delai_suppleance_heures, 24), l.entite_id \
@@ -456,9 +629,14 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let candidats: Vec<Uuid> = chaine.into_iter().filter(|u| *u != preparateur && Some(*u) != valide_1).collect();
+            let candidats: Vec<Uuid> = chaine
+                .into_iter()
+                .filter(|u| *u != preparateur && Some(*u) != valide_1)
+                .collect();
             let echeances = (maintenant - soumis).num_hours() / i64::from(delai.max(1));
-            let Ok(echeances) = usize::try_from(echeances) else { continue };
+            let Ok(echeances) = usize::try_from(echeances) else {
+                continue;
+            };
             if echeances == 0 || candidats.is_empty() {
                 continue;
             }
@@ -482,8 +660,14 @@ impl PgEnt {
     // ───────────────────────── Reprise attestée ─────────────────────────
 
     /// IBAN en attente dont la fiche n'a jamais eu d'IBAN validé : candidats à la reprise attestée.
-    pub async fn cg_ibans_a_attester_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<IbanAAttesterDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
+    pub async fn cg_ibans_a_attester_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<IbanAAttesterDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String)> = sqlx::query_as(
             "SELECT b.id, f.numero, f.raison_sociale, b.iban_masque FROM ent_cg_fournisseur_banque b \
@@ -499,7 +683,12 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|r| IbanAAttesterDto { banque_id: r.0, fournisseur_numero: r.1, raison_sociale: r.2, iban_masque: r.3 })
+            .map(|r| IbanAAttesterDto {
+                banque_id: r.0,
+                fournisseur_numero: r.1,
+                raison_sociale: r.2,
+                iban_masque: r.3,
+            })
             .collect())
     }
 
@@ -514,15 +703,22 @@ impl PgEnt {
         b: &AttesterIbanBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let outil = b.outil_origine.trim();
         if outil.is_empty() || outil.chars().count() > 80 {
             return Err(refus("outil d'origine : 1 à 80 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
-        if b.dernier_paiement_le > jour || jour.checked_sub_months(Months::new(12)).is_some_and(|d| b.dernier_paiement_le < d) {
-            return Err(refus("le dernier paiement sans incident date de moins de douze mois"));
+        if b.dernier_paiement_le > jour
+            || jour
+                .checked_sub_months(Months::new(12))
+                .is_some_and(|d| b.dernier_paiement_le < d)
+        {
+            return Err(refus(
+                "le dernier paiement sans incident date de moins de douze mois",
+            ));
         }
         let l: Option<(Uuid, String, Uuid)> = sqlx::query_as(
             "SELECT fournisseur_id, etat, propose_par_user_id FROM ent_cg_fournisseur_banque WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -549,7 +745,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(conflit("la fiche a déjà eu un IBAN validé : un changement suit le contre-appel (R-CG26)"));
+            return Err(conflit(
+                "la fiche a déjà eu un IBAN validé : un changement suit le contre-appel (R-CG26)",
+            ));
         }
         let attestation = Uuid::new_v4();
         sqlx::query(
@@ -579,7 +777,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "iban_fournisseur_atteste", Some(banque), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "iban_fournisseur_atteste",
+            Some(banque),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

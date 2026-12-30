@@ -68,7 +68,8 @@ async fn traiter(
                 "fichier STS-web : fichier trop volumineux (6 Mo au plus)".to_string(),
             ));
         }
-        ent.analyser_echange("sts.xml", &octets).map_err(crate::routes::map_db)?;
+        ent.analyser_echange("sts.xml", &octets)
+            .map_err(crate::routes::map_db)?;
         let texte = decoder_xml(&octets).map_err(|e| refus(format!("fichier STS-web : {e}")))?;
         lire(&texte).map_err(|e| refus(e.to_string()))
     })

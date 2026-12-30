@@ -6,12 +6,12 @@
 //!
 //! Droit : tant que l'action dédiée du catalogue (`ia.exclusion.poser`) n'existe pas, poser ou lever demande `ia.parametrer`.
 
-use chrono::{DateTime, Utc};
-use ent_types::ia::{ExclusionIaDto, ExclusionsIaDto};
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use chrono::{DateTime, Utc};
 use ent_auth::Action;
+use ent_types::ia::{ExclusionIaDto, ExclusionsIaDto};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -132,12 +132,14 @@ impl PgEnt {
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Un identifiant qui n'est pas un élève de l'établissement est refusé, pas accepté sans effet.
-        let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let connu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !connu {
             return Err(refus("élève introuvable"));
         }
@@ -183,32 +185,37 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(Uuid, String, String, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT e.id, e.prenom, e.nom, e.classe, x.demandee_par, x.posee_le
+        let lignes: Vec<(Uuid, String, String, Option<String>, String, DateTime<Utc>)> =
+            sqlx::query_as(
+                "SELECT e.id, e.prenom, e.nom, e.classe, x.demandee_par, x.posee_le
                FROM ent_ia_exclusion x
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
               WHERE x.etablissement_id = $1 AND x.levee_le IS NULL
               ORDER BY e.nom, e.prenom, e.id",
-        )
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
-        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers(etab, acteur, role, &ids)
+            .await?;
         let proteges = lignes.iter().filter(|l| caches.contains(&l.0)).count();
         let eleves = lignes
             .into_iter()
             .filter(|l| !caches.contains(&l.0))
-            .map(|(eleve_id, prenom, nom, classe, demandee_par, posee_le)| ExclusionIaDto {
-                eleve_id,
-                prenom,
-                nom,
-                classe,
-                demandee_par,
-                posee_le,
-            })
+            .map(
+                |(eleve_id, prenom, nom, classe, demandee_par, posee_le)| ExclusionIaDto {
+                    eleve_id,
+                    prenom,
+                    nom,
+                    classe,
+                    demandee_par,
+                    posee_le,
+                },
+            )
             .collect();
         Ok(ExclusionsIaDto {
             eleves,

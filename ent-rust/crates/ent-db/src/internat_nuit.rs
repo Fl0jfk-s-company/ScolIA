@@ -46,7 +46,12 @@ pub(crate) fn db(e: sqlx::Error) -> EntDbError {
             Some("23514") if d.message().contains("périmètre de l'appel") => {
                 return refus("élève hors du périmètre de l'appel")
             }
-            Some("42501") => return EntDbError::Refus(RefusMetier::Conflit, "opération refusée par la règle d'ajout seul"),
+            Some("42501") => {
+                return EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "opération refusée par la règle d'ajout seul",
+                )
+            }
             _ => {}
         }
     }
@@ -597,7 +602,10 @@ impl PgEnt {
             lignes.retain(|l| set.contains(&l.eleve_id));
         }
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        journaliser_lecture_eleves_tx(&mut tx, etab, actor, "attendu", None, None, &ids, maintenant).await?;
+        journaliser_lecture_eleves_tx(
+            &mut tx, etab, actor, "attendu", None, None, &ids, maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let (proteges, caches) = self
             .masquer_proteges(etab, actor, role, &ids, "attendu de la nuit")
@@ -650,21 +658,27 @@ impl PgEnt {
         b: &NuitExceptionnelleSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<NuitExceptionnelleDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if !MOTIFS_NUIT_EXCEPTIONNELLE.contains(&b.motif_code.as_str()) {
             return Err(refus("motif de nuit exceptionnelle inconnu"));
         }
         // Un élève protégé reste invisible d'un tiers : réponse « absent » (E7).
-        self.exiger_eleve_visible(etab, actor, role, b.eleve_id).await?;
+        self.exiger_eleve_visible(etab, actor, role, b.eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::eleve_existe_tx(&mut tx, etab, b.eleve_id).await?;
         let courante = nuit_a_tx(&mut tx, etab, maintenant).await?;
         if b.nuit < courante {
-            return Err(refus("une nuit exceptionnelle ne se pose pas dans le passé"));
+            return Err(refus(
+                "une nuit exceptionnelle ne se pose pas dans le passé",
+            ));
         }
         // L1 : bornée dans le futur (un an au plus) : une date absurde fausserait l'attendu et l'index.
         if (b.nuit - courante).num_days() > HORIZON_NUIT_EXCEPTIONNELLE_JOURS {
-            return Err(refus("une nuit exceptionnelle se pose un an à l'avance au plus"));
+            return Err(refus(
+                "une nuit exceptionnelle se pose un an à l'avance au plus",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -730,7 +744,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "UPDATE ent_internat_nuit_exceptionnelle SET annulee_le = $3, annulee_par_user_id = $4 \
@@ -781,8 +796,12 @@ impl PgEnt {
             }
             "infirmerie"
         } else {
-            self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
-            if matches!(parsed, Some(ent_auth::Role::Direction | ent_auth::Role::Admin)) {
+            self.fin_exiger(etab, actor, role, Action::InternatGerer)
+                .await?;
+            if matches!(
+                parsed,
+                Some(ent_auth::Role::Direction | ent_auth::Role::Admin)
+            ) {
                 "direction"
             } else {
                 "cpe"
@@ -791,12 +810,15 @@ impl PgEnt {
         if b.au_nuit < b.du_nuit || (b.au_nuit - b.du_nuit).num_days() > 400 {
             return Err(refus("période de retrait invalide"));
         }
-        if source == "infirmerie" && (b.au_nuit - b.du_nuit).num_days() + 1 > RETRAIT_SANTE_MAX_NUITS {
+        if source == "infirmerie"
+            && (b.au_nuit - b.du_nuit).num_days() + 1 > RETRAIT_SANTE_MAX_NUITS
+        {
             return Err(refus(
                 "un retrait « santé » de l'infirmerie dure 30 nuits au plus : le renouveler par un nouveau retrait",
             ));
         }
-        self.exiger_eleve_visible(etab, actor, role, b.eleve_id).await?;
+        self.exiger_eleve_visible(etab, actor, role, b.eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::eleve_existe_tx(&mut tx, etab, b.eleve_id).await?;
         let id = Uuid::new_v4();
@@ -856,7 +878,8 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let infirmerie = ent_auth::Role::parse(role) == Some(ent_auth::Role::Infirmerie);
         if !infirmerie {
-            self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+            self.fin_exiger(etab, actor, role, Action::InternatGerer)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
@@ -899,13 +922,15 @@ impl PgEnt {
         role: &str,
         b: &ListeSaisieDto,
     ) -> Result<ListeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 80 {
             return Err(refus("libellé de liste invalide"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_surveillant_tx(&mut tx, etab, b.confie_a_user_id).await?;
+        self.exiger_surveillant_tx(&mut tx, etab, b.confie_a_user_id)
+            .await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_internat_liste (id, etablissement_id, libelle, confie_a_user_id) VALUES ($1,$2,$3,$4)",
@@ -962,11 +987,16 @@ impl PgEnt {
         }
         for role in &roles {
             let droits = self.droits_effectifs(etab, user, role).await?;
-            if droits.iter().any(|d| accorde(d.action, Action::InternatAppel)) {
+            if droits
+                .iter()
+                .any(|d| accorde(d.action, Action::InternatAppel))
+            {
                 return Ok(());
             }
         }
-        Err(refus("l'agent à qui la liste est confiée ne porte pas le droit de faire l'appel de nuit"))
+        Err(refus(
+            "l'agent à qui la liste est confiée ne porte pas le droit de faire l'appel de nuit",
+        ))
     }
 
     async fn poser_chambres_liste_tx(
@@ -975,12 +1005,14 @@ impl PgEnt {
         liste: Uuid,
         chambres: &[Uuid],
     ) -> Result<(), EntDbError> {
-        sqlx::query("DELETE FROM ent_internat_liste_chambre WHERE etablissement_id = $1 AND liste_id = $2")
-            .bind(etab)
-            .bind(liste)
-            .execute(&mut *conn)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_internat_liste_chambre WHERE etablissement_id = $1 AND liste_id = $2",
+        )
+        .bind(etab)
+        .bind(liste)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
         for c in chambres {
             sqlx::query(
                 "INSERT INTO ent_internat_liste_chambre (etablissement_id, liste_id, chambre_id) \
@@ -1011,13 +1043,15 @@ impl PgEnt {
         b: &ListeSaisieDto,
         actif: bool,
     ) -> Result<ListeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 80 {
             return Err(refus("libellé de liste invalide"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_surveillant_tx(&mut tx, etab, b.confie_a_user_id).await?;
+        self.exiger_surveillant_tx(&mut tx, etab, b.confie_a_user_id)
+            .await?;
         let n = sqlx::query(
             "UPDATE ent_internat_liste SET libelle = $3, confie_a_user_id = $4, actif = $5, modifie_le = now() \
               WHERE etablissement_id = $1 AND id = $2",
@@ -1052,8 +1086,17 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ListeDto>, EntDbError> {
-        self.nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel, Action::InternatGerer])
-            .await?;
+        self.nuit_portee(
+            etab,
+            actor,
+            role,
+            &[
+                Action::InternatLire,
+                Action::InternatAppel,
+                Action::InternatGerer,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         journaliser_lecture_tx(&mut tx, etab, actor, "listes", None, None, maintenant).await?;
         let listes: Vec<(Uuid, String, Option<Uuid>, bool)> = sqlx::query_as(
@@ -1086,7 +1129,11 @@ impl PgEnt {
             .map(|(id, libelle, confie, actif)| ListeDto {
                 id,
                 libelle,
-                chambre_ids: liens.iter().filter(|(l, _)| *l == id).map(|(_, c)| *c).collect(),
+                chambre_ids: liens
+                    .iter()
+                    .filter(|(l, _)| *l == id)
+                    .map(|(_, c)| *c)
+                    .collect(),
                 confie_a_user_id: confie,
                 actif,
             })
@@ -1179,7 +1226,9 @@ impl PgEnt {
         let mut complement: i16 = 0;
         if b.complementaire {
             if b.type_appel != "soir" || b.perimetre != "internat" {
-                return Err(refus("un appel complémentaire est un appel du soir de tout l'internat"));
+                return Err(refus(
+                    "un appel complémentaire est un appel du soir de tout l'internat",
+                ));
             }
             let (valide, en_cours, dernier): (bool, bool, i16) = sqlx::query_as(
                 "SELECT COALESCE(bool_or(etat = 'valide'), false), \
@@ -1198,15 +1247,23 @@ impl PgEnt {
                 ));
             }
             if en_cours {
-                return Err(conflit("un appel complémentaire est déjà en cours pour cette nuit"));
+                return Err(conflit(
+                    "un appel complémentaire est déjà en cours pour cette nuit",
+                ));
             }
             let a_couvrir = Self::eleves_non_couverts_par_le_soir_tx(&mut tx, etab, nuit).await?;
             if a_couvrir == 0 {
-                return Err(conflit("aucun élève attendu n'échappe aux appels du soir validés : rien à compléter"));
+                return Err(conflit(
+                    "aucun élève attendu n'échappe aux appels du soir validés : rien à compléter",
+                ));
             }
             complement = dernier + 1;
         }
-        let extra = if b.complementaire { FILTRE_COMPLEMENT } else { "" };
+        let extra = if b.complementaire {
+            FILTRE_COMPLEMENT
+        } else {
+            ""
+        };
         // M7 : un appel a posteriori (nuit passée) se saisit dans les 48 h qui suivent la fin de la nuit ;
         // au-delà, seul le droit de valider l'ouvre (il s'agit alors de reconstituer une nuit).
         let mut portee_valider: Option<HashSet<Uuid>> = None;
@@ -1224,7 +1281,9 @@ impl PgEnt {
             .map_err(db)?;
             if tardif {
                 // Sa portée s'applique aussi : elle doit couvrir tous les élèves du périmètre (voir plus bas).
-                portee_valider = self.nuit_portee(etab, actor, role, &[Action::InternatAppelValider]).await?;
+                portee_valider = self
+                    .nuit_portee(etab, actor, role, &[Action::InternatAppelValider])
+                    .await?;
             }
         }
         // M6 : deux requêtes ensemblistes, aucun recalcul par élève. 1) l'appel, avec son effectif attendu ;
@@ -1288,9 +1347,14 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
-        let figes_attendus = figes.iter().filter(|(_, st)| st == "attendu" || st == "ajoute").count() as i32;
+        let figes_attendus = figes
+            .iter()
+            .filter(|(_, st)| st == "attendu" || st == "ajoute")
+            .count() as i32;
         if figes_attendus != nb_attendus {
-            return Err(conflit("l'attendu a changé pendant l'ouverture de l'appel : recommencer"));
+            return Err(conflit(
+                "l'attendu a changé pendant l'ouverture de l'appel : recommencer",
+            ));
         }
         // Règle 1 (I4) : les élèves attendus qui sont partis en sortie de groupe ou en activité sont « en activité ».
         if nuit == courante {
@@ -1331,7 +1395,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<AppelDto>, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatAppel],
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = format!(
@@ -1365,7 +1434,8 @@ impl PgEnt {
             }
             sortie.push(appel.dto());
         }
-        journaliser_lecture_tx(&mut tx, etab, actor, "liste_appels", None, None, maintenant).await?;
+        journaliser_lecture_tx(&mut tx, etab, actor, "liste_appels", None, None, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
@@ -1381,7 +1451,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<AppelVueDto, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatAppel],
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let appel = appel_tx(&mut tx, etab, appel_id, "").await?;
@@ -1408,20 +1483,39 @@ impl PgEnt {
         .collect();
         let mut ecarts: Vec<Uuid> = lignes
             .iter()
-            .filter(|l| actuel.get(&l.eleve_id).is_some_and(|(s, m)| *s != l.statut || *m != l.motif_code))
+            .filter(|l| {
+                actuel
+                    .get(&l.eleve_id)
+                    .is_some_and(|(s, m)| *s != l.statut || *m != l.motif_code)
+            })
             .map(|l| l.eleve_id)
             .collect();
         let figes: HashSet<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
         ecarts.extend(actuel.keys().filter(|e| !figes.contains(e)).copied());
         ecarts.sort();
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        journaliser_lecture_eleves_tx(&mut tx, etab, actor, "appel", None, Some(appel_id), &ids, maintenant).await?;
+        journaliser_lecture_eleves_tx(
+            &mut tx,
+            etab,
+            actor,
+            "appel",
+            None,
+            Some(appel_id),
+            &ids,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let (proteges, caches) = self
             .masquer_proteges(etab, actor, role, &ids, "appel de nuit")
             .await?;
         lignes.sort_by(|a, b| {
-            (&a.chambre_code, a.lit_numero, &a.nom, &a.prenom).cmp(&(&b.chambre_code, b.lit_numero, &b.nom, &b.prenom))
+            (&a.chambre_code, a.lit_numero, &a.nom, &a.prenom).cmp(&(
+                &b.chambre_code,
+                b.lit_numero,
+                &b.nom,
+                &b.prenom,
+            ))
         });
         let mut nb_pointes = 0;
         let lignes: Vec<AppelLigneDto> = lignes
@@ -1498,14 +1592,25 @@ impl PgEnt {
             .await?;
         tx.commit().await.map_err(db)?;
         if self.est_protege(etab, b.eleve_id).await? {
-            self.tracer_consultation(etab, actor, role, Some(b.eleve_id), "internat.nuit", "pointage d'un élève protégé", false)
-                .await?;
+            self.tracer_consultation(
+                etab,
+                actor,
+                role,
+                Some(b.eleve_id),
+                "internat.nuit",
+                "pointage d'un élève protégé",
+                false,
+            )
+            .await?;
         }
         Ok(resultat)
     }
 
     async fn est_protege(&self, etab: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
-        Ok(self.eleves_proteges_parmi(etab, &[eleve]).await?.contains(&eleve))
+        Ok(self
+            .eleves_proteges_parmi(etab, &[eleve])
+            .await?
+            .contains(&eleve))
     }
 
     pub(crate) async fn pointer_tx(
@@ -1532,17 +1637,25 @@ impl PgEnt {
         }
         let correction = appel.etat != "ouvert";
         let motif_code = b.motif_correction_code.as_deref();
-        let motif_texte = b.motif_correction_texte.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let motif_texte = b
+            .motif_correction_texte
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if correction {
             match motif_code {
                 Some(c) if MOTIFS_CORRECTION.contains(&c) => {}
                 _ => return Err(DomainError::InternatMotifRequis.into()),
             }
         } else if motif_code.is_some() {
-            return Err(refus("un motif de correction n'a de sens que sur un appel clos ou validé"));
+            return Err(refus(
+                "un motif de correction n'a de sens que sur un appel clos ou validé",
+            ));
         }
         if motif_texte.is_some_and(|t| t.chars().count() > 300) {
-            return Err(refus("motif de correction trop long (300 caractères au plus)"));
+            return Err(refus(
+                "motif de correction trop long (300 caractères au plus)",
+            ));
         }
         if motif_texte.is_some_and(evoque_la_sante) {
             // M1 : le texte libre du motif de correction est soumis au même contrôle que la note (R-IT6).
@@ -1559,7 +1672,9 @@ impl PgEnt {
             return Err(refus("l'heure du geste n'est pas dans la nuit de l'appel"));
         }
         if marque_en_attente(&b.marque) && b.marque == "retard" && b.retour_attendu.is_none() {
-            return Err(refus("une arrivée tardive annoncée porte l'heure de retour attendue"));
+            return Err(refus(
+                "une arrivée tardive annoncée porte l'heure de retour attendue",
+            ));
         }
         // R-IT14 : l'élève doit figurer dans la liste figée, avec une marque compatible avec son statut.
         let statut: Option<String> = sqlx::query_scalar(
@@ -1572,7 +1687,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some(statut) = statut else {
-            return Err(refus("élève hors du périmètre de l'appel ou hors séjour (R-IT14)"));
+            return Err(refus(
+                "élève hors du périmètre de l'appel ou hors séjour (R-IT14)",
+            ));
         };
         if !marque_permise(&statut, &b.marque) {
             return Err(refus(
@@ -1634,8 +1751,17 @@ impl PgEnt {
         }
         // L5 : une correction « absent » après clôture ouvre un cas, comme la clôture le fait.
         if correction && b.marque == "absent" && (statut == "attendu" || statut == "ajoute") {
-            self.ouvrir_cas_tx(conn, etab, Some(actor), Some(appel.id), b.eleve_id, appel.nuit, "non_retrouve", maintenant)
-                .await?;
+            self.ouvrir_cas_tx(
+                conn,
+                etab,
+                Some(actor),
+                Some(appel.id),
+                b.eleve_id,
+                appel.nuit,
+                "non_retrouve",
+                maintenant,
+            )
+            .await?;
         }
         let marques = marques_courantes_tx(conn, etab, appel.id).await?;
         let conflit = marques.get(&b.eleve_id).is_some_and(|m| m.conflit);
@@ -1685,7 +1811,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let appel = appel_tx(&mut tx, etab, appel_id, "FOR SHARE").await?;
         if appel.etat != "ouvert" {
-            return Err(conflit("l'appel est clos : corriger élève par élève, avec un motif"));
+            return Err(conflit(
+                "l'appel est clos : corriger élève par élève, avec un motif",
+            ));
         }
         let figes = attendu_fige_tx(&mut tx, etab, appel_id).await?;
         let marques = marques_courantes_tx(&mut tx, etab, appel_id).await?;
@@ -1761,7 +1889,16 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
-        journaliser_lecture_tx(&mut tx, etab, actor, "appel", None, Some(appel_id), maintenant).await?;
+        journaliser_lecture_tx(
+            &mut tx,
+            etab,
+            actor,
+            "appel",
+            None,
+            Some(appel_id),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(rows
             .into_iter()
@@ -1792,7 +1929,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<ClotureResultatDto, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatAppel, Action::InternatAppelValider])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatAppel, Action::InternatAppelValider],
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let appel = appel_tx(&mut tx, etab, appel_id, "FOR UPDATE").await?;
@@ -1806,11 +1948,16 @@ impl PgEnt {
             }
         }
         let marques = marques_courantes_tx(&mut tx, etab, appel_id).await?;
-        let seuil = Duration::minutes(i64::from(parametres_tx(&mut tx, etab).await?.seuil_retard_minutes));
+        let seuil = Duration::minutes(i64::from(
+            parametres_tx(&mut tx, etab).await?.seuil_retard_minutes,
+        ));
         let (mut non_pointes, mut en_attente) = (0, 0);
         let mut ecarts = 0;
         let mut a_ouvrir: Vec<(Uuid, &'static str)> = Vec::new();
-        for l in figes.iter().filter(|l| l.statut == "attendu" || l.statut == "ajoute") {
+        for l in figes
+            .iter()
+            .filter(|l| l.statut == "attendu" || l.statut == "ajoute")
+        {
             match marques.get(&l.eleve_id) {
                 None => non_pointes += 1,
                 Some(m) => match m.marque.as_str() {
@@ -1829,8 +1976,14 @@ impl PgEnt {
                 },
             }
         }
-        for l in figes.iter().filter(|l| l.statut != "attendu" && l.statut != "ajoute") {
-            if marques.get(&l.eleve_id).is_some_and(|m| m.marque == "non_attendu_present") {
+        for l in figes
+            .iter()
+            .filter(|l| l.statut != "attendu" && l.statut != "ajoute")
+        {
+            if marques
+                .get(&l.eleve_id)
+                .is_some_and(|m| m.marque == "non_attendu_present")
+            {
                 ecarts += 1;
             }
         }
@@ -1847,7 +2000,16 @@ impl PgEnt {
         let mut cas_ouverts = Vec::new();
         for (eleve, nature) in a_ouvrir {
             if let Some(cas) = self
-                .ouvrir_cas_tx(&mut tx, etab, Some(actor), Some(appel.id), eleve, appel.nuit, nature, maintenant)
+                .ouvrir_cas_tx(
+                    &mut tx,
+                    etab,
+                    Some(actor),
+                    Some(appel.id),
+                    eleve,
+                    appel.nuit,
+                    nature,
+                    maintenant,
+                )
                 .await?
             {
                 cas_ouverts.push(cas);

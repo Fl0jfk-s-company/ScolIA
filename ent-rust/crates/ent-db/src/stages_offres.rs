@@ -104,7 +104,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         fin(tx).await?;
-        Ok(lignes.into_iter().map(|l| offre_dto(l, equipe, a.user_id)).collect())
+        Ok(lignes
+            .into_iter()
+            .map(|l| offre_dto(l, equipe, a.user_id))
+            .collect())
     }
 
     /// STG-140 : déposer une offre (équipe, famille ou élève). Toujours « proposée ».

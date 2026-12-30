@@ -23,7 +23,12 @@ pub(crate) struct CalendrierCdi {
 }
 
 impl CalendrierCdi {
-    pub(crate) async fn charger(c: &mut PgConnection, etab: Uuid, du: NaiveDate, au: NaiveDate) -> Result<Self, EntDbError> {
+    pub(crate) async fn charger(
+        c: &mut PgConnection,
+        etab: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Self, EntDbError> {
         let fin = au + chrono::Duration::days(HORIZON_JOURS);
         let periodes = sqlx::query("SELECT debut, fin FROM ent_periode_vacances WHERE etablissement_id = $1 AND fin >= $2 AND debut <= $3")
             .bind(etab)
@@ -53,13 +58,23 @@ impl CalendrierCdi {
             .fetch_all(c)
             .await
             .map_err(db)?;
-        Ok(Self { periodes, jours, ouverts })
+        Ok(Self {
+            periodes,
+            jours,
+            ouverts,
+        })
     }
 
     fn ferme(&self, jour: NaiveDate) -> bool {
         let semaine = jour.weekday().number_from_monday() as i16;
-        let hors_creneaux = if self.ouverts.is_empty() { semaine > 5 } else { !self.ouverts.contains(&semaine) };
-        hors_creneaux || self.jours.contains(&jour) || self.periodes.iter().any(|(d, f)| *d <= jour && jour <= *f)
+        let hors_creneaux = if self.ouverts.is_empty() {
+            semaine > 5
+        } else {
+            !self.ouverts.contains(&semaine)
+        };
+        hors_creneaux
+            || self.jours.contains(&jour)
+            || self.periodes.iter().any(|(d, f)| *d <= jour && jour <= *f)
     }
 
     pub(crate) fn prochaine(&self, jour: NaiveDate) -> NaiveDate {
@@ -68,13 +83,23 @@ impl CalendrierCdi {
 }
 
 /// Échéance reportée à la prochaine ouverture, dans la transaction du prêt.
-pub(crate) async fn echeance_ouverte(c: &mut PgConnection, etab: Uuid, voulue: NaiveDate) -> Result<NaiveDate, EntDbError> {
-    Ok(CalendrierCdi::charger(c, etab, voulue, voulue).await?.prochaine(voulue))
+pub(crate) async fn echeance_ouverte(
+    c: &mut PgConnection,
+    etab: Uuid,
+    voulue: NaiveDate,
+) -> Result<NaiveDate, EntDbError> {
+    Ok(CalendrierCdi::charger(c, etab, voulue, voulue)
+        .await?
+        .prochaine(voulue))
 }
 
 impl PgEnt {
     /// Première ouverture du CDI à partir de `jour` (échéances).
-    pub async fn cdi_prochaine_ouverture(&self, etab: Uuid, jour: NaiveDate) -> Result<NaiveDate, EntDbError> {
+    pub async fn cdi_prochaine_ouverture(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<NaiveDate, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = echeance_ouverte(&mut tx, etab, jour).await?;
         tx.commit().await.map_err(db)?;
@@ -83,7 +108,11 @@ impl PgEnt {
 
     /// CDI-168 : une fermeture ou des vacances saisies après le prêt reportent les échéances à venir. Une échéance déjà
     /// dépassée n'est pas effacée. Idempotent ; rend le nombre de prêts reportés.
-    pub async fn cdi_echeances_reporter(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
+    pub async fn cdi_echeances_reporter(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let echeances: Vec<NaiveDate> = sqlx::query_scalar(
             "SELECT DISTINCT echeance FROM ent_pret WHERE etablissement_id = $1 AND etat = 'ouvert' AND echeance >= $2 ORDER BY echeance",

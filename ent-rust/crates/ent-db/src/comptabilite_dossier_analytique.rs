@@ -14,13 +14,24 @@ use sqlx::PgConnection;
 use std::fmt::Write as _;
 use uuid::Uuid;
 
-const CATEGORIES: [&str; 7] = ["scolarite", "restauration", "internat", "activite", "frais", "bourse", "reduction"];
+const CATEGORIES: [&str; 7] = [
+    "scolarite",
+    "restauration",
+    "internat",
+    "activite",
+    "frais",
+    "bourse",
+    "reduction",
+];
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
 
-async fn regles(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
+async fn regles(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
     let l: Vec<(Uuid, Option<String>, Option<String>, Uuid, String, String, bool)> = sqlx::query_as(
         "SELECT r.id, r.compte_prefixe, r.categorie_article, s.id, s.libelle, a.code, r.actif FROM ent_cg_regle_analytique r \
            JOIN ent_cg_section s ON s.etablissement_id = r.etablissement_id AND s.id = r.section_id \
@@ -45,8 +56,14 @@ async fn regles(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<RegleAnalytiq
 }
 
 impl PgEnt {
-    pub async fn cg_regles_analytiques_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_regles_analytiques_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let out = regles(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
@@ -63,14 +80,29 @@ impl PgEnt {
         b: &CreerRegleAnalytiqueBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        let prefixe = b.compte_prefixe.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let categorie = b.categorie_article.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
+        let prefixe = b
+            .compte_prefixe
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let categorie = b
+            .categorie_article
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if prefixe.is_some() == categorie.is_some() {
             return Err(refus("indiquer soit un compte, soit une nature d'article"));
         }
-        if prefixe.is_some_and(|p| p.len() > 12 || !(p.starts_with('6') || p.starts_with('7')) || !p.chars().all(|c| c.is_ascii_digit())) {
-            return Err(refus("compte : le début d'un numéro de charge (6) ou de produit (7)"));
+        if prefixe.is_some_and(|p| {
+            p.len() > 12
+                || !(p.starts_with('6') || p.starts_with('7'))
+                || !p.chars().all(|c| c.is_ascii_digit())
+        }) {
+            return Err(refus(
+                "compte : le début d'un numéro de charge (6) ou de produit (7)",
+            ));
         }
         if categorie.is_some_and(|c| !CATEGORIES.contains(&c)) {
             return Err(refus("nature d'article inconnue"));
@@ -105,7 +137,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "regle_analytique_creee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "regle_analytique_creee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = regles(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -119,7 +160,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RegleAnalytiqueDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_cg_regle_analytique SET actif = false WHERE etablissement_id = $1 AND id = $2 AND actif")
             .bind(etab)
@@ -131,7 +173,16 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(&mut tx, etab, actor, "regle_analytique_desactivee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "regle_analytique_desactivee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let out = regles(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -145,7 +196,9 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<EmploiContributionsDto, EntDbError> {
-        let realise = self.cg_realise_a(etab, actor, role, exercice, "activite").await?;
+        let realise = self
+            .cg_realise_a(etab, actor, role, exercice, "activite")
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let produits: Vec<(String, i64)> = sqlx::query_as(
             "WITH nature AS (SELECT compte_produit, CASE WHEN count(DISTINCT categorie) = 1 THEN min(categorie) ELSE 'partage' END AS categorie \
@@ -167,13 +220,24 @@ impl PgEnt {
             .sections
             .into_iter()
             .filter(|s| s.charges_centimes != 0)
-            .map(|s| MontantCategorieDto { categorie: s.section_libelle, montant_centimes: s.charges_centimes })
+            .map(|s| MontantCategorieDto {
+                categorie: s.section_libelle,
+                montant_centimes: s.charges_centimes,
+            })
             .collect();
         if realise.charges_non_reparties_centimes != 0 {
-            charges.push(MontantCategorieDto { categorie: "Non réparties".into(), montant_centimes: realise.charges_non_reparties_centimes });
+            charges.push(MontantCategorieDto {
+                categorie: "Non réparties".into(),
+                montant_centimes: realise.charges_non_reparties_centimes,
+            });
         }
-        let produits: Vec<MontantCategorieDto> =
-            produits.into_iter().map(|(categorie, montant_centimes)| MontantCategorieDto { categorie, montant_centimes }).collect();
+        let produits: Vec<MontantCategorieDto> = produits
+            .into_iter()
+            .map(|(categorie, montant_centimes)| MontantCategorieDto {
+                categorie,
+                montant_centimes,
+            })
+            .collect();
         Ok(EmploiContributionsDto {
             exercice_id: exercice,
             total_produits_centimes: produits.iter().map(|p| p.montant_centimes).sum(),
@@ -185,8 +249,14 @@ impl PgEnt {
 
     // ───────────────────────── Dossier des procédures ─────────────────────────
 
-    pub async fn cg_dossiers_procedures_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<DossierProceduresDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_dossiers_procedures_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<DossierProceduresDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, i32, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, exercice_id, version, empreinte, cree_le FROM ent_cg_dossier_procedures WHERE etablissement_id = $1 \
@@ -198,12 +268,25 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|r| DossierProceduresDto { id: r.0, exercice_id: r.1, version: r.2, empreinte: r.3, cree_le: r.4 })
+            .map(|r| DossierProceduresDto {
+                id: r.0,
+                exercice_id: r.1,
+                version: r.2,
+                empreinte: r.3,
+                cree_le: r.4,
+            })
             .collect())
     }
 
-    pub async fn cg_dossier_procedures_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<DossierProceduresContenuDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_dossier_procedures_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<DossierProceduresContenuDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Uuid, i32, String, DateTime<Utc>, String)> = sqlx::query_as(
             "SELECT exercice_id, version, empreinte, cree_le, contenu FROM ent_cg_dossier_procedures WHERE etablissement_id = $1 AND id = $2",
@@ -215,7 +298,16 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let (exercice_id, version, empreinte, cree_le, contenu) = l.ok_or_else(introuvable)?;
-        Ok(DossierProceduresContenuDto { dossier: DossierProceduresDto { id, exercice_id, version, empreinte, cree_le }, contenu })
+        Ok(DossierProceduresContenuDto {
+            dossier: DossierProceduresDto {
+                id,
+                exercice_id,
+                version,
+                empreinte,
+                cree_le,
+            },
+            contenu,
+        })
     }
 
     /// Génère une nouvelle version du dossier d'un exercice (`comptabilite.valider`) à partir des réglages en vigueur. Un contenu
@@ -228,7 +320,8 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<DossierProceduresDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_dossier:' || $1::TEXT, 0))")
@@ -236,8 +329,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let contenu = self.cg_texte_dossier(&mut tx, etab, entite, exercice).await?;
-        let empreinte: String = Sha256::digest(contenu.as_bytes()).iter().map(|o| format!("{o:02x}")).collect();
+        let contenu = self
+            .cg_texte_dossier(&mut tx, etab, entite, exercice)
+            .await?;
+        let empreinte: String = Sha256::digest(contenu.as_bytes())
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect();
         let derniere: Option<(i32, String)> = sqlx::query_as(
             "SELECT version, empreinte FROM ent_cg_dossier_procedures WHERE etablissement_id = $1 AND exercice_id = $2 ORDER BY version DESC LIMIT 1",
         )
@@ -247,7 +345,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if derniere.as_ref().is_some_and(|d| d.1 == empreinte) {
-            return Err(conflit("le dossier n'a pas changé depuis la dernière version"));
+            return Err(conflit(
+                "le dossier n'a pas changé depuis la dernière version",
+            ));
         }
         let version = derniere.map_or(1, |d| d.0 + 1);
         let id = Uuid::new_v4();
@@ -266,13 +366,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "dossier_procedures_genere", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "dossier_procedures_genere",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(DossierProceduresDto { id, exercice_id: exercice, version, empreinte, cree_le: maintenant })
+        Ok(DossierProceduresDto {
+            id,
+            exercice_id: exercice,
+            version,
+            empreinte,
+            cree_le: maintenant,
+        })
     }
 
     /// Texte du dossier : ne contient que des réglages et des fonctions, aucune écriture ni donnée d'élève ou de famille.
-    async fn cg_texte_dossier(&self, conn: &mut PgConnection, etab: Uuid, entite: Uuid, exercice: Uuid) -> Result<String, EntDbError> {
+    async fn cg_texte_dossier(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        entite: Uuid,
+        exercice: Uuid,
+    ) -> Result<String, EntDbError> {
         let ex: Option<(NaiveDate, NaiveDate)> =
             sqlx::query_as("SELECT du, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3")
                 .bind(etab)
@@ -290,7 +411,10 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         let mut t = String::new();
-        let _ = writeln!(t, "# Description des procédures et de l'organisation comptable\n");
+        let _ = writeln!(
+            t,
+            "# Description des procédures et de l'organisation comptable\n"
+        );
         let _ = writeln!(
             t,
             "Entité : {raison} (SIREN {}), régime {regime}, TVA {tva}.\nExercice du {} au {}.\n",
@@ -310,7 +434,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (numero, libelle, actif) in comptes {
-            let _ = writeln!(t, "- {numero} {libelle}{}", if actif { "" } else { " (inactif)" });
+            let _ = writeln!(
+                t,
+                "- {numero} {libelle}{}",
+                if actif { "" } else { " (inactif)" }
+            );
         }
 
         let _ = writeln!(t, "\n## Journaux\n");
@@ -339,8 +467,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (type_fait, libelle, version, s_du, s_au) in schemas {
-            let fin = s_au.map_or_else(|| "sans fin".to_string(), |d| d.format("%d/%m/%Y").to_string());
-            let _ = writeln!(t, "- {type_fait}, version {version} : {libelle} (du {} au {fin})", s_du.format("%d/%m/%Y"));
+            let fin = s_au.map_or_else(
+                || "sans fin".to_string(),
+                |d| d.format("%d/%m/%Y").to_string(),
+            );
+            let _ = writeln!(
+                t,
+                "- {type_fait}, version {version} : {libelle} (du {} au {fin})",
+                s_du.format("%d/%m/%Y")
+            );
         }
 
         let p = crate::comptabilite_fournisseurs::parametres(conn, etab, entite).await?;
@@ -348,7 +483,11 @@ impl PgEnt {
         let _ = writeln!(t, "\n## Circuits de validation\n");
         let euros = |c: i64| format!("{},{:02} €", c / 100, c % 100);
         let _ = writeln!(t, "- Demande d'achat : responsable, puis direction au-delà de {} ou du disponible ; personne ne valide sa demande.", euros(p.seuil_direction_centimes));
-        let _ = writeln!(t, "- Deux devis au-delà de {}.", euros(p.seuil_devis_centimes));
+        let _ = writeln!(
+            t,
+            "- Deux devis au-delà de {}.",
+            euros(p.seuil_devis_centimes)
+        );
         let _ = writeln!(t, "- IBAN fournisseur : proposé par l'un, contre-appel à un numéro connu, validé par un autre ; carence de {} jours.", p.carence_iban_jours);
         let _ = writeln!(
             t,
@@ -356,11 +495,17 @@ impl PgEnt {
             if r.structure_reduite {
                 "structure réduite : validation simple et revue mensuelle signée".to_string()
             } else {
-                format!("seconde validation de la direction au-delà de {}", euros(p.seuil_lot_double_centimes))
+                format!(
+                    "seconde validation de la direction au-delà de {}",
+                    euros(p.seuil_lot_double_centimes)
+                )
             }
         );
 
-        let _ = writeln!(t, "\n## Droits (nombre de personnes à la date de génération)\n");
+        let _ = writeln!(
+            t,
+            "\n## Droits (nombre de personnes à la date de génération)\n"
+        );
         for action in [
             Action::ComptabiliteLire,
             Action::ComptabiliteSaisir,

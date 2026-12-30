@@ -4,7 +4,9 @@
 use ent_pdf::{Align, Colonne, Document, Ligne, Meta, Tableau};
 use uuid::Uuid;
 
-use crate::ecole_e3::{libelle_domaine, libelle_maitrise, libelle_periode, LivretFamille, LigneLivretFamille};
+use crate::ecole_e3::{
+    libelle_domaine, libelle_maitrise, libelle_periode, LigneLivretFamille, LivretFamille,
+};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::TenantTx;
 
@@ -24,13 +26,19 @@ pub(crate) fn rendre(eleve: &str, ecole: &str, periodes: &[LivretFamille]) -> Ve
     doc.paragraphe(&format!("Élève : {eleve}"));
     doc.espace(6.0);
     for p in periodes {
-        doc.paragraphe(&format!("{} - {} (visé le {})", p.annee, p.periode, p.vise_le.format("%d/%m/%Y")));
+        doc.paragraphe(&format!(
+            "{} - {} (visé le {})",
+            p.annee,
+            p.periode,
+            p.vise_le.format("%d/%m/%Y")
+        ));
         let mut t = Tableau::new(vec![
             Colonne::new("Domaine", 3.0, Align::Gauche),
             Colonne::new("Positionnement", 2.0, Align::Gauche),
         ]);
         for l in &p.domaines {
-            t.lignes.push(Ligne::new(vec![l.domaine.clone(), l.maitrise.clone()]));
+            t.lignes
+                .push(Ligne::new(vec![l.domaine.clone(), l.maitrise.clone()]));
         }
         doc.tableau(&t);
         if let Some(a) = &p.appreciation {
@@ -69,9 +77,14 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<u8>, EntDbError> {
-        let periodes = self.ecole_livret_famille_for_actor(etablissement_id, acteur, role, eleve_id).await?;
+        let periodes = self
+            .ecole_livret_famille_for_actor(etablissement_id, acteur, role, eleve_id)
+            .await?;
         if periodes.is_empty() {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "aucune période visée pour le moment"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "aucune période visée pour le moment",
+            ));
         }
         let (nom, ecole) = self.livret_entete(etablissement_id, eleve_id).await?;
         Ok(rendre(&nom, &ecole, &periodes))
@@ -87,11 +100,18 @@ impl PgEnt {
         eleve_id: Uuid,
         periode: &str,
     ) -> Result<Vec<u8>, EntDbError> {
-        let l = self.ecole_livret_lire(etablissement_id, role, user_id, annee_id, eleve_id, periode).await?;
+        let l = self
+            .ecole_livret_lire(etablissement_id, role, user_id, annee_id, eleve_id, periode)
+            .await?;
         if !l.vise {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "la période n'est pas encore visée"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "la période n'est pas encore visée",
+            ));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let (annee, vise_le): (String, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
             "SELECT a.libelle, p.visa_le FROM public.ent_ecole_livret_periode p
                JOIN public.ent_annee_scolaire a ON a.etablissement_id = p.etablissement_id AND a.id = p.annee_id
@@ -134,7 +154,10 @@ mod essais {
             annee: "2026-2027".into(),
             periode: "Trimestre 1".into(),
             vise_le: chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
-            domaines: vec![LigneLivretFamille { domaine: "Français".into(), maitrise: "Objectifs atteints".into() }],
+            domaines: vec![LigneLivretFamille {
+                domaine: "Français".into(),
+                maitrise: "Objectifs atteints".into(),
+            }],
             appreciation: Some("Bon trimestre.".into()),
         }];
         assert!(rendre("Léa Martin", "École Sainte-Aurore", &p).starts_with(b"%PDF"));

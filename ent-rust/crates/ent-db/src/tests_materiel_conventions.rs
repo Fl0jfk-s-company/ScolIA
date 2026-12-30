@@ -15,11 +15,17 @@ fn h(x: u32) -> NaiveTime {
 #[test]
 fn dates_et_echeances() {
     let lundi = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
-    assert_eq!(regles::premiere_date(lundi, lundi + Duration::days(30), 3), Some(lundi + Duration::days(2)));
+    assert_eq!(
+        regles::premiere_date(lundi, lundi + Duration::days(30), 3),
+        Some(lundi + Duration::days(2))
+    );
     assert_eq!(regles::premiere_date(lundi, lundi, 3), None);
     assert!(regles::couvre((1, h(18), h(21)), lundi, h(19), h(20)));
     assert!(!regles::couvre((1, h(18), h(21)), lundi, h(17), h(20)));
-    assert_eq!(suivante(lundi, 30, lundi + Duration::days(65)), lundi + Duration::days(90));
+    assert_eq!(
+        suivante(lundi, 30, lundi + Duration::days(65)),
+        lundi + Duration::days(90)
+    );
 }
 
 #[tokio::test]
@@ -51,22 +57,49 @@ async fn convention_signature_et_reservation() {
         heure_debut: h(18),
         heure_fin: h(20),
     };
-    c.ent.convention_creneau_ajouter(&dir, v.id, creneau).await.unwrap();
+    c.ent
+        .convention_creneau_ajouter(&dir, v.id, creneau)
+        .await
+        .unwrap();
     // Public sans avis du conseil d'administration : refus de signer, et donc de réserver (R-RM30).
-    assert!(c.ent.convention_signer(&dir, v.id, v.version).await.is_err());
-    let ponctuelle = ConventionPonctuelleDto { salle_id: salle, jour: du, heure_debut: h(18), heure_fin: h(19) };
-    assert!(c.ent.convention_reserver_ponctuel(&dir, v.id, ponctuelle).await.is_err());
+    assert!(c
+        .ent
+        .convention_signer(&dir, v.id, v.version)
+        .await
+        .is_err());
+    let ponctuelle = ConventionPonctuelleDto {
+        salle_id: salle,
+        jour: du,
+        heure_debut: h(18),
+        heure_fin: h(19),
+    };
+    assert!(c
+        .ent
+        .convention_reserver_ponctuel(&dir, v.id, ponctuelle)
+        .await
+        .is_err());
     let mut reglage = c.ent.conventions_tableau(&dir).await.unwrap().reglage;
     reglage.secteur = "prive".into();
     c.ent.conventions_regler(&dir, reglage).await.unwrap();
-    let r = c.ent.convention_signer(&dir, v.id, v.version).await.unwrap();
+    let r = c
+        .ent
+        .convention_signer(&dir, v.id, v.version)
+        .await
+        .unwrap();
     assert_eq!((r.reservees, r.conflits.len()), (3, 0));
     let r = c.ent.convention_reserver(&dir, v.id).await.unwrap();
     assert_eq!((r.reservees, r.conflits.len()), (0, 0));
     let version = c.ent.conventions_tableau(&dir).await.unwrap().conventions[0].version;
     let n = c
         .ent
-        .convention_resilier(&dir, v.id, ConventionVersionDto { version, motif: Some("Fin anticipée".into()) })
+        .convention_resilier(
+            &dir,
+            v.id,
+            ConventionVersionDto {
+                version,
+                motif: Some("Fin anticipée".into()),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(n, 3);
@@ -98,5 +131,11 @@ async fn preventif_une_demande_par_echeance() {
     assert!(p.en_attente);
     assert_eq!(p.prochaine_le, jour + Duration::days(90));
     // Tant que la demande est ouverte, l'échéance suivante n'en crée pas une seconde.
-    assert_eq!(c.ent.preventif_passage_a(c.etab, jour + Duration::days(90)).await.unwrap(), 0);
+    assert_eq!(
+        c.ent
+            .preventif_passage_a(c.etab, jour + Duration::days(90))
+            .await
+            .unwrap(),
+        0
+    );
 }

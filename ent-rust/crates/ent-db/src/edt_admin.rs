@@ -16,7 +16,7 @@ use ent_db_noyau::creneaux_courants;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
-use domain_eleve::{EdtSemaineAb, semaine_ab_au_jour};
+use domain_eleve::{semaine_ab_au_jour, EdtSemaineAb};
 use ent_auth::{Action, Role};
 use ent_events::AggregateKind;
 use serde::{Deserialize, Serialize};
@@ -24,9 +24,9 @@ use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::ref_commun::{Acteur, conflit, db, introuvable, invalide, publier_agg};
-use crate::referentiel_seances::{CreneauSource, ExceptionSource, SeancePlan, planifier_seances};
-use crate::referentiel_structure::{CreneauGrille, index_neutralises};
+use crate::ref_commun::{conflit, db, introuvable, invalide, publier_agg, Acteur};
+use crate::referentiel_seances::{planifier_seances, CreneauSource, ExceptionSource, SeancePlan};
+use crate::referentiel_structure::{index_neutralises, CreneauGrille};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -303,14 +303,17 @@ impl LigneConflit {
     }
 }
 
-const SELECT_ADMIN: &str =
-    concat!("SELECT c.id, btrim(c.classe) AS classe, c.classe_id, c.groupe_id, g.code AS groupe,
+const SELECT_ADMIN: &str = concat!(
+    "SELECT c.id, btrim(c.classe) AS classe, c.classe_id, c.groupe_id, g.code AS groupe,
         c.matiere_libelle, c.prof_user_id,
         coalesce(nullif(btrim(u.display_name), ''), u.email) AS prof_nom,
         c.jour_semaine, c.heure_debut, c.heure_fin, c.salle, c.site, c.semaine_ab
-   FROM ", creneaux_courants!(), " c
+   FROM ",
+    creneaux_courants!(),
+    " c
    LEFT JOIN ent_groupe g ON g.id = c.groupe_id AND g.etablissement_id = c.etablissement_id
-   LEFT JOIN ent_user u ON u.id = c.prof_user_id");
+   LEFT JOIN ent_user u ON u.id = c.prof_user_id"
+);
 
 pub(crate) fn est_personnel(role: &str) -> bool {
     Role::parse(role).is_some_and(|r| r.is_staff())
@@ -361,11 +364,13 @@ impl PgEnt {
     }
 
     async fn creneaux_conflit(&self, etab: Uuid) -> Result<Vec<CreneauConflit>, EntDbError> {
-        let rows: Vec<LigneConflit> = sqlx::query_as(
-            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+        let rows: Vec<LigneConflit> = sqlx::query_as(concat!(
+            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
-        )
+               FROM ",
+            creneaux_courants!(),
+            " AS creneaux WHERE etablissement_id = $1"
+        ))
         .bind(etab)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
@@ -520,18 +525,22 @@ impl PgEnt {
             return Ok(ResultatCreneau::Enregistre { creneau: None });
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 5))")
             .bind(etab)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
         // Revérification sous verrou : deux créations simultanées ne passent pas toutes les deux.
-        let rows: Vec<LigneConflit> = sqlx::query_as(
-            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+        let rows: Vec<LigneConflit> = sqlx::query_as(concat!(
+            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
-        )
+               FROM ",
+            creneaux_courants!(),
+            " AS creneaux WHERE etablissement_id = $1"
+        ))
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
@@ -607,17 +616,21 @@ impl PgEnt {
         }
         let cand = self.valider_saisie_creneau(etab, s, Some(id)).await?;
         let indispos = self.indispos(etab).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 5))")
             .bind(etab)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let rows: Vec<LigneConflit> = sqlx::query_as(
-            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+        let rows: Vec<LigneConflit> = sqlx::query_as(concat!(
+            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
-        )
+               FROM ",
+            creneaux_courants!(),
+            " AS creneaux WHERE etablissement_id = $1"
+        ))
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
@@ -672,7 +685,9 @@ impl PgEnt {
     pub async fn edt_creneau_supprimer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let etab = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let res =
             sqlx::query("DELETE FROM ent_edt_creneau WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -1058,7 +1073,8 @@ impl PgEnt {
             }
             r if r.is_staff() => {
                 // Élève sous confidentialité renforcée : introuvable pour un tiers, comme par `/eleves/{id}/edt`.
-                self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id).await?;
+                self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve_id)
+                    .await?;
             }
             Role::Parent => {
                 if !self
@@ -1088,7 +1104,11 @@ impl PgEnt {
         .fetch_one(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await?)
         .await
         .map_err(db)?;
-        if ok { Ok(()) } else { Err(introuvable()) }
+        if ok {
+            Ok(())
+        } else {
+            Err(introuvable())
+        }
     }
 
     /// Classe courante et groupes actifs d'un élève (identifiants).
@@ -1309,9 +1329,9 @@ impl PgEnt {
             ids.push(src.plan.prof_user_id);
         }
         for r in reelles {
-            let place = seances
-                .iter_mut()
-                .find(|s| s.creneau_id == r.creneau_id && s.jour == r.jour && s.deplace_depuis.is_none());
+            let place = seances.iter_mut().find(|s| {
+                s.creneau_id == r.creneau_id && s.jour == r.jour && s.deplace_depuis.is_none()
+            });
             if r.source == "genere" {
                 // Seulement ce qui est déjà retenu pour la cible ; l'annulation reste dite par le plan.
                 if let Some(s) = place {
@@ -1336,7 +1356,11 @@ impl PgEnt {
             if !retenue {
                 continue;
             }
-            let statut = if r.statut == "annulee" { "annulee" } else { "ajoutee" };
+            let statut = if r.statut == "annulee" {
+                "annulee"
+            } else {
+                "ajoutee"
+            };
             ids.push(r.prof_user_id);
             ids.extend(r.remplacant_user_id);
             let ajout = SeanceSemaine {
@@ -1369,7 +1393,10 @@ impl PgEnt {
         // Une absence longue se lit par l'état de son remplacement, chez l'élève, sa famille et la classe.
         if matches!(cible, CibleEdt::Eleve(_) | CibleEdt::Classe(_)) {
             let profs: Vec<Uuid> = seances.iter().map(|s| s.prof_user_id).collect();
-            let etats = crate::edt_t4_complements::etats_remplacement_tx(&mut tx, etab, &profs, lundi, dimanche).await?;
+            let etats = crate::edt_t4_complements::etats_remplacement_tx(
+                &mut tx, etab, &profs, lundi, dimanche,
+            )
+            .await?;
             for s in &mut seances {
                 s.remplacement_etat = etats.get(&(s.prof_user_id, s.jour)).cloned();
             }
@@ -1389,7 +1416,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for s in &mut seances {
-                if s.remplacant_user_id.is_none() && s.remplacement_etat.is_none() && vacants.contains(&(s.creneau_id, s.jour)) {
+                if s.remplacant_user_id.is_none()
+                    && s.remplacement_etat.is_none()
+                    && vacants.contains(&(s.creneau_id, s.jour))
+                {
                     s.remplacement_etat = Some("Cours non assuré (poste à pourvoir)".to_string());
                 }
             }

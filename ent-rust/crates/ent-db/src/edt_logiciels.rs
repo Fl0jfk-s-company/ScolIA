@@ -62,7 +62,11 @@ fn decrire(l: &EdtImportLigne) -> String {
         .and_then(|i| JOURS.get(i))
         .copied()
         .unwrap_or("jour inconnu");
-    let salle = l.salle.as_deref().map(|s| format!(", salle {s}")).unwrap_or_default();
+    let salle = l
+        .salle
+        .as_deref()
+        .map(|s| format!(", salle {s}"))
+        .unwrap_or_default();
     let semaine = match l.semaine_ab {
         EdtSemaineAb::Toutes => "",
         EdtSemaineAb::A => ", semaine A",
@@ -78,7 +82,10 @@ fn decrire(l: &EdtImportLigne) -> String {
 }
 
 impl PgEnt {
-    async fn classes_courantes_edt(&self, etablissement_id: Uuid) -> Result<Vec<String>, EntDbError> {
+    async fn classes_courantes_edt(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
         Ok(sqlx::query_scalar(
             "SELECT c.code FROM ent_classe c
                JOIN ent_annee_scolaire a ON a.id = c.annee_id AND a.etablissement_id = c.etablissement_id
@@ -106,7 +113,8 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let texte = if format == "fet_csv" {
-            String::from_utf8(octets.to_vec()).map_err(|_| refus("le fichier CSV n'est pas en UTF-8"))?
+            String::from_utf8(octets.to_vec())
+                .map_err(|_| refus("le fichier CSV n'est pas en UTF-8"))?
         } else {
             decoder_xml(octets).map_err(|e| refus(e.to_string()))?
         };
@@ -151,15 +159,24 @@ impl PgEnt {
             let publics = s.classes.join(", ");
             let quoi = format!("{} ({publics})", s.matiere);
             let [classe] = s.classes.as_slice() else {
-                noter(&mut ecartees, format!("{quoi} : il faut exactement une classe"));
+                noter(
+                    &mut ecartees,
+                    format!("{quoi} : il faut exactement une classe"),
+                );
                 continue;
             };
             if let Some(g) = &s.sous_groupe {
-                noter(&mut ecartees, format!("{quoi} : cours en groupe « {g} », à saisir à la main"));
+                noter(
+                    &mut ecartees,
+                    format!("{quoi} : cours en groupe « {g} », à saisir à la main"),
+                );
                 continue;
             }
             let [prof] = s.profs.as_slice() else {
-                noter(&mut ecartees, format!("{quoi} : il faut exactement un professeur"));
+                noter(
+                    &mut ecartees,
+                    format!("{quoi} : il faut exactement un professeur"),
+                );
                 continue;
             };
             if matiere.is_empty() {
@@ -173,7 +190,10 @@ impl PgEnt {
                 match classes.iter().find(|c| c.eq_ignore_ascii_case(&voulue)) {
                     Some(c) => c.clone(),
                     None => {
-                        noter(&mut ecartees, format!("classe « {voulue} » inconnue cette année"));
+                        noter(
+                            &mut ecartees,
+                            format!("classe « {voulue} » inconnue cette année"),
+                        );
                         continue;
                     }
                 }
@@ -195,7 +215,10 @@ impl PgEnt {
                     }),
             };
             let Some(courriel) = trouve else {
-                noter(&mut ecartees, format!("professeur « {prof} » sans compte reconnu"));
+                noter(
+                    &mut ecartees,
+                    format!("professeur « {prof} » sans compte reconnu"),
+                );
                 continue;
             };
             let Some(prof_user_id) = par_courriel.get(&courriel).copied() else {

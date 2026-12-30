@@ -79,9 +79,13 @@ impl PgEnt {
         cible_id: Uuid,
         correspondances: &[(Uuid, Uuid)],
     ) -> Result<Vec<LigneMonteeDto>, EntDbError> {
-        let mut lignes = self.lignes_montee(a, source_id, cible_id, correspondances).await?;
-        self.retirer_eleves_caches(a.etablissement_id, a.user_id, a.role, &mut lignes, |l| l.eleve_id)
+        let mut lignes = self
+            .lignes_montee(a, source_id, cible_id, correspondances)
             .await?;
+        self.retirer_eleves_caches(a.etablissement_id, a.user_id, a.role, &mut lignes, |l| {
+            l.eleve_id
+        })
+        .await?;
         Ok(lignes)
     }
 
@@ -119,9 +123,10 @@ impl PgEnt {
         let sources = classes(source_id).fetch_all(&mut *tx).await.map_err(db)?;
         let cibles = classes(cible_id).fetch_all(&mut *tx).await.map_err(db)?;
         let arrivees: HashMap<Uuid, Uuid> = correspondances.iter().copied().collect();
-        if arrivees.iter().any(|(s, c)| {
-            !sources.iter().any(|x| x.0 == *s) || !cibles.iter().any(|x| x.0 == *c)
-        }) {
+        if arrivees
+            .iter()
+            .any(|(s, c)| !sources.iter().any(|x| x.0 == *s) || !cibles.iter().any(|x| x.0 == *c))
+        {
             return Err(introuvable());
         }
         // Redoublement : la classe de même code, à défaut l'unique classe du même niveau.
@@ -472,21 +477,60 @@ mod tests {
     #[test]
     fn situations() {
         let (a, r) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)));
-        assert_eq!(situer(false, None, false, a, r, false), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("passage"), true, a, r, false), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("redoublement"), true, a, r, false), (SituationMontee::Redouble, r));
+        assert_eq!(
+            situer(false, None, false, a, r, false),
+            (SituationMontee::Monte, a)
+        );
+        assert_eq!(
+            situer(false, Some("passage"), true, a, r, false),
+            (SituationMontee::Monte, a)
+        );
+        assert_eq!(
+            situer(false, Some("redoublement"), true, a, r, false),
+            (SituationMontee::Redouble, r)
+        );
         // La fiche de dialogue : départ décidé, puis décision encore en attente.
         let fiche = |p| selon_fiche(Some(p));
-        assert_eq!(situer(false, fiche(Passage::Depart), true, a, r, false), (SituationMontee::Part, None));
-        assert_eq!(situer(false, fiche(Passage::EnAttente), false, a, r, false), (SituationMontee::ADecider, None));
-        assert_eq!(situer(false, fiche(Passage::Maintien), false, a, r, false), (SituationMontee::Redouble, r));
-        assert_eq!(situer(false, None, true, a, r, false), (SituationMontee::ADecider, None));
-        assert_eq!(situer(false, Some("orientation"), true, a, r, false), (SituationMontee::ADecider, None));
-        assert_eq!(situer(true, Some("passage"), true, a, r, false), (SituationMontee::Part, None));
-        assert_eq!(situer(false, None, false, None, r, false), (SituationMontee::SansClasseArrivee, None));
+        assert_eq!(
+            situer(false, fiche(Passage::Depart), true, a, r, false),
+            (SituationMontee::Part, None)
+        );
+        assert_eq!(
+            situer(false, fiche(Passage::EnAttente), false, a, r, false),
+            (SituationMontee::ADecider, None)
+        );
+        assert_eq!(
+            situer(false, fiche(Passage::Maintien), false, a, r, false),
+            (SituationMontee::Redouble, r)
+        );
+        assert_eq!(
+            situer(false, None, true, a, r, false),
+            (SituationMontee::ADecider, None)
+        );
+        assert_eq!(
+            situer(false, Some("orientation"), true, a, r, false),
+            (SituationMontee::ADecider, None)
+        );
+        assert_eq!(
+            situer(true, Some("passage"), true, a, r, false),
+            (SituationMontee::Part, None)
+        );
+        assert_eq!(
+            situer(false, None, false, None, r, false),
+            (SituationMontee::SansClasseArrivee, None)
+        );
         // Terminale sans classe d'arrivée : départ, sauf redoublement.
-        assert_eq!(situer(false, None, false, None, r, true), (SituationMontee::Part, None));
-        assert_eq!(situer(false, None, false, a, r, true), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("redoublement"), true, None, r, true), (SituationMontee::Redouble, r));
+        assert_eq!(
+            situer(false, None, false, None, r, true),
+            (SituationMontee::Part, None)
+        );
+        assert_eq!(
+            situer(false, None, false, a, r, true),
+            (SituationMontee::Monte, a)
+        );
+        assert_eq!(
+            situer(false, Some("redoublement"), true, None, r, true),
+            (SituationMontee::Redouble, r)
+        );
     }
 }

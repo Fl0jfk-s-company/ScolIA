@@ -84,13 +84,13 @@ pub fn render_edt_calendar(calendar_name: &str, occurrences: &[EdtOccurrence]) -
     let mut buf = String::with_capacity(occurrences.len() * 256 + 512);
     push_folded(&mut buf, "BEGIN:VCALENDAR");
     push_folded(&mut buf, "VERSION:2.0");
-    push_folded(
-        &mut buf,
-        "PRODID:-//ScolIA//ENT Emploi du temps//FR",
-    );
+    push_folded(&mut buf, "PRODID:-//ScolIA//ENT Emploi du temps//FR");
     push_folded(&mut buf, "CALSCALE:GREGORIAN");
     push_folded(&mut buf, "METHOD:PUBLISH");
-    push_folded(&mut buf, &format!("X-WR-CALNAME:{}", ical_escape(calendar_name)));
+    push_folded(
+        &mut buf,
+        &format!("X-WR-CALNAME:{}", ical_escape(calendar_name)),
+    );
     push_folded(&mut buf, "BEGIN:VTIMEZONE");
     push_folded(&mut buf, "TZID:Europe/Paris");
     push_folded(&mut buf, "BEGIN:DAYLIGHT");
@@ -98,20 +98,14 @@ pub fn render_edt_calendar(calendar_name: &str, occurrences: &[EdtOccurrence]) -
     push_folded(&mut buf, "TZOFFSETTO:+0200");
     push_folded(&mut buf, "TZNAME:CEST");
     push_folded(&mut buf, "DTSTART:19700329T020000");
-    push_folded(
-        &mut buf,
-        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
-    );
+    push_folded(&mut buf, "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU");
     push_folded(&mut buf, "END:DAYLIGHT");
     push_folded(&mut buf, "BEGIN:STANDARD");
     push_folded(&mut buf, "TZOFFSETFROM:+0200");
     push_folded(&mut buf, "TZOFFSETTO:+0100");
     push_folded(&mut buf, "TZNAME:CET");
     push_folded(&mut buf, "DTSTART:19701025T030000");
-    push_folded(
-        &mut buf,
-        "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
-    );
+    push_folded(&mut buf, "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU");
     push_folded(&mut buf, "END:STANDARD");
     push_folded(&mut buf, "END:VTIMEZONE");
 
@@ -132,14 +126,8 @@ pub fn render_edt_calendar(calendar_name: &str, occurrences: &[EdtOccurrence]) -
         push_folded(&mut buf, "BEGIN:VEVENT");
         push_folded(&mut buf, &format!("UID:{}", uid));
         push_folded(&mut buf, &format!("DTSTAMP:{}", stamp));
-        push_folded(
-            &mut buf,
-            &format!("DTSTART;TZID=Europe/Paris:{}", dtstart),
-        );
-        push_folded(
-            &mut buf,
-            &format!("DTEND;TZID=Europe/Paris:{}", dtend),
-        );
+        push_folded(&mut buf, &format!("DTSTART;TZID=Europe/Paris:{}", dtstart));
+        push_folded(&mut buf, &format!("DTEND;TZID=Europe/Paris:{}", dtend));
         push_folded(&mut buf, &format!("SUMMARY:{}", summary));
         if !location.is_empty() {
             push_folded(&mut buf, &format!("LOCATION:{}", location));
@@ -183,13 +171,7 @@ mod tests {
     fn render_contains_vevent_and_summary() {
         let c = sample_creneau();
         let date = NaiveDate::from_ymd_opt(2026, 10, 16).unwrap();
-        let ics = render_edt_calendar(
-            "Test",
-            &[EdtOccurrence {
-                date,
-                creneau: c,
-            }],
-        );
+        let ics = render_edt_calendar("Test", &[EdtOccurrence { date, creneau: c }]);
         assert!(ics.contains("BEGIN:VEVENT"));
         assert!(ics.contains("SUMMARY:Math"));
         assert!(ics.contains("TZID=Europe/Paris"));

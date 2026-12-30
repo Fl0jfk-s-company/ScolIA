@@ -1027,7 +1027,11 @@ mod tests_apercu {
             corps: "a".repeat(APERCU_CORPS_MAX + 1),
             maj_le: chrono::Utc::now(),
         };
-        let c = Cible { eleve: "Lou".into(), sujet: "Sortie".into(), destinataires: vec![] };
+        let c = Cible {
+            eleve: "Lou".into(),
+            sujet: "Sortie".into(),
+            destinataires: vec![],
+        };
         assert!(apercu_message(&b, &c).contains("Aperçu coupé"));
         b.corps.pop();
         assert!(!apercu_message(&b, &c).contains("Aperçu coupé"));

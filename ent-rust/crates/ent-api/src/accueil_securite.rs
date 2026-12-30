@@ -18,8 +18,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accueil/securite/registre", get(registre))
-        .route("/accueil/securite/comptes-rendus/{alerte}", get(lire).post(enregistrer))
-        .route("/accueil/securite/comptes-rendus/{alerte}/valider", post(valider))
+        .route(
+            "/accueil/securite/comptes-rendus/{alerte}",
+            get(lire).post(enregistrer),
+        )
+        .route(
+            "/accueil/securite/comptes-rendus/{alerte}/valider",
+            post(valider),
+        )
         .route("/accueil/securite/actions/{id}/faite", post(action_faite))
         .route("/accueil/securite/reglages", post(regler))
 }
@@ -48,7 +54,13 @@ async fn lire(
 ) -> Res<axum::response::Response> {
     let r = s
         .ent
-        .compte_rendu_alerte_a(se.etablissement_id, se.user_id, &se.role, alerte, Utc::now())
+        .compte_rendu_alerte_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            alerte,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(sans_cache(r))
@@ -62,7 +74,14 @@ async fn enregistrer(
 ) -> Res<axum::response::Response> {
     let r = s
         .ent
-        .enregistrer_compte_rendu_a(se.etablissement_id, se.user_id, &se.role, alerte, &b, Utc::now())
+        .enregistrer_compte_rendu_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            alerte,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(sans_cache(r))
@@ -75,13 +94,23 @@ async fn valider(
 ) -> Res<axum::response::Response> {
     let r = s
         .ent
-        .valider_compte_rendu_a(se.etablissement_id, se.user_id, &se.role, alerte, Utc::now())
+        .valider_compte_rendu_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            alerte,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(sans_cache(r))
 }
 
-async fn action_faite(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn action_faite(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .marquer_action_securite_faite_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await

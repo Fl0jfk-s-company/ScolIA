@@ -32,17 +32,20 @@ impl PgEnt {
         b: &ReprendreImmobilisationsBody,
         maintenant: DateTime<Utc>,
     ) -> Result<RepriseImmobilisationsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::ImmobilisationsGerer)
+            .await?;
         if b.lignes.is_empty() || b.lignes.len() > 5_000 {
             return Err(refus("de 1 à 5 000 biens par reprise"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_reprise_immo:' || $1::TEXT, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('cg_reprise_immo:' || $1::TEXT, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let du: Option<chrono::NaiveDate> =
             sqlx::query_scalar("SELECT du FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3 AND etat = 'ouvert'")
                 .bind(etab)
@@ -59,16 +62,29 @@ impl PgEnt {
             }
             let (compte_immo, compte_amort) =
                 comptes_categorie(&l.categorie).ok_or_else(|| refus("catégorie inconnue"))?;
-            if !(1..=100_000_000_000).contains(&l.cout_centimes) || !(0..=l.cout_centimes).contains(&l.cumul_centimes) {
+            if !(1..=100_000_000_000).contains(&l.cout_centimes)
+                || !(0..=l.cout_centimes).contains(&l.cumul_centimes)
+            {
                 return Err(refus("coût positif, amortissements entre zéro et le coût"));
             }
-            if l.duree_restante_mois.is_some_and(|d| !(1..=600).contains(&d)) || l.mise_en_service >= du {
-                return Err(refus("durée restante de 1 à 600 mois, mise en service avant l'exercice"));
+            if l.duree_restante_mois
+                .is_some_and(|d| !(1..=600).contains(&d))
+                || l.mise_en_service >= du
+            {
+                return Err(refus(
+                    "durée restante de 1 à 600 mois, mise en service avant l'exercice",
+                ));
             }
             if l.duree_restante_mois.is_some() && l.cumul_centimes == l.cout_centimes {
-                return Err(refus("un bien totalement amorti n'a plus de durée restante"));
+                return Err(refus(
+                    "un bien totalement amorti n'a plus de durée restante",
+                ));
             }
-            let facture = l.facture_ref.as_deref().map(str::trim).filter(|f| !f.is_empty());
+            let facture = l
+                .facture_ref
+                .as_deref()
+                .map(str::trim)
+                .filter(|f| !f.is_empty());
             if facture.is_some_and(|f| f.chars().count() > 120) {
                 return Err(refus("référence de facture de 120 caractères au plus"));
             }
@@ -83,7 +99,10 @@ impl PgEnt {
                     .map_err(db)?
                     .ok_or_else(|| conflit("compte d'immobilisation ou d'amortissement absent ou inactif du plan"))?;
             }
-            let numero = format!("I{:06}", compteur_suivant(&mut tx, etab, entite, "immobilisation").await?);
+            let numero = format!(
+                "I{:06}",
+                compteur_suivant(&mut tx, etab, entite, "immobilisation").await?
+            );
             // Durée d'origine inconnue : mois écoulés plus mois restants, pour l'affichage du bien.
             let ecoules = ((du - l.mise_en_service).num_days() / 30).clamp(0, 600) as i32;
             let duree = l.duree_restante_mois.map(|r| (ecoules + r).clamp(1, 600));
@@ -142,15 +161,34 @@ impl PgEnt {
         .map_err(db)?;
         let ecarts: Vec<EcartRepriseDto> = ecarts
             .into_iter()
-            .map(|(compte_numero, biens, balance)| EcartRepriseDto { compte_numero, biens_centimes: biens.abs(), balance_centimes: balance.abs() })
+            .map(|(compte_numero, biens, balance)| EcartRepriseDto {
+                compte_numero,
+                biens_centimes: biens.abs(),
+                balance_centimes: balance.abs(),
+            })
             .collect();
         // Écart non accepté : rien n'est enregistré, le détail revient à l'écran (la transaction est abandonnée).
         if !ecarts.is_empty() && !b.accepter_ecart {
-            return Ok(RepriseImmobilisationsDto { nb_biens: 0, ecarts });
+            return Ok(RepriseImmobilisationsDto {
+                nb_biens: 0,
+                ecarts,
+            });
         }
-        geste(&mut tx, etab, actor, "immobilisations_reprises", Some(exercice), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "immobilisations_reprises",
+            Some(exercice),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(RepriseImmobilisationsDto { nb_biens: b.lignes.len() as i64, ecarts })
+        Ok(RepriseImmobilisationsDto {
+            nb_biens: b.lignes.len() as i64,
+            ecarts,
+        })
     }
 
     /// Enregistre (ou remplace) la balance de clôture de l'exercice précédent, pour la colonne N-1 (`comptabilite.parametrer`).
@@ -163,7 +201,8 @@ impl PgEnt {
         b: &BalanceN1Body,
         maintenant: DateTime<Utc>,
     ) -> Result<i64, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         if b.lignes.is_empty() || b.lignes.len() > MAX_LIGNES {
             return Err(refus("la balance N-1 porte de 1 à 30 000 lignes"));
         }
@@ -176,12 +215,17 @@ impl PgEnt {
                 || l.debit_centimes < 0
                 || l.credit_centimes < 0
             {
-                return Err(refus("chaque ligne porte un compte des classes 1 à 7 et des montants positifs"));
+                return Err(refus(
+                    "chaque ligne porte un compte des classes 1 à 7 et des montants positifs",
+                ));
             }
-            *soldes.entry(numero.to_string()).or_insert(0_i64) += l.debit_centimes - l.credit_centimes;
+            *soldes.entry(numero.to_string()).or_insert(0_i64) +=
+                l.debit_centimes - l.credit_centimes;
         }
         if soldes.values().sum::<i64>() != 0 {
-            return Err(refus("balance N-1 déséquilibrée : débits et crédits diffèrent"));
+            return Err(refus(
+                "balance N-1 déséquilibrée : débits et crédits diffèrent",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -196,14 +240,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if fige.ok_or_else(|| refus("exercice inconnu"))? {
-            return Err(conflit("comptes annuels figés : la colonne N-1 ne change plus"));
+            return Err(conflit(
+                "comptes annuels figés : la colonne N-1 ne change plus",
+            ));
         }
-        sqlx::query("DELETE FROM ent_cg_balance_n1 WHERE etablissement_id = $1 AND exercice_id = $2")
-            .bind(etab)
-            .bind(exercice)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_cg_balance_n1 WHERE etablissement_id = $1 AND exercice_id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         for (numero, solde) in &soldes {
             sqlx::query(
                 "INSERT INTO ent_cg_balance_n1 (etablissement_id, exercice_id, compte_numero, solde_centimes, saisi_par_user_id, saisi_le) VALUES ($1,$2,$3,$4,$5,$6)",
@@ -218,7 +266,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        geste(&mut tx, etab, actor, "balance_n1_reprise", Some(exercice), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "balance_n1_reprise",
+            Some(exercice),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(soldes.len() as i64)
     }
@@ -233,7 +290,8 @@ impl PgEnt {
         b: &ReprendreBalanceBody,
         maintenant: DateTime<Utc>,
     ) -> Result<RepriseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let reference = b.reference.trim();
         if reference.is_empty() || reference.chars().count() > 120 {
             return Err(refus("référence de la balance de 1 à 120 caractères"));
@@ -242,11 +300,18 @@ impl PgEnt {
             return Err(refus("la balance d'ouverture porte de 1 à 30 000 lignes"));
         }
         for l in &b.lignes {
-            if l.debit_centimes < 0 || l.credit_centimes < 0 || (l.debit_centimes == 0) == (l.credit_centimes == 0) {
-                return Err(refus("chaque ligne porte un débit ou un crédit strictement positif, pas les deux"));
+            if l.debit_centimes < 0
+                || l.credit_centimes < 0
+                || (l.debit_centimes == 0) == (l.credit_centimes == 0)
+            {
+                return Err(refus(
+                    "chaque ligne porte un débit ou un crédit strictement positif, pas les deux",
+                ));
             }
             if !matches!(l.compte_numero.trim().as_bytes().first(), Some(b'1'..=b'5')) {
-                return Err(refus("la balance d'ouverture ne porte que des comptes de bilan (classes 1 à 5)"));
+                return Err(refus(
+                    "la balance d'ouverture ne porte que des comptes de bilan (classes 1 à 5)",
+                ));
             }
         }
         let d: i64 = b.lignes.iter().map(|l| l.debit_centimes).sum();
@@ -272,15 +337,18 @@ impl PgEnt {
         if etat != "ouvert" {
             return Err(conflit("la reprise se fait sur un exercice ouvert"));
         }
-        let existantes: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2")
-                .bind(etab)
-                .bind(exercice)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let existantes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if existantes > 0 {
-            return Err(conflit("exercice non vierge : la reprise se fait avant toute écriture (ou déjà faite)"));
+            return Err(conflit(
+                "exercice non vierge : la reprise se fait avant toute écriture (ou déjà faite)",
+            ));
         }
         let tenu: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e JOIN ent_cg_exercice x ON x.etablissement_id = e.etablissement_id AND x.id = e.exercice_id
@@ -324,12 +392,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (i, l) in b.lignes.iter().enumerate() {
-            let (compte, actif, nature) = compte_par_numero(&mut tx, etab, entite, l.compte_numero.trim()).await?;
+            let (compte, actif, nature) =
+                compte_par_numero(&mut tx, etab, entite, l.compte_numero.trim()).await?;
             if !actif {
                 return Err(refus("compte inactif dans la balance d'ouverture"));
             }
-            let tiers: Option<Uuid> = match (l.tiers_numero.as_deref().map(str::trim), nature.as_str()) {
-                (None | Some(""), "tiers_collectif") => return Err(refus("un compte collectif porte un tiers")),
+            let tiers: Option<Uuid> = match (
+                l.tiers_numero.as_deref().map(str::trim),
+                nature.as_str(),
+            ) {
+                (None | Some(""), "tiers_collectif") => {
+                    return Err(refus("un compte collectif porte un tiers"))
+                }
                 (None | Some(""), _) => None,
                 (Some(n), _) => {
                     let t: Option<(Uuid, Uuid)> = sqlx::query_as(
@@ -365,8 +439,21 @@ impl PgEnt {
             .map_err(db)?;
         }
         valider_une(&mut tx, etab, actor, id, maintenant).await?;
-        geste(&mut tx, etab, actor, "a_nouveaux_generes", Some(id), Some("reprise"), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "a_nouveaux_generes",
+            Some(id),
+            Some("reprise"),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(RepriseDto { ecriture_id: id, nb_lignes: b.lignes.len() as i64, total_centimes: d })
+        Ok(RepriseDto {
+            ecriture_id: id,
+            nb_lignes: b.lignes.len() as i64,
+            total_centimes: d,
+        })
     }
 }

@@ -2074,7 +2074,10 @@ async fn t_hse_alerte_fin_periode() {
         .fetch_one(w.ent.pool_verif())
         .await
         .unwrap();
-    assert!(avis >= 1, "le responsable de la file est prévenu dans l'ENT");
+    assert!(
+        avis >= 1,
+        "le responsable de la file est prévenu dans l'ENT"
+    );
     assert_eq!(
         w.ent
             .alerter_hse_non_declarees(w.etab())
@@ -2624,17 +2627,35 @@ async fn t_repro_circuit_et_validation() {
     // Noir et blanc au-delà du seuil : validation aussi (« noir et blanc » ne contourne pas la règle). Seuil réglé à 100.
     let r = w
         .ent
-        .regler_site_repro_for_actor(w.etab(), prof.user, prof.role, w.site1, ReglageSiteRepro::defauts(w.site1, 100, 1))
+        .regler_site_repro_for_actor(
+            w.etab(),
+            prof.user,
+            prof.role,
+            w.site1,
+            ReglageSiteRepro::defauts(w.site1, 100, 1),
+        )
         .await;
     assert_eq!(r.unwrap_err(), RefusDemande::Interdit);
     assert!(matches!(
         w.ent
-            .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, ReglageSiteRepro::defauts(w.site1, 0, 1))
+            .regler_site_repro_for_actor(
+                w.etab(),
+                dir1.user,
+                dir1.role,
+                w.site1,
+                ReglageSiteRepro::defauts(w.site1, 0, 1)
+            )
             .await,
         Err(RefusDemande::Invalide(_))
     ));
     w.ent
-        .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, ReglageSiteRepro::defauts(w.site1, 100, 1))
+        .regler_site_repro_for_actor(
+            w.etab(),
+            dir1.user,
+            dir1.role,
+            w.site1,
+            ReglageSiteRepro::defauts(w.site1, 100, 1),
+        )
         .await
         .unwrap();
     let gros = w.copies_simples(&mut docs, w.site1).await;
@@ -3572,66 +3593,141 @@ async fn t_catalogue_n1_3_complet() {
 
 // ───────────────────────── RM5 (PB6) : le fichier à imprimer est déposé ici ─────────────────────────
 
-const PHOTO: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x44, 0x0c, 0x10, 0x0a, 0x00, 0x1f, 0xee, 0x03, 0xfd, 0x8b, 0x5f, 0x14, 0xd4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+const PHOTO: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a,
+    0x73, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x44, 0x0c, 0x10, 0x0a, 0x00, 0x1f, 0xee, 0x03, 0xfd, 0x8b, 0x5f, 0x14, 0xd4, 0x00, 0x00, 0x00,
+    0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
 
 #[tokio::test]
 async fn rm5_depot_puis_impression_et_reglages() {
     let Some(mut w) = W::nouveau().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    w.ent.installer_presigner(ent_object::presign::Presigner::local(b"cle-de-test-repro-0123456789abcdef", 60).unwrap());
+    w.ent.installer_presigner(
+        ent_object::presign::Presigner::local(b"cle-de-test-repro-0123456789abcdef", 60).unwrap(),
+    );
     let etab = w.etab();
     let (prof, prof2, dir, repro) = (w.m.prof, w.prof2, w.dir2, w.adm);
     // Word refusé, photo convertie en une page.
-    assert!(w.ent.deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "sujet.docx", b"PK\x03\x04abcd").await.is_err());
-    let f = w.ent.deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "photo.png", PHOTO).await.unwrap();
+    assert!(w
+        .ent
+        .deposer_fichier_repro_for_actor(
+            etab,
+            prof.user,
+            prof.role,
+            "sujet.docx",
+            b"PK\x03\x04abcd"
+        )
+        .await
+        .is_err());
+    let f = w
+        .ent
+        .deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "photo.png", PHOTO)
+        .await
+        .unwrap();
     assert_eq!(f.pages, 1);
     // Le fichier d'un autre ne se rattache pas (NJ-78).
     let port = w.ent.port_repro_fichiers(etab, &[f.id]).await.unwrap();
     let d = w.copies(vec![f.id], w.site1);
-    assert!(w.deposer_copies_avec(&prof2, &port, d.clone()).await.is_err());
+    assert!(w
+        .deposer_copies_avec(&prof2, &port, d.clone())
+        .await
+        .is_err());
     w.designer(w.site1, &repro).await;
-    let r = w.deposer_copies_avec(&prof, &port, d.clone()).await.unwrap();
+    let r = w
+        .deposer_copies_avec(&prof, &port, d.clone())
+        .await
+        .unwrap();
     assert_eq!(r.etat_repro, "a_imprimer");
-    let url = w.ent.lien_fichier_repro_for_actor(etab, repro.user, repro.role, r.etat.id, f.id).await.unwrap();
+    let url = w
+        .ent
+        .lien_fichier_repro_for_actor(etab, repro.user, repro.role, r.etat.id, f.id)
+        .await
+        .unwrap();
     assert!(!url.is_empty());
-    assert!(w.ent.lien_fichier_repro_for_actor(etab, prof2.user, prof2.role, r.etat.id, f.id).await.is_err());
-    let det = w.ent.detail_copies_for_actor(etab, repro.user, repro.role, r.etat.id).await.unwrap();
+    assert!(w
+        .ent
+        .lien_fichier_repro_for_actor(etab, prof2.user, prof2.role, r.etat.id, f.id)
+        .await
+        .is_err());
+    let det = w
+        .ent
+        .detail_copies_for_actor(etab, repro.user, repro.role, r.etat.id)
+        .await
+        .unwrap();
     assert_eq!(det.documents.len(), 1);
     assert!(det.gestes.iter().any(|g| g == "prete"));
     // Un fichier ne sert qu'à une demande.
     let port = w.ent.port_repro_fichiers(etab, &[f.id]).await.unwrap();
     assert!(w.deposer_copies_avec(&prof, &port, d).await.is_err());
     // Couleur : la direction lit avant de décider.
-    let f2 = w.ent.deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "c.png", PHOTO).await.unwrap();
+    let f2 = w
+        .ent
+        .deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "c.png", PHOTO)
+        .await
+        .unwrap();
     let port = w.ent.port_repro_fichiers(etab, &[f2.id]).await.unwrap();
     let mut c = w.copies(vec![f2.id], w.site1);
     c.couleur = true;
     let r2 = w.deposer_copies_avec(&prof, &port, c).await.unwrap();
     assert_eq!(r2.etat_repro, "a_valider");
-    assert!(w.ent.lien_fichier_repro_for_actor(etab, dir.user, dir.role, r2.etat.id, f2.id).await.is_ok());
+    assert!(w
+        .ent
+        .lien_fichier_repro_for_actor(etab, dir.user, dir.role, r2.etat.id, f2.id)
+        .await
+        .is_ok());
     // Réglage du site : couleur sans validation, finition non proposée refusée.
     let mut reglage = ReglageSiteRepro::defauts(w.site1, 500, 1);
     reglage.couleur_a_valider = false;
     reglage.reliure = false;
-    w.ent.regler_site_repro_for_actor(etab, w.m.direction.user, "direction", w.site1, reglage).await.unwrap();
-    let f3 = w.ent.deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "d.png", PHOTO).await.unwrap();
+    w.ent
+        .regler_site_repro_for_actor(etab, w.m.direction.user, "direction", w.site1, reglage)
+        .await
+        .unwrap();
+    let f3 = w
+        .ent
+        .deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "d.png", PHOTO)
+        .await
+        .unwrap();
     let port = w.ent.port_repro_fichiers(etab, &[f3.id]).await.unwrap();
     let mut c = w.copies(vec![f3.id], w.site1);
     c.couleur = true;
     c.finitions.reliure = true;
-    assert!(w.deposer_copies_avec(&prof, &port, c.clone()).await.is_err());
+    assert!(w
+        .deposer_copies_avec(&prof, &port, c.clone())
+        .await
+        .is_err());
     c.finitions.reliure = false;
-    assert_eq!(w.deposer_copies_avec(&prof, &port, c).await.unwrap().etat_repro, "a_imprimer");
+    assert_eq!(
+        w.deposer_copies_avec(&prof, &port, c)
+            .await
+            .unwrap()
+            .etat_repro,
+        "a_imprimer"
+    );
     // Un fichier déposé et jamais envoyé s'efface après 24 h.
-    let perdu = w.ent.deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "o.png", PHOTO).await.unwrap();
+    let perdu = w
+        .ent
+        .deposer_fichier_repro_for_actor(etab, prof.user, prof.role, "o.png", PHOTO)
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_dem_repro_fichier SET depose_le = now() - interval '2 days' WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(perdu.id)
         .execute(w.ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(w.ent.effacer_fichiers_repro_tache(etab).await.unwrap().traitees, 1);
+    assert_eq!(
+        w.ent
+            .effacer_fichiers_repro_tache(etab)
+            .await
+            .unwrap()
+            .traitees,
+        1
+    );
     let (efface,): (bool,) = sqlx::query_as(
         "SELECT efface_le IS NOT NULL FROM ent_dem_repro_fichier WHERE etablissement_id = $1 AND id = $2",
     )

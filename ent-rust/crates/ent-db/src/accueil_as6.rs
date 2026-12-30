@@ -29,7 +29,12 @@ fn cle_nom(nom: &str, prenom: &str) -> String {
 }
 
 impl PgEnt {
-    async fn jour_acces(&self, tx: &mut TenantTx<'_>, etab: Uuid, maintenant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+    async fn jour_acces(
+        &self,
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<NaiveDate, EntDbError> {
         sqlx::query_scalar("SELECT ($2 AT TIME ZONE ent_internat_fuseau($1))::date")
             .bind(etab)
             .bind(maintenant)
@@ -66,7 +71,9 @@ impl PgEnt {
         }) else {
             return Ok(None);
         };
-        let comptes = self.porteurs_du_droit_conn(tx, etab, Action::AccueilSecuriteValider).await?;
+        let comptes = self
+            .porteurs_du_droit_conn(tx, etab, Action::AccueilSecuriteValider)
+            .await?;
         crate::accueil_as10::remettre(
             tx,
             etab,
@@ -89,13 +96,25 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<AccesRefuseDto>, EntDbError> {
-        let direction = self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await.is_ok();
+        let direction = self
+            .fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await
+            .is_ok();
         if !direction {
-            self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+            self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.jour_acces(&mut tx, etab, maintenant).await?;
-        type L = (Uuid, String, String, String, String, Option<NaiveDate>, DateTime<Utc>);
+        type L = (
+            Uuid,
+            String,
+            String,
+            String,
+            String,
+            Option<NaiveDate>,
+            DateTime<Utc>,
+        );
         let l: Vec<L> = sqlx::query_as(
             "SELECT id, nom, prenom, consigne, motif, fin, pose_le FROM ent_accueil_acces_refuse
               WHERE etablissement_id = $1 AND leve_le IS NULL AND (fin IS NULL OR fin >= $2)
@@ -108,15 +127,17 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, nom, prenom, consigne, motif, fin, pose_le)| AccesRefuseDto {
-                id,
-                nom,
-                prenom,
-                consigne,
-                motif: direction.then_some(motif),
-                fin,
-                pose_le,
-            })
+            .map(
+                |(id, nom, prenom, consigne, motif, fin, pose_le)| AccesRefuseDto {
+                    id,
+                    nom,
+                    prenom,
+                    consigne,
+                    motif: direction.then_some(motif),
+                    fin,
+                    pose_le,
+                },
+            )
             .collect())
     }
 
@@ -128,7 +149,8 @@ impl PgEnt {
         b: &AccesRefuseSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         let nom = court(&b.nom, 100, "nom : 1 à 100 caractères")?;
         let prenom = court(&b.prenom, 100, "prénom : 1 à 100 caractères")?;
         let consigne = court(&b.consigne, 300, "consigne : 1 à 300 caractères")?;
@@ -168,7 +190,8 @@ impl PgEnt {
         b: &LeveeAccesDto,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         let motif = court(&b.motif, 300, "motif de la levée : 1 à 300 caractères")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -198,7 +221,8 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<AccesTemporaireDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.jour_acces(&mut tx, etab, maintenant).await?;
         type L = (Uuid, String, String, NaiveDate, NaiveDate, String);
@@ -214,15 +238,17 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, organisme, referent, debut, fin, intervenants)| AccesTemporaireDto {
-                id,
-                organisme,
-                referent,
-                debut,
-                fin,
-                intervenants,
-                en_cours: debut <= jour,
-            })
+            .map(
+                |(id, organisme, referent, debut, fin, intervenants)| AccesTemporaireDto {
+                    id,
+                    organisme,
+                    referent,
+                    debut,
+                    fin,
+                    intervenants,
+                    en_cours: debut <= jour,
+                },
+            )
             .collect())
     }
 
@@ -234,7 +260,8 @@ impl PgEnt {
         b: &AccesTemporaireSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         let organisme = court(&b.organisme, 120, "organisme : 1 à 120 caractères")?;
         let referent = court(&b.referent, 80, "référent : 1 à 80 caractères")?;
         let intervenants = b
@@ -245,7 +272,9 @@ impl PgEnt {
             .collect::<Vec<_>>()
             .join("\n");
         if intervenants.is_empty() || intervenants.chars().count() > 2000 {
-            return Err(refus("indiquer les intervenants (un par ligne, 2000 caractères au plus)"));
+            return Err(refus(
+                "indiquer les intervenants (un par ligne, 2000 caractères au plus)",
+            ));
         }
         if b.fin < b.debut || (b.fin - b.debut).num_days() > 366 {
             return Err(refus("période invalide (un an au plus)"));
@@ -285,7 +314,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_accueil_acces_temporaire SET clos_le = $3
@@ -305,9 +335,19 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn posture_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<PostureDto, EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await.is_err() {
-            self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+    pub async fn posture_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<PostureDto, EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(String, String, DateTime<Utc>)> = sqlx::query_as(
@@ -320,8 +360,15 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(match l {
-            Some((niveau, consignes, le)) => PostureDto { niveau, consignes, posee_le: Some(le) },
-            None => PostureDto { niveau: "vigilance".into(), ..Default::default() },
+            Some((niveau, consignes, le)) => PostureDto {
+                niveau,
+                consignes,
+                posee_le: Some(le),
+            },
+            None => PostureDto {
+                niveau: "vigilance".into(),
+                ..Default::default()
+            },
         })
     }
 
@@ -333,7 +380,8 @@ impl PgEnt {
         b: &PostureDto,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         if !POSTURES.iter().any(|(c, _)| *c == b.niveau) {
             return Err(refus("niveau inconnu"));
         }
@@ -369,18 +417,49 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<PilotageLigneDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
         if au < du || (au - du).num_days() > 400 {
             return Err(refus("période invalide (400 jours au plus)"));
         }
         let lignes = [
             ("Visiteurs reçus", "ent_accueil_visite", "arrivee_le", ""),
-            ("Élèves remis à un tiers", "ent_accueil_remise", "a", " AND issue = 'remis'"),
-            ("Remises refusées", "ent_accueil_remise", "a", " AND issue = 'refuse'"),
-            ("Alertes réelles", "ent_accueil_alerte", "declenchee_le", " AND NOT exercice"),
-            ("Exercices", "ent_accueil_alerte", "declenchee_le", " AND exercice"),
-            ("Faits de main courante", "ent_accueil_mc_entree", "survenu_le", " AND nature = 'fait'"),
-            ("Recherches d'élève ouvertes", "ent_accueil_recherche", "signale_le", ""),
+            (
+                "Élèves remis à un tiers",
+                "ent_accueil_remise",
+                "a",
+                " AND issue = 'remis'",
+            ),
+            (
+                "Remises refusées",
+                "ent_accueil_remise",
+                "a",
+                " AND issue = 'refuse'",
+            ),
+            (
+                "Alertes réelles",
+                "ent_accueil_alerte",
+                "declenchee_le",
+                " AND NOT exercice",
+            ),
+            (
+                "Exercices",
+                "ent_accueil_alerte",
+                "declenchee_le",
+                " AND exercice",
+            ),
+            (
+                "Faits de main courante",
+                "ent_accueil_mc_entree",
+                "survenu_le",
+                " AND nature = 'fait'",
+            ),
+            (
+                "Recherches d'élève ouvertes",
+                "ent_accueil_recherche",
+                "signale_le",
+                "",
+            ),
         ];
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::with_capacity(lignes.len() + 1);
@@ -395,7 +474,10 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            out.push(PilotageLigneDto { libelle: libelle.to_string(), nombre });
+            out.push(PilotageLigneDto {
+                libelle: libelle.to_string(),
+                nombre,
+            });
         }
         let refuses: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_accueil_acces_refuse WHERE etablissement_id = $1 AND leve_le IS NULL",
@@ -404,7 +486,10 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        out.push(PilotageLigneDto { libelle: "Accès refusés en vigueur".to_string(), nombre: refuses });
+        out.push(PilotageLigneDto {
+            libelle: "Accès refusés en vigueur".to_string(),
+            nombre: refuses,
+        });
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
@@ -420,11 +505,21 @@ impl PgEnt {
         numero: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<AppelantDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilRemise).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilRemise)
+            .await?;
         let numero = crate::dossier_personnes::normaliser_telephone(numero)
             .ok_or_else(|| refus("numéro de téléphone non reconnu"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (Uuid, String, String, Option<DateTime<Utc>>, Option<Uuid>, Option<String>, Option<String>, Option<String>);
+        type L = (
+            Uuid,
+            String,
+            String,
+            Option<DateTime<Utc>>,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
         let lignes: Vec<L> = sqlx::query_as(
             "SELECT p.id, p.nom, COALESCE(p.prenom, ''), c.verifiee_le, l.eleve_id, l.lien, e.prenom, e.nom
                FROM ent_personne_coordonnee c
@@ -453,16 +548,27 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.4).collect();
-        let (_, caches) = self.masquer_proteges(etab, actor, role, &eleves, "accueil.appelant").await?;
+        let (_, caches) = self
+            .masquer_proteges(etab, actor, role, &eleves, "accueil.appelant")
+            .await?;
         let mut out: Vec<(Uuid, AppelantDto)> = Vec::new();
         for (pid, nom, prenom, verifie_le, eleve, lien, e_prenom, e_nom) in lignes {
             if !out.iter().any(|(i, _)| *i == pid) {
-                out.push((pid, AppelantDto { nom, prenom, liens: Vec::new(), verifie_le }));
+                out.push((
+                    pid,
+                    AppelantDto {
+                        nom,
+                        prenom,
+                        liens: Vec::new(),
+                        verifie_le,
+                    },
+                ));
             }
             if let (Some(eleve), Some(lien), Some(ep), Some(en)) = (eleve, lien, e_prenom, e_nom) {
                 if !caches.contains(&eleve) {
                     if let Some((_, a)) = out.iter_mut().find(|(i, _)| *i == pid) {
-                        a.liens.push(format!("{} de {ep} {en}", libelle_lien(&lien)));
+                        a.liens
+                            .push(format!("{} de {ep} {en}", libelle_lien(&lien)));
                     }
                 }
             }
@@ -493,7 +599,10 @@ mod tests {
 
     #[test]
     fn rapprochement_sans_accents_ni_tirets() {
-        assert_eq!(cle_nom("Lefèvre", "Jean-Marc"), cle_nom("LEFEVRE", "jean marc"));
+        assert_eq!(
+            cle_nom("Lefèvre", "Jean-Marc"),
+            cle_nom("LEFEVRE", "jean marc")
+        );
         assert_ne!(cle_nom("Lefevre", "Jean"), cle_nom("Lefevre", "Jeanne"));
     }
 }

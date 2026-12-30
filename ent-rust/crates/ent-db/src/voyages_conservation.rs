@@ -84,14 +84,22 @@ fn categorie_connue(c: &str) -> Option<&'static (&'static str, i32, bool, bool)>
 
 impl PgEnt {
     async fn conservation_droit(&self, a: &Acteur<'_>) -> Result<(), EntDbError> {
-        if self.voyages_droits(a).await?.contains(&Action::VoyagesValider) {
+        if self
+            .voyages_droits(a)
+            .await?
+            .contains(&Action::VoyagesValider)
+        {
             Ok(())
         } else {
             Err(interdit())
         }
     }
 
-    async fn durees(&self, conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<Vec<(String, i32)>, EntDbError> {
+    async fn durees(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+    ) -> Result<Vec<(String, i32)>, EntDbError> {
         sqlx::query_as("SELECT categorie, duree_jours FROM ent_sortie_conservation_regle WHERE etablissement_id = $1")
             .bind(etab)
             .fetch_all(conn)
@@ -100,7 +108,10 @@ impl PgEnt {
     }
 
     /// Les durées de conservation en vigueur.
-    pub async fn voyage_conservation_regles(&self, a: &Acteur<'_>) -> Result<Vec<RegleVue>, EntDbError> {
+    pub async fn voyage_conservation_regles(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<RegleVue>, EntDbError> {
         self.conservation_droit(a).await?;
         let mut t = tx(self, a).await?;
         let propres = self.durees(&mut t, a.etablissement_id).await?;
@@ -109,15 +120,29 @@ impl PgEnt {
             .iter()
             .map(|(c, d, modif, ici)| {
                 let propre = propres.iter().find(|(k, _)| k == c).map(|(_, v)| *v);
-                RegleVue { categorie: c, duree_defaut_jours: *d, duree_jours: propre.unwrap_or(*d), personnalisee: propre.is_some(), modifiable: *modif, purge_ici: *ici }
+                RegleVue {
+                    categorie: c,
+                    duree_defaut_jours: *d,
+                    duree_jours: propre.unwrap_or(*d),
+                    personnalisee: propre.is_some(),
+                    modifiable: *modif,
+                    purge_ici: *ici,
+                }
             })
             .collect())
     }
 
     /// Raccourcit la durée d'une catégorie (jamais au-delà du défaut du code).
-    pub async fn voyage_conservation_regler(&self, a: &Acteur<'_>, categorie: &str, saisie: RegleSaisie) -> Result<(), EntDbError> {
+    pub async fn voyage_conservation_regler(
+        &self,
+        a: &Acteur<'_>,
+        categorie: &str,
+        saisie: RegleSaisie,
+    ) -> Result<(), EntDbError> {
         self.conservation_droit(a).await?;
-        let Some((_, defaut, modifiable, _)) = categorie_connue(categorie) else { return Err(invalide()) };
+        let Some((_, defaut, modifiable, _)) = categorie_connue(categorie) else {
+            return Err(invalide());
+        };
         if !*modifiable || saisie.duree_jours < 0 || saisie.duree_jours > *defaut {
             return Err(invalide());
         }
@@ -141,11 +166,21 @@ impl PgEnt {
     }
 
     /// Ce qui est échu et pas encore purgé, pour les catégories purgées depuis cette base.
-    pub async fn voyage_conservation_echeances(&self, a: &Acteur<'_>) -> Result<Vec<EcheanceVue>, EntDbError> {
+    pub async fn voyage_conservation_echeances(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.conservation_droit(a).await?;
         let mut t = tx(self, a).await?;
         let propres = self.durees(&mut t, a.etablissement_id).await?;
-        let duree = |c: &str| propres.iter().find(|(k, _)| k == c).map(|(_, v)| *v).or_else(|| categorie_connue(c).map(|x| x.1)).unwrap_or(0);
+        let duree = |c: &str| {
+            propres
+                .iter()
+                .find(|(k, _)| k == c)
+                .map(|(_, v)| *v)
+                .or_else(|| categorie_connue(c).map(|x| x.1))
+                .unwrap_or(0)
+        };
         let contacts: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_sortie_commande c JOIN ent_sortie s ON s.etablissement_id = c.etablissement_id AND s.id = c.sortie_id
               WHERE c.etablissement_id = $1 AND s.etat IN ('close','refusee','annulee')
@@ -188,21 +223,41 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(vec![
-            EcheanceVue { categorie: "contacts_chauffeur", a_purger: contacts },
-            EcheanceVue { categorie: "courrier_non_rattache", a_purger: courrier },
-            EcheanceVue { categorie: "copies_identite", a_purger: copies },
-            EcheanceVue { categorie: "autorisations_parentales", a_purger: scans },
-            EcheanceVue { categorie: "dossier", a_purger: dossier },
+            EcheanceVue {
+                categorie: "contacts_chauffeur",
+                a_purger: contacts,
+            },
+            EcheanceVue {
+                categorie: "courrier_non_rattache",
+                a_purger: courrier,
+            },
+            EcheanceVue {
+                categorie: "copies_identite",
+                a_purger: copies,
+            },
+            EcheanceVue {
+                categorie: "autorisations_parentales",
+                a_purger: scans,
+            },
+            EcheanceVue {
+                categorie: "dossier",
+                a_purger: dossier,
+            },
         ])
     }
 
     /// Exécute la purge d'une catégorie échue ; trace laissée. Les catégories dont `purge_ici` est vrai s'exécutent ici.
-    pub async fn voyage_conservation_purger(&self, a: &Acteur<'_>, categorie: &str) -> Result<PurgeVue, EntDbError> {
+    pub async fn voyage_conservation_purger(
+        &self,
+        a: &Acteur<'_>,
+        categorie: &str,
+    ) -> Result<PurgeVue, EntDbError> {
         self.conservation_droit(a).await?;
         if !categorie_connue(categorie).map(|x| x.3).unwrap_or(false) {
             return Err(invalide());
         }
-        self.purger_categorie(a.etablissement_id, Some(a.user_id), categorie, true).await
+        self.purger_categorie(a.etablissement_id, Some(a.user_id), categorie, true)
+            .await
     }
 
     /// Passage quotidien : purge toutes les catégories échues d'un établissement, sans acteur (aucune trace si rien n'était échu).
@@ -211,7 +266,10 @@ impl PgEnt {
         let mut total = 0usize;
         for (categorie, _, _, ici) in CATEGORIES {
             if ici {
-                total += self.purger_categorie(etab, None, categorie, false).await?.nb_lignes as usize;
+                total += self
+                    .purger_categorie(etab, None, categorie, false)
+                    .await?
+                    .nb_lignes as usize;
             }
         }
         Ok(total)
@@ -220,10 +278,23 @@ impl PgEnt {
     /// Cœur de la purge. Une fois la transaction validée, chaque fichier est détruit du stockage puis marqué supprimé au
     /// registre. Une destruction qui échoue laisse la ligne du registre intacte : plus rien ne référence le fichier, le balayage
     /// quotidien des objets orphelins (`passages_quotidiens`, famille `fichiers_voyages`) le reprend.
-    async fn purger_categorie(&self, etab: Uuid, par: Option<Uuid>, categorie: &str, toujours_tracer: bool) -> Result<PurgeVue, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+    async fn purger_categorie(
+        &self,
+        etab: Uuid,
+        par: Option<Uuid>,
+        categorie: &str,
+        toujours_tracer: bool,
+    ) -> Result<PurgeVue, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let propres = self.durees(&mut t, etab).await?;
-        let jours = propres.iter().find(|(k, _)| k == categorie).map(|(_, v)| *v).or_else(|| categorie_connue(categorie).map(|x| x.1)).unwrap_or(0);
+        let jours = propres
+            .iter()
+            .find(|(k, _)| k == categorie)
+            .map(|(_, v)| *v)
+            .or_else(|| categorie_connue(categorie).map(|x| x.1))
+            .unwrap_or(0);
         let (nb, objets): (i64, Vec<String>) = match categorie {
             "contacts_chauffeur" => {
                 let n = sqlx::query(
@@ -259,11 +330,21 @@ impl PgEnt {
             }
             "autorisations_parentales" => {
                 // Les scans de coupons signés partent ; les faits d'exigence (ajout seul) restent comme trace et preuve.
-                let objets: Vec<String> = sqlx::query_scalar(SCANS_ECHUS).bind(etab).bind(jours).fetch_all(&mut *t).await.map_err(db)?;
+                let objets: Vec<String> = sqlx::query_scalar(SCANS_ECHUS)
+                    .bind(etab)
+                    .bind(jours)
+                    .fetch_all(&mut *t)
+                    .await
+                    .map_err(db)?;
                 (objets.len() as i64, objets)
             }
             "dossier" => {
-                let mut objets: Vec<String> = sqlx::query_scalar(DOCUMENTS_ECHUS).bind(etab).bind(jours).fetch_all(&mut *t).await.map_err(db)?;
+                let mut objets: Vec<String> = sqlx::query_scalar(DOCUMENTS_ECHUS)
+                    .bind(etab)
+                    .bind(jours)
+                    .fetch_all(&mut *t)
+                    .await
+                    .map_err(db)?;
                 let pieces: Vec<(Uuid, String, bool)> =
                     sqlx::query_as(&format!("SELECT p.id, p.cle_objet, p.retire_le IS NULL FROM ({PIECES_BILAN_ECHUES}) e JOIN ent_sortie_bilan_piece p ON p.etablissement_id = $1 AND p.id = e.id FOR UPDATE OF p"))
                         .bind(etab)
@@ -285,7 +366,8 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                 // Lot V9 : nationalité, titre de séjour (dossier préfecture) et pièces vues partent avec le dossier.
-                let nb = (objets.len() + pieces.len()) as i64 + crate::voyages_v9::purger_dossier(&mut t, etab, jours).await?;
+                let nb = (objets.len() + pieces.len()) as i64
+                    + crate::voyages_v9::purger_dossier(&mut t, etab, jours).await?;
                 // Une pièce déjà retirée a vu son fichier détruit au retrait : seule la ligne disparaît.
                 objets.extend(pieces.into_iter().filter(|p| p.2).map(|p| p.1));
                 (nb, objets)
@@ -303,12 +385,14 @@ impl PgEnt {
                     .fetch_all(&mut *t)
                     .await
                     .map_err(db)?;
-                sqlx::query("DELETE FROM ent_courrier_entrant WHERE etablissement_id = $1 AND id = ANY($2)")
-                    .bind(etab)
-                    .bind(&ids)
-                    .execute(&mut *t)
-                    .await
-                    .map_err(db)?;
+                sqlx::query(
+                    "DELETE FROM ent_courrier_entrant WHERE etablissement_id = $1 AND id = ANY($2)",
+                )
+                .bind(etab)
+                .bind(&ids)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?;
                 (ids.len() as i64, objets)
             }
         };
@@ -345,15 +429,24 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = ?std::mem::discriminant(&e), "conservation : fichier non détruit du stockage, repris par le balayage quotidien");
                 continue;
             }
-            let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+                .await
+                .map_err(db)?;
             crate::objets::marquer_objet_supprime(&mut *t, etab, cle).await?;
             t.commit().await.map_err(db)?;
         }
-        Ok(PurgeVue { categorie: categorie.to_string(), nb_lignes: nb, objets })
+        Ok(PurgeVue {
+            categorie: categorie.to_string(),
+            nb_lignes: nb,
+            objets,
+        })
     }
 
     /// Les purges déjà faites (les plus récentes d'abord).
-    pub async fn voyage_conservation_purges(&self, a: &Acteur<'_>) -> Result<Vec<PurgeTrace>, EntDbError> {
+    pub async fn voyage_conservation_purges(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<PurgeTrace>, EntDbError> {
         self.conservation_droit(a).await?;
         let mut t = tx(self, a).await?;
         let l = sqlx::query_as(

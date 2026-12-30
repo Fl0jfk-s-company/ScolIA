@@ -19,7 +19,9 @@ use uuid::Uuid;
 use crate::ref_commun::{conflit, db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_argent_v3::internat_resynchroniser;
-use crate::voyages_repo::{charger_avec_acces, fait_participant_a, interdit, journaliser, refus, tx, Fait};
+use crate::voyages_repo::{
+    charger_avec_acces, fait_participant_a, interdit, journaliser, refus, tx, Fait,
+};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AppelDepartSaisie {
@@ -58,7 +60,10 @@ pub struct ResultatRetour {
 }
 
 async fn peut_appeler(acces: &crate::voyages_repo::Acces) -> bool {
-    acces.porteur || acces.encadrant || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesParticipants)
+    acces.porteur
+        || acces.encadrant
+        || acces.a(Action::VoyagesValider)
+        || acces.a(Action::VoyagesParticipants)
 }
 
 impl PgEnt {
@@ -79,13 +84,17 @@ impl PgEnt {
             return Err(interdit());
         }
         if s.etat != "prete" {
-            return Err(refus(RefusMetier::Conflit, "L'appel de départ se fait sur une sortie prête."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'appel de départ se fait sur une sortie prête.",
+            ));
         }
         // La destination ou la déclaration ont pu changer depuis que la sortie est « prête » : on revérifie ici
         // les gardes de l'étranger (R-SV10) et du conseil d'administration avant de laisser partir un groupe.
         crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
         crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
-        crate::voyages_exigences_repo::actualiser(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
+        crate::voyages_exigences_repo::actualiser(&mut t, a.etablissement_id, Some(a.user_id), &s)
+            .await?;
         let lignes: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 FOR UPDATE",
         )
@@ -95,7 +104,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Un identifiant étranger à la sortie est une erreur de saisie, pas un oubli silencieux.
-        if saisie.presents.iter().any(|p| !lignes.iter().any(|(i, _)| i == p)) {
+        if saisie
+            .presents
+            .iter()
+            .any(|p| !lignes.iter().any(|(i, _)| i == p))
+        {
             return Err(invalide());
         }
         // Sortie obligatoire sans image ni soins : aucune campagne possible, donc aucun élève n'est `pret`. Il part
@@ -116,7 +129,13 @@ impl PgEnt {
         .map_err(db)?;
         let lignes: Vec<(Uuid, String)> = lignes
             .into_iter()
-            .map(|(p, e)| if sans_blocage.contains(&p) { (p, "pret".to_string()) } else { (p, e) })
+            .map(|(p, e)| {
+                if sans_blocage.contains(&p) {
+                    (p, "pret".to_string())
+                } else {
+                    (p, e)
+                }
+            })
             .collect();
         // VOY-191 : rappel bloquant, un nombre seulement (la santé reste au cercle de soins).
         let eleves_presents: Vec<Uuid> = sqlx::query_scalar(
@@ -131,7 +150,9 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let trousses_manquantes = PgEnt::s7_trousses_non_emportees(&mut t, a.etablissement_id, id, &eleves_presents).await?;
+        let trousses_manquantes =
+            PgEnt::s7_trousses_non_emportees(&mut t, a.etablissement_id, id, &eleves_presents)
+                .await?;
         if trousses_manquantes > 0 && !saisie.trousses_absentes_confirmees {
             return Err(refus(
                 RefusMetier::Conflit,
@@ -160,7 +181,18 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-            fait_participant_a(&mut t, a, *pid, "etat", Some(etat), apres, None, None, maintenant).await?;
+            fait_participant_a(
+                &mut t,
+                a,
+                *pid,
+                "etat",
+                Some(etat),
+                apres,
+                None,
+                None,
+                maintenant,
+            )
+            .await?;
             if apres == "parti" {
                 partis += 1;
             } else {
@@ -220,7 +252,12 @@ impl PgEnt {
         )
         .await?;
         t.commit().await.map_err(db)?;
-        Ok(ResultatDepart { attendus, partis, absents, non_prets_presents })
+        Ok(ResultatDepart {
+            attendus,
+            partis,
+            absents,
+            non_prets_presents,
+        })
     }
 
     /// VOY-129 / VOY-207 : constat du retour et remise, par lots. La sortie passe `rentree` quand plus personne n'est à remettre.
@@ -233,11 +270,17 @@ impl PgEnt {
         if remises.is_empty() || remises.len() > 2000 {
             return Err(invalide());
         }
-        if remises.iter().any(|r| !matches!(r.etat.as_str(), "rentre" | "remis" | "parti_seul_autorise")) {
+        if remises
+            .iter()
+            .any(|r| !matches!(r.etat.as_str(), "rentre" | "remis" | "parti_seul_autorise"))
+        {
             return Err(invalide());
         }
         // `remis` désigne qui reçoit l'élève ; les autres états n'en désignent personne.
-        if remises.iter().any(|r| (r.etat == "remis") != r.personne_id.is_some()) {
+        if remises
+            .iter()
+            .any(|r| (r.etat == "remis") != r.personne_id.is_some())
+        {
             return Err(invalide());
         }
         let maintenant = Utc::now();
@@ -246,11 +289,16 @@ impl PgEnt {
         if !peut_appeler(&acces).await {
             return Err(interdit());
         }
-        if remises.iter().any(|r| r.etat == "parti_seul_autorise") && !acces.a(Action::VoyagesValider) {
+        if remises.iter().any(|r| r.etat == "parti_seul_autorise")
+            && !acces.a(Action::VoyagesValider)
+        {
             return Err(interdit());
         }
         if s.etat != "en_cours" {
-            return Err(refus(RefusMetier::Conflit, "Le retour se constate sur une sortie en cours."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le retour se constate sur une sortie en cours.",
+            ));
         }
         let lignes: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
             "SELECT id, etat, eleve_id FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 FOR UPDATE",
@@ -268,7 +316,8 @@ impl PgEnt {
             .map_err(db)?;
         let mut constates = 0;
         for r in &remises {
-            let Some((_, etat, eleve_id)) = lignes.iter().find(|(i, _, _)| *i == r.participant_id) else {
+            let Some((_, etat, eleve_id)) = lignes.iter().find(|(i, _, _)| *i == r.participant_id)
+            else {
                 return Err(invalide());
             };
             // Seul un participant parti (ou rentré, pas encore remis) se constate ; rejouer un état déjà posé ne fait rien.
@@ -280,12 +329,23 @@ impl PgEnt {
                 ("parti", _) | ("rentre", "remis" | "parti_seul_autorise")
             );
             if !transition_ok {
-                return Err(refus(RefusMetier::Conflit, "Ce participant n'est pas parti : il ne se remet pas."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Ce participant n'est pas parti : il ne se remet pas.",
+                ));
             }
             if matches!(r.etat.as_str(), "remis" | "parti_seul_autorise") {
                 // La remise passe par la porte unique de l'internat (titulaire, personne autorisée, tiers autorisé ; interdiction prioritaire).
                 if let Some(personne) = r.personne_id {
-                    if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut t, a.etablissement_id, *eleve_id, personne, jour).await? {
+                    if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                        &mut t,
+                        a.etablissement_id,
+                        *eleve_id,
+                        personne,
+                        jour,
+                    )
+                    .await?
+                    {
                         return Err(refus(
                             RefusMetier::Conflit,
                             "Cette personne n'est pas autorisée à reprendre l'élève : la remise est refusée.",
@@ -316,7 +376,18 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-            fait_participant_a(&mut t, a, r.participant_id, "etat", Some(etat), &r.etat, None, None, maintenant).await?;
+            fait_participant_a(
+                &mut t,
+                a,
+                r.participant_id,
+                "etat",
+                Some(etat),
+                &r.etat,
+                None,
+                None,
+                maintenant,
+            )
+            .await?;
             constates += 1;
         }
         let restants: Vec<Uuid> = sqlx::query_scalar(
@@ -379,7 +450,11 @@ impl PgEnt {
             .await?;
         }
         t.commit().await.map_err(db)?;
-        Ok(ResultatRetour { constates, restants, terminee })
+        Ok(ResultatRetour {
+            constates,
+            restants,
+            terminee,
+        })
     }
 }
 
@@ -410,7 +485,13 @@ impl PgEnt {
         .ok_or_else(crate::ref_commun::introuvable)?;
         t.commit().await.map_err(db)?;
         let mut p = self
-            .personnes_autorisees_sans_droit(a.etablissement_id, a.user_id, a.role, eleve, Utc::now())
+            .personnes_autorisees_sans_droit(
+                a.etablissement_id,
+                a.user_id,
+                a.role,
+                eleve,
+                Utc::now(),
+            )
             .await?;
         p.interdites.clear();
         Ok(p)

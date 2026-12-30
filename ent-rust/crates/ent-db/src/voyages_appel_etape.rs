@@ -59,8 +59,17 @@ pub struct AppelEtapeResultat {
 
 impl AppelEtapeResultat {
     fn refuse(cle_client: Uuid, erreur: &'static str) -> Self {
-        Self { cle_client, accepte: false, deja: false, erreur: Some(erreur), attendus: 0, presents: 0, absents: 0,
-               absents_ids: vec![], differe: false }
+        Self {
+            cle_client,
+            accepte: false,
+            deja: false,
+            erreur: Some(erreur),
+            attendus: 0,
+            presents: 0,
+            absents: 0,
+            absents_ids: vec![],
+            differe: false,
+        }
     }
 }
 
@@ -85,8 +94,12 @@ pub mod regles {
 
     /// Heure du geste : jamais dans le futur (tolérance d'horloge), jamais plus d'une heure avant le début de la sortie, et,
     /// si la sortie est terminée, jamais après son retour.
-    pub fn heure_valide(fait_le: DateTime<Utc>, maintenant: DateTime<Utc>, debut: DateTime<Utc>,
-                        retour: Option<DateTime<Utc>>) -> Result<(), &'static str> {
+    pub fn heure_valide(
+        fait_le: DateTime<Utc>,
+        maintenant: DateTime<Utc>,
+        debut: DateTime<Utc>,
+        retour: Option<DateTime<Utc>>,
+    ) -> Result<(), &'static str> {
         if fait_le > maintenant + Duration::minutes(TOLERANCE_HORLOGE_MIN) {
             return Err("heure_future");
         }
@@ -105,13 +118,20 @@ pub mod regles {
 }
 
 async fn peut_appeler(acces: &crate::voyages_repo::Acces) -> bool {
-    acces.porteur || acces.encadrant || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesParticipants)
+    acces.porteur
+        || acces.encadrant
+        || acces.a(Action::VoyagesValider)
+        || acces.a(Action::VoyagesParticipants)
 }
 
 impl PgEnt {
     /// VOY-203 : enregistrer (ou synchroniser) des appels d'étape.
-    pub async fn voyage_appels_etape_synchroniser(&self, a: &Acteur<'_>, id: Uuid, lot: Vec<AppelEtapeSaisie>)
-        -> Result<Vec<AppelEtapeResultat>, EntDbError> {
+    pub async fn voyage_appels_etape_synchroniser(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        lot: Vec<AppelEtapeSaisie>,
+    ) -> Result<Vec<AppelEtapeResultat>, EntDbError> {
         if lot.is_empty() || lot.len() > LOT_MAX || lot.iter().any(|s| s.presents.len() > 2000) {
             return Err(invalide());
         }
@@ -122,17 +142,22 @@ impl PgEnt {
             return Err(interdit());
         }
         if !matches!(s.etat.as_str(), "en_cours" | "rentree" | "close") {
-            return Err(refus(RefusMetier::Conflit, "L'appel d'étape se fait pendant la sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'appel d'étape se fait pendant la sortie.",
+            ));
         }
         let retour: Option<DateTime<Utc>> = if s.etat == "en_cours" {
             None
         } else {
-            sqlx::query_scalar("SELECT rentree_le FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(id)
-                .fetch_one(&mut *t)
-                .await
-                .map_err(db)?
+            sqlx::query_scalar(
+                "SELECT rentree_le FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?
         };
         let partis: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 AND etat = ANY ($3) ORDER BY id",
@@ -145,16 +170,27 @@ impl PgEnt {
         .map_err(db)?;
         let mut sorties = Vec::with_capacity(lot.len());
         for saisie in lot {
-            sorties.push(self.appel_etape_un(&mut t, a, id, &partis, retour, s.debut, maintenant, saisie).await?);
+            sorties.push(
+                self.appel_etape_un(&mut t, a, id, &partis, retour, s.debut, maintenant, saisie)
+                    .await?,
+            );
         }
         t.commit().await.map_err(db)?;
         Ok(sorties)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn appel_etape_un(&self, t: &mut sqlx::PgConnection, a: &Acteur<'_>, id: Uuid, partis: &[Uuid],
-                            retour: Option<DateTime<Utc>>, debut: DateTime<Utc>, maintenant: DateTime<Utc>,
-                            saisie: AppelEtapeSaisie) -> Result<AppelEtapeResultat, EntDbError> {
+    async fn appel_etape_un(
+        &self,
+        t: &mut sqlx::PgConnection,
+        a: &Acteur<'_>,
+        id: Uuid,
+        partis: &[Uuid],
+        retour: Option<DateTime<Utc>>,
+        debut: DateTime<Utc>,
+        maintenant: DateTime<Utc>,
+        saisie: AppelEtapeSaisie,
+    ) -> Result<AppelEtapeResultat, EntDbError> {
         let cle = saisie.cle_client;
         // Renvoi : la clé existe déjà, on rend ce qui a été enregistré.
         let existant: Option<(Uuid, DateTime<Utc>, DateTime<Utc>, i32, i32, i32)> = sqlx::query_as(
@@ -169,8 +205,17 @@ impl PgEnt {
         .map_err(db)?;
         if let Some((appel, fait, sync, attendus, presents, absents)) = existant {
             let absents_ids = Self::appel_etape_absents(t, a, appel).await?;
-            return Ok(AppelEtapeResultat { cle_client: cle, accepte: true, deja: true, erreur: None, attendus, presents,
-                                           absents, absents_ids, differe: regles::differe(fait, sync) });
+            return Ok(AppelEtapeResultat {
+                cle_client: cle,
+                accepte: true,
+                deja: true,
+                erreur: None,
+                attendus,
+                presents,
+                absents,
+                absents_ids,
+                differe: regles::differe(fait, sync),
+            });
         }
         let ordre: Option<i16> = sqlx::query_scalar(
             "SELECT ordre FROM ent_sortie_etape WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3",
@@ -181,7 +226,9 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let Some(ordre) = ordre else { return Ok(AppelEtapeResultat::refuse(cle, "etape_inconnue")) };
+        let Some(ordre) = ordre else {
+            return Ok(AppelEtapeResultat::refuse(cle, "etape_inconnue"));
+        };
         if let Err(e) = regles::heure_valide(saisie.fait_le, maintenant, debut, retour) {
             return Ok(AppelEtapeResultat::refuse(cle, e));
         }
@@ -191,8 +238,16 @@ impl PgEnt {
         if presents.iter().any(|p| !partis.contains(p)) {
             return Ok(AppelEtapeResultat::refuse(cle, "participant_inconnu"));
         }
-        let absents_ids: Vec<Uuid> = partis.iter().copied().filter(|p| !presents.contains(p)).collect();
-        let (attendus, nb_presents, nb_absents) = (partis.len() as i32, presents.len() as i32, absents_ids.len() as i32);
+        let absents_ids: Vec<Uuid> = partis
+            .iter()
+            .copied()
+            .filter(|p| !presents.contains(p))
+            .collect();
+        let (attendus, nb_presents, nb_absents) = (
+            partis.len() as i32,
+            presents.len() as i32,
+            absents_ids.len() as i32,
+        );
         let appel = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_sortie_appel_etape (id, etablissement_id, sortie_id, etape_id, cle_client, fait_par_user_id,
@@ -238,17 +293,32 @@ impl PgEnt {
                 etat_apres: None,
                 champ: None,
                 avant: None,
-                apres: Some(format!("étape {ordre} : {nb_presents} présents, {nb_absents} absents{}",
-                                    if differe { " (saisi hors ligne)" } else { "" })),
+                apres: Some(format!(
+                    "étape {ordre} : {nb_presents} présents, {nb_absents} absents{}",
+                    if differe { " (saisi hors ligne)" } else { "" }
+                )),
                 motif: None,
             },
         )
         .await?;
-        Ok(AppelEtapeResultat { cle_client: cle, accepte: true, deja: false, erreur: None, attendus, presents: nb_presents,
-                                absents: nb_absents, absents_ids, differe })
+        Ok(AppelEtapeResultat {
+            cle_client: cle,
+            accepte: true,
+            deja: false,
+            erreur: None,
+            attendus,
+            presents: nb_presents,
+            absents: nb_absents,
+            absents_ids,
+            differe,
+        })
     }
 
-    async fn appel_etape_absents(t: &mut sqlx::PgConnection, a: &Acteur<'_>, appel: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    async fn appel_etape_absents(
+        t: &mut sqlx::PgConnection,
+        a: &Acteur<'_>,
+        appel: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         sqlx::query_scalar(
             "SELECT participant_id FROM ent_sortie_appel_etape_ligne
               WHERE etablissement_id = $1 AND appel_id = $2 AND NOT present ORDER BY participant_id",
@@ -261,7 +331,11 @@ impl PgEnt {
     }
 
     /// Les appels d'étape de la sortie, du plus ancien au plus récent (heure de l'appareil).
-    pub async fn voyage_appels_etape_lister(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<AppelEtapeVue>, EntDbError> {
+    pub async fn voyage_appels_etape_lister(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<AppelEtapeVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_appeler(&acces).await {
@@ -295,14 +369,33 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2027, 5, 10, 12, 0, 0).unwrap();
         let debut = now - Duration::hours(6);
         assert_eq!(heure_valide(now, now, debut, None), Ok(()));
-        assert_eq!(heure_valide(now + Duration::minutes(4), now, debut, None), Ok(()), "tolérance d'horloge");
-        assert_eq!(heure_valide(now + Duration::minutes(6), now, debut, None), Err("heure_future"));
-        assert_eq!(heure_valide(debut - Duration::minutes(59), now, debut, None), Ok(()));
-        assert_eq!(heure_valide(debut - Duration::hours(2), now, debut, None), Err("avant_la_sortie"));
+        assert_eq!(
+            heure_valide(now + Duration::minutes(4), now, debut, None),
+            Ok(()),
+            "tolérance d'horloge"
+        );
+        assert_eq!(
+            heure_valide(now + Duration::minutes(6), now, debut, None),
+            Err("heure_future")
+        );
+        assert_eq!(
+            heure_valide(debut - Duration::minutes(59), now, debut, None),
+            Ok(())
+        );
+        assert_eq!(
+            heure_valide(debut - Duration::hours(2), now, debut, None),
+            Err("avant_la_sortie")
+        );
         // Sortie terminée : un geste fait pendant le séjour passe, un geste après le retour non.
         let retour = now - Duration::hours(1);
-        assert_eq!(heure_valide(retour - Duration::hours(2), now, debut, Some(retour)), Ok(()));
-        assert_eq!(heure_valide(retour + Duration::minutes(1), now, debut, Some(retour)), Err("apres_le_retour"));
+        assert_eq!(
+            heure_valide(retour - Duration::hours(2), now, debut, Some(retour)),
+            Ok(())
+        );
+        assert_eq!(
+            heure_valide(retour + Duration::minutes(1), now, debut, Some(retour)),
+            Err("apres_le_retour")
+        );
     }
 
     #[test]
@@ -310,6 +403,9 @@ mod tests {
         let t = Utc.with_ymd_and_hms(2027, 5, 10, 12, 0, 0).unwrap();
         assert!(!differe(t, t + Duration::minutes(10)));
         assert!(differe(t, t + Duration::minutes(11)));
-        assert!(differe(t, t + Duration::days(3)), "trois jours sans réseau (CV-41)");
+        assert!(
+            differe(t, t + Duration::days(3)),
+            "trois jours sans réseau (CV-41)"
+        );
     }
 }

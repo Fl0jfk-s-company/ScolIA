@@ -13,8 +13,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{
-    charger_session, conflit, eleves_du_public, est_famille, introuvable, invalide, mes_eleves, prevenir,
-    public_admet, Session,
+    charger_session, conflit, eleves_du_public, est_famille, introuvable, invalide, mes_eleves,
+    prevenir, public_admet, Session,
 };
 use crate::agenda::{journaliser, tz_sql};
 use crate::edt_abonnements::{decouper_jeton, empreinte};
@@ -39,7 +39,11 @@ pub(super) async fn voeux_du_detail(
     let mut v = VoeuxSession {
         par_voeux: true,
         repartie,
-        je_peux_deposer: !je_gere && !repartie && s.statut == "ouverte" && dans_les_delais && !noms.is_empty(),
+        je_peux_deposer: !je_gere
+            && !repartie
+            && s.statut == "ouverte"
+            && dans_les_delais
+            && !noms.is_empty(),
         mes_voeux: vec![],
         nb_eleves: 0,
         desaccords: vec![],
@@ -74,14 +78,22 @@ pub(super) async fn voeux_du_detail(
     for (eleve_id, creneau, accompagnants) in lignes {
         match v.mes_voeux.last_mut() {
             Some(m) if m.eleve_id == eleve_id => m.creneaux.push(creneau),
-            _ => v.mes_voeux.push(VoeuxEleve { eleve_id, creneaux: vec![creneau], accompagnants }),
+            _ => v.mes_voeux.push(VoeuxEleve {
+                eleve_id,
+                creneaux: vec![creneau],
+                accompagnants,
+            }),
         }
     }
     Ok(v)
 }
 
 /// Élèves pour qui des déposants encore en droit ont classé différemment, la version la plus récente d'abord.
-async fn desaccords(conn: &mut PgConnection, etab: Uuid, session: Uuid) -> Result<Vec<DesaccordVoeux>, EntDbError> {
+async fn desaccords(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    session: Uuid,
+) -> Result<Vec<DesaccordVoeux>, EntDbError> {
     type Ligne = (Uuid, String, Uuid, String, String, Uuid, DateTime<Utc>);
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT v.eleve_id, btrim(e.nom || ' ' || e.prenom), v.depose_par_user_id,
@@ -100,12 +112,25 @@ async fn desaccords(conn: &mut PgConnection, etab: Uuid, session: Uuid) -> Resul
     let mut eleves: Vec<(DesaccordVoeux, Vec<(Uuid, String)>)> = Vec::new();
     for (eleve_id, eleve, par, auteur, origine, creneau, le) in lignes {
         if eleves.last().is_none_or(|e| e.0.eleve_id != eleve_id) {
-            eleves.push((DesaccordVoeux { eleve_id, eleve, versions: vec![] }, vec![]));
+            eleves.push((
+                DesaccordVoeux {
+                    eleve_id,
+                    eleve,
+                    versions: vec![],
+                },
+                vec![],
+            ));
         }
-        let Some((d, deposants)) = eleves.last_mut() else { continue };
+        let Some((d, deposants)) = eleves.last_mut() else {
+            continue;
+        };
         if deposants.last().is_none_or(|x| x.0 != par) {
             deposants.push((par, origine));
-            d.versions.push(VersionVoeux { auteur, depose_le: le, creneaux: vec![] });
+            d.versions.push(VersionVoeux {
+                auteur,
+                depose_le: le,
+                creneaux: vec![],
+            });
         }
         if let Some(version) = d.versions.last_mut() {
             version.creneaux.push(creneau);
@@ -114,13 +139,20 @@ async fn desaccords(conn: &mut PgConnection, etab: Uuid, session: Uuid) -> Resul
     let mut droits: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
     let mut sortie = Vec::new();
     for (mut d, deposants) in eleves {
-        if d.versions.iter().all(|x| x.creneaux == d.versions[0].creneaux) {
+        if d.versions
+            .iter()
+            .all(|x| x.creneaux == d.versions[0].creneaux)
+        {
             continue;
         }
         let mut valables = Vec::new();
         for (version, (par, origine)) in d.versions.into_iter().zip(deposants) {
             if let std::collections::btree_map::Entry::Vacant(v) = droits.entry(par) {
-                let role = if origine == "famille" { "parent" } else { "eleve" };
+                let role = if origine == "famille" {
+                    "parent"
+                } else {
+                    "eleve"
+                };
                 v.insert(mes_eleves(conn, etab, par, role, true).await?);
             }
             if droits.get(&par).is_some_and(|e| e.contains(&d.eleve_id)) {
@@ -154,7 +186,9 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<(TenantTx<'_>, Session), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self.session_tenue(&mut tx, etab, user, role, id, true).await?;
+        let s = self
+            .session_tenue(&mut tx, etab, user, role, id, true)
+            .await?;
         Ok((tx, s))
     }
 
@@ -175,7 +209,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(EtatLienSession { expire_le: l.map(|l| l.0) })
+        Ok(EtatLienSession {
+            expire_le: l.map(|l| l.0),
+        })
     }
 
     /// Active le lien public (ou le remplace : l'ancienne adresse cesse de répondre).
@@ -211,7 +247,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let detail = format!("{} jours", a.jours);
-        journaliser(&mut tx, etab, "session", id, "lien_public_active", Some(user), None, Some(detail)).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "session",
+            id,
+            "lien_public_active",
+            Some(user),
+            None,
+            Some(detail),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         // Le jeton suit le « # » : il n'est envoyé à aucun serveur avec l'adresse de la page.
         Ok(LienSessionCree {
@@ -229,7 +275,17 @@ impl PgEnt {
     ) -> Result<EtatLienSession, EntDbError> {
         let (mut tx, _) = self.tenue_en_transaction(etab, user, role, id).await?;
         if revoquer(&mut tx, etab, id).await? > 0 {
-            journaliser(&mut tx, etab, "session", id, "lien_public_revoque", Some(user), None, None).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "session",
+                id,
+                "lien_public_revoque",
+                Some(user),
+                None,
+                None,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(EtatLienSession::default())
@@ -257,7 +313,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((id,)) = trouve else { return Err(introuvable()) };
+        let Some((id,)) = trouve else {
+            return Err(introuvable());
+        };
         let s = charger_session(&mut tx, etab, id, false).await?;
         if s.statut != "ouverte" && s.statut != "close" {
             return Err(introuvable());
@@ -282,12 +340,14 @@ impl PgEnt {
             description: s.description,
             creneaux: creneaux
                 .into_iter()
-                .map(|(jour, heure_debut, heure_fin, places_restantes)| CreneauPublic {
-                    jour,
-                    heure_debut,
-                    heure_fin,
-                    places_restantes,
-                })
+                .map(
+                    |(jour, heure_debut, heure_fin, places_restantes)| CreneauPublic {
+                        jour,
+                        heure_debut,
+                        heure_fin,
+                        places_restantes,
+                    },
+                )
                 .collect(),
         })
     }
@@ -303,15 +363,19 @@ impl PgEnt {
     ) -> Result<SessionDetail, EntDbError> {
         let (mut tx, s) = self.tenue_en_transaction(etab, user, role, id).await?;
         if s.statut != "brouillon" {
-            return Err(conflit("le mode d'inscription se choisit avant l'ouverture"));
+            return Err(conflit(
+                "le mode d'inscription se choisit avant l'ouverture",
+            ));
         }
-        sqlx::query("UPDATE ent_agenda_session SET par_voeux = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .bind(r.par_voeux)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_agenda_session SET par_voeux = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(r.par_voeux)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.session_lire(etab, user, role, id).await
     }
@@ -337,8 +401,12 @@ impl PgEnt {
         let s = charger_session(&mut tx, etab, id, true).await?;
         if s.statut == "brouillon"
             || !public_admet(&s.qui, role)
-            || !mes_eleves(&mut tx, etab, user, role, true).await?.contains(&v.eleve_id)
-            || !eleves_du_public(&mut tx, etab, id, jour).await?.contains(&v.eleve_id)
+            || !mes_eleves(&mut tx, etab, user, role, true)
+                .await?
+                .contains(&v.eleve_id)
+            || !eleves_du_public(&mut tx, etab, id, jour)
+                .await?
+                .contains(&v.eleve_id)
         {
             return Err(introuvable());
         }
@@ -427,12 +495,22 @@ impl PgEnt {
             .map_err(db)?;
             let mut listes: BTreeMap<Uuid, (Vec<Uuid>, DateTime<Utc>)> = BTreeMap::new();
             for (par, creneau, le) in autres {
-                listes.entry(par).or_insert_with(|| (vec![], le)).0.push(creneau);
+                listes
+                    .entry(par)
+                    .or_insert_with(|| (vec![], le))
+                    .0
+                    .push(creneau);
             }
             let mut destinataires = Vec::new();
             for (par, (liste, le)) in listes {
-                let deja_ecarte = avant.first().is_some_and(|a| a.1 >= le) && !avant.iter().map(|a| a.0).eq(liste.iter().copied());
-                if liste != v.creneaux && !deja_ecarte && mes_eleves(&mut tx, etab, par, "parent", true).await?.contains(&v.eleve_id) {
+                let deja_ecarte = avant.first().is_some_and(|a| a.1 >= le)
+                    && !avant.iter().map(|a| a.0).eq(liste.iter().copied());
+                if liste != v.creneaux
+                    && !deja_ecarte
+                    && mes_eleves(&mut tx, etab, par, "parent", true)
+                        .await?
+                        .contains(&v.eleve_id)
+                {
                     destinataires.push((par, Some(v.eleve_id)));
                 }
             }
@@ -441,8 +519,17 @@ impl PgEnt {
                  compte. Ouvrez « Inscriptions aux séances » pour modifier les vôtres.",
                 s.titre
             );
-            prevenir(&mut tx, etab, user, id, "session_inscription", "Vœux remplacés", &corps, &destinataires)
-                .await?;
+            prevenir(
+                &mut tx,
+                etab,
+                user,
+                id,
+                "session_inscription",
+                "Vœux remplacés",
+                &corps,
+                &destinataires,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         self.session_lire(etab, user, role, id).await
@@ -490,7 +577,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut libres: BTreeMap<Uuid, i64> = creneaux.iter().map(|(c, n)| (*c, i64::from(*n))).collect();
+        let mut libres: BTreeMap<Uuid, i64> =
+            creneaux.iter().map(|(c, n)| (*c, i64::from(*n))).collect();
         for (_, creneau, statut, accompagnants) in &inscrits {
             if statut == "inscrit" {
                 if let Some(l) = libres.get_mut(creneau) {
@@ -512,7 +600,13 @@ impl PgEnt {
         for (eleve, par, origine, creneau, accompagnants, le) in lignes {
             listes
                 .entry((eleve, par))
-                .or_insert_with(|| Retenu { par, origine, le, accompagnants, choix: vec![] })
+                .or_insert_with(|| Retenu {
+                    par,
+                    origine,
+                    le,
+                    accompagnants,
+                    choix: vec![],
+                })
                 .choix
                 .push(creneau);
         }
@@ -529,7 +623,11 @@ impl PgEnt {
             }
             // Le déposant doit toujours pouvoir agir pour l'élève (lien restreint ou rompu depuis : écarté).
             if let std::collections::btree_map::Entry::Vacant(v) = droits.entry(par) {
-                let role_depot = if liste.origine == "famille" { "parent" } else { "eleve" };
+                let role_depot = if liste.origine == "famille" {
+                    "parent"
+                } else {
+                    "eleve"
+                };
                 v.insert(mes_eleves(&mut tx, etab, par, role_depot, true).await?);
             }
             if !droits.get(&par).is_some_and(|e| e.contains(&eleve)) {
@@ -562,7 +660,11 @@ impl PgEnt {
             })
             .collect();
         let resultat = repartir(id, &libres, &demandes);
-        let nombre = destinataires.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
+        let nombre = destinataires
+            .iter()
+            .map(|d| d.0)
+            .collect::<BTreeSet<_>>()
+            .len();
         let mut apercu = ApercuRepartition {
             empreinte: resultat.empreinte(),
             nb_places: resultat.affectations.len(),
@@ -576,10 +678,14 @@ impl PgEnt {
             return Ok(apercu);
         }
         if d.empreinte.as_deref() != Some(apercu.empreinte.as_str()) {
-            return Err(conflit("les vœux ou les places ont changé : relisez l'aperçu"));
+            return Err(conflit(
+                "les vœux ou les places ont changé : relisez l'aperçu",
+            ));
         }
         for a in &resultat.affectations {
-            let Some(r) = retenus.get(&a.eleve) else { continue };
+            let Some(r) = retenus.get(&a.eleve) else {
+                continue;
+            };
             sqlx::query(
                 "INSERT INTO ent_agenda_session_inscription
                     (id, etablissement_id, session_id, creneau_id, eleve_id, inscrit_par_user_id, origine,
@@ -604,14 +710,36 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let bilan = format!("{} placés, {} sans place", apercu.nb_places, apercu.nb_sans_place);
-        journaliser(&mut tx, etab, "session", id, "repartition", Some(user), None, Some(bilan)).await?;
+        let bilan = format!(
+            "{} placés, {} sans place",
+            apercu.nb_places, apercu.nb_sans_place
+        );
+        journaliser(
+            &mut tx,
+            etab,
+            "session",
+            id,
+            "repartition",
+            Some(user),
+            None,
+            Some(bilan),
+        )
+        .await?;
         let corps = format!(
             "Les places de « {} » sont réparties. Ouvrez « Inscriptions aux séances » pour voir le résultat.",
             s.titre
         );
-        prevenir(&mut tx, etab, user, id, "session_inscription", "Répartition des places", &corps, &destinataires)
-            .await?;
+        prevenir(
+            &mut tx,
+            etab,
+            user,
+            id,
+            "session_inscription",
+            "Répartition des places",
+            &corps,
+            &destinataires,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         apercu.envoye = true;
         Ok(apercu)
@@ -627,9 +755,18 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<String, EntDbError> {
         let (mut tx, s) = self.tenue_en_transaction(etab, user, role, id).await?;
-        let lignes: Vec<(NaiveDate, NaiveTime, NaiveTime, Option<String>, String, String, String, i16, Option<String>)> =
-            sqlx::query_as(
-                "SELECT c.jour, c.heure_debut, c.heure_fin, c.lieu, e.nom, e.prenom, i.statut,
+        let lignes: Vec<(
+            NaiveDate,
+            NaiveTime,
+            NaiveTime,
+            Option<String>,
+            String,
+            String,
+            String,
+            i16,
+            Option<String>,
+        )> = sqlx::query_as(
+            "SELECT c.jour, c.heure_debut, c.heure_fin, c.lieu, e.nom, e.prenom, i.statut,
                         i.accompagnants, i.presence
                    FROM ent_agenda_session_inscription i
                    JOIN ent_agenda_session_creneau c
@@ -637,13 +774,15 @@ impl PgEnt {
                    JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id AND e.id = i.eleve_id
                   WHERE i.etablissement_id = $1 AND i.session_id = $2 AND i.statut <> 'annule'
                   ORDER BY c.jour, c.heure_debut, c.id, i.statut DESC, e.nom, e.prenom",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-        let mut csv = String::from("\u{feff}Jour;Début;Fin;Lieu;Nom;Prénom;Statut;Accompagnants;Présence\r\n");
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut csv = String::from(
+            "\u{feff}Jour;Début;Fin;Lieu;Nom;Prénom;Statut;Accompagnants;Présence\r\n",
+        );
         for (jour, debut, fin, lieu, nom, prenom, statut, accompagnants, presence) in &lignes {
             let cellules = [
                 jour.format("%d/%m/%Y").to_string(),
@@ -652,7 +791,11 @@ impl PgEnt {
                 lieu.clone().unwrap_or_default(),
                 nom.clone(),
                 prenom.clone(),
-                if statut == "attente" { "liste d'attente".into() } else { "inscrit".into() },
+                if statut == "attente" {
+                    "liste d'attente".into()
+                } else {
+                    "inscrit".into()
+                },
                 accompagnants.to_string(),
                 match presence.as_deref() {
                     Some("present") => "présent".into(),
@@ -660,7 +803,11 @@ impl PgEnt {
                     _ => String::new(),
                 },
             ];
-            csv += &cellules.iter().map(|c| cellule_csv(c)).collect::<Vec<_>>().join(";");
+            csv += &cellules
+                .iter()
+                .map(|c| cellule_csv(c))
+                .collect::<Vec<_>>()
+                .join(";");
             csv += "\r\n";
         }
         let mut sans_place: Vec<(String, String, i16)> = Vec::new();
@@ -682,10 +829,24 @@ impl PgEnt {
             .map_err(db)?;
         }
         for (nom, prenom, accompagnants) in &sans_place {
-            csv += &format!(";;;;{};{};sans place;{accompagnants};\r\n", cellule_csv(nom), cellule_csv(prenom));
+            csv += &format!(
+                ";;;;{};{};sans place;{accompagnants};\r\n",
+                cellule_csv(nom),
+                cellule_csv(prenom)
+            );
         }
         let detail = format!("{} lignes", lignes.len() + sans_place.len());
-        journaliser(&mut tx, etab, "session", id, "export_inscrits", Some(user), None, Some(detail)).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "session",
+            id,
+            "export_inscrits",
+            Some(user),
+            None,
+            Some(detail),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(csv)
     }

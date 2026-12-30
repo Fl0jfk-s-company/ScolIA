@@ -22,7 +22,10 @@ use crate::cahier_c8::cours_de_agent;
 use crate::cahier_c8_acces::{compte_personnel, lire_cours_inspection_tx};
 use crate::dossier_personnes::aujourdhui_tx;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
-use crate::personnels::{agent_du_user_tx, agent_tx, conflit, db, ecriture, introuvable, invalide, journal_tx, publier_tx};
+use crate::personnels::{
+    agent_du_user_tx, agent_tx, conflit, db, ecriture, introuvable, invalide, journal_tx,
+    publier_tx,
+};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -54,7 +57,11 @@ fn libelle_nature(nature: &str) -> &'static str {
 }
 
 /// Compte rattaché à la fiche d'un agent.
-async fn compte_agent_tx(conn: &mut PgConnection, etab: Uuid, agent: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn compte_agent_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    agent: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Option<Uuid>,)> = sqlx::query_as(
         "SELECT p.user_id FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
           WHERE a.etablissement_id = $1 AND a.id = $2",
@@ -135,7 +142,11 @@ async fn visites_tx(
                 cours: cours
                     .iter()
                     .filter(|c| c.0 == l.id)
-                    .map(|c| CoursRefDto { cours_id: c.1, libelle: c.2.clone(), public: c.3.clone() })
+                    .map(|c| CoursRefDto {
+                        cours_id: c.1,
+                        libelle: c.2.clone(),
+                        public: c.3.clone(),
+                    })
                     .collect(),
                 id: l.id,
                 visiteur: l.visiteur,
@@ -146,7 +157,8 @@ async fn visites_tx(
                 lectures: l.lectures,
                 jour_du: l.jour_du,
                 jour_au: l.jour_au,
-                prolongeable: matches!(etat, "a_venir" | "actif") && (l.jour_au - l.jour_du).num_days() + 1 < VISITE_JOURS_MAX,
+                prolongeable: matches!(etat, "a_venir" | "actif")
+                    && (l.jour_au - l.jour_du).num_days() + 1 < VISITE_JOURS_MAX,
                 etat: etat.into(),
                 nb_lectures: l.nb_lectures,
             }
@@ -155,10 +167,20 @@ async fn visites_tx(
 }
 
 async fn visite_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<VisiteDto, EntDbError> {
-    visites_tx(conn, etab, None, None, Some(id)).await?.pop().ok_or_else(introuvable)
+    visites_tx(conn, etab, None, None, Some(id))
+        .await?
+        .pop()
+        .ok_or_else(introuvable)
 }
 
-async fn prevenir_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, visite: Uuid, titre: &str, corps: &str) -> Result<(), EntDbError> {
+async fn prevenir_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    visite: Uuid,
+    titre: &str,
+    corps: &str,
+) -> Result<(), EntDbError> {
     let avis = Uuid::new_v4();
     notifier_personne(
         conn,
@@ -193,20 +215,30 @@ impl PgEnt {
         role: &str,
         b: &OuvrirVisiteBody,
     ) -> Result<VisiteDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire)
+            .await?;
         if !NATURES_VISITE.contains(&b.nature.as_str()) {
             return Err(invalide("Nature de visite inconnue."));
         }
-        let mut lectures: Vec<String> =
-            LECTURES_VISITE.iter().filter(|l| b.lectures.iter().any(|x| x == *l)).map(|l| l.to_string()).collect();
+        let mut lectures: Vec<String> = LECTURES_VISITE
+            .iter()
+            .filter(|l| b.lectures.iter().any(|x| x == *l))
+            .map(|l| l.to_string())
+            .collect();
         lectures.dedup();
-        if lectures.is_empty() || b.lectures.iter().any(|l| !LECTURES_VISITE.contains(&l.as_str())) {
+        if lectures.is_empty()
+            || b.lectures
+                .iter()
+                .any(|l| !LECTURES_VISITE.contains(&l.as_str()))
+        {
             return Err(invalide("Choisissez ce que le visiteur pourra lire."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         if b.jour < jour || b.jour > jour + Duration::days(JOURS_A_L_AVANCE_MAX) {
-            return Err(invalide("Le jour de la visite est entre aujourd'hui et dans trois mois."));
+            return Err(invalide(
+                "Le jour de la visite est entre aujourd'hui et dans trois mois.",
+            ));
         }
         let visiteur = agent_tx(&mut tx, etab, b.agent_id, false).await?;
         let concerne = agent_tx(&mut tx, etab, b.agent_concerne_id, false).await?;
@@ -214,7 +246,9 @@ impl PgEnt {
             return Err(conflit("Cette fiche est fusionnée dans une autre."));
         }
         if visiteur.personne_id == concerne.personne_id {
-            return Err(invalide("Le visiteur et l'enseignant visité sont la même personne."));
+            return Err(invalide(
+                "Le visiteur et l'enseignant visité sont la même personne.",
+            ));
         }
         // On n'ouvre pas une visite à soi-même.
         if let Some(u) = compte_agent_tx(&mut tx, etab, b.agent_id).await? {
@@ -222,25 +256,42 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
             if compte_personnel(&mut tx, etab, u).await? == Some(false) {
-                return Err(invalide("Un élève ou un responsable ne peut pas recevoir une visite."));
+                return Err(invalide(
+                    "Un élève ou un responsable ne peut pas recevoir une visite.",
+                ));
             }
         }
         let compte_concerne = compte_agent_tx(&mut tx, etab, b.agent_concerne_id).await?;
         // Un compte absent ne correspond à aucun service : l'identifiant nul n'est celui de personne.
-        let siens = cours_de_agent(&mut tx, etab, b.agent_concerne_id, compte_concerne.unwrap_or(Uuid::nil()), b.jour, b.jour).await?;
+        let siens = cours_de_agent(
+            &mut tx,
+            etab,
+            b.agent_concerne_id,
+            compte_concerne.unwrap_or(Uuid::nil()),
+            b.jour,
+            b.jour,
+        )
+        .await?;
         let cours = if b.cours_ids.is_empty() {
             siens
         } else {
             if b.cours_ids.iter().any(|c| !siens.contains(c)) {
-                return Err(invalide("Un des cours n'est pas un cours de l'enseignant visité."));
+                return Err(invalide(
+                    "Un des cours n'est pas un cours de l'enseignant visité.",
+                ));
             }
-            siens.into_iter().filter(|c| b.cours_ids.contains(c)).collect()
+            siens
+                .into_iter()
+                .filter(|c| b.cours_ids.contains(c))
+                .collect()
         };
         if cours.is_empty() {
             return Err(conflit("Cet enseignant n'a aucun cours ce jour-là."));
         }
         if cours.len() > MAX_COURS {
-            return Err(invalide("Quarante cours au plus : choisissez ceux de la visite."));
+            return Err(invalide(
+                "Quarante cours au plus : choisissez ceux de la visite.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -278,10 +329,27 @@ impl PgEnt {
             if lectures.iter().any(|l| l == "progression") {
                 corps.push_str(" Vos progressions restent privées, sauf celles que vous avez partagées avec le cours.");
             }
-            prevenir_tx(&mut tx, etab, u, id, "Une visite est prévue dans votre classe", &corps).await?;
-        }
-        self.visite_noter_tx(&mut tx, etab, actor, &dto, b.agent_id, "acces_visite_ouvert", "Accès de visite ouvert", types::ACCES_TEMPORAIRE_OUVERT)
+            prevenir_tx(
+                &mut tx,
+                etab,
+                u,
+                id,
+                "Une visite est prévue dans votre classe",
+                &corps,
+            )
             .await?;
+        }
+        self.visite_noter_tx(
+            &mut tx,
+            etab,
+            actor,
+            &dto,
+            b.agent_id,
+            "acces_visite_ouvert",
+            "Accès de visite ouvert",
+            types::ACCES_TEMPORAIRE_OUVERT,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -305,17 +373,37 @@ impl PgEnt {
     }
 
     /// Un jour de plus, cinq au total.
-    pub async fn visite_prolonger_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<VisiteDto, EntDbError> {
+    pub async fn visite_prolonger_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<VisiteDto, EntDbError> {
         self.visite_changer(etab, actor, role, id, true).await
     }
 
     /// Met fin à la visite : effet immédiat, la trace reste.
-    pub async fn visite_revoquer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<VisiteDto, EntDbError> {
+    pub async fn visite_revoquer_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<VisiteDto, EntDbError> {
         self.visite_changer(etab, actor, role, id, false).await
     }
 
-    async fn visite_changer(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, prolonger: bool) -> Result<VisiteDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
+    async fn visite_changer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        prolonger: bool,
+    ) -> Result<VisiteDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AccesTemporaire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT agent_id, agent_concerne_id FROM ent_acces_temporaire WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -325,7 +413,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((agent, concerne)) = r else { return Err(introuvable()) };
+        let Some((agent, concerne)) = r else {
+            return Err(introuvable());
+        };
         // Le visiteur ne prolonge pas sa propre visite.
         if let (true, Some(u)) = (prolonger, compte_agent_tx(&mut tx, etab, agent).await?) {
             if crate::individu::meme_individu(&mut tx, etab, u, actor).await? {
@@ -354,27 +444,49 @@ impl PgEnt {
                 types::ACCES_TEMPORAIRE_CLOS,
             )
         };
-        sqlx::query(sql).bind(etab).bind(id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
+        sqlx::query(sql)
+            .bind(etab)
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(ecriture)?;
         let dto = visite_tx(&mut tx, etab, id).await?;
         if let Some(u) = compte_agent_tx(&mut tx, etab, concerne).await? {
             let (titre, corps) = if prolonger {
                 (
                     "La visite prévue dans votre classe est prolongée",
-                    format!("L'accès du visiteur dure maintenant jusqu'au {}.", dto.jour_au.format("%d/%m/%Y")),
+                    format!(
+                        "L'accès du visiteur dure maintenant jusqu'au {}.",
+                        dto.jour_au.format("%d/%m/%Y")
+                    ),
                 )
             } else {
-                ("La visite prévue dans votre classe est close", "Le visiteur ne peut plus rien lire.".to_string())
+                (
+                    "La visite prévue dans votre classe est close",
+                    "Le visiteur ne peut plus rien lire.".to_string(),
+                )
             };
             prevenir_tx(&mut tx, etab, u, id, titre, &corps).await?;
         }
-        self.visite_noter_tx(&mut tx, etab, actor, &dto, agent, action, libelle, evenement).await?;
+        self.visite_noter_tx(
+            &mut tx, etab, actor, &dto, agent, action, libelle, evenement,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Visites : toutes pour qui les ouvre, celles qui le concernent pour l'enseignant visité.
-    pub async fn visites_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<VisiteDto>, EntDbError> {
-        let toutes = self.a_action_etablissement(etab, actor, role, Action::AccesTemporaire).await?;
+    pub async fn visites_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<VisiteDto>, EntDbError> {
+        let toutes = self
+            .a_action_etablissement(etab, actor, role, Action::AccesTemporaire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if toutes {
             return visites_tx(&mut tx, etab, None, None, None).await;
@@ -395,12 +507,25 @@ impl PgEnt {
     }
 
     /// Lectures faites pendant une visite : direction et enseignant visité. 404 sinon, sans révéler la visite.
-    pub async fn visite_journal_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<Vec<VisiteLectureDto>, EntDbError> {
-        let toutes = self.a_action_etablissement(etab, actor, role, Action::AccesTemporaire).await?;
+    pub async fn visite_journal_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<VisiteLectureDto>, EntDbError> {
+        let toutes = self
+            .a_action_etablissement(etab, actor, role, Action::AccesTemporaire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !toutes {
-            let moi = agent_du_user_tx(&mut tx, etab, actor).await?.ok_or_else(introuvable)?;
-            if visites_tx(&mut tx, etab, None, Some(moi), Some(id)).await?.is_empty() {
+            let moi = agent_du_user_tx(&mut tx, etab, actor)
+                .await?
+                .ok_or_else(introuvable)?;
+            if visites_tx(&mut tx, etab, None, Some(moi), Some(id))
+                .await?
+                .is_empty()
+            {
                 return Err(introuvable());
             }
         } else {
@@ -416,11 +541,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().map(|(le, lecture, cours)| VisiteLectureDto { le, lecture, cours }).collect())
+        Ok(l.into_iter()
+            .map(|(le, lecture, cours)| VisiteLectureDto { le, lecture, cours })
+            .collect())
     }
 
     /// Le visiteur lit un cours. Accès à venir, terminé, clos, d'un autre, cours ou lecture hors de l'accès : 403.
-    pub async fn visite_lire(&self, etab: Uuid, actor: Uuid, id: Uuid, cours: Uuid, lecture: &str) -> Result<ContenuVisiteDto, EntDbError> {
+    pub async fn visite_lire(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        id: Uuid,
+        cours: Uuid,
+        lecture: &str,
+    ) -> Result<ContenuVisiteDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         // `FOR SHARE` : une clôture au même instant précède la lecture, ou attend sa fin.
@@ -442,7 +576,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((du, au)) = r else { return Err(EntDbError::Forbidden) };
+        let Some((du, au)) = r else {
+            return Err(EntDbError::Forbidden);
+        };
         // L'appartenance se revérifie à chaque lecture : un compte devenu parent ou élève ne lit plus rien.
         if compte_personnel(&mut tx, etab, actor).await? != Some(true) {
             return Err(EntDbError::Forbidden);
@@ -458,7 +594,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let mut contenu = ContenuVisiteDto { lecture: lecture.to_string(), ..Default::default() };
+        let mut contenu = ContenuVisiteDto {
+            lecture: lecture.to_string(),
+            ..Default::default()
+        };
         match lecture {
             "cahier" => {
                 let (rentree,): (NaiveDate,) = sqlx::query_as(
@@ -471,7 +610,8 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-                (contenu.entrees, contenu.travaux) = lire_cours_inspection_tx(&mut tx, etab, cours, rentree, jour).await?;
+                (contenu.entrees, contenu.travaux) =
+                    lire_cours_inspection_tx(&mut tx, etab, cours, rentree, jour).await?;
             }
             "progression" => {
                 let l: Vec<(String, String, String, i16)> = sqlx::query_as(
@@ -491,7 +631,14 @@ impl PgEnt {
                 .map_err(db)?;
                 contenu.etapes = l
                     .into_iter()
-                    .map(|(progression, titre, notions, duree_seances)| EtapeVisiteDto { progression, titre, notions, duree_seances })
+                    .map(
+                        |(progression, titre, notions, duree_seances)| EtapeVisiteDto {
+                            progression,
+                            titre,
+                            notions,
+                            duree_seances,
+                        },
+                    )
                     .collect();
             }
             "edt" => {
@@ -509,7 +656,15 @@ impl PgEnt {
                 .map_err(db)?;
                 contenu.seances = l
                     .into_iter()
-                    .map(|(jour, heure_debut, heure_fin, salle, statut)| SeanceVisiteDto { jour, heure_debut, heure_fin, salle, statut })
+                    .map(
+                        |(jour, heure_debut, heure_fin, salle, statut)| SeanceVisiteDto {
+                            jour,
+                            heure_debut,
+                            heure_fin,
+                            salle,
+                            statut,
+                        },
+                    )
                     .collect();
             }
             _ => {
@@ -525,7 +680,10 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-                contenu.eleves = l.into_iter().map(|(nom, prenom)| EleveVisiteDto { nom, prenom }).collect();
+                contenu.eleves = l
+                    .into_iter()
+                    .map(|(nom, prenom)| EleveVisiteDto { nom, prenom })
+                    .collect();
             }
         }
         tx.commit().await.map_err(db)?;

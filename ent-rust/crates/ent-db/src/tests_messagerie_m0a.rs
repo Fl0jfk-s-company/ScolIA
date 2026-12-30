@@ -16,7 +16,10 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+        e.install_mail_dry_run();
+    })
+    .await;
     Some((ent, cast))
 }
 
@@ -197,10 +200,13 @@ async fn expedier_demain_midi(ent: &PgEnt, etab: Uuid) {
         .and_hms_opt(11, 0, 0)
         .unwrap()
         .and_utc();
-    ent.expediteur(crate::notifications::ConfigExpedition { etablissement: Some(etab), ..Default::default() })
-        .expedier(midi)
-        .await
-        .unwrap();
+    ent.expediteur(crate::notifications::ConfigExpedition {
+        etablissement: Some(etab),
+        ..Default::default()
+    })
+    .expedier(midi)
+    .await
+    .unwrap();
 }
 
 async fn envois(
@@ -484,7 +490,15 @@ async fn m0a_d2_le_personnel_qui_suit_l_eleve_ne_lit_pas_les_fils_prives_ni_les_
         lit(&ent, etab, rogue, prof, ordinaire.id).await,
         "témoin : fil ordinaire"
     );
-    let de_la_direction = ouvrir(&ent, etab, Role::Direction, dir, harry, "Fil de la direction").await;
+    let de_la_direction = ouvrir(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        harry,
+        "Fil de la direction",
+    )
+    .await;
     assert!(
         !lit(&ent, etab, rogue, prof, de_la_direction.id).await,
         "M0b D22 : fil de la direction lu par un professeur"
@@ -505,7 +519,10 @@ async fn m0a_d2_le_personnel_qui_suit_l_eleve_ne_lit_pas_les_fils_prives_ni_les_
         .await
         .unwrap();
     // La direction n'en est pas membre : elle n'y accède que par la supervision motivée (M10).
-    assert!(!lit(&ent, etab, dir, Role::Direction, prive.id).await, "fil privé lu par la direction sans supervision");
+    assert!(
+        !lit(&ent, etab, dir, Role::Direction, prive.id).await,
+        "fil privé lu par la direction sans supervision"
+    );
     for (u, r) in [(cpe, Role::Cpe), (adm, Role::Administratif)] {
         assert!(
             lit(&ent, etab, u, r, prive.id).await,

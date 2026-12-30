@@ -211,7 +211,12 @@ impl PgEnt {
             let rendu = !ouverte;
             let (resultat, raison): (Option<Resultat>, Option<String>) = match blocage {
                 Some(r) => (None, Some(r.into())),
-                None => match tokio::time::timeout(DELAI_EXECUTEUR, executeur.executer(etab, &cat, &sort, &ot, oi)).await {
+                None => match tokio::time::timeout(
+                    DELAI_EXECUTEUR,
+                    executeur.executer(etab, &cat, &sort, &ot, oi),
+                )
+                .await
+                {
                     Ok(Ok(r)) => (Some(r), None),
                     Ok(Err(r)) if raison_valide(&r) => (None, Some(r)),
                     Ok(Err(_)) => (None, Some("executeur".into())),

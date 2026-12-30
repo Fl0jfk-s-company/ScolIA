@@ -7,7 +7,8 @@
 
 use chrono::{DateTime, Utc};
 use domain_eleve::{
-    code_badge_depuis_octets, empreinte_badge, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, DomainError,
+    code_badge_depuis_octets, empreinte_badge, fin_affichee_badge, normaliser_code_badge,
+    CauseFinBadge, DomainError,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -73,7 +74,9 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<BadgeEmis, EntDbError> {
         Self::exiger_gestion_badges(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let emis = Self::inserer_badge(&mut tx, etablissement_id, actor_user_id, eleve_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(emis)
@@ -100,7 +103,11 @@ impl PgEnt {
         .execute(&mut **tx)
         .await;
         match res {
-            Ok(_) => Ok(BadgeEmis { id, fin_affichee: fin_affichee_badge(&code), code }),
+            Ok(_) => Ok(BadgeEmis {
+                id,
+                fin_affichee: fin_affichee_badge(&code),
+                code,
+            }),
             Err(sqlx::Error::Database(d)) if d.is_unique_violation() => Err(EntDbError::Refus(
                 RefusMetier::Conflit,
                 "cet élève a déjà un badge actif : le remplacer ou le désactiver",
@@ -143,9 +150,14 @@ impl PgEnt {
     ) -> Result<BadgeEmis, EntDbError> {
         Self::exiger_gestion_badges(role)?;
         if matches!(cause, CauseFinBadge::Depart) {
-            return Err(EntDbError::Refus(RefusMetier::Invalide, "un départ se traite par la désactivation, pas par un remplacement"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Invalide,
+                "un départ se traite par la désactivation, pas par un remplacement",
+            ));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         Self::clore_badge_actif(&mut tx, etablissement_id, eleve_id, cause).await?;
         let emis = Self::inserer_badge(&mut tx, etablissement_id, actor_user_id, eleve_id).await?;
         tx.commit().await.map_err(db)?;
@@ -162,7 +174,9 @@ impl PgEnt {
         cause: CauseFinBadge,
     ) -> Result<bool, EntDbError> {
         Self::exiger_gestion_badges(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let n = Self::clore_badge_actif(&mut tx, etablissement_id, eleve_id, cause).await?;
         tx.commit().await.map_err(db)?;
         Ok(n > 0)
@@ -176,7 +190,9 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<Vec<BadgeVue>, EntDbError> {
         Self::exiger_gestion_badges(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, fin_affichee, actif_du, actif_au, cause_fin FROM ent_repas_badge
               WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY actif_du DESC, id",
@@ -199,11 +215,17 @@ impl PgEnt {
     }
 
     /// L'élève dont le badge ACTIF porte ce code (lecture au self). `None` si le code est malformé, inconnu ou clos.
-    pub async fn badge_resoudre(&self, etablissement_id: Uuid, saisi: &str) -> Result<Option<Uuid>, EntDbError> {
+    pub async fn badge_resoudre(
+        &self,
+        etablissement_id: Uuid,
+        saisi: &str,
+    ) -> Result<Option<Uuid>, EntDbError> {
         let Some(code) = normaliser_code_badge(saisi) else {
             return Ok(None);
         };
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query_scalar(
             "SELECT eleve_id FROM ent_repas_badge
               WHERE etablissement_id = $1 AND empreinte = $2 AND actif_au IS NULL",
@@ -227,10 +249,15 @@ impl PgEnt {
         Self::exiger_gestion_badges(role)?;
         let libelle = libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 120 {
-            return Err(EntDbError::Refus(RefusMetier::Invalide, "libellé de l'appareil : 1 à 120 caractères"));
+            return Err(EntDbError::Refus(
+                RefusMetier::Invalide,
+                "libellé de l'appareil : 1 à 120 caractères",
+            ));
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let res = sqlx::query(
             "INSERT INTO ent_repas_appareil (id, etablissement_id, point_id, libelle, enregistre_par)
              VALUES ($1, $2, $3, $4, $5)",
@@ -250,7 +277,12 @@ impl PgEnt {
             Err(e) => return Err(db(e)),
         }
         tx.commit().await.map_err(db)?;
-        Ok(AppareilVue { id, libelle: libelle.to_string(), point_id, actif: true })
+        Ok(AppareilVue {
+            id,
+            libelle: libelle.to_string(),
+            point_id,
+            actif: true,
+        })
     }
 
     /// Active ou désactive un appareil (un lecteur volé ou en panne).
@@ -262,7 +294,9 @@ impl PgEnt {
         actif: bool,
     ) -> Result<(), EntDbError> {
         Self::exiger_gestion_badges(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let n = sqlx::query("UPDATE ent_repas_appareil SET actif = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etablissement_id)
             .bind(appareil_id)
@@ -286,7 +320,9 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) && !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, libelle, point_id, actif FROM ent_repas_appareil WHERE etablissement_id = $1 ORDER BY libelle, id",
         )
@@ -296,7 +332,12 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .iter()
-            .map(|r| AppareilVue { id: r.get("id"), libelle: r.get("libelle"), point_id: r.get("point_id"), actif: r.get("actif") })
+            .map(|r| AppareilVue {
+                id: r.get("id"),
+                libelle: r.get("libelle"),
+                point_id: r.get("point_id"),
+                actif: r.get("actif"),
+            })
             .collect())
     }
 }

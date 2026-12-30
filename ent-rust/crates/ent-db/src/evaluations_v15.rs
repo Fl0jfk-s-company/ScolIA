@@ -52,7 +52,10 @@ pub const APPRECIATION_MAX: usize = 600;
 
 fn empreinte(octets: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(octets).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(octets)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `14500` en « 14,5 ».
@@ -105,7 +108,10 @@ pub(crate) fn contient_mot(texte: &str, mot: &str) -> bool {
 
 /// Adresse normalisée (clé de regroupement des enveloppes).
 pub(crate) fn adresse_normalisee(a: &str) -> String {
-    a.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    a.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 pub(crate) fn libelle_code(code: &str) -> &'static str {
@@ -114,7 +120,9 @@ pub(crate) fn libelle_code(code: &str) -> &'static str {
         "sans_moyenne" => "Bulletin sans aucune moyenne",
         "destinataire_sans_canal" => "Un destinataire n'a ni compte ni adresse lisible",
         "aucun_destinataire" => "Aucun destinataire",
-        "restriction_non_rattachee" => "Restriction en vigueur qui ne vise aucune personne identifiée : voir la direction",
+        "restriction_non_rattachee" => {
+            "Restriction en vigueur qui ne vise aucune personne identifiée : voir la direction"
+        }
         "appreciation_vide" => "Appréciation vide",
         "texte_trop_long" => "Appréciation trop longue, risque de texte tronqué",
         "prenom_autre_eleve" => "Une appréciation cite le prénom d'un autre élève de la classe",
@@ -224,7 +232,8 @@ async fn restrictions(
 }
 
 /// Nom montré au secrétariat (tiers) à la place d'un élève en confidentialité renforcée (contre-revue E2 c).
-pub(crate) const ELEVE_PROTEGE_NON_NOMME: &str = "Élève à confidentialité renforcée : voir la direction";
+pub(crate) const ELEVE_PROTEGE_NON_NOMME: &str =
+    "Élève à confidentialité renforcée : voir la direction";
 
 /// Refus de publication (directe ou programmée) quand un élève de la classe a une restriction en vigueur qui ne vise
 /// aucune personne identifiée (contre-revue E3 b). Le publieur programmé reconnaît ce texte pour clore en
@@ -276,7 +285,8 @@ pub(crate) async fn calculer_destinataires(
         if !vus.insert(l.personne_id) {
             continue;
         }
-        let restreinte = gele || visees.contains(&l.personne_id) || r.exclusion == Some(exclusion::INTERDICTION);
+        let restreinte =
+            gele || visees.contains(&l.personne_id) || r.exclusion == Some(exclusion::INTERDICTION);
         if restreinte {
             out.restreintes.insert(l.personne_id);
         }
@@ -317,7 +327,13 @@ pub(crate) async fn calculer_destinataires(
         .await
         .map_err(db)?;
         for (u,) in comptes {
-            out.retenus.push(Dest { qualite: "eleve", personne_id: None, user_id: Some(u), canal: "ent", foyer_id: None });
+            out.retenus.push(Dest {
+                qualite: "eleve",
+                personne_id: None,
+                user_id: Some(u),
+                canal: "ent",
+                foyer_id: None,
+            });
         }
     }
     Ok(out)
@@ -374,7 +390,10 @@ pub(crate) async fn famille_peut_lire_bulletins(
             let lignes = personnes_de_l_eleve(conn, etab, eleve, DroitRequis::Notes, maintenant)
                 .await
                 .map_err(db)?;
-            let miennes: Vec<_> = lignes.iter().filter(|r| r.ligne.compte_id == Some(acteur)).collect();
+            let miennes: Vec<_> = lignes
+                .iter()
+                .filter(|r| r.ligne.compte_id == Some(acteur))
+                .collect();
             if miennes.is_empty() {
                 // Lien sans fiche de personne (modèle historique) : `notes.lire` a déjà tranché.
                 return Ok(true);
@@ -438,10 +457,19 @@ impl PgEnt {
         Ok(!famille_peut_lire_bulletins(&mut tx, etab, acteur, role, eleve, Utc::now()).await?)
     }
 
-    pub(crate) async fn v15_exiger_secretariat(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn v15_exiger_secretariat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
-        if self.a_action_etablissement(etab, acteur, role, Action::BulletinsPublier).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::LivretsExporter).await?
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::BulletinsPublier)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::LivretsExporter)
+                .await?
         {
             Ok(())
         } else {
@@ -449,17 +477,34 @@ impl PgEnt {
         }
     }
 
-    async fn v15_exiger_action(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    async fn v15_exiger_action(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    async fn v15_exiger_publier(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn v15_exiger_publier(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
-        if self.a_action_etablissement(etab, acteur, role, Action::BulletinsPublier).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::BulletinsPublier)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -467,13 +512,14 @@ impl PgEnt {
     }
 
     async fn v15_classe_existe(&self, etab: Uuid, classe_id: Uuid) -> Result<String, EntDbError> {
-        let row: Option<(String,)> =
-            sqlx::query_as("SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(classe_id)
-                .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await
-                .map_err(db)?;
+        let row: Option<(String,)> = sqlx::query_as(
+            "SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
         row.map(|(n,)| n).ok_or_else(introuvable)
     }
 
@@ -501,7 +547,13 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = HashMap::new();
         for (id, eleve_id, version, contenu, storage_key) in rows {
-            out.entry(eleve_id).or_insert(BulletinCourant { id, eleve_id, version, contenu, storage_key });
+            out.entry(eleve_id).or_insert(BulletinCourant {
+                id,
+                eleve_id,
+                version,
+                contenu,
+                storage_key,
+            });
         }
         Ok(out)
     }
@@ -520,7 +572,13 @@ impl PgEnt {
         self.v15_classe_existe(etab, body.classe_id).await?;
         let periode = self.eva_periode(etab, body.periode_id).await?;
         let effectif = self
-            .eva_effectif(etab, Some(body.classe_id), None, periode.date_debut, periode.date_fin)
+            .eva_effectif(
+                etab,
+                Some(body.classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?;
         let ids: Vec<Uuid> = effectif.iter().map(|e| e.0).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -534,19 +592,32 @@ impl PgEnt {
             match courants.get(eleve) {
                 None => lignes.push(bloq("bulletin_absent", None)),
                 Some(b) => {
-                    let c: BulletinContenuDto =
-                        serde_json::from_value(b.contenu.clone()).map_err(|_| refus("bulletin illisible"))?;
-                    if c.moyenne_generale.is_none() && c.lignes.iter().all(|l| l.moyenne.is_none()) {
+                    let c: BulletinContenuDto = serde_json::from_value(b.contenu.clone())
+                        .map_err(|_| refus("bulletin illisible"))?;
+                    if c.moyenne_generale.is_none() && c.lignes.iter().all(|l| l.moyenne.is_none())
+                    {
                         lignes.push(bloq("sans_moyenne", None));
                     }
                     let mut textes: Vec<(String, &str)> = Vec::new();
                     for l in &c.lignes {
-                        match l.appreciation.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-                            None => lignes.push(avert("appreciation_vide", Some(l.matiere.clone()))),
+                        match l
+                            .appreciation
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|a| !a.is_empty())
+                        {
+                            None => {
+                                lignes.push(avert("appreciation_vide", Some(l.matiere.clone())))
+                            }
                             Some(a) => textes.push((l.matiere.clone(), a)),
                         }
                     }
-                    if let Some(a) = c.appreciation_generale.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+                    if let Some(a) = c
+                        .appreciation_generale
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|a| !a.is_empty())
+                    {
                         textes.push(("Appréciation générale".into(), a));
                     }
                     for (matiere, a) in &textes {
@@ -554,7 +625,9 @@ impl PgEnt {
                             lignes.push(avert("texte_trop_long", Some(matiere.clone())));
                         }
                         let autre = effectif.iter().any(|(e2, _, p2)| {
-                            e2 != eleve && !p2.eq_ignore_ascii_case(prenom_self) && contient_mot(a, p2)
+                            e2 != eleve
+                                && !p2.eq_ignore_ascii_case(prenom_self)
+                                && contient_mot(a, p2)
                         });
                         if autre {
                             lignes.push(avert("prenom_autre_eleve", Some(matiere.clone())));
@@ -567,7 +640,10 @@ impl PgEnt {
                 lignes.push(bloq("restriction_non_rattachee", None));
             }
             if dest.sans_canal > 0 {
-                lignes.push(bloq("destinataire_sans_canal", Some(format!("{} responsable(s)", dest.sans_canal))));
+                lignes.push(bloq(
+                    "destinataire_sans_canal",
+                    Some(format!("{} responsable(s)", dest.sans_canal)),
+                ));
             }
             if dest.retenus.is_empty() {
                 lignes.push(bloq("aucun_destinataire", None));
@@ -614,8 +690,10 @@ impl PgEnt {
         // en confidentialité renforcée est compté, jamais nommé ; son bulletin relève de la direction.
         let profil = self.profil_champs(etab, acteur, role).await?;
         let caches = self.proteges_caches(etab, role, &profil, &ids).await?;
-        let noms: HashMap<Uuid, (String, String)> =
-            effectif.iter().map(|(e, n, p)| (*e, (n.clone(), p.clone()))).collect();
+        let noms: HashMap<Uuid, (String, String)> = effectif
+            .iter()
+            .map(|(e, n, p)| (*e, (n.clone(), p.clone())))
+            .collect();
         Ok(ControleBulletinsDto {
             id,
             classe_id: body.classe_id,
@@ -666,7 +744,13 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         let periode = self.eva_periode(etab, periode_id).await?;
         let ids: Vec<Uuid> = self
-            .eva_effectif(etab, Some(classe_id), None, periode.date_debut, periode.date_fin)
+            .eva_effectif(
+                etab,
+                Some(classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?
             .into_iter()
             .map(|e| e.0)
@@ -709,7 +793,9 @@ impl PgEnt {
         .map_err(db)?;
         let (classe, periode, bloquants, realise_le) = c.ok_or_else(introuvable)?;
         if classe != body.classe_id || periode != body.periode_id {
-            return Err(refus("le contrôle ne porte pas sur cette classe et cette période"));
+            return Err(refus(
+                "le contrôle ne porte pas sur cette classe et cette période",
+            ));
         }
         // M1 : seul le DERNIER contrôle de la classe et de la période vaut (un contrôle plus récent a pu relever un
         // bloquant).
@@ -727,16 +813,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if plus_recent {
-            return Err(conflit("un contrôle plus récent existe : programmer à partir du dernier contrôle"));
+            return Err(conflit(
+                "un contrôle plus récent existe : programmer à partir du dernier contrôle",
+            ));
         }
         if bloquants > 0 {
-            return Err(conflit("le contrôle a des bloquants : corriger puis contrôler à nouveau"));
+            return Err(conflit(
+                "le contrôle a des bloquants : corriger puis contrôler à nouveau",
+            ));
         }
         if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
             return Err(conflit("période non fermée : aucune publication possible"));
         }
-        if !self.v15_controle_frais(&mut tx, etab, body.classe_id, body.periode_id, realise_le).await? {
-            return Err(conflit("bulletins régénérés depuis le contrôle : contrôler à nouveau"));
+        if !self
+            .v15_controle_frais(&mut tx, etab, body.classe_id, body.periode_id, realise_le)
+            .await?
+        {
+            return Err(conflit(
+                "bulletins régénérés depuis le contrôle : contrôler à nouveau",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -765,8 +860,22 @@ impl PgEnt {
         self.v15_programmation(etab, id).await
     }
 
-    async fn v15_programmation(&self, etab: Uuid, id: Uuid) -> Result<ProgrammationDto, EntDbError> {
-        type P = (Uuid, Uuid, Uuid, DateTime<Utc>, Option<NaiveDate>, String, Option<DateTime<Utc>>, Option<i32>, Option<String>);
+    async fn v15_programmation(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<ProgrammationDto, EntDbError> {
+        type P = (
+            Uuid,
+            Uuid,
+            Uuid,
+            DateTime<Utc>,
+            Option<NaiveDate>,
+            String,
+            Option<DateTime<Utc>>,
+            Option<i32>,
+            Option<String>,
+        );
         let r: Option<P> = sqlx::query_as(
             "SELECT id, classe_id, periode_id, publier_a, remise_main_propre_le, statut, executee_le, nb_publies, echec_code
                FROM eva_v15_programmation WHERE etablissement_id = $1 AND id = $2",
@@ -916,7 +1025,9 @@ impl PgEnt {
             let mut role_ok = None;
             for (r,) in roles {
                 if Role::parse(&r).is_some_and(|x| x.is_staff())
-                    && self.a_action_etablissement(etab, auteur, &r, Action::BulletinsPublier).await?
+                    && self
+                        .a_action_etablissement(etab, auteur, &r, Action::BulletinsPublier)
+                        .await?
                 {
                     role_ok = Some(r);
                     break;
@@ -926,16 +1037,22 @@ impl PgEnt {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 if role_ok.is_none() {
                     Some("droit_retire")
-                } else if statut_periode_tx(&mut tx, etab, periode_id).await? != NotePeriodeStatut::Fermee {
+                } else if statut_periode_tx(&mut tx, etab, periode_id).await?
+                    != NotePeriodeStatut::Fermee
+                {
                     Some("periode_rouverte")
-                } else if !self.v15_controle_frais(&mut tx, etab, classe_id, periode_id, realise_le).await? {
+                } else if !self
+                    .v15_controle_frais(&mut tx, etab, classe_id, periode_id, realise_le)
+                    .await?
+                {
                     Some("controle_perime")
                 } else {
                     None
                 }
             };
             if let Some(code) = echec {
-                self.v15_clore_programmation(etab, id, Some(code), 0, maintenant).await?;
+                self.v15_clore_programmation(etab, id, Some(code), 0, maintenant)
+                    .await?;
                 rapport.echouees += 1;
                 continue;
             }
@@ -958,7 +1075,15 @@ impl PgEnt {
                 continue;
             }
             let publication = self
-                .publier_bulletins_for_actor(etab, auteur, &role, &PublierBulletinsBody { classe_id, periode_id })
+                .publier_bulletins_for_actor(
+                    etab,
+                    auteur,
+                    &role,
+                    &PublierBulletinsBody {
+                        classe_id,
+                        periode_id,
+                    },
+                )
                 .await;
             // Contre-revue M1 (2, 4) : un bloquant relu à l'heure clôt en `controle_bloquant` ; toute autre erreur de
             // publication clôt en `publication_impossible`, sans arrêter les programmations suivantes.
@@ -967,7 +1092,9 @@ impl PgEnt {
                 Err(EntDbError::ConflitDossier(m)) if m == BLOQUE_RESTRICTION_NON_RATTACHEE => {
                     (Some("controle_bloquant"), 0)
                 }
-                Err(EntDbError::ConflitDossier(m)) if m.starts_with("période rouverte") => (Some("periode_rouverte"), 0),
+                Err(EntDbError::ConflitDossier(m)) if m.starts_with("période rouverte") => {
+                    (Some("periode_rouverte"), 0)
+                }
                 Err(e) => {
                     tracing::warn!(programmation = %id, erreur = %e, "publication programmée impossible");
                     (Some("publication_impossible"), 0)
@@ -1019,22 +1146,30 @@ impl PgEnt {
     ) -> Result<GuichetEleveDto, EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
         // M4 : le guichet nomme les responsables et leurs restrictions.
-        self.v15_exiger_action(etab, acteur, role, Action::ResponsablesLire).await?;
+        self.v15_exiger_action(etab, acteur, role, Action::ResponsablesLire)
+            .await?;
         // E7 (socle 2) : un élève en confidentialité renforcée est absent pour un tiers.
-        if self.eleve_cache_au_tiers(etab, acteur, role, eleve_id).await? {
+        if self
+            .eleve_cache_au_tiers(etab, acteur, role, eleve_id)
+            .await?
+        {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(eleve_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         existe.ok_or_else(introuvable)?;
         let calc = calculer_destinataires(&mut tx, etab, eleve_id, maintenant).await?;
         let ids: Vec<Uuid> = calc.personnes.iter().map(|p| p.0).collect();
-        let noms: HashMap<Uuid, (String, Option<String>)> = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
+        let noms: HashMap<Uuid, (String, Option<String>)> = sqlx::query_as::<
+            _,
+            (Uuid, String, Option<String>),
+        >(
             "SELECT id, nom, prenom FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
         )
         .bind(etab)
@@ -1060,7 +1195,11 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(GuichetEleveDto { eleve_id, personnes, restriction_non_rattachee: calc.restriction_non_rattachee })
+        Ok(GuichetEleveDto {
+            eleve_id,
+            personnes,
+            restriction_non_rattachee: calc.restriction_non_rattachee,
+        })
     }
 
     // ── EVA-248 / EVA-249 : lots d'impression ──
@@ -1095,14 +1234,16 @@ impl PgEnt {
             .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
             .await?;
         // Le relevé se lit sur la période de l'année de la classe (périodisation), pas sur la période de notes.
-        let periode_annee: Option<Uuid> = sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
-            .bind(etab)
-            .bind(body.periode_id)
-            .bind(body.classe_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        let periode_annee = periode_annee.ok_or_else(|| refus("cette période n'a pas de calendrier pour la classe"))?;
+        let periode_annee: Option<Uuid> =
+            sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+                .bind(etab)
+                .bind(body.periode_id)
+                .bind(body.classe_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        let periode_annee = periode_annee
+            .ok_or_else(|| refus("cette période n'a pas de calendrier pour la classe"))?;
         tx.commit().await.map_err(db)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut d = Document::new(Meta {
@@ -1188,7 +1329,8 @@ impl PgEnt {
     ) -> Result<(LotImpressionDto, Vec<u8>), EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
         // M4 : le bordereau porte le nom et l'adresse de chaque responsable destinataire papier.
-        self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire).await?;
+        self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire)
+            .await?;
         let rectificatif = match body.nature.as_str() {
             "initial" => false,
             "rectificatif" => true,
@@ -1197,7 +1339,13 @@ impl PgEnt {
         let classe = self.v15_classe_existe(etab, body.classe_id).await?;
         let periode = self.eva_periode(etab, body.periode_id).await?;
         let ids: Vec<Uuid> = self
-            .eva_effectif(etab, Some(body.classe_id), None, periode.date_debut, periode.date_fin)
+            .eva_effectif(
+                etab,
+                Some(body.classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?
             .into_iter()
             .map(|e| e.0)
@@ -1207,7 +1355,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Contre-revue E2 (c), défaut prudent (D-069) : le lot d'un tiers ne porte ni le nom ni les responsables d'un
         // élève en confidentialité renforcée ; il est compté (`nb_eleves_proteges`), son envoi relève de la direction.
-        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &ids).await?;
+        let caches = self
+            .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
+            .await?;
         let publies = self
             .v15_bulletins_courants(&mut tx, etab, body.periode_id, &ids, &["publie"])
             .await?;
@@ -1252,7 +1402,8 @@ impl PgEnt {
                 continue;
             }
             // R-V39 : les droits sont relus à l'instant de l'impression.
-            let maintenant_calc = calculer_destinataires(&mut tx, etab, b.eleve_id, maintenant).await?;
+            let maintenant_calc =
+                calculer_destinataires(&mut tx, etab, b.eleve_id, maintenant).await?;
             let encore: HashSet<Uuid> = maintenant_calc
                 .retenus
                 .iter()
@@ -1268,7 +1419,12 @@ impl PgEnt {
             }
         }
         // Fiches des destinataires (adresse relue maintenant ; une adresse devenue protégée ou vide écarte l'envoi).
-        let pers_ids: Vec<Uuid> = a_envoyer.iter().map(|x| x.1).collect::<HashSet<_>>().into_iter().collect();
+        let pers_ids: Vec<Uuid> = a_envoyer
+            .iter()
+            .map(|x| x.1)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
         type Fiche = (Uuid, String, Option<String>, Option<String>);
         let fiches: HashMap<Uuid, Fiche> = sqlx::query_as::<_, Fiche>(
             "SELECT id, nom, prenom, adresse FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
@@ -1295,8 +1451,12 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
-        let bulletins: HashMap<Uuid, &BulletinCourant> = publies.values().map(|b| (b.id, b)).collect();
-        let eleves_noms: HashMap<Uuid, (String, String)> = sqlx::query_as::<_, (Uuid, String, String)>(
+        let bulletins: HashMap<Uuid, &BulletinCourant> =
+            publies.values().map(|b| (b.id, b)).collect();
+        let eleves_noms: HashMap<Uuid, (String, String)> = sqlx::query_as::<
+            _,
+            (Uuid, String, String),
+        >(
             "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
         )
         .bind(etab)
@@ -1317,7 +1477,10 @@ impl PgEnt {
         }
         let mut envs: BTreeMap<(String, Uuid), Env> = BTreeMap::new();
         for (bid, p) in &a_envoyer {
-            let Some(f) = fiches.get(p) else { ecartes += 1; continue };
+            let Some(f) = fiches.get(p) else {
+                ecartes += 1;
+                continue;
+            };
             let Some(adr) = f.3.as_deref().map(str::trim).filter(|a| !a.is_empty()) else {
                 ecartes += 1;
                 continue;
@@ -1364,7 +1527,8 @@ impl PgEnt {
                     format!("{p} {n} (version {})", bc.version)
                 })
                 .collect();
-            let nb_pages = e.bulletins.iter().map(|b| pages[b]).sum::<u32>() * e.personnes.len() as u32;
+            let nb_pages =
+                e.bulletins.iter().map(|b| pages[b]).sum::<u32>() * e.personnes.len() as u32;
             enveloppes.push(EnveloppeDto {
                 rang: rang as u32 + 1,
                 destinataires,
@@ -1383,10 +1547,16 @@ impl PgEnt {
         })
         .avec_en_tete(&format!("{etab_nom} — Lot d'impression des bulletins"))
         .avec_pied("Document interne du secrétariat : ne pas joindre aux envois");
-        d.titre(if rectificatif { "Envoi du bulletin rectifié" } else { "Envoi des bulletins" });
+        d.titre(if rectificatif {
+            "Envoi du bulletin rectifié"
+        } else {
+            "Envoi des bulletins"
+        });
         d.paragraphe(&format!("Classe : {classe} · {}", periode.libelle));
         if rectificatif {
-            d.paragraphe("Mention à porter : « Bulletin rectifié ». Seule la version rectifiée est envoyée.");
+            d.paragraphe(
+                "Mention à porter : « Bulletin rectifié ». Seule la version rectifiée est envoyée.",
+            );
         }
         d.paragraphe(&format!(
             "{} envoi(s), {} bulletin(s), {} page(s) ; {} destinataire(s) papier écarté(s) à l'impression.",
@@ -1495,17 +1665,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (eleve, statut, mut contenu, version) = b.ok_or_else(introuvable)?;
-        if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
+        if self
+            .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve)
+            .await?
+        {
             return Err(introuvable());
         }
         if statut != "publie" {
-            return Err(conflit("seule la version publiée d'un bulletin se délivre en duplicata"));
+            return Err(conflit(
+                "seule la version publiée d'un bulletin se délivre en duplicata",
+            ));
         }
         let personne = match (body.demandeur_qualite.as_str(), body.demandeur_personne_id) {
             ("responsable", Some(p)) => {
                 let calc = calculer_destinataires(&mut tx, etab, eleve, maintenant).await?;
-                if !calc.personnes.iter().any(|(id, ok)| *id == p && *ok) || calc.restriction_non_rattachee {
-                    return Err(refus("demande non recevable au guichet : voir la direction"));
+                if !calc.personnes.iter().any(|(id, ok)| *id == p && *ok)
+                    || calc.restriction_non_rattachee
+                {
+                    return Err(refus(
+                        "demande non recevable au guichet : voir la direction",
+                    ));
                 }
                 Some(p)
             }
@@ -1513,9 +1692,13 @@ impl PgEnt {
                 // Contre-revue V15 (écrans) : l'élève lui-même est relu comme un responsable. Sujet gelé ou restriction
                 // qui ne vise aucune personne identifiée : en cas de doute, refus neutre, voir la direction.
                 let calc = calculer_destinataires(&mut tx, etab, eleve, maintenant).await?;
-                let gele = sujet_gele(&mut tx, etab, "eleve", eleve).await.map_err(db)?;
+                let gele = sujet_gele(&mut tx, etab, "eleve", eleve)
+                    .await
+                    .map_err(db)?;
                 if gele || calc.restriction_non_rattachee {
-                    return Err(refus("demande non recevable au guichet : voir la direction"));
+                    return Err(refus(
+                        "demande non recevable au guichet : voir la direction",
+                    ));
                 }
                 None
             }
@@ -1524,7 +1707,8 @@ impl PgEnt {
         // L'agent qui délivre le duplicata lit le fichier : sans la rubrique s'il n'a pas à la connaître (la famille la garde
         // sur son exemplaire en ligne).
         crate::evaluations_bulletin::taire_accompagnements(role, &mut contenu);
-        let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
+        let c: BulletinContenuDto =
+            serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, $2)")
             .bind(etab)
             .bind(maintenant)
@@ -1552,7 +1736,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok((format!("duplicata-bulletin-{}-v{version}.pdf", c.periode_code.to_lowercase()), pdf))
+        Ok((
+            format!(
+                "duplicata-bulletin-{}-v{version}.pdf",
+                c.periode_code.to_lowercase()
+            ),
+            pdf,
+        ))
     }
 
     // ── EVA-252 : archives ──
@@ -1566,7 +1756,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<EleveArchiveDto>, EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
-        let net = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        let net = |s: &Option<String>| {
+            s.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
         let (nom, prenom, ine) = (net(&body.nom), net(&body.prenom), net(&body.ine));
         let mut criteres: Vec<&str> = Vec::new();
         if nom.is_some() {
@@ -1594,7 +1789,14 @@ impl PgEnt {
             texte_borne(v, 120)?;
         }
         let like = |s: &Option<String>| {
-            s.as_ref().map(|v| format!("{}%", v.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+            s.as_ref().map(|v| {
+                format!(
+                    "{}%",
+                    v.replace('\\', "\\\\")
+                        .replace('%', "\\%")
+                        .replace('_', "\\_")
+                )
+            })
         };
         let profil = self.profil_champs(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1625,7 +1827,9 @@ impl PgEnt {
         // E7 (socle 2) : un élève en confidentialité renforcée n'apparaît pas à un tiers ; le journal compte ce qui
         // est rendu.
         let tous: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
-        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &tous).await?;
+        let caches = self
+            .proteges_caches_conn(&mut tx, etab, role, &profil, &tous)
+            .await?;
         eleves.retain(|e| !caches.contains(&e.0));
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
         type B = (Uuid, Uuid, String, i32, Option<DateTime<Utc>>);
@@ -1656,18 +1860,25 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(eleves
             .into_iter()
-            .map(|(id, nom, prenom, date_naissance, date_sortie)| EleveArchiveDto {
-                eleve_id: id,
-                nom,
-                prenom,
-                date_naissance,
-                date_sortie,
-                bulletins: bulletins
-                    .iter()
-                    .filter(|b| b.1 == id)
-                    .map(|b| BulletinArchiveDto { bulletin_id: b.0, periode_libelle: b.2.clone(), version: b.3, publie_le: b.4 })
-                    .collect(),
-            })
+            .map(
+                |(id, nom, prenom, date_naissance, date_sortie)| EleveArchiveDto {
+                    eleve_id: id,
+                    nom,
+                    prenom,
+                    date_naissance,
+                    date_sortie,
+                    bulletins: bulletins
+                        .iter()
+                        .filter(|b| b.1 == id)
+                        .map(|b| BulletinArchiveDto {
+                            bulletin_id: b.0,
+                            periode_libelle: b.2.clone(),
+                            version: b.3,
+                            publie_le: b.4,
+                        })
+                        .collect(),
+                },
+            )
             .collect())
     }
 
@@ -1723,7 +1934,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if pieces.is_empty() {
-            return Err(conflit("aucun bulletin publié pour cette classe et cette année"));
+            return Err(conflit(
+                "aucun bulletin publié pour cette classe et cette année",
+            ));
         }
         let (version,): (i32,) = sqlx::query_as(
             "SELECT COALESCE(max(version), 0) + 1 FROM eva_v15_registre
@@ -1735,16 +1948,25 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let conserver = fin.with_year(fin.year() + dua).unwrap_or(fin + Duration::days(365 * dua as i64));
+        let conserver = fin
+            .with_year(fin.year() + dua)
+            .unwrap_or(fin + Duration::days(365 * dua as i64));
         let mut d = Document::new(Meta {
             titre: format!("Registre des bulletins — {classe} — {annee_lib}"),
             auteur: etab_nom.clone(),
             creation: None,
         })
-        .avec_en_tete(&format!("{etab_nom} — Registre annuel des bulletins (exemplaire de l'établissement)"))
-        .avec_pied(&format!("Registre version {version} — conservation jusqu'au {}", conserver.format("%d/%m/%Y")));
+        .avec_en_tete(&format!(
+            "{etab_nom} — Registre annuel des bulletins (exemplaire de l'établissement)"
+        ))
+        .avec_pied(&format!(
+            "Registre version {version} — conservation jusqu'au {}",
+            conserver.format("%d/%m/%Y")
+        ));
         d.titre("Registre annuel des bulletins");
-        d.paragraphe(&format!("Classe : {classe} · Année : {annee_lib} · Version {version}"));
+        d.paragraphe(&format!(
+            "Classe : {classe} · Année : {annee_lib} · Version {version}"
+        ));
         d.paragraphe(&format!(
             "Durée d'utilité administrative : {dua} ans (jusqu'au {}). Chaque bulletin est référencé par son empreinte ; \
              le fichier publié est conservé sans modification.",
@@ -1831,12 +2053,23 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(TransfertDto, String, Vec<u8>), EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
-        if self.eleve_cache_au_tiers(etab, acteur, role, eleve_id).await? {
+        if self
+            .eleve_cache_au_tiers(etab, acteur, role, eleve_id)
+            .await?
+        {
             return Err(introuvable());
         }
         let etab_nom = self.eva_nom_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type Id = (Option<NaiveDate>, String, String, Option<String>, Option<Vec<String>>, Option<NaiveDate>, Option<String>);
+        type Id = (
+            Option<NaiveDate>,
+            String,
+            String,
+            Option<String>,
+            Option<Vec<String>>,
+            Option<NaiveDate>,
+            Option<String>,
+        );
         let e: Option<Id> = sqlx::query_as(
             "SELECT e.date_sortie, e.nom, e.prenom, e.nom_naissance, e.prenoms, e.date_naissance, e.ine
                FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.id = $2",
@@ -1846,9 +2079,12 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (sortie, nom, prenom, nom_naissance, prenoms, naissance, ine) = e.ok_or_else(introuvable)?;
+        let (sortie, nom, prenom, nom_naissance, prenoms, naissance, ine) =
+            e.ok_or_else(introuvable)?;
         let Some(depart) = sortie else {
-            return Err(conflit("départ non enregistré : poser la date de sortie avant le dossier de transfert"));
+            return Err(conflit(
+                "départ non enregistré : poser la date de sortie avant le dossier de transfert",
+            ));
         };
         let (non_publiees,): (i64,) = sqlx::query_as(
             "SELECT count(DISTINCT ev.id) FROM eva_resultat r
@@ -1866,7 +2102,9 @@ impl PgEnt {
             return Err(conflit("des évaluations de l'élève ne sont pas publiées : les publier avant le dossier de transfert"));
         }
         // R-V36 : document à un tiers, état civil (nom de naissance, prénoms d'état civil).
-        let nom_civil = nom_naissance.filter(|n| !n.trim().is_empty()).unwrap_or(nom);
+        let nom_civil = nom_naissance
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(nom);
         let prenoms_civils = prenoms
             .filter(|p| !p.is_empty())
             .map(|p| p.join(", "))
@@ -1906,7 +2144,12 @@ impl PgEnt {
         for (_, contenu) in &bulletins {
             let c: BulletinContenuDto =
                 serde_json::from_value(contenu.clone()).map_err(|_| refus("bulletin illisible"))?;
-            d.sous_titre(&format!("{} ({} au {})", c.periode_libelle, c.date_debut.format("%d/%m/%Y"), c.date_fin.format("%d/%m/%Y")));
+            d.sous_titre(&format!(
+                "{} ({} au {})",
+                c.periode_libelle,
+                c.date_debut.format("%d/%m/%Y"),
+                c.date_fin.format("%d/%m/%Y")
+            ));
             let mut t = Tableau::new(vec![
                 Colonne::new("Matière", 3.5, Align::Gauche),
                 Colonne::new("Moyenne", 1.5, Align::Droite),
@@ -1915,13 +2158,17 @@ impl PgEnt {
             for l in &c.lignes {
                 t.lignes.push(Ligne::new(vec![
                     l.matiere.clone(),
-                    l.moyenne.map(domain_eleve::evaluation::format_fr).unwrap_or_else(|| "—".into()),
+                    l.moyenne
+                        .map(domain_eleve::evaluation::format_fr)
+                        .unwrap_or_else(|| "—".into()),
                     l.appreciation.clone().unwrap_or_default(),
                 ]));
             }
             t.lignes.push(Ligne::grasse(vec![
                 "Moyenne générale".to_string(),
-                c.moyenne_generale.map(domain_eleve::evaluation::format_fr).unwrap_or_else(|| "—".into()),
+                c.moyenne_generale
+                    .map(domain_eleve::evaluation::format_fr)
+                    .unwrap_or_else(|| "—".into()),
                 String::new(),
             ]));
             d.tableau(&t);
@@ -1953,7 +2200,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let fichier = format!("dossier-transfert-{}.pdf", id.simple());
         Ok((
-            TransfertDto { id, date_depart: depart, nb_bulletins: bulletins.len() as u32, empreinte: emp },
+            TransfertDto {
+                id,
+                date_depart: depart,
+                nb_bulletins: bulletins.len() as u32,
+                empreinte: emp,
+            },
             fichier,
             pdf,
         ))
@@ -1977,9 +2229,14 @@ impl PgEnt {
         };
         // Le fichier relu exige les mêmes droits que sa production : le lot porte les adresses des responsables.
         if nature == "lot" {
-            self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire).await?;
+            self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire)
+                .await?;
         }
-        let eleve = if nature == "transfert" { "eleve_id" } else { "NULL::uuid" };
+        let eleve = if nature == "transfert" {
+            "eleve_id"
+        } else {
+            "NULL::uuid"
+        };
         let row: Option<(String, Option<Uuid>)> = sqlx::query_as(&format!(
             "SELECT storage_key, {eleve} FROM {table} WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -2008,7 +2265,10 @@ mod tests {
         assert!(contient_mot("Bon travail, comme Susan.", "susan"));
         assert!(contient_mot("Élodie progresse", "élodie"));
         assert!(!contient_mot("Susannah participe", "Susan"));
-        assert!(!contient_mot("Il a un an d'avance", "an"), "un prénom de moins de trois lettres n'est pas cherché");
+        assert!(
+            !contient_mot("Il a un an d'avance", "an"),
+            "un prénom de moins de trois lettres n'est pas cherché"
+        );
         assert!(contient_mot("Aide de Jean-Pierre", "Jean-Pierre"));
         assert!(!contient_mot("Hannahs", "Hannah"));
     }
@@ -2016,17 +2276,35 @@ mod tests {
     #[test]
     fn ancien_eleve_un_an_apres_le_depart() {
         let s = NaiveDate::from_ymd_opt(2031, 7, 4).unwrap();
-        assert!(ancien_eleve_dans_le_delai(s, NaiveDate::from_ymd_opt(2032, 7, 4).unwrap()));
-        assert!(!ancien_eleve_dans_le_delai(s, NaiveDate::from_ymd_opt(2032, 7, 5).unwrap()));
+        assert!(ancien_eleve_dans_le_delai(
+            s,
+            NaiveDate::from_ymd_opt(2032, 7, 4).unwrap()
+        ));
+        assert!(!ancien_eleve_dans_le_delai(
+            s,
+            NaiveDate::from_ymd_opt(2032, 7, 5).unwrap()
+        ));
         let bissextile = NaiveDate::from_ymd_opt(2032, 2, 29).unwrap();
-        assert!(ancien_eleve_dans_le_delai(bissextile, NaiveDate::from_ymd_opt(2033, 2, 28).unwrap()));
-        assert!(!ancien_eleve_dans_le_delai(bissextile, NaiveDate::from_ymd_opt(2033, 3, 1).unwrap()));
+        assert!(ancien_eleve_dans_le_delai(
+            bissextile,
+            NaiveDate::from_ymd_opt(2033, 2, 28).unwrap()
+        ));
+        assert!(!ancien_eleve_dans_le_delai(
+            bissextile,
+            NaiveDate::from_ymd_opt(2033, 3, 1).unwrap()
+        ));
     }
 
     #[test]
     fn pages_et_adresses() {
-        assert_eq!(pages_pdf(b"<< /Type /Pages >> << /Type /Page >> << /Type /Page /X >>"), 2);
-        assert_eq!(adresse_normalisee("  3 rue  des Lilas\n75000 PARIS "), "3 rue des lilas 75000 paris");
+        assert_eq!(
+            pages_pdf(b"<< /Type /Pages >> << /Type /Page >> << /Type /Page /X >>"),
+            2
+        );
+        assert_eq!(
+            adresse_normalisee("  3 rue  des Lilas\n75000 PARIS "),
+            "3 rue des lilas 75000 paris"
+        );
     }
 
     #[test]

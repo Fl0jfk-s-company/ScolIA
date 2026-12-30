@@ -133,12 +133,19 @@ impl PgEnt {
             ajoutes += n.rows_affected() as usize;
         }
         tx.commit().await.map_err(db)?;
-        self.tracer_suppleance(etab, Some(actor), "confiee", ajoutes).await?;
+        self.tracer_suppleance(etab, Some(actor), "confiee", ajoutes)
+            .await?;
         Ok(ajoutes)
     }
 
     /// Qui a ouvert ou fermé une suppléance, et combien de conversations : ni noms, ni sujets.
-    async fn tracer_suppleance(&self, etab: Uuid, actor: Option<Uuid>, geste: &str, n: usize) -> Result<(), EntDbError> {
+    async fn tracer_suppleance(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        geste: &str,
+        n: usize,
+    ) -> Result<(), EntDbError> {
         if n == 0 {
             return Ok(());
         }
@@ -183,7 +190,8 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let n = n.rows_affected() as usize;
-        self.tracer_suppleance(etab, Some(actor), "terminee", n).await?;
+        self.tracer_suppleance(etab, Some(actor), "terminee", n)
+            .await?;
         Ok(n)
     }
 

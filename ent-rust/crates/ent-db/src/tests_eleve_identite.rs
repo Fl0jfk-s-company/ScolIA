@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| { }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -188,7 +188,9 @@ async fn reprise_de_l_existant_idempotente() {
         .unwrap();
     assert_eq!(n2, 0, "la reprise doit être idempotente");
     // Rejouer les migrations ne crée rien non plus.
-    crate::migrate::rejouer_tout(ent.pool_verif()).await.unwrap(); // rejeu des fichiers (reprise), hors registre
+    crate::migrate::rejouer_tout(ent.pool_verif())
+        .await
+        .unwrap(); // rejeu des fichiers (reprise), hors registre
     let (versions,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM ent_eleve_identite WHERE eleve_id = $1")
             .bind(id)
@@ -375,7 +377,8 @@ async fn correction_remplace_changement_ajoute() {
         .any(|v| v.nature.as_str() == "creation" && v.remplacee_par.is_some()));
     assert!(h
         .iter()
-        .any(|v| v.nature.as_str() == "correction" && v.motif_code.as_deref() == Some("faute_de_frappe")));
+        .any(|v| v.nature.as_str() == "correction"
+            && v.motif_code.as_deref() == Some("faute_de_frappe")));
     assert!(h
         .iter()
         .any(|v| v.nature.as_str() == "changement_etat_civil"));
@@ -523,7 +526,11 @@ fn sans_uuid(texte: &str) -> String {
     let est_uuid = |i: usize| -> bool {
         c.len() >= i + 36
             && c[i..i + 36].iter().enumerate().all(|(k, ch)| {
-                if matches!(k, 8 | 13 | 18 | 23) { *ch == '-' } else { ch.is_ascii_hexdigit() }
+                if matches!(k, 8 | 13 | 18 | 23) {
+                    *ch == '-'
+                } else {
+                    ch.is_ascii_hexdigit()
+                }
             })
     };
     let mut out = String::with_capacity(c.len());

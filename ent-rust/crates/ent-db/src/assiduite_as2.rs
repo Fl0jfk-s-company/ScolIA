@@ -51,10 +51,22 @@ pub mod types_appel {
 }
 
 /// Lieux codés d'une localisation (jamais un motif, R-AS20).
-pub const LIEUX_LOCALISATION: [&str; 5] = ["infirmerie", "vie_scolaire", "cdi", "entretien", "autre_activite"];
+pub const LIEUX_LOCALISATION: [&str; 5] = [
+    "infirmerie",
+    "vie_scolaire",
+    "cdi",
+    "entretien",
+    "autre_activite",
+];
 
 /// Types d'activités appelables hors cours.
-const TYPES_ACTIVITE_APPEL: [&str; 5] = ["permanence", "etude", "cdi", "demi_pension", "accompagnement"];
+const TYPES_ACTIVITE_APPEL: [&str; 5] = [
+    "permanence",
+    "etude",
+    "cdi",
+    "demi_pension",
+    "accompagnement",
+];
 
 // ── DTO ────────────────────────────────────────────────────────────────────────────────────
 
@@ -212,7 +224,8 @@ pub struct AnnoncerRetard {
     pub declarant_nom: Option<String>,
 }
 
-pub(crate) const COLONNES_SITUATION: &str = "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
+pub(crate) const COLONNES_SITUATION: &str =
+    "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
     heure_arrivee_prevue, source, lieu_code, etat";
 
 // ── Calcul pur du pré-remplissage ───────────────────────────────────────────────────────────
@@ -239,11 +252,21 @@ pub fn situation_couvre(
     let minuit = NaiveTime::MIN;
     let fin_de_journee = NaiveTime::from_hms_opt(23, 59, 59).unwrap_or_default();
     let (mut d, mut f) = (
-        if jour == s.debut_jour { s.debut_heure.unwrap_or(minuit) } else { minuit },
-        if jour == s.fin_jour { s.fin_heure.unwrap_or(fin_de_journee) } else { fin_de_journee },
+        if jour == s.debut_jour {
+            s.debut_heure.unwrap_or(minuit)
+        } else {
+            minuit
+        },
+        if jour == s.fin_jour {
+            s.fin_heure.unwrap_or(fin_de_journee)
+        } else {
+            fin_de_journee
+        },
     );
     if s.nature == "retard_annonce" {
-        let Some(arrivee) = s.heure_arrivee_prevue else { return false };
+        let Some(arrivee) = s.heure_arrivee_prevue else {
+            return false;
+        };
         d = minuit;
         f = arrivee;
     }
@@ -265,8 +288,15 @@ pub fn situation_couvre(
 fn rang(nature: &str) -> u8 {
     match nature {
         "localisation" | "exclusion_cours" => 1,
-        "sortie" | "examen" | "mission" | "pfmp" | "exclusion_inclusion" | "mobilite"
-        | "dispense_presence" | "prise_en_charge_exterieure" | "exclusion_temporaire" => 2,
+        "sortie"
+        | "examen"
+        | "mission"
+        | "pfmp"
+        | "exclusion_inclusion"
+        | "mobilite"
+        | "dispense_presence"
+        | "prise_en_charge_exterieure"
+        | "exclusion_temporaire" => 2,
         // Dispense avec présence requise : simple proposition « présent, dispensé de pratique », derrière une déclaration.
         crate::assiduite_as8::NATURE_DISPENSE_PRATIQUE => 4,
         _ => 3,
@@ -295,7 +325,10 @@ pub fn etat_propose(s: &SituationAsd) -> (LigneEtat, Option<&'static str>) {
         "dispense_presence" => (LigneEtat::AttenduAilleurs, Some("dispense")),
         // AS8 : dispense **avec** présence requise : l'élève est attendu, proposé « présent, dispensé de pratique ».
         crate::assiduite_as8::NATURE_DISPENSE_PRATIQUE => (LigneEtat::PresentDispense, None),
-        "prise_en_charge_exterieure" => (LigneEtat::AttenduAilleurs, Some("prise_en_charge_exterieure")),
+        "prise_en_charge_exterieure" => (
+            LigneEtat::AttenduAilleurs,
+            Some("prise_en_charge_exterieure"),
+        ),
         // Socle 13, lot D4 : exclusion de l'établissement, mesure conservatoire, suspension de l'accès (R-DS19) :
         // l'élève est attendu hors de l'établissement, jamais compté absent, sans motif.
         "exclusion_temporaire" => (LigneEtat::AttenduAilleurs, Some("exclu")),
@@ -347,14 +380,18 @@ pub fn libelle_court(nature: &str, lieu: Option<&str>) -> &'static str {
 
 fn etat_saisissable(etat: &str) -> Result<LigneEtat, EntDbError> {
     match LigneEtat::parse(etat) {
-        Some(LigneEtat::AttenduAilleurs) | Some(LigneEtat::NonPointe) | None => Err(
-            EntDbError::SaisieInvalide("état de ligne non saisissable"),
-        ),
+        Some(LigneEtat::AttenduAilleurs) | Some(LigneEtat::NonPointe) | None => {
+            Err(EntDbError::SaisieInvalide("état de ligne non saisissable"))
+        }
         Some(e) => Ok(e),
     }
 }
 
-fn valider_precisions(etat: &LigneEtat, minutes: Option<i32>, lieu: Option<&str>) -> Result<(), EntDbError> {
+fn valider_precisions(
+    etat: &LigneEtat,
+    minutes: Option<i32>,
+    lieu: Option<&str>,
+) -> Result<(), EntDbError> {
     let m_ok = match (etat, minutes) {
         (LigneEtat::Retard, Some(m)) => (1..=600).contains(&m),
         (LigneEtat::Retard, None) => true,
@@ -370,7 +407,9 @@ fn valider_precisions(etat: &LigneEtat, minutes: Option<i32>, lieu: Option<&str>
     if m_ok && l_ok {
         Ok(())
     } else {
-        Err(EntDbError::SaisieInvalide("précision de ligne invalide (minutes ou lieu)"))
+        Err(EntDbError::SaisieInvalide(
+            "précision de ligne invalide (minutes ou lieu)",
+        ))
     }
 }
 
@@ -411,7 +450,8 @@ struct AppelMeta {
     auteur_user_id: Uuid,
 }
 
-const COLONNES_META: &str = "jour, classe, type_activite, etat, mode_pointage, heure_debut, heure_fin,
+const COLONNES_META: &str =
+    "jour, classe, type_activite, etat, mode_pointage, heure_debut, heure_fin,
     creneau_id, matiere_libelle, delegue_a, effectif_complet, auteur_user_id";
 
 impl PgEnt {
@@ -432,19 +472,33 @@ impl PgEnt {
         Ok(t)
     }
 
-    async fn charger_appel(&self, etablissement_id: Uuid, appel_id: Uuid) -> Result<Appel, EntDbError> {
+    async fn charger_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<Appel, EntDbError> {
         self.repo_appels()
             .get(etablissement_id, appel_id)
             .await?
             .ok_or(EntDbError::AppelInvalide)
     }
 
-    async fn meta_appel(&self, etablissement_id: Uuid, appel_id: Uuid) -> Result<AppelMeta, EntDbError> {
-        let sql = format!("SELECT {COLONNES_META} FROM ent_appel WHERE etablissement_id = $1 AND id = $2");
+    async fn meta_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<AppelMeta, EntDbError> {
+        let sql = format!(
+            "SELECT {COLONNES_META} FROM ent_appel WHERE etablissement_id = $1 AND id = $2"
+        );
         sqlx::query_as::<_, AppelMeta>(&sql)
             .bind(etablissement_id)
             .bind(appel_id)
-            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+            .fetch_optional(
+                &mut *TenantTx::begin(self.pool(), etablissement_id)
+                    .await
+                    .map_err(db)?,
+            )
             .await
             .map_err(db)?
             .ok_or(EntDbError::AppelInvalide)
@@ -464,8 +518,10 @@ impl PgEnt {
         role: &str,
         o: OuvrirActivite,
     ) -> Result<AppelV2, EntDbError> {
-        self.exiger_activite_ouvrable(etablissement_id, acteur, role, &o).await?;
-        self.ouvrir_appel_activite_verifiee(etablissement_id, acteur, role, o).await
+        self.exiger_activite_ouvrable(etablissement_id, acteur, role, &o)
+            .await?;
+        self.ouvrir_appel_activite_verifiee(etablissement_id, acteur, role, o)
+            .await
     }
 
     /// Permanence, étude, CDI, demi-pension : un professeur qui n'a que son droit d'appel de base n'y met que ses propres
@@ -477,7 +533,9 @@ impl PgEnt {
         role: &str,
         o: &OuvrirActivite,
     ) -> Result<(), EntDbError> {
-        if o.type_activite == "accompagnement" || ent_auth::Role::parse(role) != Some(ent_auth::Role::Prof) {
+        if o.type_activite == "accompagnement"
+            || ent_auth::Role::parse(role) != Some(ent_auth::Role::Prof)
+        {
             return Ok(());
         }
         // Le droit de base du professeur compte pour un ; un second vient d'un rôle ou d'une délégation.
@@ -487,7 +545,10 @@ impl PgEnt {
             .iter()
             .filter(|d| {
                 d.portee == ent_auth::Portee::Etablissement
-                    && matches!(d.action, ent_auth::Action::AppelFaire | ent_auth::Action::AppelFaireTout)
+                    && matches!(
+                        d.action,
+                        ent_auth::Action::AppelFaire | ent_auth::Action::AppelFaireTout
+                    )
             })
             .count()
             > 1;
@@ -501,13 +562,20 @@ impl PgEnt {
             return Ok(());
         }
         match self
-            .eleves_autorises(etablissement_id, acteur, role, ent_auth::Action::ElevesAnnuaire)
+            .eleves_autorises(
+                etablissement_id,
+                acteur,
+                role,
+                ent_auth::Action::ElevesAnnuaire,
+            )
             .await?
         {
-            Some(miens) if !o.eleve_ids.iter().all(|e| miens.contains(e)) => Err(EntDbError::Refus(
-                crate::service::RefusMetier::Interdit,
-                "l'ouverture de cette activité est réservée à la vie scolaire",
-            )),
+            Some(miens) if !o.eleve_ids.iter().all(|e| miens.contains(e)) => {
+                Err(EntDbError::Refus(
+                    crate::service::RefusMetier::Interdit,
+                    "l'ouverture de cette activité est réservée à la vie scolaire",
+                ))
+            }
             _ => Ok(()),
         }
     }
@@ -535,7 +603,10 @@ impl PgEnt {
         {
             return Err(EntDbError::SaisieInvalide("activité d'appel invalide"));
         }
-        if !self.activite_est_appelee(etablissement_id, &o.type_activite).await? {
+        if !self
+            .activite_est_appelee(etablissement_id, &o.type_activite)
+            .await?
+        {
             return Err(EntDbError::Refus(
                 crate::service::RefusMetier::Conflit,
                 "cette activité n'est pas appelée dans l'établissement",
@@ -543,12 +614,17 @@ impl PgEnt {
         }
         let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
         if o.jour > aujourdhui || o.jour < aujourdhui - chrono::Duration::days(1) {
-            return Err(EntDbError::SaisieInvalide("jour hors du jour même ou de la veille"));
+            return Err(EntDbError::SaisieInvalide(
+                "jour hors du jour même ou de la veille",
+            ));
         }
-        let cle = o
-            .cle
-            .clone()
-            .unwrap_or_else(|| format!("{}:{}", libelle.to_lowercase().replace(' ', "-"), o.heure_debut.format("%H%M")));
+        let cle = o.cle.clone().unwrap_or_else(|| {
+            format!(
+                "{}:{}",
+                libelle.to_lowercase().replace(' ', "-"),
+                o.heure_debut.format("%H%M")
+            )
+        });
         if cle.is_empty() || cle.len() > 120 {
             return Err(EntDbError::SaisieInvalide("clé d'activité invalide"));
         }
@@ -561,7 +637,11 @@ impl PgEnt {
         )
         .bind(etablissement_id)
         .bind(&ids)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .fetch_one(
+            &mut *TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         if connus != ids.len() as i64 {
@@ -572,7 +652,9 @@ impl PgEnt {
             .get_by_activite(etablissement_id, &o.type_activite, &cle, o.jour)
             .await?
         {
-            return self.appel_v2_lu(etablissement_id, existant.id, acteur, role).await;
+            return self
+                .appel_v2_lu(etablissement_id, existant.id, acteur, role)
+                .await;
         }
         let appel = Appel {
             id: Uuid::new_v4(),
@@ -584,10 +666,21 @@ impl PgEnt {
             creneau_id: None,
             matiere_libelle: Some(libelle.to_string()),
         };
-        let etat_initial = if mode == "presents_seulement" { LigneEtat::NonPointe } else { LigneEtat::Present };
+        let etat_initial = if mode == "presents_seulement" {
+            LigneEtat::NonPointe
+        } else {
+            LigneEtat::Present
+        };
         let lignes: Vec<_> = ids
             .iter()
-            .map(|e| crate::appel_repo::AppelLigne::nouvelle(etablissement_id, appel.id, *e, etat_initial.clone()))
+            .map(|e| {
+                crate::appel_repo::AppelLigne::nouvelle(
+                    etablissement_id,
+                    appel.id,
+                    *e,
+                    etat_initial.clone(),
+                )
+            })
             .collect();
         let ext = crate::appel_repo::AppelExt {
             type_activite: o.type_activite.clone(),
@@ -598,7 +691,10 @@ impl PgEnt {
             mode_pointage: mode.to_string(),
         };
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let cree = self.repo_appels().inserer_atomique_tx(&mut tx, &appel, &ext, &lignes).await?;
+        let cree = self
+            .repo_appels()
+            .inserer_atomique_tx(&mut tx, &appel, &ext, &lignes)
+            .await?;
         if !cree {
             drop(tx);
             let existant = self
@@ -606,7 +702,9 @@ impl PgEnt {
                 .get_by_activite(etablissement_id, &o.type_activite, &cle, o.jour)
                 .await?
                 .ok_or(EntDbError::AppelInvalide)?;
-            return self.appel_v2_lu(etablissement_id, existant.id, acteur, role).await;
+            return self
+                .appel_v2_lu(etablissement_id, existant.id, acteur, role)
+                .await;
         }
         let ev = tx
             .publier(MetierEventDraft {
@@ -623,10 +721,12 @@ impl PgEnt {
                 actor_user_id: Some(acteur.to_string()),
             })
             .await?;
-        self.preremplir_appel_tx(&mut tx, etablissement_id, appel.id).await?;
+        self.preremplir_appel_tx(&mut tx, etablissement_id, appel.id)
+            .await?;
         tx.commit().await?;
         self.diffuser_apres_commit(&[ev]);
-        self.appel_v2_lu(etablissement_id, appel.id, acteur, role).await
+        self.appel_v2_lu(etablissement_id, appel.id, acteur, role)
+            .await
     }
 
     // ── Lecture, actualisation, pré-remplissage ─────────────────────────────────────────────
@@ -644,15 +744,21 @@ impl PgEnt {
         self.autoriser_acces_appel_pub(&appel, acteur, role).await?;
         let meta = self.meta_appel(etablissement_id, appel_id).await?;
         if meta.etat == "en_cours" {
-            self.actualiser_effectif(etablissement_id, appel_id, &meta).await?;
+            self.actualiser_effectif(etablissement_id, appel_id, &meta)
+                .await?;
             let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-            self.preremplir_appel_tx(&mut tx, etablissement_id, appel_id).await?;
+            self.preremplir_appel_tx(&mut tx, etablissement_id, appel_id)
+                .await?;
             tx.commit().await?;
         }
         self.assembler_appel(etablissement_id, appel_id).await
     }
 
-    async fn assembler_appel(&self, etablissement_id: Uuid, appel_id: Uuid) -> Result<AppelV2, EntDbError> {
+    async fn assembler_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<AppelV2, EntDbError> {
         let meta = self.meta_appel(etablissement_id, appel_id).await?;
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
@@ -681,31 +787,38 @@ impl PgEnt {
             .map_err(db)?;
         let lignes: Vec<LigneAppelV2> = rows
             .into_iter()
-            .map(|(eleve_id, etat, minutes, lieu, sit, version, nature, attente)| {
-                let libelle = nature
-                    .as_deref()
-                    .map(|n| libelle_court(n, lieu.as_deref()).to_string())
-                    .or_else(|| {
-                        (etat == "localise" || etat == "attendu_ailleurs")
-                            .then(|| libelle_court("localisation", lieu.as_deref()).to_string())
-                    });
-                LigneAppelV2 {
-                    eleve_id,
-                    etat,
-                    minutes_retard: minutes,
-                    lieu_code: lieu,
-                    pre_remplie: sit.is_some(),
-                    libelle_court: libelle,
-                    version,
-                    eleve_label: None,
-                    arrivee_vs_attendue: attente,
-                }
-            })
+            .map(
+                |(eleve_id, etat, minutes, lieu, sit, version, nature, attente)| {
+                    let libelle = nature
+                        .as_deref()
+                        .map(|n| libelle_court(n, lieu.as_deref()).to_string())
+                        .or_else(|| {
+                            (etat == "localise" || etat == "attendu_ailleurs")
+                                .then(|| libelle_court("localisation", lieu.as_deref()).to_string())
+                        });
+                    LigneAppelV2 {
+                        eleve_id,
+                        etat,
+                        minutes_retard: minutes,
+                        lieu_code: lieu,
+                        pre_remplie: sit.is_some(),
+                        libelle_court: libelle,
+                        version,
+                        eleve_label: None,
+                        arrivee_vs_attendue: attente,
+                    }
+                },
+            )
             .collect();
         let recapitulatif = recapituler(&lignes);
-        let consignes = self.consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite).await?;
+        let consignes = self
+            .consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite)
+            .await?;
         let cours_a_venir = match (meta.etat.as_str(), meta.heure_debut) {
-            ("en_cours", Some(debut)) => self.cours_a_venir(etablissement_id, meta.jour, debut).await?,
+            ("en_cours", Some(debut)) => {
+                self.cours_a_venir(etablissement_id, meta.jour, debut)
+                    .await?
+            }
             _ => None,
         };
         Ok(AppelV2 {
@@ -728,9 +841,14 @@ impl PgEnt {
     }
 
     /// Consignes de protection d'un appel, pour les applis. L'appelant a déjà contrôlé l'accès à l'appel.
-    pub async fn consignes_appel(&self, etablissement_id: Uuid, appel_id: Uuid) -> Result<Vec<String>, EntDbError> {
+    pub async fn consignes_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
         let meta = self.meta_appel(etablissement_id, appel_id).await?;
-        self.consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite).await
+        self.consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite)
+            .await
     }
 
     /// Éloignements en cours entre deux élèves **présents tous les deux sur la feuille** (la consigne porte sur le
@@ -743,7 +861,9 @@ impl PgEnt {
         type_activite: &str,
     ) -> Result<Vec<String>, EntDbError> {
         let cantine = type_activite.starts_with("demi_pension") || type_activite == "cantine";
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
             "SELECT DISTINCT a.prenom, a.nom, b.prenom, b.nom, e.portee FROM ent_dis_eloignement e
                JOIN ent_appel_ligne la ON la.etablissement_id = e.etablissement_id AND la.appel_id = $2
@@ -770,7 +890,11 @@ impl PgEnt {
                 let lib = ent_discipline::PorteeEloignement::parse(&portee)
                     .map(|p| p.libelle().to_lowercase())
                     .unwrap_or_default();
-                ent_discipline::harcelement::texte_consigne(&format!("{pa} {na}"), &format!("{pb} {nb}"), &lib)
+                ent_discipline::harcelement::texte_consigne(
+                    &format!("{pa} {na}"),
+                    &format!("{pb} {nb}"),
+                    &lib,
+                )
             })
             .collect())
     }
@@ -811,12 +935,17 @@ impl PgEnt {
         jour: NaiveDate,
         debut: NaiveTime,
     ) -> Result<Option<String>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let tolerance =
-            crate::structure_etab::structure::parametre(&mut tx, etablissement_id, "appel.confirmation_avance_min")
-                .await?
-                .as_i64()
-                .unwrap_or(15);
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        let tolerance = crate::structure_etab::structure::parametre(
+            &mut tx,
+            etablissement_id,
+            "appel.confirmation_avance_min",
+        )
+        .await?
+        .as_i64()
+        .unwrap_or(15);
         let maintenant: NaiveDateTime = sqlx::query_scalar(
             "SELECT now() AT TIME ZONE COALESCE(
                 (SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris')",
@@ -853,12 +982,21 @@ impl PgEnt {
             return Ok(());
         };
         let effectif = self
-            .effectif_cours(&creneau, meta.jour, meta.auteur_user_id, meta.effectif_complet)
+            .effectif_cours(
+                &creneau,
+                meta.jour,
+                meta.auteur_user_id,
+                meta.effectif_complet,
+            )
             .await?;
         if effectif.is_empty() {
             return Ok(());
         }
-        let etat = if meta.mode_pointage == "presents_seulement" { "non_pointe" } else { "present" };
+        let etat = if meta.mode_pointage == "presents_seulement" {
+            "non_pointe"
+        } else {
+            "present"
+        };
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let statut: Option<(String,)> = sqlx::query_as(
             "SELECT etat FROM ent_appel WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
@@ -914,7 +1052,9 @@ impl PgEnt {
         etablissement_id: Uuid,
         appel_id: Uuid,
     ) -> Result<(), EntDbError> {
-        let sql = format!("SELECT {COLONNES_META} FROM ent_appel WHERE etablissement_id = $1 AND id = $2");
+        let sql = format!(
+            "SELECT {COLONNES_META} FROM ent_appel WHERE etablissement_id = $1 AND id = $2"
+        );
         let meta: Option<AppelMeta> = sqlx::query_as(&sql)
             .bind(etablissement_id)
             .bind(appel_id)
@@ -939,7 +1079,10 @@ impl PgEnt {
                     .map_err(db)?,
                     None => None,
                 };
-                h.unwrap_or((NaiveTime::MIN, NaiveTime::from_hms_opt(23, 59, 59).unwrap_or_default()))
+                h.unwrap_or((
+                    NaiveTime::MIN,
+                    NaiveTime::from_hms_opt(23, 59, 59).unwrap_or_default(),
+                ))
             }
         };
         // Lignes sans intervention humaine (modifie_par NULL), verrouillées.
@@ -958,7 +1101,8 @@ impl PgEnt {
         }
         let eleves: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
         // Voyage, stage, examen, entreprise, sortie acceptée : recalculés depuis leur source (EQ002, EQ003).
-        crate::assiduite_attendus::synchroniser(&mut *tx, etablissement_id, meta.jour, &eleves).await?;
+        crate::assiduite_attendus::synchroniser(&mut *tx, etablissement_id, meta.jour, &eleves)
+            .await?;
         let sql = format!(
             "SELECT {COLONNES_SITUATION} FROM ent_asd_situation
               WHERE etablissement_id = $1 AND etat = 'active' AND debut_jour <= $2 AND fin_jour >= $2
@@ -974,26 +1118,52 @@ impl PgEnt {
         // AS8 : les dispenses de présence applicables à cette séance se lisent comme des situations.
         let mut situations = situations;
         situations.extend(
-            self.dispenses_applicables_tx(&mut *tx, etablissement_id, appel_id, meta.creneau_id, meta.jour, &eleves)
-                .await?,
+            self.dispenses_applicables_tx(
+                &mut *tx,
+                etablissement_id,
+                appel_id,
+                meta.creneau_id,
+                meta.jour,
+                &eleves,
+            )
+            .await?,
         );
         // EQ036 : l'inaptitude d'EPS saisie par l'infirmerie vaut « présent, dispensé de pratique » en EPS.
         situations.extend(
-            crate::assiduite_as8::inaptitudes_eps_tx(&mut *tx, etablissement_id, meta.creneau_id, meta.jour, &eleves)
-                .await?,
+            crate::assiduite_as8::inaptitudes_eps_tx(
+                &mut *tx,
+                etablissement_id,
+                meta.creneau_id,
+                meta.jour,
+                &eleves,
+            )
+            .await?,
         );
         let mut par_eleve: HashMap<Uuid, Vec<SituationAsd>> = HashMap::new();
         for s in situations {
             par_eleve.entry(s.eleve_id).or_default().push(s);
         }
-        let defaut = if meta.mode_pointage == "presents_seulement" { LigneEtat::NonPointe } else { LigneEtat::Present };
+        let defaut = if meta.mode_pointage == "presents_seulement" {
+            LigneEtat::NonPointe
+        } else {
+            LigneEtat::Present
+        };
         for (_ligne_id, eleve_id, etat, sit_actuelle, _lieu) in lignes {
             let vide = Vec::new();
-            let propose = meilleure_situation(par_eleve.get(&eleve_id).unwrap_or(&vide), meta.jour, debut, fin)
-                .map(|s| {
-                    let (e, l) = etat_propose(s);
-                    Propose { etat: e, lieu: l, situation_id: s.id }
-                });
+            let propose = meilleure_situation(
+                par_eleve.get(&eleve_id).unwrap_or(&vide),
+                meta.jour,
+                debut,
+                fin,
+            )
+            .map(|s| {
+                let (e, l) = etat_propose(s);
+                Propose {
+                    etat: e,
+                    lieu: l,
+                    situation_id: s.id,
+                }
+            });
             let (cible_etat, cible_lieu, cible_sit) = match &propose {
                 Some(p) => (p.etat.clone(), p.lieu, Some(p.situation_id)),
                 None if sit_actuelle.is_some() => (defaut.clone(), None, None),
@@ -1059,7 +1229,11 @@ impl PgEnt {
             let debut = match meta.heure_debut {
                 Some(d) => Some(d),
                 None => match meta.creneau_id {
-                    Some(c) => self.repo_edt().get(etablissement_id, c).await?.map(|c| c.heure_debut),
+                    Some(c) => self
+                        .repo_edt()
+                        .get(etablissement_id, c)
+                        .await?
+                        .map(|c| c.heure_debut),
                     None => None,
                 },
             };
@@ -1085,7 +1259,10 @@ impl PgEnt {
             return Err(EntDbError::AppelInvalide);
         }
         let v = self.assembler_appel(etablissement_id, appel_id).await?;
-        v.lignes.into_iter().find(|l| l.eleve_id == eleve_id).ok_or_else(introuvable)
+        v.lignes
+            .into_iter()
+            .find(|l| l.eleve_id == eleve_id)
+            .ok_or_else(introuvable)
     }
 
     // ── Validation ──────────────────────────────────────────────────────────────────────────
@@ -1109,9 +1286,11 @@ impl PgEnt {
         let canal = canal_valide(v.canal.as_deref().unwrap_or("web"))?;
         let meta = self.meta_appel(etablissement_id, appel_id).await?;
         // Dernière actualisation (arrivée tardive dans l'effectif, déclaration de dernière minute).
-        self.actualiser_effectif(etablissement_id, appel_id, &meta).await?;
+        self.actualiser_effectif(etablissement_id, appel_id, &meta)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        self.preremplir_appel_tx(&mut tx, etablissement_id, appel_id).await?;
+        self.preremplir_appel_tx(&mut tx, etablissement_id, appel_id)
+            .await?;
         let verrou: Option<(String,)> = sqlx::query_as(
             "SELECT statut FROM ent_appel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -1152,14 +1331,28 @@ impl PgEnt {
                     motif_code: Some("validation"),
                     motif_texte: None,
                 };
-                PgAppelRepo::ecrire_ligne_tx(&mut tx, etablissement_id, appel_id, e, &w, Some(acteur))
-                    .await
-                    .map_err(db)?;
+                PgAppelRepo::ecrire_ligne_tx(
+                    &mut tx,
+                    etablissement_id,
+                    appel_id,
+                    e,
+                    &w,
+                    Some(acteur),
+                )
+                .await
+                .map_err(db)?;
             }
         }
         tx.commit().await?;
-        self.clore_appel_canal(etablissement_id, appel_id, acteur, role, Some(acteur.to_string()), canal)
-            .await?;
+        self.clore_appel_canal(
+            etablissement_id,
+            appel_id,
+            acteur,
+            role,
+            Some(acteur.to_string()),
+            canal,
+        )
+        .await?;
         self.assembler_appel(etablissement_id, appel_id).await
     }
 
@@ -1222,7 +1415,11 @@ impl PgEnt {
                     eleve_id,
                     acteur,
                     role,
-                    SaisieLigne { etat: c.etat, minutes: c.minutes, lieu_code: c.lieu_code },
+                    SaisieLigne {
+                        etat: c.etat,
+                        minutes: c.minutes,
+                        lieu_code: c.lieu_code,
+                    },
                     canal,
                 )
                 .await;
@@ -1230,24 +1427,42 @@ impl PgEnt {
         let corrige_tout = self
             .a_action_etablissement(etablissement_id, acteur, role, Action::AppelCorriger)
             .await?;
-        let texte = c.motif_texte.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let texte = c
+            .motif_texte
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if let Some(t) = texte {
             if t.chars().count() > 200 {
-                return Err(EntDbError::SaisieInvalide("motif trop long (200 caractères)"));
+                return Err(EntDbError::SaisieInvalide(
+                    "motif trop long (200 caractères)",
+                ));
             }
         }
         let motif_code: &'static str = match c.motif_code.as_deref() {
-            None => if corrige_tout { "correction_vie_scolaire" } else { "erreur_saisie" },
+            None => {
+                if corrige_tout {
+                    "correction_vie_scolaire"
+                } else {
+                    "erreur_saisie"
+                }
+            }
             Some("erreur_saisie") => "erreur_saisie",
             Some("billet_entree") => "billet_entree",
             Some("oubli") => "oubli",
             Some("correction_vie_scolaire") => "correction_vie_scolaire",
-            Some(_) => return Err(EntDbError::SaisieInvalide("code de motif de correction inconnu")),
+            Some(_) => {
+                return Err(EntDbError::SaisieInvalide(
+                    "code de motif de correction inconnu",
+                ))
+            }
         };
         if corrige_tout {
             // Vie scolaire : à tout moment, mais jamais sans motif (R-AS8).
             if texte.is_none() && c.motif_code.is_none() {
-                return Err(EntDbError::SaisieInvalide("motif obligatoire pour corriger un appel validé"));
+                return Err(EntDbError::SaisieInvalide(
+                    "motif obligatoire pour corriger un appel validé",
+                ));
             }
         } else {
             // Intervenant : le jour même seulement ; au-delà, il demande à la vie scolaire.
@@ -1287,7 +1502,9 @@ impl PgEnt {
             return Err(introuvable());
         };
         if c.version_base.is_some_and(|v| v != version) {
-            return Err(EntDbError::ConflitDossier("la ligne a été modifiée depuis votre lecture"));
+            return Err(EntDbError::ConflitDossier(
+                "la ligne a été modifiée depuis votre lecture",
+            ));
         }
         let avant_etat = LigneEtat::parse(&etat_avant).unwrap_or(LigneEtat::Present);
         let w = EcritureLigne {
@@ -1298,9 +1515,16 @@ impl PgEnt {
             motif_code: Some(motif_code),
             motif_texte: texte.map(str::to_string),
         };
-        PgAppelRepo::ecrire_ligne_tx(&mut tx, etablissement_id, appel_id, eleve_id, &w, Some(acteur))
-            .await
-            .map_err(db)?;
+        PgAppelRepo::ecrire_ligne_tx(
+            &mut tx,
+            etablissement_id,
+            appel_id,
+            eleve_id,
+            &w,
+            Some(acteur),
+        )
+        .await
+        .map_err(db)?;
         // Effets : retrait ou création de l'absence, du retard ; démenti si l'absence disparaît.
         let actor = Some(acteur.to_string());
         let mut publies: Vec<ent_events::MetierEvent> = Vec::new();
@@ -1324,28 +1548,60 @@ impl PgEnt {
         let suite = Causalite::suite_de(&ev, Causalite::default());
         publies.push(ev);
         if avant_etat == LigneEtat::Retard && etat != LigneEtat::Retard {
-            self.retirer_retard_tx(&mut tx, etablissement_id, appel_id, eleve_id).await?;
+            self.retirer_retard_tx(&mut tx, etablissement_id, appel_id, eleve_id)
+                .await?;
         }
         if avant_etat == LigneEtat::Absent && etat != LigneEtat::Absent {
-            self.retirer_absence_appel_tx(&mut tx, &appel, eleve_id, &actor, suite, &mut publies, "correction").await?;
+            self.retirer_absence_appel_tx(
+                &mut tx,
+                &appel,
+                eleve_id,
+                &actor,
+                suite,
+                &mut publies,
+                "correction",
+            )
+            .await?;
         }
         if etat == LigneEtat::Absent && avant_etat != LigneEtat::Absent {
-            self.appliquer_absent_tx(&mut tx, &appel, eleve_id, &actor, suite, &mut publies).await?;
+            self.appliquer_absent_tx(&mut tx, &appel, eleve_id, &actor, suite, &mut publies)
+                .await?;
         }
         if etat == LigneEtat::Retard && avant_etat != LigneEtat::Retard {
-            self.appliquer_retard_tx(&mut tx, &appel, eleve_id, minutes, &actor, suite, &mut publies).await?;
+            self.appliquer_retard_tx(
+                &mut tx,
+                &appel,
+                eleve_id,
+                minutes,
+                &actor,
+                suite,
+                &mut publies,
+            )
+            .await?;
         }
         tx.commit().await?;
         self.diffuser_apres_commit(&publies);
         if etat == LigneEtat::Absent && avant_etat != LigneEtat::Absent {
-            self.apres_absence_ecrite(etablissement_id, eleve_id, appel.jour).await?;
+            self.apres_absence_ecrite(etablissement_id, eleve_id, appel.jour)
+                .await?;
         }
         if (etat == LigneEtat::Absent) != (avant_etat == LigneEtat::Absent) {
             // AS4 : une correction qui touche un mois arrêté s'inscrit en rectification (R-AS16).
-            self.rectifier_apres_changement(etablissement_id, eleve_id, appel.jour, appel.jour, "correction_appel", Some(appel_id)).await;
+            self.rectifier_apres_changement(
+                etablissement_id,
+                eleve_id,
+                appel.jour,
+                appel.jour,
+                "correction_appel",
+                Some(appel_id),
+            )
+            .await;
         }
         let v = self.assembler_appel(etablissement_id, appel_id).await?;
-        v.lignes.into_iter().find(|l| l.eleve_id == eleve_id).ok_or_else(introuvable)
+        v.lignes
+            .into_iter()
+            .find(|l| l.eleve_id == eleve_id)
+            .ok_or_else(introuvable)
     }
 
     async fn retirer_retard_tx(
@@ -1389,7 +1645,9 @@ impl PgEnt {
             appel.id,
             eleve_id,
             cause,
-            actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok()),
+            actor_user_id
+                .as_deref()
+                .and_then(|s| Uuid::parse_str(s).ok()),
         )
         .await?;
         let touchees: Vec<(Uuid,)> = sqlx::query_as(
@@ -1477,7 +1735,9 @@ impl PgEnt {
         acteur: Option<Uuid>,
     ) -> Result<bool, EntDbError> {
         if !matches!(cause, "annulation_seance" | "fermeture" | "greve") {
-            return Err(EntDbError::SaisieInvalide("cause de neutralisation inconnue"));
+            return Err(EntDbError::SaisieInvalide(
+                "cause de neutralisation inconnue",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let cible: Option<(Uuid, String, String)> = sqlx::query_as(
@@ -1496,18 +1756,21 @@ impl PgEnt {
         if etat == "neutralise" {
             return Ok(false);
         }
-        let appel = self.charger_appel(etablissement_id, appel_id).await.or_else(|_| {
-            Ok::<_, EntDbError>(Appel {
-                id: appel_id,
-                etablissement_id,
-                classe,
-                jour,
-                auteur_user_id: acteur.unwrap_or_default(),
-                statut: AppelStatut::Clos,
-                creneau_id: Some(creneau_id),
-                matiere_libelle: None,
-            })
-        })?;
+        let appel = self
+            .charger_appel(etablissement_id, appel_id)
+            .await
+            .or_else(|_| {
+                Ok::<_, EntDbError>(Appel {
+                    id: appel_id,
+                    etablissement_id,
+                    classe,
+                    jour,
+                    auteur_user_id: acteur.unwrap_or_default(),
+                    statut: AppelStatut::Clos,
+                    creneau_id: Some(creneau_id),
+                    matiere_libelle: None,
+                })
+            })?;
         let actor = acteur.map(|a| a.to_string());
         let mut publies: Vec<ent_events::MetierEvent> = Vec::new();
         let ev = tx
@@ -1538,9 +1801,19 @@ impl PgEnt {
             for (ligne_id, eleve_id, e) in lignes {
                 if e == "absent" {
                     touches_decompte.push(eleve_id);
-                    self.retirer_absence_appel_tx(&mut tx, &appel, eleve_id, &actor, suite, &mut publies, "neutralisation").await?;
+                    self.retirer_absence_appel_tx(
+                        &mut tx,
+                        &appel,
+                        eleve_id,
+                        &actor,
+                        suite,
+                        &mut publies,
+                        "neutralisation",
+                    )
+                    .await?;
                 } else {
-                    self.retirer_retard_tx(&mut tx, etablissement_id, appel_id, eleve_id).await?;
+                    self.retirer_retard_tx(&mut tx, etablissement_id, appel_id, eleve_id)
+                        .await?;
                 }
                 sqlx::query(
                     "INSERT INTO ent_appel_ligne_histo
@@ -1574,7 +1847,15 @@ impl PgEnt {
         self.diffuser_apres_commit(&publies);
         // AS4 : un mois déjà arrêté n'est pas réécrit, l'écart est inscrit en rectification.
         for e in touches_decompte {
-            self.rectifier_apres_changement(etablissement_id, e, appel.jour, appel.jour, "neutralisation", Some(appel_id)).await;
+            self.rectifier_apres_changement(
+                etablissement_id,
+                e,
+                appel.jour,
+                appel.jour,
+                "neutralisation",
+                Some(appel_id),
+            )
+            .await;
         }
         Ok(true)
     }
@@ -1592,7 +1873,8 @@ impl PgEnt {
         a_user: Uuid,
         motif: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelDeleguer).await?;
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelDeleguer)
+            .await?;
         let appel = self.charger_appel(etablissement_id, appel_id).await?;
         self.autoriser_acces_appel_pub(&appel, acteur, role).await?;
         if appel.statut != AppelStatut::Ouvert || a_user == acteur {
@@ -1600,7 +1882,9 @@ impl PgEnt {
         }
         let motif = motif.map(str::trim).filter(|m| !m.is_empty());
         if motif.is_some_and(|m| m.chars().count() > 200) {
-            return Err(EntDbError::SaisieInvalide("motif trop long (200 caractères)"));
+            return Err(EntDbError::SaisieInvalide(
+                "motif trop long (200 caractères)",
+            ));
         }
         // Le délégué est un membre de l'établissement (jamais une personne d'un autre).
         if !self.repo_auth().is_member(etablissement_id, a_user).await? {
@@ -1664,7 +1948,8 @@ impl PgEnt {
         let d = self.droits_appel(etablissement_id, acteur, role).await?;
         if !d.tout {
             // L'intervenant d'origine seulement (le délégué ne révoque pas sa propre délégation).
-            self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelDeleguer).await?;
+            self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelDeleguer)
+                .await?;
             let (est_delegant,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_appel_delegation
                                  WHERE etablissement_id = $1 AND appel_id = $2 AND de_user = $3 AND revoquee_le IS NULL)",
@@ -1736,7 +2021,10 @@ impl PgEnt {
         tx.commit().await?;
         self.diffuser_apres_commit(&[ev]);
         let v = self.assembler_appel(etablissement_id, appel_id).await?;
-        v.lignes.into_iter().find(|l| l.eleve_id == eleve_id).ok_or_else(introuvable)
+        v.lignes
+            .into_iter()
+            .find(|l| l.eleve_id == eleve_id)
+            .ok_or_else(introuvable)
     }
 
     /// Écriture de l'exclusion sur la ligne d'appel, **dans la transaction de l'appelant** : le socle 13 (lot D2)
@@ -1773,9 +2061,16 @@ impl PgEnt {
             motif_code: Some("exclusion_cours"),
             motif_texte: None,
         };
-        let ok = PgAppelRepo::ecrire_ligne_tx(tx, etablissement_id, appel_id, eleve_id, &w, Some(acteur))
-            .await
-            .map_err(db)?;
+        let ok = PgAppelRepo::ecrire_ligne_tx(
+            tx,
+            etablissement_id,
+            appel_id,
+            eleve_id,
+            &w,
+            Some(acteur),
+        )
+        .await
+        .map_err(db)?;
         if !ok {
             return Err(introuvable());
         }
@@ -1812,7 +2107,8 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser).await?;
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let ev = self
             .appel_arrivee_tx(&mut tx, etablissement_id, appel_id, eleve_id, acteur)
@@ -1885,7 +2181,10 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<IncoherenceV2>, EntDbError> {
         let appel = self.charger_appel(etablissement_id, appel_id).await?;
-        if !self.a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier).await? {
+        if !self
+            .a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier)
+            .await?
+        {
             self.autoriser_acces_appel_pub(&appel, acteur, role).await?;
         }
         let mut out = Vec::new();
@@ -1907,11 +2206,15 @@ impl PgEnt {
                 continue;
             }
             match nature.as_deref() {
-                Some("sortie") | Some("sortie_anticipee") => {
-                    out.push(IncoherenceV2 { eleve_id, code: "present_alors_quen_sortie".into() })
-                }
+                Some("sortie") | Some("sortie_anticipee") => out.push(IncoherenceV2 {
+                    eleve_id,
+                    code: "present_alors_quen_sortie".into(),
+                }),
                 Some("declaration") | Some("autorisation") | Some("retard_annonce") => {
-                    out.push(IncoherenceV2 { eleve_id, code: "present_malgre_declaration".into() })
+                    out.push(IncoherenceV2 {
+                        eleve_id,
+                        code: "present_malgre_declaration".into(),
+                    })
                 }
                 _ => {}
             }
@@ -1924,7 +2227,11 @@ impl PgEnt {
         )
         .bind(etablissement_id)
         .bind(appel_id)
-        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .fetch_all(
+            &mut *TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         out.extend(exclus.into_iter().map(|(eleve_id,)| IncoherenceV2 {
@@ -1979,7 +2286,11 @@ impl PgEnt {
         acteur: Uuid,
     ) -> Result<(), EntDbError> {
         let situation_id = Uuid::new_v4();
-        let source_asd = if source == "famille" { "famille" } else { "accueil" };
+        let source_asd = if source == "famille" {
+            "famille"
+        } else {
+            "accueil"
+        };
         let r = sqlx::query(
             "INSERT INTO ent_asd_situation
                 (id, etablissement_id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure, source,
@@ -2037,18 +2348,22 @@ impl PgEnt {
         role: &str,
         p: PoserLocalisation,
     ) -> Result<SituationAsd, EntDbError> {
-        self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser).await?;
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser)
+            .await?;
         if !LIEUX_LOCALISATION.contains(&p.lieu_code.as_str()) {
             return Err(EntDbError::SaisieInvalide("lieu de localisation inconnu"));
         }
-        self.exiger_eleve_existe(etablissement_id, p.eleve_id).await?;
+        self.exiger_eleve_existe(etablissement_id, p.eleve_id)
+            .await?;
         let jour = match p.jour {
             Some(j) => j,
             None => self.aujourdhui_etablissement(etablissement_id).await?,
         };
         if let (Some(d), Some(f)) = (p.heure_debut, p.heure_fin) {
             if f <= d {
-                return Err(EntDbError::SaisieInvalide("heures de localisation incohérentes"));
+                return Err(EntDbError::SaisieInvalide(
+                    "heures de localisation incohérentes",
+                ));
             }
         }
         let s = self
@@ -2067,7 +2382,8 @@ impl PgEnt {
                 types_appel::LOCALISE,
             )
             .await?;
-        self.rafraichir_appels_ouverts_eleve(etablissement_id, p.eleve_id, jour).await?;
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, p.eleve_id, jour)
+            .await?;
         Ok(s)
     }
 
@@ -2079,19 +2395,34 @@ impl PgEnt {
         role: &str,
         a: AnnoncerRetard,
     ) -> Result<SituationAsd, EntDbError> {
-        self.exiger_action_eleve(etablissement_id, acteur, role, Action::AbsencesDeclarer, a.eleve_id).await?;
+        self.exiger_action_eleve(
+            etablissement_id,
+            acteur,
+            role,
+            Action::AbsencesDeclarer,
+            a.eleve_id,
+        )
+        .await?;
         let jour = match a.jour {
             Some(j) => j,
             None => self.aujourdhui_etablissement(etablissement_id).await?,
         };
         let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
         if jour < aujourdhui || jour > aujourdhui + chrono::Duration::days(30) {
-            return Err(EntDbError::SaisieInvalide("jour du retard annoncé hors fenêtre"));
+            return Err(EntDbError::SaisieInvalide(
+                "jour du retard annoncé hors fenêtre",
+            ));
         }
         if a.heure_arrivee_prevue == NaiveTime::MIN {
-            return Err(EntDbError::SaisieInvalide("heure d'arrivée prévue invalide"));
+            return Err(EntDbError::SaisieInvalide(
+                "heure d'arrivée prévue invalide",
+            ));
         }
-        let nom = a.declarant_nom.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        let nom = a
+            .declarant_nom
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty());
         if nom.is_some_and(|n| n.chars().count() > 120) {
             return Err(EntDbError::SaisieInvalide("nom du déclarant trop long"));
         }
@@ -2111,7 +2442,8 @@ impl PgEnt {
                 types_appel::RETARD_ANNONCE,
             )
             .await?;
-        self.rafraichir_appels_ouverts_eleve(etablissement_id, a.eleve_id, jour).await?;
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, a.eleve_id, jour)
+            .await?;
         Ok(s)
     }
 
@@ -2124,24 +2456,48 @@ impl PgEnt {
         role: &str,
         m: ent_types::assiduite::DeclarerMissionBody,
     ) -> Result<SituationAsd, EntDbError> {
-        self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSuivre).await?;
-        self.exiger_eleve_existe(etablissement_id, m.eleve_id).await?;
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSuivre)
+            .await?;
+        self.exiger_eleve_existe(etablissement_id, m.eleve_id)
+            .await?;
         let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
-        if m.jour < aujourdhui - chrono::Duration::days(7) || m.jour > aujourdhui + chrono::Duration::days(90) {
-            return Err(EntDbError::SaisieInvalide("jour de la mission hors fenêtre"));
+        if m.jour < aujourdhui - chrono::Duration::days(7)
+            || m.jour > aujourdhui + chrono::Duration::days(90)
+        {
+            return Err(EntDbError::SaisieInvalide(
+                "jour de la mission hors fenêtre",
+            ));
         }
         if let (Some(d), Some(f)) = (m.heure_debut, m.heure_fin) {
             if f <= d {
-                return Err(EntDbError::SaisieInvalide("heures de la mission incohérentes"));
+                return Err(EntDbError::SaisieInvalide(
+                    "heures de la mission incohérentes",
+                ));
             }
         }
-        let instance = m.instance.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let instance = m
+            .instance
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if instance.is_some_and(|t| t.chars().count() > 120) {
             return Err(EntDbError::SaisieInvalide("nom de l'instance trop long"));
         }
         let s = self
-            .creer_situation(etablissement_id, acteur, m.eleve_id, "mission", m.jour, m.heure_debut, m.heure_fin, None,
-                             "vie_scolaire", None, None, "assiduite.situation_declaree")
+            .creer_situation(
+                etablissement_id,
+                acteur,
+                m.eleve_id,
+                "mission",
+                m.jour,
+                m.heure_debut,
+                m.heure_fin,
+                None,
+                "vie_scolaire",
+                None,
+                None,
+                "assiduite.situation_declaree",
+            )
             .await?;
         if let Some(t) = instance {
             let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
@@ -2158,7 +2514,8 @@ impl PgEnt {
             .map_err(db)?;
             tx.commit().await?;
         }
-        self.rafraichir_appels_ouverts_eleve(etablissement_id, m.eleve_id, m.jour).await?;
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, m.eleve_id, m.jour)
+            .await?;
         Ok(s)
     }
 
@@ -2171,10 +2528,14 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<Vec<ent_types::assiduite::MissionDelegueDto>, EntDbError> {
         self.exiger_eleve_existe(etablissement_id, eleve_id).await?;
-        if !self.actor_can_read_absences(etablissement_id, acteur, role, eleve_id).await? {
+        if !self
+            .actor_can_read_absences(etablissement_id, acteur, role, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let depuis = self.aujourdhui_etablissement(etablissement_id).await? - chrono::Duration::days(30);
+        let depuis =
+            self.aujourdhui_etablissement(etablissement_id).await? - chrono::Duration::days(30);
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let l: Vec<(NaiveDate, Option<NaiveTime>, Option<NaiveTime>)> = sqlx::query_as(
             "SELECT debut_jour, debut_heure, fin_heure FROM ent_asd_situation
@@ -2189,7 +2550,13 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await?;
         Ok(l.into_iter()
-            .map(|(jour, heure_debut, heure_fin)| ent_types::assiduite::MissionDelegueDto { jour, heure_debut, heure_fin })
+            .map(
+                |(jour, heure_debut, heure_fin)| ent_types::assiduite::MissionDelegueDto {
+                    jour,
+                    heure_debut,
+                    heure_fin,
+                },
+            )
             .collect())
     }
 
@@ -2287,14 +2654,26 @@ impl PgEnt {
         let s: SituationAsd = sqlx::query_as(&sql)
             .bind(etablissement_id)
             .bind(situation_id)
-            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+            .fetch_optional(
+                &mut *TenantTx::begin(self.pool(), etablissement_id)
+                    .await
+                    .map_err(db)?,
+            )
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if matches!(s.nature.as_str(), "localisation" | "exclusion_cours") {
-            self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser).await?;
+            self.exiger_action_etab(etablissement_id, acteur, role, Action::LocalisationPoser)
+                .await?;
         } else {
-            self.exiger_action_eleve(etablissement_id, acteur, role, Action::AbsencesDeclarer, s.eleve_id).await?;
+            self.exiger_action_eleve(
+                etablissement_id,
+                acteur,
+                role,
+                Action::AbsencesDeclarer,
+                s.eleve_id,
+            )
+            .await?;
         }
         if s.etat != "active" {
             return Err(EntDbError::Domain(DomainError::Conflit));
@@ -2333,7 +2712,8 @@ impl PgEnt {
             .await?;
         tx.commit().await?;
         self.diffuser_apres_commit(&[ev]);
-        self.rafraichir_appels_ouverts_eleve(etablissement_id, s.eleve_id, s.debut_jour).await?;
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, s.eleve_id, s.debut_jour)
+            .await?;
         Ok(())
     }
 
@@ -2345,7 +2725,8 @@ impl PgEnt {
         role: &str,
         jour: NaiveDate,
     ) -> Result<Vec<SituationAsd>, EntDbError> {
-        self.exiger_action_etab(etablissement_id, acteur, role, Action::AbsencesLireMotif).await?;
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::AbsencesLireMotif)
+            .await?;
         let sql = format!(
             "SELECT {COLONNES_SITUATION} FROM ent_asd_situation
               WHERE etablissement_id = $1 AND debut_jour <= $2 AND fin_jour >= $2
@@ -2354,7 +2735,11 @@ impl PgEnt {
         sqlx::query_as::<_, SituationAsd>(&sql)
             .bind(etablissement_id)
             .bind(jour)
-            .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+            .fetch_all(
+                &mut *TenantTx::begin(self.pool(), etablissement_id)
+                    .await
+                    .map_err(db)?,
+            )
             .await
             .map_err(db)
     }
@@ -2377,7 +2762,11 @@ impl PgEnt {
         )
         .bind(etablissement_id)
         .bind(situation_id)
-        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .fetch_all(
+            &mut *TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         // Réponse identique pour « inexistant » et « interdit » (R-AS35).
@@ -2413,7 +2802,8 @@ impl PgEnt {
         .map_err(db)?;
         for id in ids {
             let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-            self.preremplir_appel_tx(&mut tx, etablissement_id, id).await?;
+            self.preremplir_appel_tx(&mut tx, etablissement_id, id)
+                .await?;
             tx.commit().await?;
         }
         Ok(())
@@ -2439,7 +2829,13 @@ mod tests {
     fn d(j: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2027, 3, j).unwrap()
     }
-    fn sit(nature: &str, dj: u32, dh: Option<NaiveTime>, fj: u32, fh: Option<NaiveTime>) -> SituationAsd {
+    fn sit(
+        nature: &str,
+        dj: u32,
+        dh: Option<NaiveTime>,
+        fj: u32,
+        fh: Option<NaiveTime>,
+    ) -> SituationAsd {
         SituationAsd {
             id: Uuid::new_v4(),
             eleve_id: Uuid::nil(),
@@ -2466,7 +2862,10 @@ mod tests {
     #[test]
     fn une_declaration_a_heures_ne_couvre_que_le_chevauchement() {
         let s = sit("declaration", 8, Some(t(10, 0)), 8, Some(t(12, 0)));
-        assert!(!situation_couvre(&s, d(8), t(8, 0), t(10, 0)), "la séance finit quand la déclaration commence");
+        assert!(
+            !situation_couvre(&s, d(8), t(8, 0), t(10, 0)),
+            "la séance finit quand la déclaration commence"
+        );
         assert!(situation_couvre(&s, d(8), t(9, 0), t(11, 0)));
         assert!(!situation_couvre(&s, d(8), t(12, 0), t(13, 0)));
     }
@@ -2475,20 +2874,38 @@ mod tests {
     fn une_sortie_qui_deborde_a_peine_ne_masque_pas_la_seance() {
         let ex = sit("examen", 8, Some(t(8, 0)), 8, Some(t(10, 10)));
         assert!(situation_couvre(&ex, d(8), t(9, 0), t(10, 0)));
-        assert!(!situation_couvre(&ex, d(8), t(10, 0), t(11, 0)), "dix minutes de retard, pas une heure d'examen");
+        assert!(
+            !situation_couvre(&ex, d(8), t(10, 0), t(11, 0)),
+            "dix minutes de retard, pas une heure d'examen"
+        );
         let voyage = sit("sortie", 8, Some(t(10, 50)), 8, None);
-        assert!(!situation_couvre(&voyage, d(8), t(10, 0), t(11, 0)), "présent jusqu'au départ");
-        assert!(situation_couvre(&voyage, d(8), t(10, 30), t(11, 10)), "la moitié de la séance");
+        assert!(
+            !situation_couvre(&voyage, d(8), t(10, 0), t(11, 0)),
+            "présent jusqu'au départ"
+        );
+        assert!(
+            situation_couvre(&voyage, d(8), t(10, 30), t(11, 10)),
+            "la moitié de la séance"
+        );
         let oral = sit("examen", 8, Some(t(9, 10)), 8, Some(t(9, 30)));
-        assert!(situation_couvre(&oral, d(8), t(9, 0), t(10, 0)), "passage à l'oral pendant la séance");
+        assert!(
+            situation_couvre(&oral, d(8), t(9, 0), t(10, 0)),
+            "passage à l'oral pendant la séance"
+        );
     }
 
     #[test]
     fn periode_de_plusieurs_jours_heures_aux_bornes() {
         let s = sit("declaration", 8, Some(t(14, 0)), 10, Some(t(10, 0)));
-        assert!(!situation_couvre(&s, d(8), t(8, 0), t(9, 0)), "le premier jour, après 14 h seulement");
+        assert!(
+            !situation_couvre(&s, d(8), t(8, 0), t(9, 0)),
+            "le premier jour, après 14 h seulement"
+        );
         assert!(situation_couvre(&s, d(8), t(15, 0), t(16, 0)));
-        assert!(situation_couvre(&s, d(9), t(8, 0), t(9, 0)), "jour intermédiaire : entier");
+        assert!(
+            situation_couvre(&s, d(9), t(8, 0), t(9, 0)),
+            "jour intermédiaire : entier"
+        );
         assert!(situation_couvre(&s, d(10), t(8, 0), t(9, 0)));
         assert!(!situation_couvre(&s, d(10), t(10, 0), t(11, 0)));
     }
@@ -2497,23 +2914,56 @@ mod tests {
     fn retard_annonce_couvre_jusqu_a_l_heure_dite() {
         let mut s = sit("retard_annonce", 8, None, 8, None);
         s.heure_arrivee_prevue = Some(t(10, 0));
-        assert!(situation_couvre(&s, d(8), t(8, 0), t(9, 0)), "absent prévenu jusqu'à 10 h");
-        assert!(situation_couvre(&s, d(8), t(9, 30), t(10, 30)), "séance à cheval : prévenu");
-        assert!(!situation_couvre(&s, d(8), t(10, 0), t(11, 0)), "présence attendue ensuite");
+        assert!(
+            situation_couvre(&s, d(8), t(8, 0), t(9, 0)),
+            "absent prévenu jusqu'à 10 h"
+        );
+        assert!(
+            situation_couvre(&s, d(8), t(9, 30), t(10, 30)),
+            "séance à cheval : prévenu"
+        );
+        assert!(
+            !situation_couvre(&s, d(8), t(10, 0), t(11, 0)),
+            "présence attendue ensuite"
+        );
         s.heure_arrivee_prevue = None;
         assert!(!situation_couvre(&s, d(8), t(8, 0), t(9, 0)));
     }
 
     #[test]
     fn une_situation_ailleurs_n_est_jamais_une_absence() {
-        for n in ["sortie", "examen", "mission", "pfmp", "exclusion_inclusion", "mobilite", "dispense_presence",
-                  "prise_en_charge_exterieure", "localisation", "exclusion_cours", "exclusion_temporaire"] {
+        for n in [
+            "sortie",
+            "examen",
+            "mission",
+            "pfmp",
+            "exclusion_inclusion",
+            "mobilite",
+            "dispense_presence",
+            "prise_en_charge_exterieure",
+            "localisation",
+            "exclusion_cours",
+            "exclusion_temporaire",
+        ] {
             let (e, lieu) = etat_propose(&sit(n, 8, None, 8, None));
-            assert_ne!(e, LigneEtat::Absent, "{n} ne doit jamais proposer « absent » (R-AS4)");
+            assert_ne!(
+                e,
+                LigneEtat::Absent,
+                "{n} ne doit jamais proposer « absent » (R-AS4)"
+            );
             assert!(lieu.is_some(), "{n} : lieu codé");
         }
-        for n in ["declaration", "autorisation", "sortie_anticipee", "retard_annonce"] {
-            assert_eq!(etat_propose(&sit(n, 8, None, 8, None)).0, LigneEtat::Absent, "{n} : absent prévenu");
+        for n in [
+            "declaration",
+            "autorisation",
+            "sortie_anticipee",
+            "retard_annonce",
+        ] {
+            assert_eq!(
+                etat_propose(&sit(n, 8, None, 8, None)).0,
+                LigneEtat::Absent,
+                "{n} : absent prévenu"
+            );
         }
     }
 
@@ -2532,8 +2982,17 @@ mod tests {
 
     #[test]
     fn les_libelles_courts_ne_portent_jamais_de_motif() {
-        for n in ["declaration", "autorisation", "sortie", "examen", "mission", "pfmp", "localisation",
-                  "dispense_presence", "retard_annonce"] {
+        for n in [
+            "declaration",
+            "autorisation",
+            "sortie",
+            "examen",
+            "mission",
+            "pfmp",
+            "localisation",
+            "dispense_presence",
+            "retard_annonce",
+        ] {
             let l = libelle_court(n, Some("infirmerie"));
             assert!(!l.to_lowercase().contains("malad"), "{n} : {l}");
             assert!(!l.is_empty());
@@ -2551,7 +3010,10 @@ mod tests {
         assert!(valider_precisions(&LigneEtat::Localise, None, None).is_err());
         assert!(valider_precisions(&LigneEtat::Localise, None, Some("cantine")).is_err());
         assert!(valider_precisions(&LigneEtat::Absent, None, Some("cdi")).is_err());
-        assert!(etat_saisissable("attendu_ailleurs").is_err(), "posé par le système seulement");
+        assert!(
+            etat_saisissable("attendu_ailleurs").is_err(),
+            "posé par le système seulement"
+        );
         assert!(etat_saisissable("non_pointe").is_err());
         assert!(etat_saisissable("inconnu").is_err());
     }
@@ -2569,9 +3031,24 @@ mod tests {
             eleve_label: None,
             arrivee_vs_attendue: false,
         };
-        let r = recapituler(&[l("present", false), l("present", false), l("absent", true), l("absent", false),
-                              l("retard", false), l("non_pointe", false)]);
-        assert_eq!((r.presents, r.absents, r.absents_prevenus, r.retards, r.non_pointes), (2, 2, 1, 1, 1));
+        let r = recapituler(&[
+            l("present", false),
+            l("present", false),
+            l("absent", true),
+            l("absent", false),
+            l("retard", false),
+            l("non_pointe", false),
+        ]);
+        assert_eq!(
+            (
+                r.presents,
+                r.absents,
+                r.absents_prevenus,
+                r.retards,
+                r.non_pointes
+            ),
+            (2, 2, 1, 1, 1)
+        );
     }
 }
 
@@ -2594,11 +3071,25 @@ mod tests_avance {
 
     #[test]
     fn seul_un_cours_a_venir_demande_confirmation() {
-        let t = |j, h, m| NaiveDate::from_ymd_opt(2026, 12, j).unwrap().and_hms_opt(h, m, 0).unwrap();
-        assert_eq!(pas_commence(t(17, 12, 8), t(17, 15, 35), 15).as_deref(), Some("à 15 h 35"));
+        let t = |j, h, m| {
+            NaiveDate::from_ymd_opt(2026, 12, j)
+                .unwrap()
+                .and_hms_opt(h, m, 0)
+                .unwrap()
+        };
+        assert_eq!(
+            pas_commence(t(17, 12, 8), t(17, 15, 35), 15).as_deref(),
+            Some("à 15 h 35")
+        );
         assert_eq!(pas_commence(t(17, 15, 25), t(17, 15, 35), 15), None);
         assert_eq!(pas_commence(t(17, 18, 0), t(17, 15, 35), 15), None);
-        assert_eq!(pas_commence(t(17, 18, 0), t(18, 8, 0), 15).as_deref(), Some("le 18/12 à 08 h 00"));
-        assert_eq!(pas_commence(t(17, 15, 34), t(17, 15, 35), 0).as_deref(), Some("à 15 h 35"));
+        assert_eq!(
+            pas_commence(t(17, 18, 0), t(18, 8, 0), 15).as_deref(),
+            Some("le 18/12 à 08 h 00")
+        );
+        assert_eq!(
+            pas_commence(t(17, 15, 34), t(17, 15, 35), 0).as_deref(),
+            Some("à 15 h 35")
+        );
     }
 }

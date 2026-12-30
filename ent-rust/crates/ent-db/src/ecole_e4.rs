@@ -104,7 +104,9 @@ impl PgEnt {
         if (au - du).num_days() > 366 {
             return Err(invalide("période d'un an au plus"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let ecole: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM public.ent_ecole_profil WHERE etablissement_id = $1 AND site_id = $2",
         )
@@ -160,7 +162,9 @@ impl PgEnt {
         let lignes: Vec<LigneOndeEcole> = rows
             .iter()
             .map(|r| {
-                let niveaux: Vec<String> = r.get::<Option<Vec<String>>, _>("niveaux").unwrap_or_default();
+                let niveaux: Vec<String> = r
+                    .get::<Option<Vec<String>>, _>("niveaux")
+                    .unwrap_or_default();
                 let niveau_eleve = r
                     .get::<Option<String>, _>("saisi")
                     .or_else(|| (niveaux.len() == 1).then(|| niveaux[0].clone()));
@@ -172,8 +176,12 @@ impl PgEnt {
                     ine: r.get("ine"),
                     nom: r.get("nom"),
                     prenom: r.get("prenom"),
-                    date_naissance: r.get::<Option<NaiveDate>, _>("date_naissance").map(|d| d.to_string()),
-                    sexe: r.get::<Option<String>, _>("sexe").filter(|s| !s.trim().is_empty()),
+                    date_naissance: r
+                        .get::<Option<NaiveDate>, _>("date_naissance")
+                        .map(|d| d.to_string()),
+                    sexe: r
+                        .get::<Option<String>, _>("sexe")
+                        .filter(|s| !s.trim().is_empty()),
                     classe: r.get("classe"),
                     niveaux,
                     cycle,
@@ -185,7 +193,9 @@ impl PgEnt {
         let anomalies = controler_export_onde(&lignes);
         let mut par_niveau = std::collections::BTreeMap::<String, usize>::new();
         for l in &lignes {
-            *par_niveau.entry(l.niveau_eleve.clone().unwrap_or_else(|| "?".into())).or_default() += 1;
+            *par_niveau
+                .entry(l.niveau_eleve.clone().unwrap_or_else(|| "?".into()))
+                .or_default() += 1;
         }
         sqlx::query(
             "INSERT INTO public.ent_ecole_onde_export
@@ -212,7 +222,13 @@ impl PgEnt {
             au,
             nb_lignes: lignes.len(),
             csv: rendre_csv_onde_ecole(&lignes),
-            anomalies: anomalies.iter().map(|a| AnomalieExportOnde { ligne: a.ligne, code: a.code }).collect(),
+            anomalies: anomalies
+                .iter()
+                .map(|a| AnomalieExportOnde {
+                    ligne: a.ligne,
+                    code: a.code,
+                })
+                .collect(),
             effectifs_niveaux: par_niveau.into_iter().collect(),
         })
     }
@@ -229,8 +245,19 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let jour = domain_eleve::horloge::jour_paris();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, jour, Action::ReferentielGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            jour,
+            Action::ReferentielGerer,
+        )
+        .await?;
         let rows: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.nom, e.prenom, en.niveau_id
                FROM public.ent_affectation a
@@ -250,7 +277,12 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(eleve_id, nom, prenom, niveau_id)| NiveauEleve { eleve_id, nom, prenom, niveau_id })
+            .map(|(eleve_id, nom, prenom, niveau_id)| NiveauEleve {
+                eleve_id,
+                nom,
+                prenom,
+                niveau_id,
+            })
             .collect())
     }
 
@@ -267,8 +299,19 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let jour = domain_eleve::horloge::jour_paris();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, jour, Action::ReferentielGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        Self::acces_classe(
+            &mut tx,
+            etablissement_id,
+            role,
+            user_id,
+            classe_id,
+            jour,
+            Action::ReferentielGerer,
+        )
+        .await?;
         for (eleve_id, niveau_id) in niveaux {
             let annee: Option<Uuid> = sqlx::query_scalar(
                 "SELECT c.annee_id FROM public.ent_classe c
@@ -285,7 +328,9 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let annee = annee.ok_or(invalide("élève hors de la classe ou niveau non suivi par la classe"))?;
+            let annee = annee.ok_or(invalide(
+                "élève hors de la classe ou niveau non suivi par la classe",
+            ))?;
             sqlx::query(
                 "INSERT INTO public.ent_ecole_eleve_niveau (etablissement_id, annee_id, eleve_id, niveau_id, pose_par)
                  VALUES ($1, $2, $3, $4, $5)

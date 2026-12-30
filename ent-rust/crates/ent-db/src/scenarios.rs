@@ -6,15 +6,14 @@
 
 use super::*;
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
+use domain_eleve::DeclarerRetard;
 use domain_eleve::{
     annee_scolaire_de, debut_annee_scolaire, today_utc, AffecterBourse, AffecterEleveInternat,
     AjouterDossierConseil, ChangeClasse, ChangeRegime, ChangeStatus, CreerAnnonce,
-    CreerChambreInternat, CreerConseilClasse, CreerFacture, DeclareAbsence, DeciderBourse,
-    DeciderDossierConseil,
-    EleveStatus, EncaisserFacture, JoursMasque, LigneFactureCmd, MoyenPaiement, PoserGrilleRepas,
-    PublierDocASigner, SortirEleve,
+    CreerChambreInternat, CreerConseilClasse, CreerFacture, DeciderBourse, DeciderDossierConseil,
+    DeclareAbsence, EleveStatus, EncaisserFacture, JoursMasque, LigneFactureCmd, MoyenPaiement,
+    PoserGrilleRepas, PublierDocASigner, SortirEleve,
 };
-use domain_eleve::DeclarerRetard;
 use domain_eleve::{
     CreerCompetenceItem, CreerNotePeriode, EvaluerCompetence, ExporterLsun, NiveauMaitrise,
 };
@@ -52,7 +51,9 @@ async fn vie_etablissement_matiere_note_absence_roles() {
 
     // 1) Prof demande Anglais — c'est l'administratif qui la crée (nomenclature).
     // Code non fourni par le seed labo (qui pose déjà MATH/POTIONS/FR/HG).
-    assert!(PgEnt::role_can_manage_matieres(Role::Administratif.as_str()));
+    assert!(PgEnt::role_can_manage_matieres(
+        Role::Administratif.as_str()
+    ));
     assert!(!PgEnt::role_can_manage_matieres(Role::Prof.as_str()));
     assert!(!PgEnt::role_can_manage_matieres(Role::Compta.as_str()));
 
@@ -137,7 +138,9 @@ async fn vie_etablissement_matiere_note_absence_roles() {
         .await
         .unwrap());
 
-    ent.eva_v1_reprendre_amorcage(cast.etablissement_id).await.expect("reprise de l'amorçage");
+    ent.eva_v1_reprendre_amorcage(cast.etablissement_id)
+        .await
+        .expect("reprise de l'amorçage");
     let notes_lea = ent
         .notes_for_eleve(cast.etablissement_id, cast.eleve_lea_id)
         .await
@@ -232,7 +235,9 @@ async fn vie_etablissement_matiere_note_absence_roles() {
         .await
         .expect("events");
     assert!(events.iter().any(|e| e.type_name == "note.saisie"));
-    assert!(events.iter().any(|e| e.type_name == "eleve.absence_declared"));
+    assert!(events
+        .iter()
+        .any(|e| e.type_name == "eleve.absence_declared"));
     assert!(events
         .iter()
         .any(|e| e.type_name == "scolarite.classe_changed"));
@@ -401,9 +406,16 @@ async fn appel_d_un_collegue_inaccessible() {
         .await
         .unwrap()
         .expect("CPE lit");
-    ent.marquer_appel_ligne(etab, appel.id, cast.cpe.user_id, cpe, eleve, LigneEtat::Absent)
-        .await
-        .expect("CPE pointe");
+    ent.marquer_appel_ligne(
+        etab,
+        appel.id,
+        cast.cpe.user_id,
+        cpe,
+        eleve,
+        LigneEtat::Absent,
+    )
+    .await
+    .expect("CPE pointe");
     ent.clore_appel(
         etab,
         appel.id,
@@ -465,16 +477,30 @@ async fn appel_marquer_apres_cloture_refuse() {
         .await
         .expect("ouvrir");
     let eleve = lignes.first().expect("effectif").eleve_id;
-    ent.marquer_appel_ligne(etab, appel.id, cast.prof.user_id, prof, eleve, LigneEtat::Retard)
-        .await
-        .expect("marquer avant clôture");
+    ent.marquer_appel_ligne(
+        etab,
+        appel.id,
+        cast.prof.user_id,
+        prof,
+        eleve,
+        LigneEtat::Retard,
+    )
+    .await
+    .expect("marquer avant clôture");
     ent.clore_appel(etab, appel.id, cast.prof.user_id, prof, None)
         .await
         .expect("clore");
 
     assert!(matches!(
-        ent.marquer_appel_ligne(etab, appel.id, cast.prof.user_id, prof, eleve, LigneEtat::Absent)
-            .await,
+        ent.marquer_appel_ligne(
+            etab,
+            appel.id,
+            cast.prof.user_id,
+            prof,
+            eleve,
+            LigneEtat::Absent
+        )
+        .await,
         Err(EntDbError::AppelInvalide)
     ));
     assert!(matches!(
@@ -489,7 +515,11 @@ async fn appel_marquer_apres_cloture_refuse() {
         .expect("appel");
     assert_eq!(relu.statut, AppelStatut::Clos);
     let ligne = l.iter().find(|x| x.eleve_id == eleve).expect("ligne");
-    assert_eq!(ligne.etat, LigneEtat::Retard, "ligne inchangée après clôture");
+    assert_eq!(
+        ligne.etat,
+        LigneEtat::Retard,
+        "ligne inchangée après clôture"
+    );
 }
 
 /// Concurrence : des pointages lancés en parallèle de la clôture ne peuvent pas
@@ -535,7 +565,11 @@ async fn appel_marquer_et_clore_concurrents() {
             tokio::time::sleep(std::time::Duration::from_micros((tour as u64 % 7) * 3000)).await;
             ent.clore_appel(etab, appel.id, acteur, prof, None).await
         };
-        let (r1, r2, rc) = tokio::join!(marqueur(LigneEtat::Absent), marqueur(LigneEtat::Retard), clore);
+        let (r1, r2, rc) = tokio::join!(
+            marqueur(LigneEtat::Absent),
+            marqueur(LigneEtat::Retard),
+            clore
+        );
         rc.expect("la clôture réussit (aucun autre clôtureur)");
         for r in r1.iter().chain(r2.iter()) {
             match r {
@@ -575,8 +609,14 @@ async fn appel_marquer_et_clore_concurrents() {
         }
     }
     // Distribution : des pointages ont bien précédé la clôture ET d'autres l'ont suivie.
-    assert!(ok_total > 0, "aucun pointage accepté avant la clôture : test non significatif");
-    assert!(refuses_total > 0, "aucun pointage refusé après la clôture : test non significatif");
+    assert!(
+        ok_total > 0,
+        "aucun pointage accepté avant la clôture : test non significatif"
+    );
+    assert!(
+        refuses_total > 0,
+        "aucun pointage refusé après la clôture : test non significatif"
+    );
 }
 
 /// Déterministe : un pointage en cours (verrou partagé sur l'appel, simulé en SQL)
@@ -623,13 +663,18 @@ async fn appel_cloture_attend_pointage_en_cours() {
     let clore = ent.clore_appel(etab, appel.id, acteur, prof, None);
     tokio::pin!(clore);
     let attente = tokio::time::timeout(std::time::Duration::from_millis(500), &mut clore).await;
-    assert!(attente.is_err(), "la clôture doit attendre le pointage en cours");
+    assert!(
+        attente.is_err(),
+        "la clôture doit attendre le pointage en cours"
+    );
 
     tx.commit().await.expect("commit pointage");
     clore.await.expect("clore après commit");
 
     assert!(
-        ent.eleve_est_absent(etab, eleve, jour).await.expect("absent?"),
+        ent.eleve_est_absent(etab, eleve, jour)
+            .await
+            .expect("absent?"),
         "la clôture doit publier l'absence validée avant elle"
     );
 }
@@ -833,10 +878,7 @@ async fn continuum_montee_lot_par_niveau() {
         .await
         .expect("lot2");
     assert!(lot2.montes.is_empty());
-    assert!(lot2
-        .ignores
-        .iter()
-        .all(|i| i.motif == "deja_projetee"));
+    assert!(lot2.ignores.iter().all(|i| i.motif == "deja_projetee"));
 
     assert!(ent
         .montee_lot_for_actor(
@@ -861,8 +903,8 @@ async fn repas_bourses_grille_et_deduction() {
         return;
     };
     let jour = NaiveDate::from_ymd_opt(2026, 10, 14).unwrap(); // mercredi
-    // Le seed pose une absence pour Harry à `jour réel - 3` ; on teste l'inscription
-    // midi sur un mercredi de début d'année (grille couverte, hors absences).
+                                                               // Le seed pose une absence pour Harry à `jour réel - 3` ; on teste l'inscription
+                                                               // midi sur un mercredi de début d'année (grille couverte, hors absences).
     let mercredi = mercredi_scolaire(jour);
     let acts = ent
         .list_repas_activites(cast.etablissement_id)
@@ -1043,7 +1085,10 @@ async fn dossier_eleve_vue_et_authz() {
     assert!(d.eleve.date_naissance.is_some());
     assert!(d.eleve.mef.is_some());
     assert!(d.options.len() >= 2);
-    assert!(d.liens.iter().any(|l| l.est_payeur && l.part_paiement == Some(100)));
+    assert!(d
+        .liens
+        .iter()
+        .any(|l| l.est_payeur && l.part_paiement == Some(100)));
 
     assert!(ent
         .get_dossier_for_actor(
@@ -1197,7 +1242,10 @@ async fn deux_etablissements_personas_isoles() {
     // des entités de B sous A (jamais par un catalogue vide).
     let matieres_a = ent.list_matieres(cast_a.etablissement_id).await.unwrap();
     let matieres_b = ent.list_matieres(cast_b.etablissement_id).await.unwrap();
-    assert!(!matieres_b.is_empty(), "cast B doit avoir ses matières seedées");
+    assert!(
+        !matieres_b.is_empty(),
+        "cast B doit avoir ses matières seedées"
+    );
     assert!(
         matieres_a
             .iter()
@@ -1412,10 +1460,16 @@ async fn sortie_eleve_revoque_compte_et_grille() {
             cast.direction.user_id,
             Role::Direction.as_str(),
             eleve.id,
-            &ent_types::finances::SortieBody { date_sortie: trop_tot, motif: None },
+            &ent_types::finances::SortieBody {
+                date_sortie: trop_tot,
+                motif: None,
+            },
         )
         .await;
-    assert!(matches!(refus, Err(crate::EntDbError::SaisieInvalide(_))), "{refus:?}");
+    assert!(
+        matches!(refus, Err(crate::EntDbError::SaisieInvalide(_))),
+        "{refus:?}"
+    );
     assert_eq!(affectations().await, avant);
     let sorti = ent
         .sortir(SortirEleve {
@@ -1583,13 +1637,18 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
     .await
     .expect("passage régime INT");
     // Public de la chambre = sexe d'état civil de l'élève (R-IT11).
-    let sexe: Option<String> = sqlx::query_scalar("SELECT sexe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(eleve.id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .expect("sexe");
-    let public = if sexe.as_deref() == Some("F") { "filles" } else { "garcons" };
+    let sexe: Option<String> =
+        sqlx::query_scalar("SELECT sexe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve.id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .expect("sexe");
+    let public = if sexe.as_deref() == Some("F") {
+        "filles"
+    } else {
+        "garcons"
+    };
     let chambre = ent
         .creer_chambre_internat_for_actor(
             Role::Cpe.as_str(),
@@ -1665,7 +1724,9 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
     // Répercussions transverses publiées.
     let events = ent.events_for_eleve(etab, eleve.id).await.unwrap();
     assert!(
-        events.iter().any(|e| e.type_name == "eleve.grille_repas_close"),
+        events
+            .iter()
+            .any(|e| e.type_name == "eleve.grille_repas_close"),
         "grille repas fermée attendue"
     );
     assert!(
@@ -1708,9 +1769,7 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
 
     // Accès : compte face détaché de l'élève.
     assert_ne!(
-        ent.eleve_id_for_compte(etab, compte.user_id)
-            .await
-            .unwrap(),
+        ent.eleve_id_for_compte(etab, compte.user_id).await.unwrap(),
         Some(eleve.id)
     );
 
@@ -1821,11 +1880,16 @@ async fn publications_famille_notifient_les_responsables() {
         "le bulletin publié doit être notifié aux responsables"
     );
     assert!(
-        mails.iter().any(|m| m.kind == "doc_a_signer" && m.eleve_id == Some(eleve_id)),
+        mails
+            .iter()
+            .any(|m| m.kind == "doc_a_signer" && m.eleve_id == Some(eleve_id)),
         "le document à signer publié doit être notifié aux responsables"
     );
     // L'envoi est rattaché à son avis, et l'avis au document publié.
-    for (nature, source) in [("evaluations.bulletin_publie", bulletin.id), ("documents.a_signer", doc.id)] {
+    for (nature, source) in [
+        ("evaluations.bulletin_publie", bulletin.id),
+        ("documents.a_signer", doc.id),
+    ] {
         let n: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_ntf_avis WHERE etablissement_id = $1 AND nature = $2 AND source_id = $3",
         )
@@ -1900,7 +1964,9 @@ async fn annonce_etablissement_notifie_les_familles_ciblees() {
             .fetch_all(&pool)
             .await
             .expect("avis d'annonce");
-            rows.into_iter().filter_map(|(e,)| e).collect::<std::collections::HashSet<Uuid>>()
+            rows.into_iter()
+                .filter_map(|(e,)| e)
+                .collect::<std::collections::HashSet<Uuid>>()
         }
     };
     let touches = avis(annonce.id).await;
@@ -1969,8 +2035,14 @@ async fn annonce_etablissement_notifie_les_familles_ciblees() {
         )
         .await
         .expect("annonces famille");
-    assert!(vues.iter().any(|a| a.id == annonce.id), "annonce générale visible");
-    assert!(vues.iter().any(|a| a.id == cible.id), "annonce de classe visible");
+    assert!(
+        vues.iter().any(|a| a.id == annonce.id),
+        "annonce générale visible"
+    );
+    assert!(
+        vues.iter().any(|a| a.id == cible.id),
+        "annonce de classe visible"
+    );
     assert!(
         !vues.iter().any(|a| a.id == interne.id),
         "la note de service interne n'est pas visible par les familles"
@@ -2011,12 +2083,25 @@ async fn retard_pointe_a_l_appel_devient_fait_vs_persistant() {
         )
         .await
         .expect("ouvrir");
-    ent.marquer_appel_ligne(etab, appel.id, cast.prof.user_id, Role::Prof.as_str(), lea, LigneEtat::Retard)
-        .await
-        .expect("pointer retard");
-    ent.clore_appel(etab, appel.id, cast.prof.user_id, Role::Prof.as_str(), Some(cast.prof.user_id.to_string()))
-        .await
-        .expect("clore");
+    ent.marquer_appel_ligne(
+        etab,
+        appel.id,
+        cast.prof.user_id,
+        Role::Prof.as_str(),
+        lea,
+        LigneEtat::Retard,
+    )
+    .await
+    .expect("pointer retard");
+    ent.clore_appel(
+        etab,
+        appel.id,
+        cast.prof.user_id,
+        Role::Prof.as_str(),
+        Some(cast.prof.user_id.to_string()),
+    )
+    .await
+    .expect("clore");
 
     // Le retard est enregistré (staff VS) avec sa provenance (appel d'origine).
     let retards = ent
@@ -2043,7 +2128,13 @@ async fn retard_pointe_a_l_appel_devient_fait_vs_persistant() {
 
     // La famille liée voit le retard de son enfant ; une autre famille non.
     let vus_parent = ent
-        .list_retards_eleve_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), lea, 50)
+        .list_retards_eleve_for_actor(
+            etab,
+            cast.parent_lea.user_id,
+            Role::Parent.as_str(),
+            lea,
+            50,
+        )
         .await
         .expect("lecture famille");
     assert_eq!(vus_parent.len(), 1);
@@ -2099,9 +2190,15 @@ async fn retard_pointe_a_l_appel_devient_fait_vs_persistant() {
 
     // Re-jouer la clôture du même appel n'ajoute pas de doublon.
     assert!(
-        ent.clore_appel(etab, appel.id, cast.prof.user_id, Role::Prof.as_str(), Some(cast.prof.user_id.to_string()))
-            .await
-            .is_err(),
+        ent.clore_appel(
+            etab,
+            appel.id,
+            cast.prof.user_id,
+            Role::Prof.as_str(),
+            Some(cast.prof.user_id.to_string())
+        )
+        .await
+        .is_err(),
         "un appel clos ne se re-clôture pas"
     );
 
@@ -2240,7 +2337,13 @@ async fn competences_lues_par_la_famille_et_export_lsu_reel() {
     .await
     .expect("ré-évaluer");
     let apres = ent
-        .list_evaluations_eleve_for_actor(etab, cast.prof.user_id, Role::Prof.as_str(), lea, Some(periode.id))
+        .list_evaluations_eleve_for_actor(
+            etab,
+            cast.prof.user_id,
+            Role::Prof.as_str(),
+            lea,
+            Some(periode.id),
+        )
         .await
         .expect("relecture");
     assert_eq!(
@@ -2261,7 +2364,10 @@ async fn competences_lues_par_la_famille_et_export_lsu_reel() {
         .await
         .expect("lecture famille");
     // V0 (D3b) : avant publication (livret ou bulletin), la famille ne voit aucune compétence.
-    assert!(vus.is_empty(), "compétences non publiées : invisibles de la famille");
+    assert!(
+        vus.is_empty(),
+        "compétences non publiées : invisibles de la famille"
+    );
     assert!(
         ent.list_evaluations_eleve_for_actor(
             etab,
@@ -2367,7 +2473,13 @@ async fn passkeys_enrolement_2fa_passwordless_et_isolation() {
     let email = format!("passkey-{}@ent.local", Uuid::new_v4());
     let password = "PasskeyLocal1!";
     let user = ent
-        .register_user(&email, password, Some("Claire Passkey"), etab, Role::Prof.as_str())
+        .register_user(
+            &email,
+            password,
+            Some("Claire Passkey"),
+            etab,
+            Role::Prof.as_str(),
+        )
         .await
         .expect("compte de test");
     let user_id = user.id;
@@ -2442,7 +2554,9 @@ async fn passkeys_enrolement_2fa_passwordless_et_isolation() {
 
     // Rejeu du même challenge d'authentification → refusé (usage unique).
     assert!(
-        ent.passkey_login_finish(&auth_token, &assertion).await.is_err(),
+        ent.passkey_login_finish(&auth_token, &assertion)
+            .await
+            .is_err(),
         "un challenge d'authentification consommé ne peut pas être rejoué"
     );
 
@@ -2453,7 +2567,9 @@ async fn passkeys_enrolement_2fa_passwordless_et_isolation() {
         .expect("démarrage passwordless")
         .expect("passkeys présentes");
     let rcr: RequestChallengeResponse = serde_json::from_value(opts).expect("options");
-    let assertion = token_dev.do_authentication(origin.clone(), rcr).expect("assertion");
+    let assertion = token_dev
+        .do_authentication(origin.clone(), rcr)
+        .expect("assertion");
     let s = ent
         .passkey_login_finish(&t, &assertion)
         .await
@@ -2463,7 +2579,9 @@ async fn passkeys_enrolement_2fa_passwordless_et_isolation() {
     // 5) Isolation : un autre établissement ne voit ni n'utilise ces passkeys.
     let autre_etab = Uuid::new_v4();
     assert!(
-        ent.list_passkeys_for_actor(autre_etab, user_id).await.is_err(),
+        ent.list_passkeys_for_actor(autre_etab, user_id)
+            .await
+            .is_err(),
         "hors établissement : accès refusé"
     );
     assert!(
@@ -2568,7 +2686,10 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
             .fetch_all(ent.pool_verif())
             .await
             .unwrap();
-    assert!(auteurs.contains(&Some(cast.direction.user_id)) && !auteurs.contains(&None), "{auteurs:?}");
+    assert!(
+        auteurs.contains(&Some(cast.direction.user_id)) && !auteurs.contains(&None),
+        "{auteurs:?}"
+    );
     // `redirect_uri` par défaut : dérivé de l'URL publique de l'ENT.
     assert!(
         provider.redirect_uri.ends_with("/auth/oidc/callback"),
@@ -2598,12 +2719,19 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     assert_eq!(provider.redirect_uri, idp.redirect_uri);
     assert_eq!(provider.scopes, "openid email");
     // Socle 9, lot X8 : la connexion externe est éteinte tant que l'établissement ne l'a pas ouverte.
-    assert!(ent.list_oidc_providers_public(etab).await.unwrap().is_empty());
+    assert!(ent
+        .list_oidc_providers_public(etab)
+        .await
+        .unwrap()
+        .is_empty());
     ent.sso_reglage_definir_a(
         etab,
         cast.direction.user_id,
         Role::Direction.as_str(),
-        ent_types::sso::SsoReglage { actif: true, passkey_personnel: false },
+        ent_types::sso::SsoReglage {
+            actif: true,
+            passkey_personnel: false,
+        },
     )
     .await
     .expect("ouverture de la connexion externe");
@@ -2665,25 +2793,45 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
 
     // 3) Le compte local existe (créé par un administrateur) : même e-mail.
     let local = ent
-        .register_user(&idp.email, "SsoLocal1!", Some("Claire SSO"), etab, Role::Prof.as_str())
+        .register_user(
+            &idp.email,
+            "SsoLocal1!",
+            Some("Claire SSO"),
+            etab,
+            Role::Prof.as_str(),
+        )
         .await
         .expect("compte local");
 
     // Lot X8 : la même adresse électronique ne suffit plus ; sans liaison volontaire, le retour est refusé.
-    let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start sans liaison");
+    let (url, lien) = ent
+        .oidc_start(etab, "idp-test")
+        .await
+        .expect("start sans liaison");
     transport.arm_nonce(&query_param(&url, "nonce"));
     transport.arm_code_challenge(&query_param(&url, "code_challenge"));
     assert!(matches!(
-        ent.oidc_complete("code-0", &query_param(&url, "state"), &lien).await,
+        ent.oidc_complete("code-0", &query_param(&url, "state"), &lien)
+            .await,
         Err(EntDbError::OidcCompteInconnu)
     ));
     // La personne connectée lie elle-même son compte externe.
-    let (url, lien) = ent.oidc_lier_start(etab, local.id, "idp-test").await.expect("liaison");
+    let (url, lien) = ent
+        .oidc_lier_start(etab, local.id, "idp-test")
+        .await
+        .expect("liaison");
     transport.arm_nonce(&query_param(&url, "nonce"));
     transport.arm_code_challenge(&query_param(&url, "code_challenge"));
-    ent.oidc_lier_terminer(etab, local.id, Role::Prof.as_str(), "code-lien", &query_param(&url, "state"), &lien)
-        .await
-        .expect("compte externe lié par son titulaire");
+    ent.oidc_lier_terminer(
+        etab,
+        local.id,
+        Role::Prof.as_str(),
+        "code-lien",
+        &query_param(&url, "state"),
+        &lien,
+    )
+    .await
+    .expect("compte externe lié par son titulaire");
 
     // 4) Parcours : autorisation → (IdP) → retour avec code + state.
     let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start");
@@ -2742,7 +2890,8 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     transport3.arm_code_challenge(&query_param(&url, "code_challenge"));
     assert!(
         matches!(
-            ent.oidc_complete("code-3", &query_param(&url, "state"), &lien).await,
+            ent.oidc_complete("code-3", &query_param(&url, "state"), &lien)
+                .await,
             Err(EntDbError::OidcCompteInconnu)
         ),
         "une identité SSO inconnue ne crée pas de compte"
@@ -2754,7 +2903,11 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         ent.oidc_start(autre, "idp-test").await.is_err(),
         "un autre établissement n'a pas ce fournisseur"
     );
-    assert!(ent.list_oidc_providers_public(autre).await.unwrap().is_empty());
+    assert!(ent
+        .list_oidc_providers_public(autre)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(
         ent.list_oidc_providers_for_actor(etab, Role::Prof.as_str())
             .await
@@ -2768,7 +2921,8 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     transport3.arm_code_challenge(&query_param(&url, "code_challenge"));
     assert!(
         matches!(
-            ent.oidc_complete("code-4", &query_param(&url, "state"), &lien).await,
+            ent.oidc_complete("code-4", &query_param(&url, "state"), &lien)
+                .await,
             Err(EntDbError::Oidc(_))
         ),
         "un nonce qui ne correspond pas au state est refusé"
@@ -3058,10 +3212,13 @@ async fn expedier_demain_midi(ent: &PgEnt, etab: Uuid) {
         .and_hms_opt(11, 0, 0)
         .expect("midi")
         .and_utc();
-    ent.expediteur(crate::notifications::ConfigExpedition { etablissement: Some(etab), ..Default::default() })
-        .expedier(midi)
-        .await
-        .expect("expédition");
+    ent.expediteur(crate::notifications::ConfigExpedition {
+        etablissement: Some(etab),
+        ..Default::default()
+    })
+    .expedier(midi)
+    .await
+    .expect("expédition");
 }
 
 /// Copilote : réponses déterministes sur les données du labo, **cloisonnées par
@@ -3090,7 +3247,10 @@ async fn copilote_repond_et_respecte_les_roles() {
     assert!(total >= 10, "effectif total: {total}");
     // Socle 47, PI0 : le jour est celui de l'établissement (RD-01) ; la question est tracée sans le texte ni les noms (RD-05).
     let jour_etab = ent.aujourdhui_etablissement(etab).await.unwrap();
-    assert_eq!(rep.donnees["au"].as_str(), Some(jour_etab.to_string().as_str()));
+    assert_eq!(
+        rep.donnees["au"].as_str(),
+        Some(jour_etab.to_string().as_str())
+    );
     let (nb, nommes): (i64, i64) = sqlx::query_as(
         "SELECT count(*), COALESCE(sum(nb_eleves_nommes), 0)::bigint FROM ent_pil_consultation WHERE etablissement_id = $1 AND user_id = $2 AND intention = 'effectif'",
     )
@@ -3100,10 +3260,30 @@ async fn copilote_repond_et_respecte_les_roles() {
     .await
     .unwrap();
     assert!(nb >= 1 && nommes == 0);
-    assert!(sqlx::query("UPDATE ent_pil_consultation SET intention = 'x' WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
-    assert!(sqlx::query("DELETE FROM ent_pil_consultation WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query(
+        "UPDATE ent_pil_consultation SET intention = 'x' WHERE etablissement_id = $1"
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .is_err());
+    assert!(
+        sqlx::query("DELETE FROM ent_pil_consultation WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
     // Un rôle inconnu n'a aucun droit (RD-04) : refus, jamais un repli sur « parent ».
-    let inconnu = ent.copilote_repondre(etab, cast.administratif.user_id, "inconnu", "Combien d'élèves au total ?").await.unwrap();
+    let inconnu = ent
+        .copilote_repondre(
+            etab,
+            cast.administratif.user_id,
+            "inconnu",
+            "Combien d'élèves au total ?",
+        )
+        .await
+        .unwrap();
     assert!(inconnu.refusee, "rôle inconnu refusé");
 
     // 2) Effectif 4B — Harry, Hermione, Ginny.
@@ -3197,11 +3377,22 @@ async fn copilote_ch0_portee_classe_et_journal() {
 
     // Professeur neuf (aucun créneau, aucun rôle hérité d'autres scénarios de la base partagée) : sa portée ne dépend que
     // du rôle posé ci-dessous.
-    let prof = crate::tests_messagerie_m1::nouvel_utilisateur(&ent, etab, Role::Prof.as_str(), "ProfCopilote").await;
+    let prof = crate::tests_messagerie_m1::nouvel_utilisateur(
+        &ent,
+        etab,
+        Role::Prof.as_str(),
+        "ProfCopilote",
+    )
+    .await;
     // La classe 4B est résolue d'abord (par identifiant) : le rôle du professeur la désigne explicitement, de façon
     // déterministe même si d'autres scénarios de la base partagée donnent au professeur des créneaux dans d'autres classes.
     let rep_4b = ent
-        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .copilote_repondre(
+            etab,
+            cast.administratif.user_id,
+            Role::Administratif.as_str(),
+            "effectif de la 4B",
+        )
         .await
         .expect("4B");
     let classe_4b: Uuid = rep_4b.donnees["classe_id"]
@@ -3215,7 +3406,10 @@ async fn copilote_ch0_portee_classe_et_journal() {
         .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 4B ?")
         .await
         .expect("prof sans droit");
-    assert!(sans_droit.refusee, "sans `eleves.lire`, l'effectif est refusé");
+    assert!(
+        sans_droit.refusee,
+        "sans `eleves.lire`, l'effectif est refusé"
+    );
     let role = ent
         .creer_role_for_actor(
             etab,
@@ -3249,28 +3443,52 @@ async fn copilote_ch0_portee_classe_et_journal() {
         .expect("classe inconnue");
     assert_eq!(hors.intention, "classe_introuvable");
     assert_eq!(inconnue.intention, "classe_introuvable");
-    assert!(hors.donnees["effectif"].is_null(), "aucun effectif hors portée");
+    assert!(
+        hors.donnees["effectif"].is_null(),
+        "aucun effectif hors portée"
+    );
     assert_eq!(hors.donnees, inconnue.donnees);
 
     // DI-07 : la classe est retrouvée par son code, quelle que soit l'écriture (« 4 b », « 4B »).
     let rep = ent
-        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .copilote_repondre(
+            etab,
+            cast.administratif.user_id,
+            Role::Administratif.as_str(),
+            "effectif de la 4B",
+        )
         .await
         .expect("4B");
     assert_eq!(rep.donnees["effectif"].as_i64(), Some(3));
-    assert!(rep.donnees["classe_id"].is_string(), "la classe est résolue par identifiant");
+    assert!(
+        rep.donnees["classe_id"].is_string(),
+        "la classe est résolue par identifiant"
+    );
 
     // DI-05 : le plafond ne dépasse jamais 50 lignes et signale le reste.
     let abs = ent
-        .copilote_repondre(etab, cast.cpe.user_id, Role::Cpe.as_str(), "absences non justifiées depuis 30 jours")
+        .copilote_repondre(
+            etab,
+            cast.cpe.user_id,
+            Role::Cpe.as_str(),
+            "absences non justifiées depuis 30 jours",
+        )
         .await
         .expect("absences");
-    assert!(abs.donnees["eleves"].as_array().map(|a| a.len() <= 50).unwrap_or(false));
+    assert!(abs.donnees["eleves"]
+        .as_array()
+        .map(|a| a.len() <= 50)
+        .unwrap_or(false));
     assert!(abs.donnees["autres"].as_i64().is_some());
 
     // DI-06 : les impayés ne contiennent aucun nom.
     let imp = ent
-        .copilote_repondre(etab, cast.compta.user_id, Role::Compta.as_str(), "factures impayées")
+        .copilote_repondre(
+            etab,
+            cast.compta.user_id,
+            Role::Compta.as_str(),
+            "factures impayées",
+        )
         .await
         .expect("impayés");
     assert!(imp.donnees.get("eleves").is_none() && imp.donnees.get("familles").is_none());
@@ -3285,10 +3503,17 @@ async fn copilote_ch0_portee_classe_et_journal() {
     .fetch_all(ent.pool())
     .await
     .expect("lecture du journal");
-    assert!(lignes.len() >= 2, "une ligne par question : {}", lignes.len());
+    assert!(
+        lignes.len() >= 2,
+        "une ligne par question : {}",
+        lignes.len()
+    );
     for (_, libelle, payload) in &lignes {
         let texte = format!("{libelle} {payload}");
-        assert!(!texte.contains("5A") && !texte.contains("3Z"), "aucun contenu de question : {texte}");
+        assert!(
+            !texte.contains("5A") && !texte.contains("3Z"),
+            "aucun contenu de question : {texte}"
+        );
         assert!(payload.get("intention").is_some() && payload.get("volume").is_some());
     }
 }
@@ -3396,7 +3621,10 @@ async fn garde_login_par_ip() {
         )
         .await;
     assert!(bloque.is_err(), "l'IP verrouillée doit être refusée");
-    assert!(bloque.unwrap_err().to_string().contains("trop de tentatives"));
+    assert!(bloque
+        .unwrap_err()
+        .to_string()
+        .contains("trop de tentatives"));
 
     // …mais le compte n'a pas été verrouillé pour autant : depuis une autre IP,
     // la connexion passe.
@@ -3499,11 +3727,12 @@ async fn pra_inventaire_integrite_et_isolation() {
         .inventaire_etablissement(etab)
         .await
         .expect("inventaire 2");
-    assert!(ent
-        .verifier_inventaire(&inv2)
-        .await
-        .expect("vérification 2")
-        .conforme);
+    assert!(
+        ent.verifier_inventaire(&inv2)
+            .await
+            .expect("vérification 2")
+            .conforme
+    );
 
     // Cloisonnement : les écritures d'un autre établissement ne changent rien.
     ent.create_eleve(fiche(etab2, "Pra", "Autre"))
@@ -3533,11 +3762,12 @@ async fn pra_inventaire_integrite_et_isolation() {
         .inventaire_etablissement_pour_acteur(etab, Role::Direction.as_str())
         .await
         .is_ok());
-    assert!(ent
-        .verifier_inventaire_etablissement_pour_acteur(etab, Role::Direction.as_str(), &inv2)
-        .await
-        .expect("même établissement")
-        .conforme);
+    assert!(
+        ent.verifier_inventaire_etablissement_pour_acteur(etab, Role::Direction.as_str(), &inv2)
+            .await
+            .expect("même établissement")
+            .conforme
+    );
     match ent
         .verifier_inventaire_etablissement_pour_acteur(etab2, Role::Direction.as_str(), &inv2)
         .await
@@ -3934,7 +4164,10 @@ mod fichiers_documents {
         for (d, _) in &docs {
             let Some(k) = &d.storage_key else { continue };
             avec_cle += 1;
-            assert!(document_storage_key_is_owned(d, k), "seed non conforme : {k}");
+            assert!(
+                document_storage_key_is_owned(d, k),
+                "seed non conforme : {k}"
+            );
             ent.telecharger_document_bytes_for_actor(
                 etab,
                 cast.admin.user_id,

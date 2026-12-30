@@ -35,7 +35,12 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("rgdu_smic_horaire", "centimes", false, false),
     ("rgdu_at_mp_max", "millioniemes", false, false),
     ("rgdu_retraite_compl_max", "millioniemes", false, false),
-    ("apprenti_seuil_smic_anterieur", "millioniemes", false, false),
+    (
+        "apprenti_seuil_smic_anterieur",
+        "millioniemes",
+        false,
+        false,
+    ),
     ("exoneration_ir_apprenti_plafond", "centimes", false, false),
     ("taux_csg_deductible", "millioniemes", false, false),
     ("taux_csg_non_deductible", "millioniemes", false, false),
@@ -167,7 +172,12 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("licenciement_fraction_2", "millioniemes", false, false),
     ("licenciement_palier_annees", "nombre", false, false),
     ("retraite_depart_mois", "millioniemes", false, true),
-    ("indemnite_rupture_exoneration_max", "centimes", false, false),
+    (
+        "indemnite_rupture_exoneration_max",
+        "centimes",
+        false,
+        false,
+    ),
     ("contribution_rupture_taux", "millioniemes", false, false),
 ];
 

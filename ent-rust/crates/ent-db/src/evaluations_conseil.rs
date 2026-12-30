@@ -26,7 +26,9 @@ use ent_types::evaluations::{
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::evaluations::{conflit, db, introuvable, refus, statut_periode_tx, texte_borne, types_eva};
+use crate::evaluations::{
+    conflit, db, introuvable, refus, statut_periode_tx, texte_borne, types_eva,
+};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -39,7 +41,13 @@ const MENTIONS: [&str; 6] = [
     "mise_en_garde_conduite",
     "aucune",
 ];
-const DECISIONS: [&str; 5] = ["aucune", "passage", "redoublement", "orientation", "reserve"];
+const DECISIONS: [&str; 5] = [
+    "aucune",
+    "passage",
+    "redoublement",
+    "orientation",
+    "reserve",
+];
 const AVIS: [&str; 3] = ["favorable", "reserve", "defavorable"];
 
 type ConseilTuple = (
@@ -72,7 +80,10 @@ fn conseil_de(t: ConseilTuple) -> ConseilDto {
 }
 
 /// Mentions que l'établissement a décochées (paramètres `conseils.mention_*`).
-async fn mentions_ecartees(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<Vec<String>, EntDbError> {
+async fn mentions_ecartees(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+) -> Result<Vec<String>, EntDbError> {
     let mut ecartees = Vec::new();
     for code in MENTIONS.iter().filter(|m| **m != "aucune") {
         let cle = format!("conseils.mention_{code}");
@@ -164,7 +175,8 @@ impl PgEnt {
         if self.eva_peut_decider(etab, acteur, role, classe_id).await? {
             return Ok(None);
         }
-        self.eleves_autorises(etab, acteur, role, Action::NotesLire).await
+        self.eleves_autorises(etab, acteur, role, Action::NotesLire)
+            .await
     }
 
     // ───────────────────────────── Appréciations ─────────────────────────────
@@ -253,15 +265,26 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !statut_periode_tx(&mut tx, etab, body.periode_id).await?.autorise_appreciations() {
+        if !statut_periode_tx(&mut tx, etab, body.periode_id)
+            .await?
+            .autorise_appreciations()
+        {
             return Err(conflit("période fermée : appréciations verrouillées"));
         }
         // La période ci-dessus est le minimum de toutes les classes : celle de l'élève peut être déjà fermée.
-        if crate::note_repo::fenetre_appreciation_fermee_tx(&mut tx, etab, body.periode_id, body.eleve_id, body.matiere_id.is_some())
-            .await
-            .map_err(db)?
+        if crate::note_repo::fenetre_appreciation_fermee_tx(
+            &mut tx,
+            etab,
+            body.periode_id,
+            body.eleve_id,
+            body.matiere_id.is_some(),
+        )
+        .await
+        .map_err(db)?
         {
-            return Err(conflit("fenêtre des appréciations fermée pour la classe de l'élève"));
+            return Err(conflit(
+                "fenêtre des appréciations fermée pour la classe de l'élève",
+            ));
         }
         let (id,): (Uuid,) = if let Some(matiere) = body.matiere_id {
             sqlx::query_as(
@@ -319,7 +342,9 @@ impl PgEnt {
         let mut manquantes = Vec::new();
         if body.matiere_id.is_none() {
             if let Some(c) = classe {
-                let calc = self.eva_calculer_classe(etab, c, body.periode_id, false).await?;
+                let calc = self
+                    .eva_calculer_classe(etab, c, body.periode_id, false)
+                    .await?;
                 let avec: Vec<(Uuid,)> = sqlx::query_as(
                     "SELECT matiere_id FROM ent_note_appreciation
                       WHERE etablissement_id = $1 AND periode_id = $2 AND eleve_id = $3 AND matiere_id IS NOT NULL",
@@ -331,7 +356,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 for (m, lib, _, _) in &calc.matieres {
-                    if calc.moyennes.contains_key(&(body.eleve_id, *m)) && !avec.iter().any(|(x,)| x == m) {
+                    if calc.moyennes.contains_key(&(body.eleve_id, *m))
+                        && !avec.iter().any(|(x,)| x == m)
+                    {
                         manquantes.push(lib.clone());
                     }
                 }
@@ -361,7 +388,9 @@ impl PgEnt {
         if !self
             .a_action_etablissement(etab, acteur, role, Action::ConseilsGerer)
             .await?
-            || !self.eva_peut_decider(etab, acteur, role, body.classe_id).await?
+            || !self
+                .eva_peut_decider(etab, acteur, role, body.classe_id)
+                .await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -453,14 +482,21 @@ impl PgEnt {
         let (Some(classe_id), Some(periode_id)) = (conseil.classe_id, conseil.periode_id) else {
             return Err(refus("conseil sans classe ou sans période de notes"));
         };
-        if !self.eva_peut_preparer(etab, acteur, role, classe_id).await? {
+        if !self
+            .eva_peut_preparer(etab, acteur, role, classe_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let peut_decider = self.eva_peut_decider(etab, acteur, role, classe_id).await?;
-        let calc = self.eva_calculer_classe(etab, classe_id, periode_id, false).await?;
+        let calc = self
+            .eva_calculer_classe(etab, classe_id, periode_id, false)
+            .await?;
         let a = calc.arrondi.as_str();
         // D-022 : un professeur de groupe ne voit que les élèves de son groupe.
-        let visibles = self.eva_eleves_conseil(etab, acteur, role, classe_id).await?;
+        let visibles = self
+            .eva_eleves_conseil(etab, acteur, role, classe_id)
+            .await?;
         let calc_eleves: Vec<(Uuid, String, String)> = calc
             .eleves
             .iter()
@@ -469,8 +505,13 @@ impl PgEnt {
             .collect();
         // Élèves protégés : retirés de la préparation d'un tiers (la moyenne de classe les compte toujours).
         let tous: Vec<Uuid> = calc_eleves.iter().map(|e| e.0).collect();
-        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &tous).await?;
-        let calc_eleves: Vec<(Uuid, String, String)> = calc_eleves.into_iter().filter(|e| !caches.contains(&e.0)).collect();
+        let caches = self
+            .eleves_caches_au_tiers(etab, acteur, role, &tous)
+            .await?;
+        let calc_eleves: Vec<(Uuid, String, String)> = calc_eleves
+            .into_iter()
+            .filter(|e| !caches.contains(&e.0))
+            .collect();
         let ids: Vec<Uuid> = calc_eleves.iter().map(|e| e.0).collect();
         let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
         // Une seule règle de décompte partout : les mêmes demi-journées que le bulletin et la vie scolaire.
@@ -500,7 +541,14 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        type DossierTuple = (Uuid, String, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>);
+        type DossierTuple = (
+            Uuid,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<DateTime<Utc>>,
+        );
         let dossiers: Vec<DossierTuple> = sqlx::query_as(
             "SELECT eleve_id, appreciation, mention, decision_code, avis_orientation, decided_at
                FROM ent_conseil_classe_dossier WHERE etablissement_id = $1 AND conseil_id = $2",
@@ -513,28 +561,38 @@ impl PgEnt {
         let voeux = self.eva_voeux_avis(etab, &ids, Some(conseil_id)).await?;
         // Absences et retards : seulement pour les élèves que l'acteur suit en vie scolaire
         // (`absences.lire`) ; sanctions : `suivi.eleve`. Sinon « non communiqué ».
-        let voit_absences = self.eleves_autorises(etab, acteur, role, Action::AbsencesLire).await?;
-        let voit_suivi = self.eleves_autorises(etab, acteur, role, Action::SuiviEleve).await?;
+        let voit_absences = self
+            .eleves_autorises(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        let voit_suivi = self
+            .eleves_autorises(etab, acteur, role, Action::SuiviEleve)
+            .await?;
         // D-022 (précision du 2026-11-07) : la portée au groupe vaut aussi au conseil. Un
         // professeur qui n'a qu'un groupe de la classe ne voit que les élèves de ce groupe.
-        let voit_notes = self.eleves_autorises(etab, acteur, role, Action::NotesLire).await?;
-        let dans = |s: &Option<std::collections::HashSet<Uuid>>, id: &Uuid| s.as_ref().is_none_or(|s| s.contains(id));
+        let voit_notes = self
+            .eleves_autorises(etab, acteur, role, Action::NotesLire)
+            .await?;
+        let dans = |s: &Option<std::collections::HashSet<Uuid>>, id: &Uuid| {
+            s.as_ref().is_none_or(|s| s.contains(id))
+        };
         let sanctions: HashMap<Uuid, i64> = sanctions.into_iter().collect();
         let decisions_le = dossiers.iter().filter_map(|d| d.5).max();
         let dossiers: HashMap<Uuid, DecisionConseilDto> = dossiers
             .into_iter()
-            .map(|(e, appreciation, mention, decision_code, avis_orientation, decided_at)| {
-                (
-                    e,
-                    DecisionConseilDto {
-                        appreciation,
-                        mention,
-                        decision_code,
-                        avis_orientation,
-                        decided_at,
-                    },
-                )
-            })
+            .map(
+                |(e, appreciation, mention, decision_code, avis_orientation, decided_at)| {
+                    (
+                        e,
+                        DecisionConseilDto {
+                            appreciation,
+                            mention,
+                            decision_code,
+                            avis_orientation,
+                            decided_at,
+                        },
+                    )
+                },
+            )
             .collect();
         let (mut total_manquantes, mut generales_manquantes) = (0u32, 0u32);
         let mut eleves = Vec::with_capacity(calc_eleves.len());
@@ -581,7 +639,12 @@ impl PgEnt {
                 .await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let ecartees = mentions_ecartees(&mut tx, etab).await?;
-            let pp = crate::structure_etab::structure::booleen(&mut tx, etab, "conseils.pp_fixe_decision").await?;
+            let pp = crate::structure_etab::structure::booleen(
+                &mut tx,
+                etab,
+                "conseils.pp_fixe_decision",
+            )
+            .await?;
             (ecartees, !direction && !pp)
         };
         Ok(PreparationConseilDto {
@@ -611,7 +674,16 @@ impl PgEnt {
         eleves: &[Uuid],
         conseil: Option<Uuid>,
     ) -> Result<HashMap<Uuid, Vec<VoeuAvisDto>>, EntDbError> {
-        type VoeuTuple = (Uuid, Uuid, i16, String, Option<Uuid>, Option<String>, Option<String>, Option<String>);
+        type VoeuTuple = (
+            Uuid,
+            Uuid,
+            i16,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
         let rows: Vec<VoeuTuple> = sqlx::query_as(
             "SELECT v.eleve_id, v.id, v.rang, f.libelle, a.id, a.avis, a.motivation, a.reponse_famille
                FROM ent_voeu_inscription v
@@ -655,7 +727,8 @@ impl PgEnt {
         conseil_id: Uuid,
         body: &TenirConseilBody,
     ) -> Result<ConseilDto, EntDbError> {
-        self.tenir_conseil(etab, acteur, role, conseil_id, Some(body)).await
+        self.tenir_conseil(etab, acteur, role, conseil_id, Some(body))
+            .await
     }
 
     /// Commande commune à la route EVA et à la voie historique. `vu` : ce que l'acteur a lu avant de confirmer ;
@@ -682,7 +755,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        match statut_conseil_verrouille(&mut tx, etab, conseil_id).await?.as_str() {
+        match statut_conseil_verrouille(&mut tx, etab, conseil_id)
+            .await?
+            .as_str()
+        {
             "planifie" => {}
             "tenu" => {
                 drop(tx);
@@ -704,12 +780,14 @@ impl PgEnt {
                 "des décisions ont changé depuis l'affichage : rechargez la page, relisez-les, puis confirmez",
             ));
         }
-        sqlx::query("UPDATE ent_conseil_classe SET statut = 'tenu' WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(conseil_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_conseil_classe SET statut = 'tenu' WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(conseil_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: types_eva::CONSEIL_TENU.to_string(),
@@ -750,12 +828,21 @@ impl PgEnt {
         }
         let periode = self.eva_periode(etab, periode_id).await?;
         let effectif = self
-            .eva_effectif(etab, Some(classe_id), None, periode.date_debut, periode.date_fin)
+            .eva_effectif(
+                etab,
+                Some(classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?;
         if !effectif.iter().any(|(id, _, _)| *id == body.eleve_id) {
             return Err(refus("élève hors de la classe du conseil"));
         }
-        let choix = |v: &Option<String>, liste: &[&str], msg: &'static str| -> Result<Option<String>, EntDbError> {
+        let choix = |v: &Option<String>,
+                     liste: &[&str],
+                     msg: &'static str|
+         -> Result<Option<String>, EntDbError> {
             match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 None => Ok(None),
                 Some(s) if liste.contains(&s) => Ok(Some(s.to_string())),
@@ -803,7 +890,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if figee {
-                return Err(conflit("conseil tenu : la décision enregistrée ne se modifie plus"));
+                return Err(conflit(
+                    "conseil tenu : la décision enregistrée ne se modifie plus",
+                ));
             }
         }
         // Réglages de l'établissement : ils ne portent que sur un changement, jamais sur ce qui est déjà enregistré.
@@ -818,16 +907,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (mention_avant, decision_avant) = avant.unwrap_or_default();
-        if let Some(m) = mention.as_ref().filter(|m| mention_avant.as_ref() != Some(*m)) {
+        if let Some(m) = mention
+            .as_ref()
+            .filter(|m| mention_avant.as_ref() != Some(*m))
+        {
             if mentions_ecartees(&mut tx, etab).await?.contains(m) {
                 return Err(refus("mention non utilisée par l'établissement"));
             }
         }
         if decision != decision_avant
             && !direction
-            && !crate::structure_etab::structure::booleen(&mut tx, etab, "conseils.pp_fixe_decision").await?
+            && !crate::structure_etab::structure::booleen(
+                &mut tx,
+                etab,
+                "conseils.pp_fixe_decision",
+            )
+            .await?
         {
-            return Err(refus("la décision du conseil est enregistrée par la direction"));
+            return Err(refus(
+                "la décision du conseil est enregistrée par la direction",
+            ));
         }
         // `clock_timestamp()` sous le verrou : `decided_at` croît d'une décision à la suivante (version de `tenir`).
         let (dossier_id, decided_at): (Uuid, DateTime<Utc>) = sqlx::query_as(
@@ -913,7 +1012,13 @@ impl PgEnt {
         let (eleve_id,) = voeu.ok_or_else(introuvable)?;
         let periode = self.eva_periode(etab, periode_id).await?;
         let effectif = self
-            .eva_effectif(etab, Some(classe_id), None, periode.date_debut, periode.date_fin)
+            .eva_effectif(
+                etab,
+                Some(classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?;
         if !effectif.iter().any(|(id, _, _)| *id == eleve_id) {
             return Err(refus("élève hors de la classe du conseil"));
@@ -932,7 +1037,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if publie {
-            return Err(conflit("bulletin publié : l'avis communiqué à la famille ne se modifie plus"));
+            return Err(conflit(
+                "bulletin publié : l'avis communiqué à la famille ne se modifie plus",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (avis_id,): (Uuid,) = sqlx::query_as(
@@ -967,7 +1074,9 @@ impl PgEnt {
         })
         .await?;
         tx.commit().await.map_err(db)?;
-        let tous = self.eva_voeux_avis(etab, &[eleve_id], Some(conseil_id)).await?;
+        let tous = self
+            .eva_voeux_avis(etab, &[eleve_id], Some(conseil_id))
+            .await?;
         tous.get(&eleve_id)
             .and_then(|v| v.iter().find(|x| x.voeu_id == body.voeu_id).cloned())
             .ok_or_else(introuvable)
@@ -984,15 +1093,20 @@ impl PgEnt {
     ) -> Result<Vec<VoeuAvisDto>, EntDbError> {
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         let autorise = if staff {
-            self.autoriser_eleve(etab, acteur, role, Action::SuiviEleve, eleve_id).await?
-                || self.autoriser_eleve(etab, acteur, role, Action::NotesLire, eleve_id).await?
+            self.autoriser_eleve(etab, acteur, role, Action::SuiviEleve, eleve_id)
+                .await?
+                || self
+                    .autoriser_eleve(etab, acteur, role, Action::NotesLire, eleve_id)
+                    .await?
         } else {
-            self.actor_can_read_notes(etab, acteur, role, eleve_id).await?
+            self.actor_can_read_notes(etab, acteur, role, eleve_id)
+                .await?
         };
         if !autorise {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let mut voeux = self
             .eva_voeux_avis(etab, &[eleve_id], None)
             .await?
@@ -1013,7 +1127,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for v in &mut voeux {
-                if !v.avis_id.is_some_and(|id| visibles.iter().any(|(x,)| *x == id)) {
+                if !v
+                    .avis_id
+                    .is_some_and(|id| visibles.iter().any(|(x,)| *x == id))
+                {
                     v.avis_id = None;
                     v.avis = None;
                     v.motivation = String::new();
@@ -1055,7 +1172,9 @@ impl PgEnt {
         .map_err(db)?;
         let (eleve_id, voeu_id) = row.ok_or_else(introuvable)?;
         if !self.est_titulaire_autorise(etab, acteur, eleve_id).await?
-            || !self.actor_can_read_notes(etab, acteur, role, eleve_id).await?
+            || !self
+                .actor_can_read_notes(etab, acteur, role, eleve_id)
+                .await?
         {
             return Err(introuvable());
         }
@@ -1090,8 +1209,21 @@ impl PgEnt {
 
     // ───────────────────────────── Bilan de fin de cycle ─────────────────────────────
 
-    pub(crate) async fn eva_bilan(&self, etab: Uuid, id: Uuid) -> Result<BilanCycleDto, EntDbError> {
-        type BilanTuple = (Uuid, Uuid, i16, String, String, Option<DateTime<Utc>>, i32, Option<DateTime<Utc>>);
+    pub(crate) async fn eva_bilan(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<BilanCycleDto, EntDbError> {
+        type BilanTuple = (
+            Uuid,
+            Uuid,
+            i16,
+            String,
+            String,
+            Option<DateTime<Utc>>,
+            i32,
+            Option<DateTime<Utc>>,
+        );
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let row: Option<BilanTuple> = sqlx::query_as(
             "SELECT id, eleve_id, cycle, statut, synthese, valide_le, version_no, vise_le FROM ent_bilan_cycle
@@ -1102,7 +1234,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (id, eleve_id, cycle, statut, synthese, valide_le, version, vise_le) = row.ok_or_else(introuvable)?;
+        let (id, eleve_id, cycle, statut, synthese, valide_le, version, vise_le) =
+            row.ok_or_else(introuvable)?;
         let comps: Vec<(String, Option<i16>)> = sqlx::query_as(
             "SELECT composante, niveau FROM ent_bilan_cycle_composante
               WHERE etablissement_id = $1 AND bilan_id = $2 ORDER BY composante",
@@ -1112,7 +1245,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let non_evaluables = comps.iter().filter(|c| c.1.is_none()).map(|c| c.0.clone()).collect();
+        let non_evaluables = comps
+            .iter()
+            .filter(|c| c.1.is_none())
+            .map(|c| c.0.clone())
+            .collect();
         Ok(BilanCycleDto {
             id,
             eleve_id,
@@ -1121,7 +1258,9 @@ impl PgEnt {
             synthese,
             composantes: comps
                 .into_iter()
-                .filter_map(|(composante, niveau)| niveau.map(|niveau| ComposanteNiveauDto { composante, niveau }))
+                .filter_map(|(composante, niveau)| {
+                    niveau.map(|niveau| ComposanteNiveauDto { composante, niveau })
+                })
                 .collect(),
             valide_le,
             non_evaluables,
@@ -1146,7 +1285,13 @@ impl PgEnt {
         Self::exiger_staff(role)?;
         self.exiger_eleve_existe(etab, body.eleve_id).await?;
         if !self
-            .autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, body.eleve_id)
+            .autoriser_eleve(
+                etab,
+                acteur,
+                role,
+                Action::CompetencesEvaluer,
+                body.eleve_id,
+            )
             .await?
         {
             return Err(EntDbError::Forbidden);
@@ -1156,13 +1301,18 @@ impl PgEnt {
         }
         let mut vus = std::collections::HashSet::new();
         for c in &body.composantes {
-            if !composante_connue(&c.composante) || !(1..=4).contains(&c.niveau) || !vus.insert(&c.composante) {
+            if !composante_connue(&c.composante)
+                || !(1..=4).contains(&c.niveau)
+                || !vus.insert(&c.composante)
+            {
                 return Err(refus("composante du socle ou niveau invalide"));
             }
         }
         for c in &body.non_evaluables {
             if !composante_connue(c) || !vus.insert(c) {
-                return Err(refus("composante non évaluable inconnue ou déjà positionnée"));
+                return Err(refus(
+                    "composante non évaluable inconnue ou déjà positionnée",
+                ));
             }
         }
         let synthese = texte_borne(&body.synthese, 2000)?;
@@ -1180,7 +1330,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let id = match existant {
-            Some((_, s)) if s != "brouillon" => return Err(conflit("bilan de cycle déjà arrêté : la direction peut le rouvrir")),
+            Some((_, s)) if s != "brouillon" => {
+                return Err(conflit(
+                    "bilan de cycle déjà arrêté : la direction peut le rouvrir",
+                ))
+            }
             Some((id, _)) => {
                 sqlx::query(
                     "UPDATE ent_bilan_cycle SET synthese = $3, saisi_par_user_id = $4, updated_at = now()
@@ -1259,7 +1413,12 @@ impl PgEnt {
         Self::exiger_staff(role)?;
         let bilan = self.eva_bilan(etab, bilan_id).await?;
         let classe = self
-            .eva_classe_eleve(etab, bilan.eleve_id, domain_eleve::today_utc(), domain_eleve::today_utc())
+            .eva_classe_eleve(
+                etab,
+                bilan.eleve_id,
+                domain_eleve::today_utc(),
+                domain_eleve::today_utc(),
+            )
             .await?;
         let pp = match classe {
             Some(c) => self.eva_est_pp(etab, acteur, c).await?,
@@ -1276,7 +1435,9 @@ impl PgEnt {
             return Ok(bilan);
         }
         if bilan.composantes.len() + bilan.non_evaluables.len() != 8 {
-            return Err(refus("les 8 composantes du socle doivent être positionnées"));
+            return Err(refus(
+                "les 8 composantes du socle doivent être positionnées",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -1311,10 +1472,14 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<BilanCycleDto>, EntDbError> {
-        if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
+        if !self
+            .actor_can_read_notes(etab, acteur, role, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         // Un bilan lu par la famille ou l'élève doit être validé ET suivre la publication du bulletin de la DERNIÈRE
         // période de son année (socle 22, lot C0, CD2 ; R-V7 : rien sans publication). La dernière période est celle

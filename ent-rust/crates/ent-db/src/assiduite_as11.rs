@@ -44,7 +44,10 @@ pub fn bornes_annee(annee: &str) -> Option<(NaiveDate, NaiveDate)> {
     if b != a + 1 || annee.len() != 9 {
         return None;
     }
-    Some((NaiveDate::from_ymd_opt(a, 8, 1)?, NaiveDate::from_ymd_opt(b, 7, 31)?))
+    Some((
+        NaiveDate::from_ymd_opt(a, 8, 1)?,
+        NaiveDate::from_ymd_opt(b, 7, 31)?,
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -67,7 +70,13 @@ pub struct JoursInjustifies {
 }
 
 /// Analyse pure d'une liste de jours de demi-journées injustifiées (un jour par demi-journée, dans n'importe quel ordre).
-pub fn analyser(eleve_id: Uuid, eleve_nom: String, annee: &str, jusqu_au: NaiveDate, mut jours: Vec<NaiveDate>) -> JoursInjustifies {
+pub fn analyser(
+    eleve_id: Uuid,
+    eleve_nom: String,
+    annee: &str,
+    jusqu_au: NaiveDate,
+    mut jours: Vec<NaiveDate>,
+) -> JoursInjustifies {
     jours.sort();
     let mut par = [0usize; 3];
     for j in &jours {
@@ -108,8 +117,12 @@ pub fn csv(lignes: &[JoursInjustifies]) -> String {
             if l.demi_journee_en_plus { "oui" } else { "non" },
             if l.depasse { "oui" } else { "non" },
             l.jours_au_dela,
-            l.trimestre_franchissement.map(|t| format!("T{t}")).unwrap_or_default(),
-            l.franchi_le.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+            l.trimestre_franchissement
+                .map(|t| format!("T{t}"))
+                .unwrap_or_default(),
+            l.franchi_le
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default(),
             l.par_trimestre[0],
             l.par_trimestre[1],
             l.par_trimestre[2],
@@ -119,10 +132,16 @@ pub fn csv(lignes: &[JoursInjustifies]) -> String {
 }
 
 impl PgEnt {
-    async fn periode_as11(&self, etab: Uuid, annee: Option<String>, jusqu_au: Option<NaiveDate>) -> Result<(String, NaiveDate, NaiveDate), EntDbError> {
+    async fn periode_as11(
+        &self,
+        etab: Uuid,
+        annee: Option<String>,
+        jusqu_au: Option<NaiveDate>,
+    ) -> Result<(String, NaiveDate, NaiveDate), EntDbError> {
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let annee = annee.unwrap_or_else(|| annee_scolaire_du(aujourdhui));
-        let (debut, fin) = bornes_annee(&annee).ok_or(EntDbError::SaisieInvalide("année scolaire invalide"))?;
+        let (debut, fin) =
+            bornes_annee(&annee).ok_or(EntDbError::SaisieInvalide("année scolaire invalide"))?;
         let jusqu_au = jusqu_au.unwrap_or(aujourdhui).min(fin);
         if jusqu_au < debut {
             return Err(EntDbError::SaisieInvalide("date antérieure à la rentrée"));
@@ -131,8 +150,17 @@ impl PgEnt {
     }
 
     /// Décompte en jours d'un élève depuis la rentrée. Droit `bourses.gerer`.
-    pub async fn jours_injustifies_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, annee: Option<String>, jusqu_au: Option<NaiveDate>) -> Result<JoursInjustifies, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::BoursesGerer).await?;
+    pub async fn jours_injustifies_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+        annee: Option<String>,
+        jusqu_au: Option<NaiveDate>,
+    ) -> Result<JoursInjustifies, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::BoursesGerer)
+            .await?;
         let (annee, debut, jusqu_au) = self.periode_as11(etab, annee, jusqu_au).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let nom: Option<(Option<String>,)> = sqlx::query_as("SELECT trim(prenom || ' ' || nom) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
@@ -156,13 +184,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        Ok(analyser(eleve, nom.unwrap_or_default(), &annee, jusqu_au, jours.into_iter().map(|(j,)| j).collect()))
+        Ok(analyser(
+            eleve,
+            nom.unwrap_or_default(),
+            &annee,
+            jusqu_au,
+            jours.into_iter().map(|(j,)| j).collect(),
+        ))
     }
 
     /// Export des élèves boursiers (bourse accordée pour l'année) : un décompte par élève, plus gros d'abord.
     /// `seulement_depassement` : ne garde que ceux qui ont franchi le seuil. Droit `bourses.gerer`.
-    pub async fn export_bourses_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<String>, jusqu_au: Option<NaiveDate>, seulement_depassement: bool) -> Result<Vec<JoursInjustifies>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::BoursesGerer).await?;
+    pub async fn export_bourses_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<String>,
+        jusqu_au: Option<NaiveDate>,
+        seulement_depassement: bool,
+    ) -> Result<Vec<JoursInjustifies>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::BoursesGerer)
+            .await?;
         let (annee, debut, jusqu_au) = self.periode_as11(etab, annee, jusqu_au).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(
@@ -184,16 +227,28 @@ impl PgEnt {
         tx.commit().await?;
         let mut par_eleve: BTreeMap<Uuid, (String, Vec<NaiveDate>)> = BTreeMap::new();
         for r in &rows {
-            let e = par_eleve.entry(r.get("eleve_id")).or_insert_with(|| (r.get::<Option<String>, _>("nom").unwrap_or_default(), Vec::new()));
+            let e = par_eleve.entry(r.get("eleve_id")).or_insert_with(|| {
+                (
+                    r.get::<Option<String>, _>("nom").unwrap_or_default(),
+                    Vec::new(),
+                )
+            });
             if let Some(j) = r.get::<Option<NaiveDate>, _>("jour") {
                 e.1.push(j);
             }
         }
-        let mut v: Vec<JoursInjustifies> = par_eleve.into_iter().map(|(id, (nom, jours))| analyser(id, nom, &annee, jusqu_au, jours)).collect();
+        let mut v: Vec<JoursInjustifies> = par_eleve
+            .into_iter()
+            .map(|(id, (nom, jours))| analyser(id, nom, &annee, jusqu_au, jours))
+            .collect();
         if seulement_depassement {
             v.retain(|l| l.depasse);
         }
-        v.sort_by(|a, b| b.demi_journees.cmp(&a.demi_journees).then(a.eleve_nom.cmp(&b.eleve_nom)));
+        v.sort_by(|a, b| {
+            b.demi_journees
+                .cmp(&a.demi_journees)
+                .then(a.eleve_nom.cmp(&b.eleve_nom))
+        });
         Ok(v)
     }
 }
@@ -208,8 +263,21 @@ mod tests {
 
     #[test]
     fn trimestres_et_bornes() {
-        assert_eq!([trimestre_de(d(2026, 8, 31)), trimestre_de(d(2026, 11, 30)), trimestre_de(d(2026, 12, 1)), trimestre_de(d(2027, 2, 28)), trimestre_de(d(2027, 3, 1)), trimestre_de(d(2027, 7, 31))], [1, 1, 2, 2, 3, 3]);
-        assert_eq!(bornes_annee("2026-2027"), Some((d(2026, 8, 1), d(2027, 7, 31))));
+        assert_eq!(
+            [
+                trimestre_de(d(2026, 8, 31)),
+                trimestre_de(d(2026, 11, 30)),
+                trimestre_de(d(2026, 12, 1)),
+                trimestre_de(d(2027, 2, 28)),
+                trimestre_de(d(2027, 3, 1)),
+                trimestre_de(d(2027, 7, 31))
+            ],
+            [1, 1, 2, 2, 3, 3]
+        );
+        assert_eq!(
+            bornes_annee("2026-2027"),
+            Some((d(2026, 8, 1), d(2027, 7, 31)))
+        );
         assert_eq!(bornes_annee("2026-2028"), None);
         assert_eq!(bornes_annee("26-27"), None);
     }
@@ -226,22 +294,60 @@ mod tests {
         for k in 0..10 {
             jours.push(d(2026, 12, 1 + k / 2));
         }
-        let a = analyser(Uuid::nil(), "Léa".into(), "2026-2027", d(2027, 1, 31), jours.clone());
-        assert_eq!((a.jours, a.demi_journee_en_plus, a.depasse, a.trimestre_franchissement, a.jours_au_dela), (15, false, false, None, 0));
+        let a = analyser(
+            Uuid::nil(),
+            "Léa".into(),
+            "2026-2027",
+            d(2027, 1, 31),
+            jours.clone(),
+        );
+        assert_eq!(
+            (
+                a.jours,
+                a.demi_journee_en_plus,
+                a.depasse,
+                a.trimestre_franchissement,
+                a.jours_au_dela
+            ),
+            (15, false, false, None, 0)
+        );
         // Deux demi-journées de plus en décembre : 32 demi-journées = 16 jours, franchi le 2026-12-06 (T2).
         jours.push(d(2026, 12, 6));
         jours.push(d(2026, 12, 7));
-        let a = analyser(Uuid::nil(), "Léa".into(), "2026-2027", d(2027, 1, 31), jours);
-        assert_eq!((a.jours, a.depasse, a.trimestre_franchissement, a.jours_au_dela), (16, true, Some(2), 1));
+        let a = analyser(
+            Uuid::nil(),
+            "Léa".into(),
+            "2026-2027",
+            d(2027, 1, 31),
+            jours,
+        );
+        assert_eq!(
+            (
+                a.jours,
+                a.depasse,
+                a.trimestre_franchissement,
+                a.jours_au_dela
+            ),
+            (16, true, Some(2), 1)
+        );
         assert_eq!(a.franchi_le, Some(d(2026, 12, 6)));
         assert_eq!(a.par_trimestre, [20, 12, 0]);
     }
 
     #[test]
     fn une_demi_journee_de_plus_et_le_csv() {
-        let a = analyser(Uuid::nil(), "=Pirate".into(), "2026-2027", d(2026, 10, 31), vec![d(2026, 9, 7), d(2026, 9, 8), d(2026, 9, 8)]);
+        let a = analyser(
+            Uuid::nil(),
+            "=Pirate".into(),
+            "2026-2027",
+            d(2026, 10, 31),
+            vec![d(2026, 9, 7), d(2026, 9, 8), d(2026, 9, 8)],
+        );
         assert_eq!((a.jours, a.demi_journee_en_plus), (1, true));
         let c = csv(&[a]);
-        assert!(c.starts_with('\u{feff}') && c.contains("\"'=Pirate\";2026-2027;2026-10-31;1;oui;non;0;;;3;0;0"));
+        assert!(
+            c.starts_with('\u{feff}')
+                && c.contains("\"'=Pirate\";2026-2027;2026-10-31;1;oui;non;0;;;3;0;0")
+        );
     }
 }

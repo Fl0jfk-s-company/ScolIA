@@ -163,7 +163,13 @@ const COLONNES: &str = "id, titre, texte, audience_type, audience_ref, cible, ca
 
 impl Ligne {
     fn vue(self) -> DiffusionVue {
-        let c = controler(&self.texte, self.texte_c0, self.canal_push, self.canal_email, self.canal_sms);
+        let c = controler(
+            &self.texte,
+            self.texte_c0,
+            self.canal_push,
+            self.canal_email,
+            self.canal_sms,
+        );
         let ext = texte_externe(&self.texte, self.texte_c0);
         DiffusionVue {
             apercu_expire_le: self.apercu_le + Duration::minutes(VALIDITE_APERCU_MINUTES),
@@ -201,7 +207,11 @@ impl Ligne {
     }
 }
 
-async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<Ligne>, EntDbError> {
+async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Option<Ligne>, EntDbError> {
     sqlx::query_as::<_, Ligne>(&format!(
         "SELECT {COLONNES} FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2"
     ))
@@ -307,7 +317,9 @@ async fn resoudre(
             }
         }
         AudienceType::Classe => {
-            let classe = s.reference.ok_or_else(|| invalide("choisissez une classe"))?;
+            let classe = s
+                .reference
+                .ok_or_else(|| invalide("choisissez une classe"))?;
             let existe: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)",
             )
@@ -336,21 +348,28 @@ async fn resoudre(
             v.extend(familles_de(conn, etab, eleves, maintenant).await?);
         }
         AudienceType::NonLecteurs => {
-            let origine = s.relance_de.ok_or_else(|| conflit("diffusion d'origine introuvable"))?;
-            let lignes: Vec<(String, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
-                "SELECT role, compte_id, personne_id, eleve_id, canaux
+            let origine = s
+                .relance_de
+                .ok_or_else(|| conflit("diffusion d'origine introuvable"))?;
+            let lignes: Vec<(String, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)> =
+                sqlx::query_as(
+                    "SELECT role, compte_id, personne_id, eleve_id, canaux
                    FROM ent_ntf_diffusion_cible
                   WHERE etablissement_id = $1 AND diffusion_id = $2 AND lu_le IS NULL
                     AND statut IN ('simule', 'envoye')",
-            )
-            .bind(etab)
-            .bind(origine)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(db)?;
+                )
+                .bind(etab)
+                .bind(origine)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(db)?;
             // La situation est relue : une protection posée ou un lien clos depuis la première diffusion écarte la personne,
             // quel que soit l'enfant concerné ; un agent dont l'accès est fermé n'est plus relancé.
-            let personnes: Vec<Uuid> = lignes.iter().filter(|l| l.0 != "personnel").filter_map(|l| l.2).collect();
+            let personnes: Vec<Uuid> = lignes
+                .iter()
+                .filter(|l| l.0 != "personnel")
+                .filter_map(|l| l.2)
+                .collect();
             let eleves: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT DISTINCT eleve_id FROM ent_eleve_lien
                   WHERE etablissement_id = $1 AND personne_id = ANY($2) ORDER BY eleve_id",
@@ -361,7 +380,11 @@ async fn resoudre(
             .await
             .map_err(db)?;
             let agents: HashSet<Uuid> = if lignes.iter().any(|l| l.0 == "personnel") {
-                personnels(conn, etab).await?.into_iter().filter_map(|c| c.compte_id).collect()
+                personnels(conn, etab)
+                    .await?
+                    .into_iter()
+                    .filter_map(|c| c.compte_id)
+                    .collect()
             } else {
                 HashSet::new()
             };
@@ -379,7 +402,9 @@ async fn resoudre(
                 if !famille && compte.is_none_or(|c| !agents.contains(&c)) {
                     continue;
                 }
-                let exclusion = personne.filter(|_| famille).and_then(|p| proteges.get(&p).cloned());
+                let exclusion = personne
+                    .filter(|_| famille)
+                    .and_then(|p| proteges.get(&p).cloned());
                 v.push(CiblePrete {
                     vague: if famille { 2 } else { 1 },
                     role: if famille { "famille" } else { "personnel" },
@@ -395,7 +420,9 @@ async fn resoudre(
             }
         }
     }
-    Ok(Resolue { cibles: v.into_iter().map(|c| restreindre(c, s)).collect() })
+    Ok(Resolue {
+        cibles: v.into_iter().map(|c| restreindre(c, s)).collect(),
+    })
 }
 
 fn source_de(l: &Ligne) -> Result<Source, EntDbError> {
@@ -476,7 +503,8 @@ impl PgEnt {
         role: &str,
         d: DemandeDiffusion,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let titre = d.titre.trim().to_string();
         if !(TITRE_MIN..=TITRE_MAX).contains(&titre.chars().count()) {
             return Err(invalide("le titre fait entre 3 et 120 caractères"));
@@ -499,9 +527,15 @@ impl PgEnt {
             }));
         }
         // Une classe n'a que des familles : « tous » est ramené à « familles » (aperçu exact).
-        let cible = if audience == AudienceType::Classe { Cible::Familles } else { cible };
+        let cible = if audience == AudienceType::Classe {
+            Cible::Familles
+        } else {
+            cible
+        };
         if !(d.canal_push || d.canal_email || d.canal_sms) && d.texte_c0 {
-            return Err(invalide("déclarer le texte sans donnée sensible n'a de sens que pour un canal externe"));
+            return Err(invalide(
+                "déclarer le texte sans donnée sensible n'a de sens que pour un canal externe",
+            ));
         }
         let maintenant = Utc::now();
         let mut ligne = Ligne {
@@ -570,7 +604,8 @@ impl PgEnt {
         id: Uuid,
         empreinte_vue: &str,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let l: Option<(Uuid,)> = sqlx::query_as(
@@ -584,7 +619,9 @@ impl PgEnt {
         if l.is_none() {
             return Err(conflit("diffusion introuvable ou déjà confirmée"));
         }
-        let ligne = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?;
+        let ligne = charger(&mut tx, etab, id)
+            .await?
+            .ok_or_else(|| conflit("diffusion introuvable"))?;
         if ligne.auteur != acteur {
             return Err(EntDbError::Forbidden);
         }
@@ -600,18 +637,25 @@ impl PgEnt {
         // Une relance ne peut que se réduire (des personnes lisent entre-temps) : elle reste confirmable, sur le compte du jour.
         let reduite = audience_reduite(&s, &c, &ligne);
         if c.empreinte != ligne.empreinte && !reduite {
-            return Err(conflit("les destinataires ont changé : recalculez l'aperçu"));
+            return Err(conflit(
+                "les destinataires ont changé : recalculez l'aperçu",
+            ));
         }
         if reduite && c.personnes == 0 {
             return Err(conflit("tout le monde a déjà lu ce message"));
         }
         if !bloquants_de(&ligne, &c, &s).is_empty() {
-            return Err(invalide("le message ne peut pas partir en l'état : corrigez les points signalés"));
+            return Err(invalide(
+                "le message ne peut pas partir en l'état : corrigez les points signalés",
+            ));
         }
         let (statut, delai) = if c.quatre_yeux {
             ("en_attente_validation", None)
         } else {
-            ("en_delai", Some(maintenant + Duration::minutes(DELAI_ANNULATION_MINUTES)))
+            (
+                "en_delai",
+                Some(maintenant + Duration::minutes(DELAI_ANNULATION_MINUTES)),
+            )
         };
         sqlx::query(
             "UPDATE ent_ntf_diffusion SET statut = $3, confirme_le = $4, annulable_jusqua = $5, empreinte = $6,
@@ -654,7 +698,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
+        let vue = charger(&mut tx, etab, id)
+            .await?
+            .ok_or_else(|| conflit("diffusion introuvable"))?
+            .vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -667,7 +714,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffusionValider).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffusionValider)
+            .await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ligne = sqlx::query_as::<_, Ligne>(&format!(
@@ -695,7 +743,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
+        let vue = charger(&mut tx, etab, id)
+            .await?
+            .ok_or_else(|| conflit("diffusion introuvable"))?
+            .vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -708,7 +759,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let valideur = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
@@ -741,7 +793,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
+        let vue = charger(&mut tx, etab, id)
+            .await?
+            .ok_or_else(|| conflit("diffusion introuvable"))?
+            .vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -754,7 +809,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let valideur = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
@@ -793,7 +849,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
+        let vue = charger(&mut tx, etab, id)
+            .await?
+            .ok_or_else(|| conflit("diffusion introuvable"))?
+            .vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -806,13 +865,16 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<DiffusionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let valideur = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let origine = charger(&mut tx, etab, id).await?.ok_or(conflit("diffusion introuvable"))?;
+        let origine = charger(&mut tx, etab, id)
+            .await?
+            .ok_or(conflit("diffusion introuvable"))?;
         if origine.statut != "terminee" {
             return Err(conflit("on relance une diffusion terminée"));
         }
@@ -836,7 +898,12 @@ impl PgEnt {
             return Err(conflit("une relance est déjà en préparation"));
         }
         let mut titre = format!("Relance : {}", origine.titre);
-        titre.truncate(titre.char_indices().nth(TITRE_MAX).map_or(titre.len(), |(i, _)| i));
+        titre.truncate(
+            titre
+                .char_indices()
+                .nth(TITRE_MAX)
+                .map_or(titre.len(), |(i, _)| i),
+        );
         let mut ligne = Ligne {
             id: Uuid::new_v4(),
             titre,
@@ -880,7 +947,13 @@ impl PgEnt {
         ligne.quatre_yeux = c.quatre_yeux;
         inserer(&mut tx, etab, &ligne).await?;
         let mut vue = ligne.vue();
-        vue.bloquants = bloquants_de(&charger(&mut tx, etab, vue.id).await?.ok_or(conflit("diffusion introuvable"))?, &c, &s);
+        vue.bloquants = bloquants_de(
+            &charger(&mut tx, etab, vue.id)
+                .await?
+                .ok_or(conflit("diffusion introuvable"))?,
+            &c,
+            &s,
+        );
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -894,7 +967,8 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<DiffusionVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let tout = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
@@ -915,7 +989,8 @@ impl PgEnt {
             .into_iter()
             .map(|l| {
                 let mut vue = l.vue();
-                vue.peut_valider = tout && vue.statut == "en_attente_validation" && vue.auteur != acteur;
+                vue.peut_valider =
+                    tout && vue.statut == "en_attente_validation" && vue.auteur != acteur;
                 vue
             })
             .collect())
@@ -929,7 +1004,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<Option<SuiviDiffusion>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser)
+            .await?;
         let tout = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
@@ -968,7 +1044,11 @@ impl PgEnt {
     // ───────────────────── Côté destinataire ─────────────────────
 
     /// Les diffusions que j'ai reçues (les plus récentes d'abord). Seule la session est exigée : chacun lit les siennes.
-    pub async fn ntf_diffusions_recues(&self, etab: Uuid, compte: Uuid) -> Result<Vec<DiffusionRecue>, EntDbError> {
+    pub async fn ntf_diffusions_recues(
+        &self,
+        etab: Uuid,
+        compte: Uuid,
+    ) -> Result<Vec<DiffusionRecue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let v: Vec<(Uuid, String, String, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT d.id, d.titre, d.texte, c.envoye_le, c.lu_le
@@ -984,15 +1064,27 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(v
-            .into_iter()
-            .map(|(diffusion_id, titre, texte, recue_le, lu_le)| DiffusionRecue { diffusion_id, titre, texte, recue_le, lu_le })
+        Ok(v.into_iter()
+            .map(
+                |(diffusion_id, titre, texte, recue_le, lu_le)| DiffusionRecue {
+                    diffusion_id,
+                    titre,
+                    texte,
+                    recue_le,
+                    lu_le,
+                },
+            )
             .collect())
     }
 
     /// Marquer lue. Un message et ses relances portent le même texte : lire l'un vaut pour tous, sinon une personne qui a lu
     /// la relance resterait « non lue » sur l'original et serait relancée encore. `None` : aucune diffusion de ce nom pour moi.
-    pub async fn ntf_diffusion_lire(&self, etab: Uuid, compte: Uuid, id: Uuid) -> Result<Option<bool>, EntDbError> {
+    pub async fn ntf_diffusion_lire(
+        &self,
+        etab: Uuid,
+        compte: Uuid,
+        id: Uuid,
+    ) -> Result<Option<bool>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let fait = sqlx::query(
             "WITH RECURSIVE moi AS (
@@ -1107,7 +1199,9 @@ pub(crate) async fn executer_dues(
     .await
     .map_err(db)?;
     for id in ids {
-        let Some(l) = charger(&mut tx, etab, id).await? else { continue };
+        let Some(l) = charger(&mut tx, etab, id).await? else {
+            continue;
+        };
         let s = source_de(&l)?;
         let r = resoudre(&mut tx, etab, &s, maintenant).await?;
         let c = chiffrer(&l, &s, &r);
@@ -1151,7 +1245,11 @@ pub(crate) async fn executer_dues(
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let statut_remise = if REMISE_SIMULEE { "simule" } else { "a_envoyer" };
+        let statut_remise = if REMISE_SIMULEE {
+            "simule"
+        } else {
+            "a_envoyer"
+        };
         for cible in &r.cibles {
             let statut = match Resolue::statut(cible) {
                 "simule" => statut_remise,

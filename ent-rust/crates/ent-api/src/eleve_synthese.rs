@@ -89,9 +89,18 @@ struct ListeQuery {
 
 /// `GET /eleves/liste` — une page de la liste des élèves (lot E9a). Même annuaire, même portée et mêmes
 /// protégés écartés que `GET /eleves/search` ; les filtres ne portent que sur ce que le lecteur voit.
-async fn liste(State(state): State<AppState>, session: EntSession, Query(q): Query<ListeQuery>) -> Res<Json<dto::EleveListeDto>> {
+async fn liste(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<ListeQuery>,
+) -> Res<Json<dto::EleveListeDto>> {
     session.require_staff()?;
-    let vide = |s: &Option<String>| s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+    let vide = |s: &Option<String>| {
+        s.as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+    };
     let (classe, statut, pastille) = (vide(&q.classe), vide(&q.statut), vide(&q.pastille));
     let l = state
         .ent
@@ -126,7 +135,12 @@ async fn liste(State(state): State<AppState>, session: EntSession, Query(q): Que
         decalage: l.decalage,
         limite: l.limite,
         tronque: l.tronque,
-        portee: if l.portee_etendue { "etablissement" } else { "perimetre" }.to_string(),
+        portee: if l.portee_etendue {
+            "etablissement"
+        } else {
+            "perimetre"
+        }
+        .to_string(),
         classes: l.classes,
     }))
 }
@@ -162,7 +176,10 @@ async fn pastilles(
 }
 
 /// `GET /eleves/pastilles` — combien d'élèves par pastille (échelle de l'établissement).
-async fn compteurs(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<dto::CompteurPastilleDto>>> {
+async fn compteurs(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<dto::CompteurPastilleDto>>> {
     session.require_staff()?;
     let l = state
         .ent
@@ -221,7 +238,13 @@ async fn liste_par_pastille(
     session.require_staff()?;
     let eleves = state
         .ent
-        .eleves_par_pastille_pour_acteur(&session.role, session.etablissement_id, session.user_id, &code, q.limite.unwrap_or(500))
+        .eleves_par_pastille_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            &code,
+            q.limite.unwrap_or(500),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(dto::ElevesPastilleDto { code, eleves }))
@@ -264,21 +287,44 @@ mod tests {
                     action: Some("eleves.identifiants.lire"),
                     message: "Identifiants non ouverts".into(),
                 },
-                MasqueChamps { groupe: "sensible", raison: "reserve_au_personnel", action: None, message: "Réservé".into() },
+                MasqueChamps {
+                    groupe: "sensible",
+                    raison: "reserve_au_personnel",
+                    action: None,
+                    message: "Réservé".into(),
+                },
             ],
         };
         let json = serde_json::to_value(&serveur).unwrap();
-        let client: ent_types::eleve_synthese::EleveFicheDto = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!((client.id, client.nom.as_str(), client.prenom.as_str()), (id, "Martin", "Léa"));
+        let client: ent_types::eleve_synthese::EleveFicheDto =
+            serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(
+            (client.id, client.nom.as_str(), client.prenom.as_str()),
+            (id, "Martin", "Léa")
+        );
         assert_eq!(client.classe.as_deref(), Some("6A"));
         assert_eq!(client.status, "actif");
-        assert_eq!(client.redoublant, None, "donnée non communiquée, pas un faux « non »");
+        assert_eq!(
+            client.redoublant, None,
+            "donnée non communiquée, pas un faux « non »"
+        );
         assert_eq!(client.masques.len(), 2);
-        assert_eq!(client.masques[0].action.as_deref(), Some("eleves.identifiants.lire"));
+        assert_eq!(
+            client.masques[0].action.as_deref(),
+            Some("eleves.identifiants.lire")
+        );
         assert_eq!(client.masques[1].action, None);
         // Aller-retour : rien n'est perdu ni inventé pour les champs que le client reprend.
         let retour = serde_json::to_value(&client).unwrap();
-        for cle in ["id", "nom", "prenom", "sexe", "date_naissance", "status", "classe"] {
+        for cle in [
+            "id",
+            "nom",
+            "prenom",
+            "sexe",
+            "date_naissance",
+            "status",
+            "classe",
+        ] {
             assert_eq!(retour.get(cle), json.get(cle), "{cle}");
         }
     }

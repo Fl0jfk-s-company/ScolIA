@@ -30,8 +30,22 @@ pub const DEMI_JOURNEE_MAX_MINUTES: i64 = 270;
 
 /// Pays frontaliers de la France métropolitaine, noms normalisés (minuscules, sans accent) et codes ISO.
 const PAYS_FRONTALIERS: [&str; 16] = [
-    "belgique", "luxembourg", "allemagne", "suisse", "italie", "monaco", "espagne", "andorre", "be", "lu", "de", "ch", "it",
-    "mc", "es", "ad",
+    "belgique",
+    "luxembourg",
+    "allemagne",
+    "suisse",
+    "italie",
+    "monaco",
+    "espagne",
+    "andorre",
+    "be",
+    "lu",
+    "de",
+    "ch",
+    "it",
+    "mc",
+    "es",
+    "ad",
 ];
 
 fn normaliser(s: &str) -> String {
@@ -68,7 +82,11 @@ pub enum Taux {
 /// l'élémentaire. Sans niveau connu : `None` (le taux ne se calcule pas, il est signalé).
 pub fn taux_applicable(rangs: &[u8], ecole_college_cycle3: bool) -> Option<Taux> {
     if rangs.is_empty() {
-        return if ecole_college_cycle3 { Some(Taux::Elementaire) } else { None };
+        return if ecole_college_cycle3 {
+            Some(Taux::Elementaire)
+        } else {
+            None
+        };
     }
     if ecole_college_cycle3 {
         return Some(Taux::Elementaire);
@@ -98,7 +116,12 @@ pub fn adultes_requis(taux: Taux, avec_nuitee: bool, eleves: u32) -> u32 {
 }
 
 /// Exception : sortie de proximité d'une demi-journée au plus, sans nuitée.
-pub fn exception_proximite(destination: &str, avec_nuitee: bool, debut: DateTime<Utc>, fin: DateTime<Utc>) -> bool {
+pub fn exception_proximite(
+    destination: &str,
+    avec_nuitee: bool,
+    debut: DateTime<Utc>,
+    fin: DateTime<Utc>,
+) -> bool {
     destination == "proximite"
         && !avec_nuitee
         && domain_eleve::horloge::date_paris(debut) == domain_eleve::horloge::date_paris(fin)
@@ -147,7 +170,11 @@ impl Encadrement {
         !self.conforme() && taux_bloquant && !self.exception_proximite
     }
     pub fn message(&self) -> String {
-        self.ecarts.iter().map(|e| e.libelle()).collect::<Vec<_>>().join(" ")
+        self.ecarts
+            .iter()
+            .map(|e| e.libelle())
+            .collect::<Vec<_>>()
+            .join(" ")
             + &format!(
                 " (élèves : {}, adultes comptés : {}, dont enseignants : {}, exigés : {}).",
                 self.eleves, self.adultes, self.enseignants, self.adultes_requis
@@ -179,7 +206,15 @@ pub fn evaluer_encadrement(
             ecarts.push(EcartEncadrement::AucunEnseignant);
         }
     }
-    Encadrement { taux, eleves, adultes, enseignants, adultes_requis: requis, exception_proximite: exception, ecarts }
+    Encadrement {
+        taux,
+        eleves,
+        adultes,
+        enseignants,
+        adultes_requis: requis,
+        exception_proximite: exception,
+        ecarts,
+    }
 }
 
 /// Jours calendaires entre deux dates civiles (Europe/Paris), négatif si `au` précède `du`.
@@ -200,10 +235,22 @@ pub struct DelaiDirecteur {
 }
 
 /// Délai d'autorisation par le directeur d'une sortie **sans nuitée** (3 jours, 15 jours au-delà de la frontière).
-pub fn delai_directeur(aujourdhui: NaiveDate, depart: NaiveDate, destination: &str) -> DelaiDirecteur {
-    let minimum_jours = if destination_etrangere(destination) { DELAI_SORTIE_FRONTALIER_JOURS } else { DELAI_SORTIE_JOURS };
+pub fn delai_directeur(
+    aujourdhui: NaiveDate,
+    depart: NaiveDate,
+    destination: &str,
+) -> DelaiDirecteur {
+    let minimum_jours = if destination_etrangere(destination) {
+        DELAI_SORTIE_FRONTALIER_JOURS
+    } else {
+        DELAI_SORTIE_JOURS
+    };
     let jours_restants = jours_calendaires(aujourdhui, depart);
-    DelaiDirecteur { minimum_jours, jours_restants, conforme: jours_restants >= minimum_jours }
+    DelaiDirecteur {
+        minimum_jours,
+        jours_restants,
+        conforme: jours_restants >= minimum_jours,
+    }
 }
 
 /// Suivi de l'IEN tel que saisi par la direction (derniers faits connus).
@@ -251,12 +298,21 @@ impl EvaluationIen {
         reponse_bloquante && self.ecarts.iter().any(|e| e.bloquant_possible())
     }
     pub fn message(&self) -> String {
-        self.ecarts.iter().map(|e| e.libelle()).collect::<Vec<_>>().join(" ")
+        self.ecarts
+            .iter()
+            .map(|e| e.libelle())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
 /// Suivi de l'IEN d'un voyage : échéances (jours calendaires avant le départ) et écarts.
-pub fn evaluer_ien(aujourdhui: NaiveDate, depart: NaiveDate, destination: &str, suivi: SuiviIen) -> EvaluationIen {
+pub fn evaluer_ien(
+    aujourdhui: NaiveDate,
+    depart: NaiveDate,
+    destination: &str,
+    suivi: SuiviIen,
+) -> EvaluationIen {
     let (depot, reponse) = if destination_etrangere(destination) {
         (IEN_DEPOT_ETRANGER_JOURS, IEN_REPONSE_ETRANGER_JOURS)
     } else {
@@ -281,7 +337,11 @@ pub fn evaluer_ien(aujourdhui: NaiveDate, depart: NaiveDate, destination: &str, 
             }
         }
     }
-    EvaluationIen { depot_limite, reponse_limite, ecarts }
+    EvaluationIen {
+        depot_limite,
+        reponse_limite,
+        ecarts,
+    }
 }
 
 #[cfg(test)]
@@ -351,7 +411,12 @@ mod tests {
         assert!(!exception_proximite("france", false, t(8, 0), t(10, 0)));
         assert!(!exception_proximite("proximite", true, t(8, 0), t(10, 0)));
         let lendemain = Utc.with_ymd_and_hms(2027, 1, 13, 9, 0, 0).unwrap();
-        assert!(!exception_proximite("proximite", false, t(14, 0), lendemain));
+        assert!(!exception_proximite(
+            "proximite",
+            false,
+            t(14, 0),
+            lendemain
+        ));
         // 23 h UTC l'hiver = minuit passé à Paris : deux jours civils différents.
         let soir = Utc.with_ymd_and_hms(2027, 1, 12, 22, 30, 0).unwrap();
         let apres = Utc.with_ymd_and_hms(2027, 1, 12, 23, 30, 0).unwrap();
@@ -376,20 +441,43 @@ mod tests {
         let depart = d(2027, 5, 31);
         // France : dépôt au plus tard le 3 mai (28 j), réponse au plus tard le 16 mai (15 j).
         let e = evaluer_ien(d(2027, 4, 1), depart, "france", SuiviIen::default());
-        assert_eq!((e.depot_limite, e.reponse_limite), (d(2027, 5, 3), d(2027, 5, 16)));
+        assert_eq!(
+            (e.depot_limite, e.reponse_limite),
+            (d(2027, 5, 3), d(2027, 5, 16))
+        );
         assert_eq!(e.ecarts, vec![EcartIen::ReponseAttendue]);
         assert!(e.bloque(true) && !e.bloque(false));
-        let ok = SuiviIen { depose_le: Some(d(2027, 5, 3)), reponse: Some((true, d(2027, 5, 16))) };
-        assert!(evaluer_ien(d(2027, 5, 20), depart, "france", ok).ecarts.is_empty());
-        let tard = SuiviIen { depose_le: Some(d(2027, 5, 4)), reponse: Some((true, d(2027, 5, 17))) };
+        let ok = SuiviIen {
+            depose_le: Some(d(2027, 5, 3)),
+            reponse: Some((true, d(2027, 5, 16))),
+        };
+        assert!(evaluer_ien(d(2027, 5, 20), depart, "france", ok)
+            .ecarts
+            .is_empty());
+        let tard = SuiviIen {
+            depose_le: Some(d(2027, 5, 4)),
+            reponse: Some((true, d(2027, 5, 17))),
+        };
         let e = evaluer_ien(d(2027, 5, 20), depart, "france", tard);
-        assert_eq!(e.ecarts, vec![EcartIen::DepotEnRetard, EcartIen::ReponseEnRetard]);
-        assert!(!e.bloque(true), "un retard n'est jamais bloquant, seule une réponse manquante ou défavorable l'est");
-        let non = SuiviIen { depose_le: Some(d(2027, 4, 1)), reponse: Some((false, d(2027, 4, 20))) };
+        assert_eq!(
+            e.ecarts,
+            vec![EcartIen::DepotEnRetard, EcartIen::ReponseEnRetard]
+        );
+        assert!(
+            !e.bloque(true),
+            "un retard n'est jamais bloquant, seule une réponse manquante ou défavorable l'est"
+        );
+        let non = SuiviIen {
+            depose_le: Some(d(2027, 4, 1)),
+            reponse: Some((false, d(2027, 4, 20))),
+        };
         assert!(evaluer_ien(d(2027, 5, 1), depart, "france", non).bloque(true));
         // Étranger : 6 semaines (19 avril) et 4 semaines (3 mai).
         let e = evaluer_ien(d(2027, 4, 1), depart, "etranger", SuiviIen::default());
-        assert_eq!((e.depot_limite, e.reponse_limite), (d(2027, 4, 19), d(2027, 5, 3)));
+        assert_eq!(
+            (e.depot_limite, e.reponse_limite),
+            (d(2027, 4, 19), d(2027, 5, 3))
+        );
         // Sans dépôt et échéance passée : en retard.
         let e = evaluer_ien(d(2027, 4, 20), depart, "etranger", SuiviIen::default());
         assert!(e.ecarts.contains(&EcartIen::DepotEnRetard));
@@ -397,7 +485,17 @@ mod tests {
 
     #[test]
     fn pays_frontaliers() {
-        for p in ["Belgique", "  allemagne ", "SUISSE", "Espagne", "Luxembourg", "Italie", "Monaco", "Andorre", "ch"] {
+        for p in [
+            "Belgique",
+            "  allemagne ",
+            "SUISSE",
+            "Espagne",
+            "Luxembourg",
+            "Italie",
+            "Monaco",
+            "Andorre",
+            "ch",
+        ] {
             assert!(est_pays_frontalier(p), "{p}");
         }
         for p in ["Royaume-Uni", "Portugal", "Irlande", "", "Pays-Bas"] {

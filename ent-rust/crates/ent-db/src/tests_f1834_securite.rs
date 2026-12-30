@@ -3,8 +3,8 @@
 //! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;
-use crate::ref_commun::Acteur;
 use crate::finances::aujourd_hui;
+use crate::ref_commun::Acteur;
 use crate::tests_paiements_p3::{compta, direction, famille, labo};
 use chrono::{Duration, Utc};
 use ent_types::paiements_reglement::EncaisserBody;
@@ -32,7 +32,9 @@ async fn personne_ne_traite_son_propre_compte() {
     let echeance = aujourd_hui() + Duration::days(30);
     // Le comptable est lui-même le payeur de cette famille.
     let sienne = famille(&ent, &c, u, &[(1, 20_000, echeance)]).await;
-    let refus = ent.encaisser_for_actor(etab, u, r, &reglement(sienne.foyer, 20_000)).await;
+    let refus = ent
+        .encaisser_for_actor(etab, u, r, &reglement(sienne.foyer, 20_000))
+        .await;
     assert!(refus.is_err(), "encaisser sur son propre compte");
     // Un collègue peut le faire.
     ent.encaisser_for_actor(etab, du, dr, &reglement(sienne.foyer, 20_000))
@@ -40,7 +42,9 @@ async fn personne_ne_traite_son_propre_compte() {
         .expect("un autre personnel encaisse");
     // Une autre famille reste traitée normalement par le comptable.
     let autre = famille(&ent, &c, c.parent_lea.user_id, &[(1, 10_000, echeance)]).await;
-    ent.encaisser_for_actor(etab, u, r, &reglement(autre.foyer, 10_000)).await.expect("compte d'un tiers");
+    ent.encaisser_for_actor(etab, u, r, &reglement(autre.foyer, 10_000))
+        .await
+        .expect("compte d'un tiers");
 }
 
 #[tokio::test]
@@ -63,7 +67,10 @@ async fn somme_attendue_d_un_organisme_non_reclamee_a_la_famille() {
     .await
     .unwrap();
     let relances = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
-    assert!(relances.proposees.iter().all(|x| x.facture_id != f.facture), "rien à réclamer à la famille");
+    assert!(
+        relances.proposees.iter().all(|x| x.facture_id != f.facture),
+        "rien à réclamer à la famille"
+    );
     // La somme reçue ne se déduit plus ; la suivante ne règle qu'une part : la famille n'est relancée que du reste, à la
     // proposition comme à l'actualisation.
     sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = $3 WHERE etablissement_id = $1 AND facture_id = $2")
@@ -92,10 +99,16 @@ async fn somme_attendue_d_un_organisme_non_reclamee_a_la_famille() {
     .await
     .unwrap();
     let relances = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
-    let la_notre = relances.proposees.iter().find(|x| x.facture_id == f.facture).expect("le reste est relancé");
+    let la_notre = relances
+        .proposees
+        .iter()
+        .find(|x| x.facture_id == f.facture)
+        .expect("le reste est relancé");
     assert_eq!(la_notre.montant_du_centimes, 5_000);
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    crate::finances_auto::actualiser_relances_facture(&mut tx, etab, f.facture).await.unwrap();
+    crate::finances_auto::actualiser_relances_facture(&mut tx, etab, f.facture)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let du: i64 = sqlx::query_scalar("SELECT montant_du_centimes FROM ent_fin_relance WHERE etablissement_id = $1 AND facture_id = $2 AND statut = 'proposee'")
         .bind(etab)
@@ -103,7 +116,10 @@ async fn somme_attendue_d_un_organisme_non_reclamee_a_la_famille() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(du, 5_000, "l'actualisation ne remet pas la part de l'organisme");
+    assert_eq!(
+        du, 5_000,
+        "l'actualisation ne remet pas la part de l'organisme"
+    );
 }
 
 #[tokio::test]
@@ -120,12 +136,20 @@ async fn mandat_sans_collecte_depuis_36_mois_devient_caduc_apres_avis() {
         let pool = ent.pool_verif().clone();
         let id = f.mandat;
         async move {
-            sqlx::query_scalar::<_, String>("SELECT statut FROM ent_fac_sepa_mandat WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap()
+            sqlx::query_scalar::<_, String>("SELECT statut FROM ent_fac_sepa_mandat WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
         }
     };
-    ent.rendre_mandats_caducs(etab, aujourd_hui()).await.unwrap();
+    ent.rendre_mandats_caducs(etab, aujourd_hui())
+        .await
+        .unwrap();
     assert_eq!(statut(&ent).await, "actif", "l'avis précède la caducité");
-    ent.rendre_mandats_caducs(etab, aujourd_hui() + Duration::days(31)).await.unwrap();
+    ent.rendre_mandats_caducs(etab, aujourd_hui() + Duration::days(31))
+        .await
+        .unwrap();
     assert_eq!(statut(&ent).await, "caduc");
 }
 
@@ -156,15 +180,38 @@ async fn rendez_vous_restreint_rappele_une_fois_et_hote_tu_a_l_accueil() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.agenda_rappels_rdv(Utc::now(), Some(etab)).await.unwrap() >= 1);
-    assert_eq!(ent.agenda_rappels_rdv(Utc::now(), Some(etab)).await.unwrap(), 0, "un seul rappel par date");
-    let a = Acteur { etablissement_id: etab, user_id: du, role: dr };
-    let le: chrono::NaiveDate = sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date")
-        .bind(debut)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    assert!(
+        ent.agenda_rappels_rdv(Utc::now(), Some(etab))
+            .await
+            .unwrap()
+            >= 1
+    );
+    assert_eq!(
+        ent.agenda_rappels_rdv(Utc::now(), Some(etab))
+            .await
+            .unwrap(),
+        0,
+        "un seul rappel par date"
+    );
+    let a = Acteur {
+        etablissement_id: etab,
+        user_id: du,
+        role: dr,
+    };
+    let le: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date")
+            .bind(debut)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     let jour = ent.agenda_accueil_jour(&a, Some(le)).await.unwrap();
-    assert!(jour.elements.iter().any(|e| e.confidentiel), "le rendez-vous est bien attendu à l'accueil");
-    assert!(jour.elements.iter().filter(|e| e.confidentiel).all(|e| e.hote_nom.is_none()));
+    assert!(
+        jour.elements.iter().any(|e| e.confidentiel),
+        "le rendez-vous est bien attendu à l'accueil"
+    );
+    assert!(jour
+        .elements
+        .iter()
+        .filter(|e| e.confidentiel)
+        .all(|e| e.hote_nom.is_none()));
 }

@@ -31,12 +31,17 @@ pub struct LecteurScans {
 
 impl LecteurScans {
     pub fn new(commande: impl Into<PathBuf>) -> Self {
-        Self { commande: commande.into(), places: Arc::new(Semaphore::new(SIMULTANEES)) }
+        Self {
+            commande: commande.into(),
+            places: Arc::new(Semaphore::new(SIMULTANEES)),
+        }
     }
 
     /// `None` si `ENT_OCR_COMMANDE` n'est pas défini.
     pub fn depuis_env() -> Option<Self> {
-        std::env::var_os("ENT_OCR_COMMANDE").filter(|v| !v.is_empty()).map(Self::new)
+        std::env::var_os("ENT_OCR_COMMANDE")
+            .filter(|v| !v.is_empty())
+            .map(Self::new)
     }
 
     /// Texte de chaque page. L'erreur est un message court, sans contenu de la pièce.
@@ -46,35 +51,59 @@ impl LecteurScans {
             .map_err(|_| "lecteur occupé".to_string())?
             .map_err(|_| "lecteur arrêté".to_string())?;
         // Effacé dans tous les cas, y compris si la demande est abandonnée en route (navigateur fermé) ou si l'écriture échoue.
-        let fichier = Temporaire(std::env::temp_dir().join(format!("ent-ocr-{}.{extension}", Uuid::new_v4())));
-        ecrire_prive(&fichier.0, octets).await.map_err(|_| "fichier temporaire impossible".to_string())?;
+        let fichier = Temporaire(
+            std::env::temp_dir().join(format!("ent-ocr-{}.{extension}", Uuid::new_v4())),
+        );
+        ecrire_prive(&fichier.0, octets)
+            .await
+            .map_err(|_| "fichier temporaire impossible".to_string())?;
         self.lancer(&fichier.0).await.map(|s| assembler(&s))
     }
 
     async fn lancer(&self, chemin: &Path) -> Result<String, String> {
         let mut commande = tokio::process::Command::new(&self.commande);
-        commande.arg(chemin).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        commande
+            .arg(chemin)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
         for v in VARIABLES {
             if let Some(valeur) = std::env::var_os(v) {
                 commande.env(v, valeur);
             }
         }
-        let mut enfant = commande.spawn().map_err(|_| "lecteur de scans introuvable".to_string())?;
-        let sortie = enfant.stdout.take().ok_or_else(|| "lecteur sans sortie".to_string())?;
+        let mut enfant = commande
+            .spawn()
+            .map_err(|_| "lecteur de scans introuvable".to_string())?;
+        let sortie = enfant
+            .stdout
+            .take()
+            .ok_or_else(|| "lecteur sans sortie".to_string())?;
         let travail = async {
             let mut octets = Vec::new();
-            sortie.take(SORTIE_MAX).read_to_end(&mut octets).await.map_err(|_| "sortie illisible".to_string())?;
+            sortie
+                .take(SORTIE_MAX)
+                .read_to_end(&mut octets)
+                .await
+                .map_err(|_| "sortie illisible".to_string())?;
             // Sortie pleine : on n'attend pas un lecteur bloqué sur un tube que personne ne vide.
             if octets.len() as u64 >= SORTIE_MAX {
                 return Err("sortie du lecteur trop grande".to_string());
             }
-            let fin = enfant.wait().await.map_err(|_| "lecteur interrompu".to_string())?;
+            let fin = enfant
+                .wait()
+                .await
+                .map_err(|_| "lecteur interrompu".to_string())?;
             if !fin.success() {
                 return Err("le lecteur a échoué".to_string());
             }
             Ok(String::from_utf8_lossy(&octets).into_owned())
         };
-        tokio::time::timeout(DELAI, travail).await.map_err(|_| "lecture trop longue".to_string())?
+        tokio::time::timeout(DELAI, travail)
+            .await
+            .map_err(|_| "lecture trop longue".to_string())?
     }
 }
 
@@ -108,28 +137,57 @@ struct Boite {
 /// Reconstitue les lignes de chaque page à partir des boîtes (`page x y hauteur pente texte`) : l'inclinaison de la page (pente
 /// médiane) est retirée, puis les boîtes à même hauteur forment une ligne, de gauche à droite.
 pub fn assembler(sortie: &str) -> Vec<String> {
-    let mut pages: std::collections::BTreeMap<u32, Vec<(f32, f32, f32, f32, String)>> = Default::default();
+    let mut pages: std::collections::BTreeMap<u32, Vec<(f32, f32, f32, f32, String)>> =
+        Default::default();
     for ligne in sortie.lines() {
         let mut c = ligne.splitn(6, '\t');
-        let (Some(p), Some(x), Some(y), Some(h), Some(pente), Some(texte)) = (c.next(), c.next(), c.next(), c.next(), c.next(), c.next()) else {
+        let (Some(p), Some(x), Some(y), Some(h), Some(pente), Some(texte)) =
+            (c.next(), c.next(), c.next(), c.next(), c.next(), c.next())
+        else {
             continue;
         };
-        let (Ok(p), Ok(x), Ok(y), Ok(h), Ok(pente)) = (p.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), h.parse::<f32>(), pente.parse::<f32>()) else {
+        let (Ok(p), Ok(x), Ok(y), Ok(h), Ok(pente)) = (
+            p.parse::<u32>(),
+            x.parse::<f32>(),
+            y.parse::<f32>(),
+            h.parse::<f32>(),
+            pente.parse::<f32>(),
+        ) else {
             continue;
         };
-        if !(1..=500).contains(&p) || !x.is_finite() || !y.is_finite() || !h.is_finite() || texte.trim().is_empty() {
+        if !(1..=500).contains(&p)
+            || !x.is_finite()
+            || !y.is_finite()
+            || !h.is_finite()
+            || texte.trim().is_empty()
+        {
             continue;
         }
-        pages.entry(p).or_default().push((x, y, h, pente, texte.trim().to_string()));
+        pages
+            .entry(p)
+            .or_default()
+            .push((x, y, h, pente, texte.trim().to_string()));
     }
     let derniere = pages.keys().next_back().copied().unwrap_or(0);
     (1..=derniere)
         .map(|p| {
             let zones = pages.get(&p).map(Vec::as_slice).unwrap_or_default();
-            let mut pentes: Vec<f32> = zones.iter().map(|z| z.3).filter(|v| v.is_finite()).collect();
+            let mut pentes: Vec<f32> = zones
+                .iter()
+                .map(|z| z.3)
+                .filter(|v| v.is_finite())
+                .collect();
             pentes.sort_by(f32::total_cmp);
             let pente = pentes.get(pentes.len() / 2).copied().unwrap_or(0.0);
-            let mut boites: Vec<Boite> = zones.iter().map(|(x, y, h, _, t)| Boite { y: y - pente * x, x: *x, haut: *h, texte: t.clone() }).collect();
+            let mut boites: Vec<Boite> = zones
+                .iter()
+                .map(|(x, y, h, _, t)| Boite {
+                    y: y - pente * x,
+                    x: *x,
+                    haut: *h,
+                    texte: t.clone(),
+                })
+                .collect();
             boites.sort_by(|a, b| a.y.total_cmp(&b.y));
             let mut lignes: Vec<(f32, Vec<Boite>)> = Vec::new();
             for b in boites {
@@ -142,7 +200,10 @@ pub fn assembler(sortie: &str) -> Vec<String> {
                 .into_iter()
                 .map(|(_, mut l)| {
                     l.sort_by(|a, b| a.x.total_cmp(&b.x));
-                    l.into_iter().map(|b| b.texte).collect::<Vec<_>>().join("  ")
+                    l.into_iter()
+                        .map(|b| b.texte)
+                        .collect::<Vec<_>>()
+                        .join("  ")
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -159,7 +220,13 @@ mod tests {
     fn les_lignes_se_reconstituent_malgre_l_inclinaison() {
         // Page penchée de 0,1 : « Total TTC » et son montant sont décalés de 40 points verticalement pour 400 horizontaux.
         let sortie = "1\t500\t150\t20\t0.1\t108,52 €\n1\t100\t110\t20\t0.1\tTotal TTC\n1\t100\t70\t20\t0.1\tTotal HT\n2\t10\t10\t20\tNaN\tAnnexe\nbruit\n";
-        assert_eq!(assembler(sortie), vec!["Total HT\nTotal TTC  108,52 €".to_string(), "Annexe".to_string()]);
+        assert_eq!(
+            assembler(sortie),
+            vec![
+                "Total HT\nTotal TTC  108,52 €".to_string(),
+                "Annexe".to_string()
+            ]
+        );
         assert!(assembler("").is_empty());
     }
 
@@ -177,13 +244,23 @@ mod tests {
         };
         // Le script rend le contenu reçu : preuve que le fichier temporaire est bien celui déposé.
         let bon = script("bon", "printf '1\\t0\\t0\\t10\\t0\\t'; cat \"$1\"; echo");
-        assert_eq!(bon.lire(b"Facture 12", "pdf").await, Ok(vec!["Facture 12".to_string()]));
+        assert_eq!(
+            bon.lire(b"Facture 12", "pdf").await,
+            Ok(vec!["Facture 12".to_string()])
+        );
         assert!(script("casse", "exit 3").lire(b"x", "png").await.is_err());
-        assert!(LecteurScans::new(dossier.join("absent")).lire(b"x", "png").await.is_err());
+        assert!(LecteurScans::new(dossier.join("absent"))
+            .lire(b"x", "png")
+            .await
+            .is_err());
         // Demande abandonnée pendant la lecture : la copie de la facture ne reste pas sur le disque.
         let temoin = dossier.join("chemin");
-        let lent = script("lent", &format!("echo \"$1\" > {}; exec sleep 30", temoin.display()));
-        let lecture = tokio::time::timeout(Duration::from_secs(3), lent.lire(b"Facture 13", "pdf")).await;
+        let lent = script(
+            "lent",
+            &format!("echo \"$1\" > {}; exec sleep 30", temoin.display()),
+        );
+        let lecture =
+            tokio::time::timeout(Duration::from_secs(3), lent.lire(b"Facture 13", "pdf")).await;
         assert!(lecture.is_err());
         let copie = std::fs::read_to_string(&temoin).unwrap();
         assert!(copie.contains("ent-ocr-") && !Path::new(copie.trim()).exists());

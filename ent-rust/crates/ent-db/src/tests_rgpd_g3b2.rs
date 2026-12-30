@@ -13,9 +13,7 @@ pub(super) const ADRESSE_AUTRE: &str = "12 rue Cachée 69000 Lyon";
 
 pub(super) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-    })
-    .await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -140,9 +138,18 @@ pub(super) async fn demande(
         )
         .await
         .expect("saisie");
-    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
-        .await
-        .expect("identité")
+    ent.droits_verifier_identite(
+        etab,
+        cast.administratif.user_id,
+        "administratif",
+        v.id,
+        "code_courriel",
+        true,
+        None,
+        None,
+    )
+    .await
+    .expect("identité")
 }
 
 fn texte(c: &crate::droits_extrait::ContenuExtrait) -> String {
@@ -469,7 +476,9 @@ async fn executer(ent: &PgEnt, sql: &str, binds: &[Uuid]) {
     for b in binds {
         q = q.bind(*b);
     }
-    q.execute(ent.pool_verif()).await.unwrap_or_else(|e| panic!("{sql} : {e}"));
+    q.execute(ent.pool_verif())
+        .await
+        .unwrap_or_else(|e| panic!("{sql} : {e}"));
 }
 
 /// 10-01 : une ligne d'import porte l'e-mail et le téléphone des deux parents ; un dossier porte l'e-mail de celui qui
@@ -496,19 +505,44 @@ async fn l_extrait_marque_l_autre_parent_dans_les_imports_et_les_depots() {
         &[etab, cast.eleve_lea_id, cast.parent_tom.user_id],
     )
     .await;
-    let d = demande(&ent, &cast, "titulaire_autorite", Some(cast.parent_lea.user_id)).await;
-    let e = &ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.unwrap()[0];
-    let brut = ent.droits_extrait_lire(etab, dir, DIR, d.id, e.id).await.unwrap();
-    let marques = ent.droits_masquages(etab, dir, DIR, d.id, e.id).await.unwrap();
+    let d = demande(
+        &ent,
+        &cast,
+        "titulaire_autorite",
+        Some(cast.parent_lea.user_id),
+    )
+    .await;
+    let e = &ent
+        .droits_extrait_assembler(etab, dir, DIR, d.id, None)
+        .await
+        .unwrap()[0];
+    let brut = ent
+        .droits_extrait_lire(etab, dir, DIR, d.id, e.id)
+        .await
+        .unwrap();
+    let marques = ent
+        .droits_masquages(etab, dir, DIR, d.id, e.id)
+        .await
+        .unwrap();
     let (b, t) = (texte(&brut), texte(&appliquer_masques(&brut, &marques)));
-    let fuites: Vec<&str> = ["autre.parent@exemple.test", "0699999991", "depot.autre@exemple.test"]
-        .into_iter()
-        .filter(|v| {
-            assert!(b.contains(v), "le fixture atteint bien l'extrait brut : {v}");
-            t.contains(v)
-        })
-        .collect();
-    assert!(fuites.is_empty(), "données de l'autre parent non masquées : {fuites:?}");
+    let fuites: Vec<&str> = [
+        "autre.parent@exemple.test",
+        "0699999991",
+        "depot.autre@exemple.test",
+    ]
+    .into_iter()
+    .filter(|v| {
+        assert!(
+            b.contains(v),
+            "le fixture atteint bien l'extrait brut : {v}"
+        );
+        t.contains(v)
+    })
+    .collect();
+    assert!(
+        fuites.is_empty(),
+        "données de l'autre parent non masquées : {fuites:?}"
+    );
 }
 
 /// 10-02 : le parent visé ne lit ni l'interdiction ni son fondement, et sa demande passe par la direction.
@@ -519,7 +553,13 @@ async fn l_extrait_ne_revele_pas_l_interdiction_a_qui_elle_vise() {
     };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let moi = personne_de(&ent, etab, cast.parent_lea.user_id).await;
-    let d = demande(&ent, &cast, "titulaire_autorite", Some(cast.parent_lea.user_id)).await;
+    let d = demande(
+        &ent,
+        &cast,
+        "titulaire_autorite",
+        Some(cast.parent_lea.user_id),
+    )
+    .await;
     executer(
         &ent,
         "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
@@ -527,11 +567,28 @@ async fn l_extrait_ne_revele_pas_l_interdiction_a_qui_elle_vise() {
         &[Uuid::new_v4(), etab, cast.eleve_lea_id, moi, dir],
     )
     .await;
-    let e = &ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.unwrap()[0];
-    let t = texte(&ent.droits_extrait_lire(etab, dir, DIR, d.id, e.id).await.unwrap());
-    let apres = demande(&ent, &cast, "titulaire_autorite", Some(cast.parent_lea.user_id)).await;
+    let e = &ent
+        .droits_extrait_assembler(etab, dir, DIR, d.id, None)
+        .await
+        .unwrap()[0];
+    let t = texte(
+        &ent.droits_extrait_lire(etab, dir, DIR, d.id, e.id)
+            .await
+            .unwrap(),
+    );
+    let apres = demande(
+        &ent,
+        &cast,
+        "titulaire_autorite",
+        Some(cast.parent_lea.user_id),
+    )
+    .await;
     assert_eq!(
-        (t.contains("ordonnance_protection"), t.contains("Ne jamais remettre"), apres.etat == "en_cours"),
+        (
+            t.contains("ordonnance_protection"),
+            t.contains("Ne jamais remettre"),
+            apres.etat == "en_cours"
+        ),
         (false, false, false),
         "(fondement lu, consigne lue, demande suivante instruite sans arbitrage)"
     );
@@ -544,7 +601,11 @@ async fn l_extrait_ne_donne_la_sante_qu_a_l_infirmerie() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
+    let (etab, dir, adm) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+    );
     ent.activer_module_sante_test(etab).await;
     let (ordinaire, confidentiel) = (Uuid::new_v4(), Uuid::new_v4());
     for (id, c) in [(ordinaire, "false"), (confidentiel, "true")] {
@@ -555,16 +616,42 @@ async fn l_extrait_ne_donne_la_sante_qu_a_l_infirmerie() {
         )
         .await;
     }
-    let d = demande(&ent, &cast, "titulaire_autorite", Some(cast.parent_lea.user_id)).await;
-    let e = &ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.unwrap()[0];
+    let d = demande(
+        &ent,
+        &cast,
+        "titulaire_autorite",
+        Some(cast.parent_lea.user_id),
+    )
+    .await;
+    let e = &ent
+        .droits_extrait_assembler(etab, dir, DIR, d.id, None)
+        .await
+        .unwrap()[0];
     let mut vus = Vec::new();
     for (qui, role) in [(dir, DIR), (adm, ADF)] {
-        let t = texte(&ent.droits_extrait_lire(etab, qui, role, d.id, e.id).await.unwrap());
-        vus.push((t.contains(&ordinaire.to_string()), t.contains(&confidentiel.to_string())));
+        let t = texte(
+            &ent.droits_extrait_lire(etab, qui, role, d.id, e.id)
+                .await
+                .unwrap(),
+        );
+        vus.push((
+            t.contains(&ordinaire.to_string()),
+            t.contains(&confidentiel.to_string()),
+        ));
     }
-    assert_eq!(vus, [(false, false), (false, false)], "(passage ordinaire, passage confidentiel) lus par la direction puis le secrétariat");
+    assert_eq!(
+        vus,
+        [(false, false), (false, false)],
+        "(passage ordinaire, passage confidentiel) lus par la direction puis le secrétariat"
+    );
     // Le contenu à remettre au parent garde le passage ordinaire, jamais le confidentiel.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
-    let remis = texte(&ent.droits_contenu_reconstruit(&mut tx, etab, d.id, e.id).await.unwrap());
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
+    let remis = texte(
+        &ent.droits_contenu_reconstruit(&mut tx, etab, d.id, e.id)
+            .await
+            .unwrap(),
+    );
     assert!(remis.contains(&ordinaire.to_string()) && !remis.contains(&confidentiel.to_string()));
 }

@@ -14,7 +14,10 @@ impl PgEnt {
         role: &str,
         sortie_id: Uuid,
     ) {
-        if let Err(e) = self.absences_mission_preparer_interne(etab, actor, role, sortie_id, false).await {
+        if let Err(e) = self
+            .absences_mission_preparer_interne(etab, actor, role, sortie_id, false)
+            .await
+        {
             tracing::warn!(sortie = %sortie_id, "absences « en mission » non préparées : {e}");
         }
     }
@@ -85,7 +88,13 @@ impl PgEnt {
     }
 
     /// Sortie annulée : les absences préparées pour elle sont annulées (le fait reste au journal).
-    pub(crate) async fn absences_mission_retirer(&self, etab: Uuid, actor: Uuid, role: &str, sortie_id: Uuid) {
+    pub(crate) async fn absences_mission_retirer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) {
         let ids: Result<Vec<Uuid>, EntDbError> = async {
             sqlx::query_scalar(
                 "SELECT m.absence_id FROM ent_absp_mission_sortie m
@@ -110,15 +119,26 @@ impl PgEnt {
                     }
                 }
             }
-            Err(e) => tracing::warn!(sortie = %sortie_id, "retrait des absences « en mission » : {e}"),
+            Err(e) => {
+                tracing::warn!(sortie = %sortie_id, "retrait des absences « en mission » : {e}")
+            }
         }
     }
 
     /// Dates ou encadrants modifiés après l'émission des ordres : les absences préparées encore « signalées » et
     /// devenues fausses sont retirées, puis repréparées. Sans ordre de mission émis, rien n'est fait. Ne fait
     /// jamais échouer la modification de la sortie.
-    pub(crate) async fn absences_mission_actualiser(&self, etab: Uuid, actor: Uuid, role: &str, sortie_id: Uuid) {
-        if let Err(e) = self.absences_mission_actualiser_interne(etab, actor, role, sortie_id).await {
+    pub(crate) async fn absences_mission_actualiser(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        sortie_id: Uuid,
+    ) {
+        if let Err(e) = self
+            .absences_mission_actualiser_interne(etab, actor, role, sortie_id)
+            .await
+        {
             tracing::warn!(sortie = %sortie_id, "absences « en mission » non actualisées : {e}");
         }
     }
@@ -154,7 +174,8 @@ impl PgEnt {
         }
         // Retrait et repréparation sont inscrits au nom de qui a modifié la sortie.
         for (absence, _) in liees.iter().filter(|l| l.1) {
-            self.retirer_preparation_absence(etab, actor, role, *absence).await?;
+            self.retirer_preparation_absence(etab, actor, role, *absence)
+                .await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             sqlx::query("DELETE FROM ent_absp_mission_sortie WHERE etablissement_id = $1 AND absence_id = $2")
                 .bind(etab)
@@ -164,6 +185,7 @@ impl PgEnt {
                 .map_err(db)?;
             tx.commit().await.map_err(db)?;
         }
-        self.absences_mission_preparer_interne(etab, actor, role, sortie_id, true).await
+        self.absences_mission_preparer_interne(etab, actor, role, sortie_id, true)
+            .await
     }
 }

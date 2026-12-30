@@ -85,12 +85,18 @@ impl Groupe {
     /// deuxième ; 2de, 1re, terminale, CAP, BTS : lycée. Niveau inconnu : la colonne intermédiaire (4ᵉ–3ᵉ), ni la plus
     /// stricte ni la plus souple.
     pub fn depuis_niveau(code: Option<&str>) -> Self {
-        let c: String = code.unwrap_or("").trim().to_lowercase().replace(['é', 'è', 'ê'], "e");
+        let c: String = code
+            .unwrap_or("")
+            .trim()
+            .to_lowercase()
+            .replace(['é', 'è', 'ê'], "e");
         let commence = |p: &[&str]| p.iter().any(|x| c.starts_with(x));
         if commence(&["cp", "ce1", "ce2", "cm1", "cm2", "gs", "ms", "ps"]) {
             return Self::Sixieme5eme;
         }
-        if commence(&["2nd", "2de", "1er", "1re", "term", "tle", "bts", "cap", "bac", "prem", "sec"]) {
+        if commence(&[
+            "2nd", "2de", "1er", "1re", "term", "tle", "bts", "cap", "bac", "prem", "sec",
+        ]) {
             return Self::Lycee;
         }
         match c.chars().next() {
@@ -219,7 +225,10 @@ impl JoursOuvres {
 }
 
 /// Charge de chaque élève, jour par jour, à partir de ses échéances.
-pub fn calculer(echeances: &[Echeance], ouvres: &JoursOuvres) -> BTreeMap<Uuid, BTreeMap<NaiveDate, ChargeJour>> {
+pub fn calculer(
+    echeances: &[Echeance],
+    ouvres: &JoursOuvres,
+) -> BTreeMap<Uuid, BTreeMap<NaiveDate, ChargeJour>> {
     let mut out: BTreeMap<Uuid, BTreeMap<NaiveDate, ChargeJour>> = BTreeMap::new();
     for e in echeances {
         let jours = out.entry(e.eleve_id).or_default();
@@ -242,7 +251,8 @@ pub fn calculer(echeances: &[Echeance], ouvres: &JoursOuvres) -> BTreeMap<Uuid, 
                 let part = e.minutes / n;
                 let reste = e.minutes - part * n;
                 for (i, soir) in fenetre.iter().enumerate() {
-                    jours.entry(*soir).or_default().minutes_soir += part + if i + 1 == fenetre.len() { reste } else { 0 };
+                    jours.entry(*soir).or_default().minutes_soir +=
+                        part + if i + 1 == fenetre.len() { reste } else { 0 };
                 }
             }
         } else {
@@ -260,7 +270,10 @@ pub fn lundi_de(j: NaiveDate) -> NaiveDate {
 /// Évaluations d'un élève sur la semaine (lundi → dimanche) qui contient `jour`.
 pub fn evaluations_semaine(jours: &BTreeMap<NaiveDate, ChargeJour>, jour: NaiveDate) -> i32 {
     let lundi = lundi_de(jour);
-    jours.range(lundi..=lundi + Duration::days(6)).map(|(_, c)| c.nb_evaluations).sum()
+    jours
+        .range(lundi..=lundi + Duration::days(6))
+        .map(|(_, c)| c.nb_evaluations)
+        .sum()
 }
 
 /// Repères dépassés à un jour donné par un élève : `minutes` (le soir de ce jour), `evaluations` (le jour même),
@@ -292,8 +305,15 @@ pub fn reperes_depasses_echeance(
     jour: NaiveDate,
     r: &ReperePositionDto,
 ) -> Vec<&'static str> {
-    let soir = ouvres.veille(jour).and_then(|v| jours.get(&v)).map(|c| c.minutes_soir).unwrap_or(0);
-    let mut v: Vec<&'static str> = reperes_depasses(jours, jour, r).into_iter().filter(|x| *x != REPERE_MINUTES).collect();
+    let soir = ouvres
+        .veille(jour)
+        .and_then(|v| jours.get(&v))
+        .map(|c| c.minutes_soir)
+        .unwrap_or(0);
+    let mut v: Vec<&'static str> = reperes_depasses(jours, jour, r)
+        .into_iter()
+        .filter(|x| *x != REPERE_MINUTES)
+        .collect();
     if soir > r.minutes_soir {
         v.insert(0, REPERE_MINUTES);
     }
@@ -315,7 +335,9 @@ pub fn distribution(valeurs: impl IntoIterator<Item = i32>) -> Vec<DistributionD
     for v in valeurs {
         *m.entry(v).or_insert(0) += 1;
     }
-    m.into_iter().map(|(valeur, nb_eleves)| DistributionDto { valeur, nb_eleves }).collect()
+    m.into_iter()
+        .map(|(valeur, nb_eleves)| DistributionDto { valeur, nb_eleves })
+        .collect()
 }
 
 #[cfg(test)]
@@ -328,7 +350,11 @@ mod tests {
 
     /// Novembre 2026 : lundi 2 … ; jours ouvrés lundi–vendredi, sauf le mercredi 11 (férié).
     fn ouvres() -> JoursOuvres {
-        JoursOuvres::new((1..=30).map(d).filter(|j| j.weekday().number_from_monday() <= 5 && j.day() != 11))
+        JoursOuvres::new(
+            (1..=30)
+                .map(d)
+                .filter(|j| j.weekday().number_from_monday() <= 5 && j.day() != 11),
+        )
     }
 
     fn ev(eleve: Uuid, jour: u32, genre: Genre, minutes: i32, donne: u32) -> Echeance {
@@ -347,11 +373,20 @@ mod tests {
     #[test]
     fn tableau_des_reperes_aux_trois_positions() {
         let r = reperes(Position::Normal, Groupe::Quatrieme3eme);
-        assert_eq!((r.evaluations_jour, r.minutes_soir, r.evaluations_semaine), (2, 60, 5));
+        assert_eq!(
+            (r.evaluations_jour, r.minutes_soir, r.evaluations_semaine),
+            (2, 60, 5)
+        );
         let r = reperes(Position::Souple, Groupe::Lycee);
-        assert_eq!((r.evaluations_jour, r.minutes_soir, r.evaluations_semaine), (3, 150, 6));
+        assert_eq!(
+            (r.evaluations_jour, r.minutes_soir, r.evaluations_semaine),
+            (3, 150, 6)
+        );
         let r = reperes(Position::Strict, Groupe::Sixieme5eme);
-        assert_eq!((r.evaluations_jour, r.minutes_soir, r.evaluations_semaine), (1, 30, 4));
+        assert_eq!(
+            (r.evaluations_jour, r.minutes_soir, r.evaluations_semaine),
+            (1, 30, 4)
+        );
         assert_eq!(reperes_de(Position::Normal).groupes.len(), 3);
         assert_eq!(reperes_de(Position::Strict).position, "strict");
     }
@@ -382,7 +417,11 @@ mod tests {
         ] {
             assert_eq!(Groupe::depuis_niveau(Some(code)), g, "{code}");
         }
-        assert_eq!(Groupe::depuis_niveau(None), Groupe::Quatrieme3eme, "inconnu : colonne intermédiaire");
+        assert_eq!(
+            Groupe::depuis_niveau(None),
+            Groupe::Quatrieme3eme,
+            "inconnu : colonne intermédiaire"
+        );
         assert_eq!(Groupe::depuis_niveau(Some("???")), Groupe::Quatrieme3eme);
     }
 
@@ -417,13 +456,24 @@ mod tests {
         let total: i32 = c[&e].values().map(|x| x.minutes_soir).sum();
         assert_eq!(total, 45);
         assert!(c[&e].values().filter(|x| x.minutes_soir > 0).count() > 1);
-        assert!(est_long(30, d(2), d(10)) && !est_long(30, d(2), d(9)) && est_long(91, d(2), d(3)) && !est_long(90, d(2), d(3)));
+        assert!(
+            est_long(30, d(2), d(10))
+                && !est_long(30, d(2), d(9))
+                && est_long(91, d(2), d(3))
+                && !est_long(90, d(2), d(3))
+        );
     }
 
     #[test]
     fn evaluation_compte_un_jour_et_ne_pese_pas_sur_le_soir() {
         let e = Uuid::new_v4();
-        let c = calculer(&[ev(e, 19, Genre::Evaluation, 0, 2), ev(e, 19, Genre::Evaluation, 40, 2)], &ouvres());
+        let c = calculer(
+            &[
+                ev(e, 19, Genre::Evaluation, 0, 2),
+                ev(e, 19, Genre::Evaluation, 40, 2),
+            ],
+            &ouvres(),
+        );
         assert_eq!(c[&e][&d(19)].nb_evaluations, 2);
         assert_eq!(c[&e].values().map(|x| x.minutes_soir).sum::<i32>(), 0);
     }
@@ -456,13 +506,26 @@ mod tests {
         let c = calculer(&evts, &ouvres());
         // Le soir du mercredi 18 porte 61 min : au-dessus de 60 ; le jeudi 19 compte 3 évaluations : au-dessus de 2.
         assert_eq!(reperes_depasses(&c[&e], d(18), &r), vec![REPERE_MINUTES]);
-        assert_eq!(reperes_depasses(&c[&e], d(19), &r), vec![REPERE_EVALUATIONS]);
+        assert_eq!(
+            reperes_depasses(&c[&e], d(19), &r),
+            vec![REPERE_EVALUATIONS]
+        );
         // Au repère exact : pas d'alerte.
-        let c = calculer(&[ev(e, 19, Genre::Travail, 60, 12), ev(e, 19, Genre::Evaluation, 0, 12), ev(e, 19, Genre::Evaluation, 0, 12)], &ouvres());
+        let c = calculer(
+            &[
+                ev(e, 19, Genre::Travail, 60, 12),
+                ev(e, 19, Genre::Evaluation, 0, 12),
+                ev(e, 19, Genre::Evaluation, 0, 12),
+            ],
+            &ouvres(),
+        );
         assert!(reperes_depasses(&c[&e], d(18), &r).is_empty());
         assert!(reperes_depasses(&c[&e], d(19), &r).is_empty());
         // Six évaluations dans la semaine du 16 au 22 : au-dessus de 5.
-        let evts: Vec<_> = [16, 17, 18, 19, 20, 20].iter().map(|j| ev(e, *j, Genre::Evaluation, 0, 12)).collect();
+        let evts: Vec<_> = [16, 17, 18, 19, 20, 20]
+            .iter()
+            .map(|j| ev(e, *j, Genre::Evaluation, 0, 12))
+            .collect();
         let c = calculer(&evts, &ouvres());
         assert_eq!(evaluations_semaine(&c[&e], d(22)), 6);
         assert!(reperes_depasses(&c[&e], d(20), &r).contains(&REPERE_SEMAINE));
@@ -476,7 +539,9 @@ mod tests {
         assert_eq!(mediane(vec![10, 20, 30, 40]), 20, "médiane inférieure");
         let dist = distribution([1, 0, 1, 2, 1, 0]);
         assert_eq!(
-            dist.iter().map(|x| (x.valeur, x.nb_eleves)).collect::<Vec<_>>(),
+            dist.iter()
+                .map(|x| (x.valeur, x.nb_eleves))
+                .collect::<Vec<_>>(),
             vec![(0, 2), (1, 3), (2, 1)]
         );
     }

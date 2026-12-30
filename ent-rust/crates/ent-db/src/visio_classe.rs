@@ -14,7 +14,7 @@ use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_visio::port::{DemandeJeton, DroitsMedia, JetonMedia, ServeurMedia};
 use ent_visio::regles::{
-    attente_exigee, controler_entree, composition_valide, entree_pour, fenetre, geste_permis,
+    attente_exigee, composition_valide, controler_entree, entree_pour, fenetre, geste_permis,
     nom_media, role_permis, DemandeEntree, GesteMedia, FERMETURE_TOLERANCE_MIN,
     OUVERTURE_ANTICIPEE_MIN, VALIDITE_JETON_SECONDES,
 };
@@ -22,7 +22,6 @@ use ent_visio::{cadre, CauseFermeture, Contexte, Qualite, RoleSalle};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
-
 
 /// Ouverture anticipée maximale pour l'hôte (VIS-107, S-3303).
 const HOTE_AVANCE_MIN: i64 = 30;
@@ -39,7 +38,9 @@ fn introuvable() -> EntDbError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntreeClasse {
-    EnAttente { session_id: Uuid },
+    EnAttente {
+        session_id: Uuid,
+    },
     Admis {
         session_id: Uuid,
         role: RoleSalle,
@@ -94,20 +95,47 @@ pub struct EtatClasse {
 #[serde(tag = "geste", rename_all = "snake_case")]
 pub enum ModerationVisio {
     AdmettreTous,
-    Cohote { personne_id: Uuid },
-    Parole { personne_id: Uuid, donnee: bool },
-    Partage { personne_id: Uuid, autorise: bool },
+    Cohote {
+        personne_id: Uuid,
+    },
+    Parole {
+        personne_id: Uuid,
+        donnee: bool,
+    },
+    Partage {
+        personne_id: Uuid,
+        autorise: bool,
+    },
     /// Couper une fois (sans verrou) : micro d'un participant ou de tous.
-    CouperMicro { personne_id: Option<Uuid> },
-    EteindreCamera { personne_id: Uuid },
-    VerrouillerMicros { verrouille: bool },
-    VerrouillerCameras { verrouille: bool },
-    VerrouillerSalle { verrouille: bool },
-    Chat { ouvert: bool },
-    Exclure { personne_id: Uuid, motif_code: String },
+    CouperMicro {
+        personne_id: Option<Uuid>,
+    },
+    EteindreCamera {
+        personne_id: Uuid,
+    },
+    VerrouillerMicros {
+        verrouille: bool,
+    },
+    VerrouillerCameras {
+        verrouille: bool,
+    },
+    VerrouillerSalle {
+        verrouille: bool,
+    },
+    Chat {
+        ouvert: bool,
+    },
+    Exclure {
+        personne_id: Uuid,
+        motif_code: String,
+    },
     Prolonger,
-    BaisserMain { personne_id: Uuid },
-    TraiterSignalement { signalement_id: Uuid },
+    BaisserMain {
+        personne_id: Uuid,
+    },
+    TraiterSignalement {
+        signalement_id: Uuid,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, sqlx::FromRow)]
@@ -196,14 +224,19 @@ impl Participation {
         self.qualite
             .as_deref()
             .and_then(Qualite::depuis_code)
-            .unwrap_or(if self.role == "hote" { Qualite::Personnel } else { Qualite::Parent })
+            .unwrap_or(if self.role == "hote" {
+                Qualite::Personnel
+            } else {
+                Qualite::Parent
+            })
     }
     fn moderateur(&self) -> bool {
         matches!(self.role(), RoleSalle::Hote | RoleSalle::Cohote)
     }
 }
 
-const COLONNES_PART: &str = "COALESCE(personne_id, invite_id) AS qui, invite_id IS NOT NULL AS invite, role, qualite, \
+const COLONNES_PART: &str =
+    "COALESCE(personne_id, invite_id) AS qui, invite_id IS NOT NULL AS invite, role, qualite, \
     admis_par IS NOT NULL AS admis, parole_retiree, partage_autorise";
 
 pub(crate) async fn participations(
@@ -282,7 +315,8 @@ impl PgEnt {
         role: &str,
         r: ReglagesVisio,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::VisioParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::VisioParametrer)
+            .await?;
         if !(0..=30).contains(&r.ouverture_anticipee_min)
             || !(0..=60).contains(&r.fermeture_tolerance_min)
             || !(1..=60).contains(&r.retard_seuil_min)
@@ -310,7 +344,11 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn visio_session_de(&self, etab: Uuid, salle: Uuid) -> Result<Option<SessionVisio>, EntDbError> {
+    async fn visio_session_de(
+        &self,
+        etab: Uuid,
+        salle: Uuid,
+    ) -> Result<Option<SessionVisio>, EntDbError> {
         match self.visio_session_ouverte(etab, salle).await? {
             Some(id) => Ok(Some(self.visio_session(etab, id).await?)),
             None => Ok(None),
@@ -338,7 +376,8 @@ impl PgEnt {
             .await?;
         let mut session = self.visio_session_de(etab, salle.id).await?;
         // Appel entre personnels : celui qui lance tient la salle.
-        if contexte == Contexte::Fil && session.as_ref().is_none_or(|s| s.hote_personne_id == actor) {
+        if contexte == Contexte::Fil && session.as_ref().is_none_or(|s| s.hote_personne_id == actor)
+        {
             acces.role = RoleSalle::Hote;
         }
         // Salle d'essai (VIS-252) : chacun ouvre la sienne, y compris un élève, qui y reste simple participant.
@@ -352,9 +391,14 @@ impl PgEnt {
         let fin = session.as_ref().map_or(fin, |s| s.fin_prevue.max(fin));
         // Les réglages déplacent la fenêtre autour de celle de la brique (10 min avant, 15 min après).
         let r = self.visio_reglages(etab).await?;
-        let avance = if tient { HOTE_AVANCE_MIN } else { i64::from(r.ouverture_anticipee_min) };
+        let avance = if tient {
+            HOTE_AVANCE_MIN
+        } else {
+            i64::from(r.ouverture_anticipee_min)
+        };
         let debut_f = debut - Duration::minutes(avance - OUVERTURE_ANTICIPEE_MIN);
-        let fin_f = fin + Duration::minutes(i64::from(r.fermeture_tolerance_min) - FERMETURE_TOLERANCE_MIN);
+        let fin_f =
+            fin + Duration::minutes(i64::from(r.fermeture_tolerance_min) - FERMETURE_TOLERANCE_MIN);
         controler_entree(&DemandeEntree {
             contexte,
             qualite: acces.qualite,
@@ -372,7 +416,8 @@ impl PgEnt {
             }
             // Ouvrir un appel demande le droit d'appeler ; rejoindre l'appel en cours, non (VIS-110, VIS-112).
             if contexte == Contexte::Fil {
-                self.fin_exiger(etab, actor, role, Action::VisioAppeler).await?;
+                self.fin_exiger(etab, actor, role, Action::VisioAppeler)
+                    .await?;
             }
             let id = self
                 .visio_ouvrir_session_a(etab, salle.id, actor, debut, fin, maintenant)
@@ -409,12 +454,14 @@ impl PgEnt {
         role_permis(acces.qualite, acces.role).map_err(|e| refus(e.message()))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Sérialise les entrées d'une même session.
-        sqlx::query("SELECT id FROM ent_visio_session WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(session.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT id FROM ent_visio_session WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(session.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let (exclu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_visio_participation WHERE etablissement_id = $1 AND session_id = $2 \
                AND personne_id = $3 AND exclu_par IS NOT NULL)",
@@ -426,7 +473,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if exclu {
-            journaliser(&mut tx, etab, Some(session.salle_id), Some(session.id), Some(actor), "jeton_refuse", maintenant).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(session.salle_id),
+                Some(session.id),
+                Some(actor),
+                "jeton_refuse",
+                maintenant,
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
             return Err(conflit("vous ne pouvez plus rejoindre cette session"));
         }
@@ -436,7 +492,16 @@ impl PgEnt {
             Some(p) => {
                 if p.admis {
                     // Seconde connexion de la même personne : la nouvelle remplace l'ancienne côté serveur média (CVI-05).
-                    journaliser(&mut tx, etab, Some(session.salle_id), Some(session.id), Some(actor), "double_connexion", maintenant).await?;
+                    journaliser(
+                        &mut tx,
+                        etab,
+                        Some(session.salle_id),
+                        Some(session.id),
+                        Some(actor),
+                        "double_connexion",
+                        maintenant,
+                    )
+                    .await?;
                 }
                 p
             }
@@ -448,8 +513,11 @@ impl PgEnt {
                     || acces.role == RoleSalle::Cohote
                     || !attente_exigee(contexte, acces.qualite, maintenant, debut);
                 if admis {
-                    let mut compo: Vec<Qualite> =
-                        presents.iter().filter(|p| p.admis).map(Participation::qualite).collect();
+                    let mut compo: Vec<Qualite> = presents
+                        .iter()
+                        .filter(|p| p.admis)
+                        .map(Participation::qualite)
+                        .collect();
                     compo.push(acces.qualite);
                     composition_valide(contexte, &compo).map_err(|e| conflit(e.message()))?;
                 }
@@ -478,7 +546,16 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                journaliser(&mut tx, etab, Some(session.salle_id), Some(session.id), Some(actor), "entree", maintenant).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    Some(session.salle_id),
+                    Some(session.id),
+                    Some(actor),
+                    "entree",
+                    maintenant,
+                )
+                .await?;
                 Participation {
                     qui: actor,
                     invite: false,
@@ -492,10 +569,13 @@ impl PgEnt {
         };
         tx.commit().await.map_err(db)?;
         if !moi.admis {
-            return Ok(EntreeClasse::EnAttente { session_id: session.id });
+            return Ok(EntreeClasse::EnAttente {
+                session_id: session.id,
+            });
         }
         let nom = self.visio_nom_usage(etab, actor, "Participant").await?;
-        let jeton = self.visio_classe_jeton(session, &moi, session.nom_media(), nom, serveur, maintenant)?;
+        let jeton =
+            self.visio_classe_jeton(session, &moi, session.nom_media(), nom, serveur, maintenant)?;
         Ok(EntreeClasse::Admis {
             session_id: session.id,
             role: moi.role(),
@@ -543,7 +623,11 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let tous = participations(&mut tx, etab, session_id).await?;
         tx.commit().await.map_err(db)?;
-        let moi = tous.iter().find(|p| p.qui == actor).cloned().ok_or_else(introuvable)?;
+        let moi = tous
+            .iter()
+            .find(|p| p.qui == actor)
+            .cloned()
+            .ok_or_else(introuvable)?;
         // Mise à part le temps d'un point individuel (VIS-187) ou pas encore admise : dite, pour que l'écran attende.
         if !moi.admis {
             return Err(conflit("vous êtes en salle d'attente"));
@@ -578,10 +662,19 @@ impl PgEnt {
         admettre: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (s, _, tous) = self.visio_classe_hote(etab, session_id, actor, role).await?;
-        let cible = tous.iter().find(|p| p.qui == personne && !p.admis).ok_or_else(introuvable)?;
+        let (s, _, tous) = self
+            .visio_classe_hote(etab, session_id, actor, role)
+            .await?;
+        let cible = tous
+            .iter()
+            .find(|p| p.qui == personne && !p.admis)
+            .ok_or_else(introuvable)?;
         if admettre {
-            let mut compo: Vec<Qualite> = tous.iter().filter(|p| p.admis).map(Participation::qualite).collect();
+            let mut compo: Vec<Qualite> = tous
+                .iter()
+                .filter(|p| p.admis)
+                .map(Participation::qualite)
+                .collect();
             compo.push(cible.qualite());
             composition_valide(s.contexte()?, &compo).map_err(|e| conflit(e.message()))?;
         }
@@ -608,7 +701,16 @@ impl PgEnt {
             return Err(introuvable());
         }
         let action = if admettre { "admission" } else { "refus" };
-        journaliser(&mut tx, etab, Some(s.salle_id), Some(session_id), Some(actor), action, maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(s.salle_id),
+            Some(session_id),
+            Some(actor),
+            action,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -625,7 +727,9 @@ impl PgEnt {
         serveur: &(dyn ServeurMedia + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (s, moi, tous) = self.visio_classe_hote(etab, session_id, actor, role).await?;
+        let (s, moi, tous) = self
+            .visio_classe_hote(etab, session_id, actor, role)
+            .await?;
         let cible = |id: Uuid| tous.iter().find(|p| p.qui == id).ok_or_else(introuvable);
         // Un co-hôte ne modère ni l'hôte ni les autres co-hôtes.
         let visable = |p: &Participation| -> Result<(), EntDbError> {
@@ -643,11 +747,17 @@ impl PgEnt {
                     .map(|p| p.qui)
                     .collect();
                 for qui in attente {
-                    self.visio_classe_decider_a(etab, actor, role, session_id, qui, true, maintenant).await?;
+                    self.visio_classe_decider_a(
+                        etab, actor, role, session_id, qui, true, maintenant,
+                    )
+                    .await?;
                 }
                 return Ok(());
             }
-            ModerationVisio::Exclure { personne_id, motif_code } => {
+            ModerationVisio::Exclure {
+                personne_id,
+                motif_code,
+            } => {
                 let p = cible(*personne_id)?;
                 visable(p)?;
                 if p.qui == moi.qui {
@@ -674,13 +784,31 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
-                    journaliser(&mut tx, etab, Some(s.salle_id), Some(session_id), Some(actor), "exclusion", maintenant).await?;
+                    journaliser(
+                        &mut tx,
+                        etab,
+                        Some(s.salle_id),
+                        Some(session_id),
+                        Some(actor),
+                        "exclusion",
+                        maintenant,
+                    )
+                    .await?;
                     tx.commit().await.map_err(db)?;
                 } else {
-                    self.visio_exclure_a(etab, session_id, *personne_id, actor, motif_code, maintenant).await?;
+                    self.visio_exclure_a(
+                        etab,
+                        session_id,
+                        *personne_id,
+                        actor,
+                        motif_code,
+                        maintenant,
+                    )
+                    .await?;
                 }
                 let _ = serveur.retirer(&s.nom_media(), *personne_id);
-                self.visio_classe_apres_depart(etab, session_id, serveur, maintenant).await?;
+                self.visio_classe_apres_depart(etab, session_id, serveur, maintenant)
+                    .await?;
                 return Ok(());
             }
             _ => {}
@@ -696,18 +824,33 @@ impl PgEnt {
                     return Err(EntDbError::Forbidden);
                 }
                 role_permis(p.qualite(), RoleSalle::Cohote).map_err(|e| refus(e.message()))?;
-                maj_participation(&mut tx, etab, session_id, personne_id, "role = 'cohote'").await?;
+                maj_participation(&mut tx, etab, session_id, personne_id, "role = 'cohote'")
+                    .await?;
                 a_recalculer.push(personne_id);
             }
-            ModerationVisio::Parole { personne_id, donnee } => {
+            ModerationVisio::Parole {
+                personne_id,
+                donnee,
+            } => {
                 visable(cible(personne_id)?)?;
-                let set = if donnee { "parole_retiree = false, main_levee_le = NULL" } else { "parole_retiree = true" };
+                let set = if donnee {
+                    "parole_retiree = false, main_levee_le = NULL"
+                } else {
+                    "parole_retiree = true"
+                };
                 maj_participation(&mut tx, etab, session_id, personne_id, set).await?;
                 a_recalculer.push(personne_id);
             }
-            ModerationVisio::Partage { personne_id, autorise } => {
+            ModerationVisio::Partage {
+                personne_id,
+                autorise,
+            } => {
                 visable(cible(personne_id)?)?;
-                let set = if autorise { "partage_autorise = true" } else { "partage_autorise = false" };
+                let set = if autorise {
+                    "partage_autorise = true"
+                } else {
+                    "partage_autorise = false"
+                };
                 maj_participation(&mut tx, etab, session_id, personne_id, set).await?;
                 a_recalculer.push(personne_id);
             }
@@ -731,7 +874,14 @@ impl PgEnt {
                 a_recalculer.extend(tous.iter().filter(|p| p.admis).map(|p| p.qui));
             }
             ModerationVisio::VerrouillerCameras { verrouille } => {
-                maj_session(&mut tx, etab, session_id, "cameras_verrouillees", verrouille).await?;
+                maj_session(
+                    &mut tx,
+                    etab,
+                    session_id,
+                    "cameras_verrouillees",
+                    verrouille,
+                )
+                .await?;
                 a_recalculer.extend(tous.iter().filter(|p| p.admis).map(|p| p.qui));
             }
             ModerationVisio::VerrouillerSalle { verrouille } => {
@@ -753,10 +903,26 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                journaliser(&mut tx, etab, Some(s.salle_id), Some(session_id), Some(actor), "prolongation", maintenant).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    Some(s.salle_id),
+                    Some(session_id),
+                    Some(actor),
+                    "prolongation",
+                    maintenant,
+                )
+                .await?;
             }
             ModerationVisio::BaisserMain { personne_id } => {
-                maj_participation(&mut tx, etab, session_id, personne_id, "main_levee_le = NULL").await?;
+                maj_participation(
+                    &mut tx,
+                    etab,
+                    session_id,
+                    personne_id,
+                    "main_levee_le = NULL",
+                )
+                .await?;
             }
             ModerationVisio::TraiterSignalement { signalement_id } => {
                 let n = sqlx::query(
@@ -779,12 +945,24 @@ impl PgEnt {
         for (_, g) in &coupes {
             geste_permis(moi.role(), *g).map_err(|e| refus(e.message()))?;
         }
-        journaliser(&mut tx, etab, Some(s.salle_id), Some(session_id), Some(actor), "moderation", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(s.salle_id),
+            Some(session_id),
+            Some(actor),
+            "moderation",
+            maintenant,
+        )
+        .await?;
         let apres = participations(&mut tx, etab, session_id).await?;
         tx.commit().await.map_err(db)?;
         let s = self.visio_session(etab, session_id).await?;
         let nom = s.nom_media();
-        for p in apres.iter().filter(|p| a_recalculer.contains(&p.qui) && p.admis) {
+        for p in apres
+            .iter()
+            .filter(|p| a_recalculer.contains(&p.qui) && p.admis)
+        {
             let _ = serveur.appliquer_droits(&nom, p.qui, droits_media(&s, p));
         }
         for (qui, g) in coupes {
@@ -814,9 +992,11 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         let s = self.visio_session(etab, session_id).await?;
-        self.visio_sortir_a(etab, session_id, actor, maintenant).await?;
+        self.visio_sortir_a(etab, session_id, actor, maintenant)
+            .await?;
         let _ = serveur.retirer(&s.nom_media(), actor);
-        self.visio_classe_apres_depart(etab, session_id, serveur, maintenant).await
+        self.visio_classe_apres_depart(etab, session_id, serveur, maintenant)
+            .await
     }
 
     pub(crate) async fn visio_classe_apres_depart(
@@ -844,7 +1024,8 @@ impl PgEnt {
             None
         };
         if let Some(c) = cause {
-            self.visio_classe_cloturer(etab, &s, c, None, serveur, maintenant).await?;
+            self.visio_classe_cloturer(etab, &s, c, None, serveur, maintenant)
+                .await?;
         }
         Ok(())
     }
@@ -859,9 +1040,11 @@ impl PgEnt {
         serveur: &(dyn ServeurMedia + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.visio_fermer_session_a(etab, s.id, cause, acteur, maintenant).await?;
+        self.visio_fermer_session_a(etab, s.id, cause, acteur, maintenant)
+            .await?;
         if s.contexte()? == Contexte::Seance {
-            self.visio_presence_resumer_a(etab, s.id, maintenant).await?;
+            self.visio_presence_resumer_a(etab, s.id, maintenant)
+                .await?;
         }
         let _ = serveur.fermer(&s.nom_media());
         Ok(())
@@ -877,11 +1060,21 @@ impl PgEnt {
         serveur: &(dyn ServeurMedia + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (s, _, _) = self.visio_classe_hote(etab, session_id, actor, role).await?;
+        let (s, _, _) = self
+            .visio_classe_hote(etab, session_id, actor, role)
+            .await?;
         if s.contexte()? == Contexte::Fil && s.hote_personne_id != actor {
             return Err(EntDbError::Forbidden);
         }
-        self.visio_classe_cloturer(etab, &s, CauseFermeture::Hote, Some(actor), serveur, maintenant).await
+        self.visio_classe_cloturer(
+            etab,
+            &s,
+            CauseFermeture::Hote,
+            Some(actor),
+            serveur,
+            maintenant,
+        )
+        .await
     }
 
     /// Passage périodique (R-VI10, VIS-274) : ferme les sessions dépassées, et les salles de séance sans aucun élève.
@@ -909,14 +1102,20 @@ impl PgEnt {
         for (id, debut, fin, contexte, eleve_entre) in ouvertes {
             let cause = if maintenant >= fin + Duration::minutes(tolerance) {
                 CauseFermeture::Horaire
-            } else if contexte == "seance" && !eleve_entre && maintenant >= debut + Duration::minutes(ent_visio::regles::AUCUN_ELEVE_MIN) {
+            } else if contexte == "seance"
+                && !eleve_entre
+                && maintenant >= debut + Duration::minutes(ent_visio::regles::AUCUN_ELEVE_MIN)
+            {
                 CauseFermeture::AucunEleve
             } else {
                 continue;
             };
             // Une session fermée entre-temps par son hôte (ou en échec) n'empêche pas de fermer les suivantes.
             let ferme = match self.visio_session(etab, id).await {
-                Ok(s) => self.visio_classe_cloturer(etab, &s, cause, None, serveur, maintenant).await,
+                Ok(s) => {
+                    self.visio_classe_cloturer(etab, &s, cause, None, serveur, maintenant)
+                        .await
+                }
                 Err(e) => Err(e),
             };
             match ferme {
@@ -950,7 +1149,9 @@ impl PgEnt {
             if let Some(m) = serveur {
                 match self.visio_classe_balayer_a(etab, m, maintenant).await {
                     Ok(k) => n += k,
-                    Err(e) => tracing::warn!(%etab, erreur = %e, "visio : fermeture des sessions dépassées"),
+                    Err(e) => {
+                        tracing::warn!(%etab, erreur = %e, "visio : fermeture des sessions dépassées")
+                    }
                 }
             }
         }
@@ -1019,7 +1220,10 @@ impl PgEnt {
             _ => return Err(refus("nature de message inconnue")),
         }
         if let Some(d) = destinataire {
-            let cible = tous.iter().find(|p| p.qui == d && p.admis).ok_or_else(introuvable)?;
+            let cible = tous
+                .iter()
+                .find(|p| p.qui == d && p.admis)
+                .ok_or_else(introuvable)?;
             ent_visio::regles::chat_prive_permis(moi.qualite(), cible.role(), cible.qualite())
                 .map_err(|e| refus(e.message()))?;
         }
@@ -1083,7 +1287,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(s.salle_id), Some(session_id), Some(actor), "signalement", maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(s.salle_id),
+            Some(session_id),
+            Some(actor),
+            "signalement",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1098,7 +1311,17 @@ impl PgEnt {
         let (s, moi, _) = self.visio_classe_moi(etab, session_id, actor).await?;
         let hote = moi.moderateur();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type Ligne = (Uuid, Option<String>, String, bool, bool, bool, bool, bool, bool);
+        type Ligne = (
+            Uuid,
+            Option<String>,
+            String,
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+        );
         let lignes: Vec<Ligne> = sqlx::query_as(
             "SELECT COALESCE(p.personne_id, p.invite_id), COALESCE(i.nom_affiche, NULLIF(btrim(u.display_name), '')), p.role, \
                     p.invite_id IS NOT NULL, p.admis_par IS NOT NULL, p.main_levee_le IS NOT NULL, p.parole_retiree, \
@@ -1117,17 +1340,21 @@ impl PgEnt {
         let participants = lignes
             .into_iter()
             .filter(|l| hote || l.4)
-            .map(|(personne_id, nom, role, invite, admis, main, parole, partage, interprete)| ParticipantVisio {
-                personne_id,
-                nom: nom.unwrap_or_else(|| "Participant".to_string()),
-                role,
-                invite,
-                admis,
-                main_levee: main,
-                parole_retiree: parole,
-                partage_autorise: partage,
-                interprete,
-            })
+            .map(
+                |(personne_id, nom, role, invite, admis, main, parole, partage, interprete)| {
+                    ParticipantVisio {
+                        personne_id,
+                        nom: nom.unwrap_or_else(|| "Participant".to_string()),
+                        role,
+                        invite,
+                        admis,
+                        main_levee: main,
+                        parole_retiree: parole,
+                        partage_autorise: partage,
+                        interprete,
+                    }
+                },
+            )
             .collect();
         let messages: Vec<MessageVisio> = sqlx::query_as(
             "SELECT id, COALESCE(auteur_personne_id, invite_id) AS auteur_id, destinataire_id, nature, texte, le FROM ent_visio_message \
@@ -1191,7 +1418,9 @@ impl PgEnt {
         session_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (s, _, _) = self.visio_classe_hote(etab, session_id, actor, role).await?;
+        let (s, _, _) = self
+            .visio_classe_hote(etab, session_id, actor, role)
+            .await?;
         if !cadre(s.contexte()?).chat_conservable {
             return Err(refus("le chat de ce type de salle ne se conserve pas"));
         }
@@ -1218,7 +1447,12 @@ impl PgEnt {
     }
 
     /// Charte visio (VIS-275) : lue cette année ?
-    pub async fn visio_charte_lue(&self, etab: Uuid, actor: Uuid, annee: i32) -> Result<bool, EntDbError> {
+    pub async fn visio_charte_lue(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        annee: i32,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (lue,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_visio_charte_lecture WHERE etablissement_id = $1 AND personne_id = $2 AND annee = $3)",
@@ -1266,12 +1500,23 @@ impl PgEnt {
         serveur: &(dyn ServeurMedia + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<EntreeClasse, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::VisioAppeler).await?;
+        self.fin_exiger(etab, actor, role, Action::VisioAppeler)
+            .await?;
         let r = self
-            .visio_classe_rejoindre_a(etab, actor, role, Contexte::Fil, conversation_id, serveur, maintenant)
+            .visio_classe_rejoindre_a(
+                etab,
+                actor,
+                role,
+                Contexte::Fil,
+                conversation_id,
+                serveur,
+                maintenant,
+            )
             .await?;
         let session_id = match &r {
-            EntreeClasse::Admis { session_id, .. } | EntreeClasse::EnAttente { session_id } => *session_id,
+            EntreeClasse::Admis { session_id, .. } | EntreeClasse::EnAttente { session_id } => {
+                *session_id
+            }
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let appel = Uuid::new_v4();
@@ -1329,13 +1574,24 @@ impl PgEnt {
                 &comptes,
             )
             .await?;
-            let (salle,): (Uuid,) = sqlx::query_as("SELECT salle_id FROM ent_visio_session WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(session_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-            journaliser(&mut tx, etab, Some(salle), Some(session_id), Some(actor), "appel", maintenant).await?;
+            let (salle,): (Uuid,) = sqlx::query_as(
+                "SELECT salle_id FROM ent_visio_session WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(session_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            journaliser(
+                &mut tx,
+                etab,
+                Some(salle),
+                Some(session_id),
+                Some(actor),
+                "appel",
+                maintenant,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -1414,8 +1670,16 @@ impl PgEnt {
             return Ok(None);
         }
         Ok(Some(
-            self.visio_classe_rejoindre_a(etab, actor, role, Contexte::Fil, conv, serveur, maintenant)
-                .await?,
+            self.visio_classe_rejoindre_a(
+                etab,
+                actor,
+                role,
+                Contexte::Fil,
+                conv,
+                serveur,
+                maintenant,
+            )
+            .await?,
         ))
     }
 
@@ -1437,7 +1701,10 @@ impl PgEnt {
         } else {
             match crate::visio_classe_acces::eleve_du_compte(&mut tx, etab, actor, jour).await? {
                 Some((eleve, _)) => {
-                    crate::visio_continuite_activation::eleve_en_continuite(&mut tx, etab, eleve, jour).await?
+                    crate::visio_continuite_activation::eleve_en_continuite(
+                        &mut tx, etab, eleve, jour,
+                    )
+                    .await?
                 }
                 None => false,
             }
@@ -1478,12 +1745,19 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut salles = Vec::new();
         for (c, id) in candidats {
-            let Some(contexte) = Contexte::depuis_code(&c) else { continue };
-            // Séances annulées et contextes non attendus : simplement absents de la liste.
-            let Ok(a) = self.visio_classe_acces(etab, actor, role, contexte, id, maintenant).await else {
+            let Some(contexte) = Contexte::depuis_code(&c) else {
                 continue;
             };
-            let Some((debut, fin)) = a.horaire else { continue };
+            // Séances annulées et contextes non attendus : simplement absents de la liste.
+            let Ok(a) = self
+                .visio_classe_acces(etab, actor, role, contexte, id, maintenant)
+                .await
+            else {
+                continue;
+            };
+            let Some((debut, fin)) = a.horaire else {
+                continue;
+            };
             if fenetre(debut, fin).1 < maintenant {
                 continue;
             }

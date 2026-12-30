@@ -64,7 +64,10 @@ fn hhmm(h: chrono::NaiveTime) -> String {
 }
 
 pub(crate) fn action(libelle: &str, lien: &str) -> Option<ActionPortail> {
-    Some(ActionPortail { libelle: libelle.to_string(), lien: lien.to_string() })
+    Some(ActionPortail {
+        libelle: libelle.to_string(),
+        lien: lien.to_string(),
+    })
 }
 
 /// Tuile « chiffre » : un compteur actionnable, vide si zéro.
@@ -107,7 +110,9 @@ pub fn profil_du_role(role: Role) -> ProfilPortail {
 /// Raison de la place d'une tâche, en clair.
 fn pourquoi(t: &ent_types::afaire::TacheAfaire, jour: NaiveDate) -> String {
     use ent_types::afaire::PrioriteAfaire;
-    let echeance = t.echeance_le.map(|e| crate::assiduite::heure_paris(e).date());
+    let echeance = t
+        .echeance_le
+        .map(|e| crate::assiduite::heure_paris(e).date());
     match (t.priorite, echeance) {
         (PrioriteAfaire::Bloquante, _) => "bloque une autre démarche".into(),
         (_, Some(d)) if d < jour => "en retard".into(),
@@ -128,13 +133,22 @@ impl PgEnt {
         role: &str,
         maintenant: NaiveDateTime,
     ) -> Result<PortailAujourdhui, EntDbError> {
-        let alerte = AlerteSocle14 { ent: self, role, maintenant };
+        let alerte = AlerteSocle14 {
+            ent: self,
+            role,
+            maintenant,
+        };
         self.portail_aujourdhui_avec(etablissement_id, user_id, role, maintenant, &alerte)
             .await
     }
 
     /// Réglages de la personne et de l'établissement ; une lecture en échec laisse l'accueil d'origine, en français.
-    async fn composition_ou_defaut(&self, e: Uuid, u: Uuid, profil: ProfilPortail) -> crate::portail_perso::Composition {
+    async fn composition_ou_defaut(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        profil: ProfilPortail,
+    ) -> crate::portail_perso::Composition {
         match tokio::time::timeout(BUDGET_SOURCE, self.portail_composition(e, u, profil)).await {
             Ok(Ok(c)) => c,
             _ => crate::portail_perso::Composition {
@@ -160,7 +174,10 @@ impl PgEnt {
             t.commit().await.map_err(|_| EntDbError::Forbidden)?;
             r
         };
-        tokio::time::timeout(BUDGET_SOURCE, lecture).await.ok()?.ok()
+        tokio::time::timeout(BUDGET_SOURCE, lecture)
+            .await
+            .ok()?
+            .ok()
     }
 
     /// `GET /portail/aujourdhui` avec un port d'alerte explicite (tests, labo, futur socle 14).
@@ -207,79 +224,268 @@ impl PgEnt {
         }
 
         let jours = self.jours_autour(e, jour).await;
-        let mode = jours
-            .as_deref()
-            .map_or(ModePortail::Ordinaire, |j| modes::calculer_mode(j, jour, public));
+        let mode = jours.as_deref().map_or(ModePortail::Ordinaire, |j| {
+            modes::calculer_mode(j, jour, public)
+        });
 
         let mut tuiles: Vec<TuilePortail> = match profil {
             ProfilPortail::Famille => {
                 let (enfants, a_faire, messages, annonces, notes, sorties) = tokio::join!(
-                    avec_budget("edt.enfants", "Aujourd'hui", 8, self.tuile_famille_edt(e, u, r, jour)),
-                    avec_budget("afaire.famille", "À faire", 4, self.tuile_famille_a_faire(e, u, r)),
-                    avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
-                    avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_famille(e, u, r)),
-                    avec_budget("notes.geste", "Dernières notes", 4, self.tuile_famille_notes(e, u, r)),
-                    avec_budget("sorties.famille", "Sortie à venir", 4, self.tuile_sorties(e, u, r)),
+                    avec_budget(
+                        "edt.enfants",
+                        "Aujourd'hui",
+                        8,
+                        self.tuile_famille_edt(e, u, r, jour)
+                    ),
+                    avec_budget(
+                        "afaire.famille",
+                        "À faire",
+                        4,
+                        self.tuile_famille_a_faire(e, u, r)
+                    ),
+                    avec_budget(
+                        "messagerie.non_lus",
+                        "Messages",
+                        4,
+                        self.tuile_messages(e, u, r)
+                    ),
+                    avec_budget(
+                        "annonces.une",
+                        "À la une",
+                        8,
+                        self.tuile_annonces_famille(e, u, r)
+                    ),
+                    avec_budget(
+                        "notes.geste",
+                        "Dernières notes",
+                        4,
+                        self.tuile_famille_notes(e, u, r)
+                    ),
+                    avec_budget(
+                        "sorties.famille",
+                        "Sortie à venir",
+                        4,
+                        self.tuile_sorties(e, u, r)
+                    ),
                 );
-                [a_faire, enfants, messages, annonces, sorties, notes].into_iter().flatten().collect()
+                [a_faire, enfants, messages, annonces, sorties, notes]
+                    .into_iter()
+                    .flatten()
+                    .collect()
             }
             ProfilPortail::Eleve => {
                 let (edt, messages, annonces, notes, sorties) = tokio::join!(
-                    avec_budget("edt.journee", "Aujourd'hui", 8, self.tuile_eleve_edt(e, u, r, jour)),
-                    avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
-                    avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_eleve(e, u, r)),
-                    avec_budget("notes.geste", "Mes notes", 4, self.tuile_eleve_notes(e, u, r)),
-                    avec_budget("sorties.famille", "Sortie à venir", 4, self.tuile_sorties(e, u, r)),
+                    avec_budget(
+                        "edt.journee",
+                        "Aujourd'hui",
+                        8,
+                        self.tuile_eleve_edt(e, u, r, jour)
+                    ),
+                    avec_budget(
+                        "messagerie.non_lus",
+                        "Messages",
+                        4,
+                        self.tuile_messages(e, u, r)
+                    ),
+                    avec_budget(
+                        "annonces.une",
+                        "À la une",
+                        8,
+                        self.tuile_annonces_eleve(e, u, r)
+                    ),
+                    avec_budget(
+                        "notes.geste",
+                        "Mes notes",
+                        4,
+                        self.tuile_eleve_notes(e, u, r)
+                    ),
+                    avec_budget(
+                        "sorties.famille",
+                        "Sortie à venir",
+                        4,
+                        self.tuile_sorties(e, u, r)
+                    ),
                 );
-                [edt, messages, annonces, notes, sorties].into_iter().flatten().collect()
+                [edt, messages, annonces, notes, sorties]
+                    .into_iter()
+                    .flatten()
+                    .collect()
             }
             _ => {
                 // Personnels : chaque tuile est conditionnée par son droit (D-017), pas par le
                 // rôle fixe (DP-04) ; un service qui refuse retire la tuile.
-                let (journee, vs, accueil, inscriptions, propositions, protections, rh, messages, annonces, anniversaires) = tokio::join!(
-                    avec_budget("edt.journee", "Ma journée", 8, self.tuile_prof_journee(e, u, r, jour)),
-                    avec_budget("vs.jour", "Vie scolaire du jour", 8, self.tuile_vs_jour(e, u, r, maintenant)),
+                let (
+                    journee,
+                    vs,
+                    accueil,
+                    inscriptions,
+                    propositions,
+                    protections,
+                    rh,
+                    messages,
+                    annonces,
+                    anniversaires,
+                ) = tokio::join!(
+                    avec_budget(
+                        "edt.journee",
+                        "Ma journée",
+                        8,
+                        self.tuile_prof_journee(e, u, r, jour)
+                    ),
+                    avec_budget(
+                        "vs.jour",
+                        "Vie scolaire du jour",
+                        8,
+                        self.tuile_vs_jour(e, u, r, maintenant)
+                    ),
                     avec_budget("accueil.absence", "Accueil", 4, self.tuile_accueil(e, u, r)),
-                    avec_budget("inscriptions.instruire", "Inscriptions à instruire", 4, self.tuile_inscriptions(e, u, r)),
-                    avec_budget("eleves.propositions", "Coordonnées à valider", 4, self.tuile_propositions(e, u, r)),
-                    avec_budget("direction.protections", "Protections à confirmer", 4, self.tuile_protections(e, u, r)),
-                    avec_budget("personnels.absences", "Personnels absents", 4, self.tuile_absences_personnels(e, r, jour, base)),
-                    avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
-                    avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_personnel(e, u, r)),
-                    avec_budget("anniversaires.semaine", "Anniversaires", 4, self.tuile_anniversaires(e, u, r, jour)),
+                    avec_budget(
+                        "inscriptions.instruire",
+                        "Inscriptions à instruire",
+                        4,
+                        self.tuile_inscriptions(e, u, r)
+                    ),
+                    avec_budget(
+                        "eleves.propositions",
+                        "Coordonnées à valider",
+                        4,
+                        self.tuile_propositions(e, u, r)
+                    ),
+                    avec_budget(
+                        "direction.protections",
+                        "Protections à confirmer",
+                        4,
+                        self.tuile_protections(e, u, r)
+                    ),
+                    avec_budget(
+                        "personnels.absences",
+                        "Personnels absents",
+                        4,
+                        self.tuile_absences_personnels(e, r, jour, base)
+                    ),
+                    avec_budget(
+                        "messagerie.non_lus",
+                        "Messages",
+                        4,
+                        self.tuile_messages(e, u, r)
+                    ),
+                    avec_budget(
+                        "annonces.une",
+                        "À la une",
+                        8,
+                        self.tuile_annonces_personnel(e, u, r)
+                    ),
+                    avec_budget(
+                        "anniversaires.semaine",
+                        "Anniversaires",
+                        4,
+                        self.tuile_anniversaires(e, u, r, jour)
+                    ),
                 );
                 // Pilotage (direction, comptabilité, secrétariat) : tuiles des modules récents, chacune sous
                 // le droit d'établissement de son module (`portail_direction.rs`).
                 let pilotage: Vec<Option<TuilePortail>> = if matches!(
                     profil,
-                    ProfilPortail::Direction | ProfilPortail::Comptabilite | ProfilPortail::Secretariat
+                    ProfilPortail::Direction
+                        | ProfilPortail::Comptabilite
+                        | ProfilPortail::Secretariat
                 ) {
-                    let (achats, factures, lots, recouvrement, paie, bourses, examens, postbac, batiment) = tokio::join!(
-                        avec_budget("compta.achats", "Achats à valider", 4, self.tuile_achats_a_valider(e, u, r)),
-                        avec_budget("compta.factures", "Factures fournisseurs", 4, self.tuile_factures_fournisseurs(e, u, r)),
-                        avec_budget("paiements.lots", "Paiements fournisseurs", 4, self.tuile_lots_paiement(e, u, r)),
-                        avec_budget("paiements.recouvrement", "Paiements des familles", 4, self.tuile_recouvrement(e, u, r, jour)),
-                        avec_budget("paie.suivi", "Paie et RH", 4, self.tuile_paie_rh(e, u, r, jour)),
-                        avec_budget("bourses.instruction", "Bourses", 4, self.tuile_bourses(e, u, r)),
+                    let (
+                        achats,
+                        factures,
+                        lots,
+                        recouvrement,
+                        paie,
+                        bourses,
+                        examens,
+                        postbac,
+                        batiment,
+                    ) = tokio::join!(
+                        avec_budget(
+                            "compta.achats",
+                            "Achats à valider",
+                            4,
+                            self.tuile_achats_a_valider(e, u, r)
+                        ),
+                        avec_budget(
+                            "compta.factures",
+                            "Factures fournisseurs",
+                            4,
+                            self.tuile_factures_fournisseurs(e, u, r)
+                        ),
+                        avec_budget(
+                            "paiements.lots",
+                            "Paiements fournisseurs",
+                            4,
+                            self.tuile_lots_paiement(e, u, r)
+                        ),
+                        avec_budget(
+                            "paiements.recouvrement",
+                            "Paiements des familles",
+                            4,
+                            self.tuile_recouvrement(e, u, r, jour)
+                        ),
+                        avec_budget(
+                            "paie.suivi",
+                            "Paie et RH",
+                            4,
+                            self.tuile_paie_rh(e, u, r, jour)
+                        ),
+                        avec_budget(
+                            "bourses.instruction",
+                            "Bourses",
+                            4,
+                            self.tuile_bourses(e, u, r)
+                        ),
                         avec_budget("examens.suivi", "Examens", 4, self.tuile_examens(e, u, r)),
-                        avec_budget("postbac.alertes", "Apprentissage et post-bac", 4, self.tuile_postbac_alertes(e, u, r)),
-                        avec_budget("batiment.echeances", "Bâtiment", 4, self.tuile_batiment(e, u, r, jour)),
+                        avec_budget(
+                            "postbac.alertes",
+                            "Apprentissage et post-bac",
+                            4,
+                            self.tuile_postbac_alertes(e, u, r)
+                        ),
+                        avec_budget(
+                            "batiment.echeances",
+                            "Bâtiment",
+                            4,
+                            self.tuile_batiment(e, u, r, jour)
+                        ),
                     );
-                    vec![achats, factures, lots, recouvrement, paie, bourses, examens, postbac, batiment]
+                    vec![
+                        achats,
+                        factures,
+                        lots,
+                        recouvrement,
+                        paie,
+                        bourses,
+                        examens,
+                        postbac,
+                        batiment,
+                    ]
                 } else {
                     Vec::new()
                 };
-                [vs, journee, accueil, inscriptions, propositions, protections, rh]
-                    .into_iter()
-                    .chain(pilotage)
-                    .chain([messages, annonces, anniversaires])
-                    .flatten()
-                    .collect()
+                [
+                    vs,
+                    journee,
+                    accueil,
+                    inscriptions,
+                    propositions,
+                    protections,
+                    rh,
+                ]
+                .into_iter()
+                .chain(pilotage)
+                .chain([messages, annonces, anniversaires])
+                .flatten()
+                .collect()
             }
         };
         if let Some(j) = jours.as_deref() {
             if let Some(auj) = j.iter().find(|x| x.date == jour) {
-                let demain = j.iter().find(|x| x.date == jour + chrono::Duration::days(1));
+                let demain = j
+                    .iter()
+                    .find(|x| x.date == jour + chrono::Duration::days(1));
                 bandeaux.extend(modes::bandeaux_calendrier(auj, demain, public));
             }
             let (en_tete, retirees) = modes::effets_du_mode(mode, j, jour, public);
@@ -287,7 +493,12 @@ impl PgEnt {
             tuiles.splice(0..0, en_tete);
         }
         let (rappels, annee_finie, conseil, bandeaux_perso, reglages) = tokio::join!(
-            avec_budget("rappels.miens", "Mes rappels", 4, self.tuile_rappels(e, u, r, jour)),
+            avec_budget(
+                "rappels.miens",
+                "Mes rappels",
+                4,
+                self.tuile_rappels(e, u, r, jour)
+            ),
             self.annee_terminee(e, jour),
             self.conseil_proche(e, u, base, jour),
             self.bandeaux_personnel(e, u, r, public, jour),
@@ -342,7 +553,13 @@ impl PgEnt {
     }
 
     /// Prochain conseil de classe (sept jours) d'une classe où le professeur enseigne.
-    async fn conseil_proche(&self, e: Uuid, u: Uuid, base: Role, jour: NaiveDate) -> Option<(String, NaiveDate)> {
+    async fn conseil_proche(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        base: Role,
+        jour: NaiveDate,
+    ) -> Option<(String, NaiveDate)> {
         if base != Role::Prof {
             return None;
         }
@@ -366,7 +583,14 @@ impl PgEnt {
     }
 
     /// Bandeaux du personnel : remplacement en cours, SMS non partis aujourd'hui. Sans nom d'élève ni de famille.
-    async fn bandeaux_personnel(&self, e: Uuid, u: Uuid, r: &str, public: Public, jour: NaiveDate) -> Vec<Bandeau> {
+    async fn bandeaux_personnel(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        r: &str,
+        public: Public,
+        jour: NaiveDate,
+    ) -> Vec<Bandeau> {
         let mut v = Vec::new();
         if public == Public::Famille {
             return v;
@@ -390,7 +614,10 @@ impl PgEnt {
             v.push(Bandeau::nouveau(
                 "personnels.remplacement",
                 GraviteBandeau::Info,
-                &format!("Vous agissez aussi pour {nom}, jusqu'au {}.", modes::date_longue(fin)),
+                &format!(
+                    "Vous agissez aussi pour {nom}, jusqu'au {}.",
+                    modes::date_longue(fin)
+                ),
                 true,
                 Some("/web/delegations"),
             ));
@@ -448,7 +675,11 @@ impl PgEnt {
             .map(|x| LignePortail {
                 libelle: x.texte.clone(),
                 detail: x.echeance_le.map(modes::date_longue),
-                ton: if x.en_retard { TonLigne::Attention } else { TonLigne::Neutre },
+                ton: if x.en_retard {
+                    TonLigne::Attention
+                } else {
+                    TonLigne::Neutre
+                },
                 lien: Some("/web/mes-rappels".into()),
             })
             .collect();
@@ -484,7 +715,11 @@ impl PgEnt {
                 lien: Some("/web/a-faire".into()),
             })
             .collect();
-        Ok(ResumePortail { jour: page.jour, phrases, etapes })
+        Ok(ResumePortail {
+            jour: page.jour,
+            phrases,
+            etapes,
+        })
     }
 
     // ---------------------------------------------------------------------------------------
@@ -551,7 +786,9 @@ impl PgEnt {
     async fn tuile_anniversaires(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
         let rang = jour.weekday().num_days_from_monday();
         let jours = if rang >= 4 { 7 - rang } else { 5 - rang };
-        let a = self.anniversaires_for_actor(e, u, r, Some(jour), jours).await?;
+        let a = self
+            .anniversaires_for_actor(e, u, r, Some(jour), jours)
+            .await?;
         let (mut lignes, mut aujourd_hui) = (Vec::new(), 0i64);
         for j in &a.jours {
             let quand = match j.date.weekday().num_days_from_monday() {
@@ -567,13 +804,21 @@ impl PgEnt {
                 .eleves
                 .iter()
                 .map(|x| (format!("{} {}", x.prenom, x.nom), Some(x.classe.clone())))
-                .chain(j.personnels.iter().map(|x| (format!("{} {}", x.prenom, x.nom), x.fonction.clone())));
+                .chain(
+                    j.personnels
+                        .iter()
+                        .map(|x| (format!("{} {}", x.prenom, x.nom), x.fonction.clone())),
+                );
             for (nom, precision) in personnes {
                 if quand.is_none() {
                     aujourd_hui += 1;
                 }
                 let mut l = LignePortail::simple(nom.trim().to_string());
-                let detail: Vec<String> = quand.map(str::to_string).into_iter().chain(precision).collect();
+                let detail: Vec<String> = quand
+                    .map(str::to_string)
+                    .into_iter()
+                    .chain(precision)
+                    .collect();
                 l.detail = (!detail.is_empty()).then(|| detail.join(" · "));
                 lignes.push(l);
             }
@@ -604,7 +849,10 @@ impl PgEnt {
         let enfants = self.mes_enfants_for_parent(e, u, r).await?;
         let mut vues: Vec<domain_eleve::Annonce> = Vec::new();
         for enf in &enfants {
-            for a in self.list_annonces_famille_for_actor(e, u, r, enf.eleve.id).await? {
+            for a in self
+                .list_annonces_famille_for_actor(e, u, r, enf.eleve.id)
+                .await?
+            {
                 if !vues.iter().any(|v| v.id == a.id) {
                     vues.push(a);
                 }
@@ -615,7 +863,10 @@ impl PgEnt {
     }
 
     async fn tuile_annonces_eleve(&self, e: Uuid, u: Uuid, r: &str) -> Source {
-        let eleve = self.eleve_id_for_compte(e, u).await?.ok_or(EntDbError::Forbidden)?;
+        let eleve = self
+            .eleve_id_for_compte(e, u)
+            .await?
+            .ok_or(EntDbError::Forbidden)?;
         let mut list = self.list_annonces_famille_for_actor(e, u, r, eleve).await?;
         list.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(Some(Self::lisibles(Self::lignes_annonces(list))))
@@ -623,7 +874,11 @@ impl PgEnt {
 
     /// Prochaine sortie où mon enfant (ou moi) est inscrit : projection déjà minimale du socle 42.
     async fn tuile_sorties(&self, e: Uuid, u: Uuid, r: &str) -> Source {
-        let acteur = crate::ref_commun::Acteur { etablissement_id: e, user_id: u, role: r };
+        let acteur = crate::ref_commun::Acteur {
+            etablissement_id: e,
+            user_id: u,
+            role: r,
+        };
         let v = self.voyages_famille(&acteur).await?;
         let mut t = TuilePortail::nouvelle("sorties.famille", "Sortie à venir", 4);
         match v.first() {
@@ -656,14 +911,24 @@ impl PgEnt {
             t.principal = Some("Aucun enfant n'est rattaché à votre compte".into());
             return Ok(Some(t));
         }
-        let exceptions = self.edt_repo().list_exceptions_jour(e, jour).await.map_err(EntDbError::from)?;
+        let exceptions = self
+            .edt_repo()
+            .list_exceptions_jour(e, jour)
+            .await
+            .map_err(EntDbError::from)?;
         let plusieurs = enfants.len() > 1;
         for enf in &enfants {
-            let creneaux = self.list_edt_eleve_jour_for_actor(e, r, u, enf.eleve.id, jour).await?;
+            let creneaux = self
+                .list_edt_eleve_jour_for_actor(e, r, u, enf.eleve.id, jour)
+                .await?;
             let prenom = enf.eleve.prenom.clone();
             if creneaux.is_empty() {
                 t.lignes.push(LignePortail {
-                    libelle: if plusieurs { format!("{prenom} · pas de cours aujourd'hui") } else { "Pas de cours aujourd'hui".into() },
+                    libelle: if plusieurs {
+                        format!("{prenom} · pas de cours aujourd'hui")
+                    } else {
+                        "Pas de cours aujourd'hui".into()
+                    },
                     detail: None,
                     ton: TonLigne::Neutre,
                     lien: Some("/web/edt/semaine".into()),
@@ -673,25 +938,44 @@ impl PgEnt {
             for c in creneaux.iter().take(MAX_LIGNES) {
                 let ex = exceptions.iter().find(|x| x.creneau_id == c.id);
                 let (ton, mention) = match ex.map(|x| x.kind) {
-                    Some(EdtExceptionKind::Annulation) => (TonLigne::Alerte, Some("annulé".to_string())),
-                    Some(EdtExceptionKind::Remplacement) => (TonLigne::Attention, Some("remplacé".to_string())),
+                    Some(EdtExceptionKind::Annulation) => {
+                        (TonLigne::Alerte, Some("annulé".to_string()))
+                    }
+                    Some(EdtExceptionKind::Remplacement) => {
+                        (TonLigne::Attention, Some("remplacé".to_string()))
+                    }
                     Some(EdtExceptionKind::ChangementSalle) => (
                         TonLigne::Attention,
                         Some(format!(
                             "salle {}",
-                            ex.and_then(|x| x.nouvelle_salle.clone()).unwrap_or_default()
+                            ex.and_then(|x| x.nouvelle_salle.clone())
+                                .unwrap_or_default()
                         )),
                     ),
                     _ => (TonLigne::Neutre, None),
                 };
-                let salle = c.salle.as_ref().filter(|s| !s.is_empty()).map(|s| format!("salle {s}"));
+                let salle = c
+                    .salle
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!("salle {s}"));
                 let detail = mention.or(salle);
                 let libelle = if plusieurs {
-                    format!("{} {} · {} ({prenom})", hhmm(c.heure_debut), c.matiere_libelle, c.classe)
+                    format!(
+                        "{} {} · {} ({prenom})",
+                        hhmm(c.heure_debut),
+                        c.matiere_libelle,
+                        c.classe
+                    )
                 } else {
                     format!("{} {}", hhmm(c.heure_debut), c.matiere_libelle)
                 };
-                t.lignes.push(LignePortail { libelle, detail, ton, lien: Some("/web/edt/semaine".into()) });
+                t.lignes.push(LignePortail {
+                    libelle,
+                    detail,
+                    ton,
+                    lien: Some("/web/edt/semaine".into()),
+                });
             }
         }
         t.etat = EtatTuile::Ok;
@@ -720,8 +1004,16 @@ impl PgEnt {
         }
         for (nature, n) in par_nature {
             let (un, plusieurs, lien) = match nature {
-                "vs.justifier_absence" => ("absence à justifier", "absences à justifier", "/web/a-faire"),
-                "vs.signer_carnet" => ("mot du carnet à signer", "mots du carnet à signer", "/web/a-faire"),
+                "vs.justifier_absence" => (
+                    "absence à justifier",
+                    "absences à justifier",
+                    "/web/a-faire",
+                ),
+                "vs.signer_carnet" => (
+                    "mot du carnet à signer",
+                    "mots du carnet à signer",
+                    "/web/a-faire",
+                ),
                 "doc.signer" => ("document à signer", "documents à signer", "/web/a-faire"),
                 _ => ("autre démarche", "autres démarches", "/web/a-faire"),
             };
@@ -775,13 +1067,21 @@ impl PgEnt {
             t.principal = Some("Pas de cours aujourd'hui".into());
         } else {
             t.etat = EtatTuile::Ok;
-            t.principal = Some(pluriel(creneaux.len() as i64, "cours aujourd'hui", "cours aujourd'hui"));
+            t.principal = Some(pluriel(
+                creneaux.len() as i64,
+                "cours aujourd'hui",
+                "cours aujourd'hui",
+            ));
             t.lignes = creneaux
                 .iter()
                 .take(8)
                 .map(|c| LignePortail {
                     libelle: format!("{} {}", hhmm(c.heure_debut), c.matiere_libelle),
-                    detail: c.salle.as_ref().filter(|s| !s.is_empty()).map(|s| format!("salle {s}")),
+                    detail: c
+                        .salle
+                        .as_ref()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| format!("salle {s}")),
                     ton: TonLigne::Neutre,
                     lien: Some("/web/emploi-du-temps".into()),
                 })
@@ -792,7 +1092,9 @@ impl PgEnt {
     }
 
     async fn tuile_eleve_notes(&self, e: Uuid, u: Uuid, _r: &str) -> Source {
-        self.eleve_id_for_compte(e, u).await?.ok_or(EntDbError::Forbidden)?;
+        self.eleve_id_for_compte(e, u)
+            .await?
+            .ok_or(EntDbError::Forbidden)?;
         let mut t = TuilePortail::nouvelle("notes.geste", "Mes notes", 4);
         t.etat = EtatTuile::Ok;
         t.sur_geste = true;
@@ -818,7 +1120,10 @@ impl PgEnt {
             t.action = action("Emploi du temps", "/web/emploi-du-temps");
             return Ok(Some(t));
         }
-        let a_faire = creneaux.iter().filter(|c| !etats.iter().any(|(id, s)| id == &c.id && s == "clos")).count() as i64;
+        let a_faire = creneaux
+            .iter()
+            .filter(|c| !etats.iter().any(|(id, s)| id == &c.id && s == "clos"))
+            .count() as i64;
         t.etat = EtatTuile::Ok;
         t.nombre = Some(a_faire);
         t.principal = Some(if a_faire == 0 {
@@ -831,13 +1136,26 @@ impl PgEnt {
             .map(|c| {
                 let fait = etats.iter().any(|(id, s)| id == &c.id && s == "clos");
                 LignePortail {
-                    libelle: format!("{} {} · {}", hhmm(c.heure_debut), c.classe, c.matiere_libelle),
+                    libelle: format!(
+                        "{} {} · {}",
+                        hhmm(c.heure_debut),
+                        c.classe,
+                        c.matiere_libelle
+                    ),
                     detail: Some(format!(
                         "{}{}",
                         if fait { "appel fait" } else { "appel à faire" },
-                        c.salle.as_ref().filter(|s| !s.is_empty()).map(|s| format!(" · salle {s}")).unwrap_or_default()
+                        c.salle
+                            .as_ref()
+                            .filter(|s| !s.is_empty())
+                            .map(|s| format!(" · salle {s}"))
+                            .unwrap_or_default()
                     )),
-                    ton: if fait { TonLigne::Neutre } else { TonLigne::Attention },
+                    ton: if fait {
+                        TonLigne::Neutre
+                    } else {
+                        TonLigne::Attention
+                    },
                     lien: Some(format!("/web/appel?jour={jour}&creneau={}", c.id)),
                 }
             })
@@ -847,15 +1165,29 @@ impl PgEnt {
     }
 
     /// Séances **de la personne** dont l'appel du jour est fait.
-    pub async fn mes_appels_faits(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+    pub async fn mes_appels_faits(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        r: &str,
+        jour: NaiveDate,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         let creneaux = self.list_mes_creneaux(e, u, r, jour).await?;
         let etats = self.etat_appels_du_jour(e, jour).await?;
-        Ok(creneaux.iter().filter(|c| etats.iter().any(|(id, s)| id == &c.id && s == "clos")).map(|c| c.id).collect())
+        Ok(creneaux
+            .iter()
+            .filter(|c| etats.iter().any(|(id, s)| id == &c.id && s == "clos"))
+            .map(|c| c.id)
+            .collect())
     }
 
     /// Appels du jour de l'établissement : `(créneau, statut)`. Lecture sous `TenantTx` ; le
     /// professeur ne reçoit que l'état des créneaux de **sa** liste (filtré par l'appelant).
-    async fn etat_appels_du_jour(&self, e: Uuid, jour: NaiveDate) -> Result<Vec<(Uuid, String)>, EntDbError> {
+    async fn etat_appels_du_jour(
+        &self,
+        e: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Vec<(Uuid, String)>, EntDbError> {
         let mut tx = crate::TenantTx::begin(self.pool(), e).await?;
         let l: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT creneau_id, statut FROM ent_appel
@@ -872,17 +1204,30 @@ impl PgEnt {
     /// Vie scolaire : absents du jour, justificatifs à trancher, retards, appels non faits.
     /// Compteurs et séances (classe, matière, heure) : aucun nom d'élève sur l'accueil.
     async fn tuile_vs_jour(&self, e: Uuid, u: Uuid, r: &str, maintenant: NaiveDateTime) -> Source {
-        let tj = self.tableau_du_jour_for_actor(e, u, r, maintenant.date(), maintenant).await?;
+        let tj = self
+            .tableau_du_jour_for_actor(e, u, r, maintenant.date(), maintenant)
+            .await?;
         let mut t = TuilePortail::nouvelle("vs.jour", "Vie scolaire du jour", 8);
         let sans_appel = tj.verification.seances_sans_appel.len() as i64;
         let absents = tj.absents.len() as i64;
         t.etat = EtatTuile::Ok;
         t.nombre = Some(sans_appel + tj.a_traiter);
-        t.principal = Some(format!("{} aujourd'hui", pluriel(absents, "élève absent", "élèves absents")));
+        t.principal = Some(format!(
+            "{} aujourd'hui",
+            pluriel(absents, "élève absent", "élèves absents")
+        ));
         t.lignes.push(LignePortail {
-            libelle: pluriel(tj.a_traiter, "absence du jour à traiter", "absences du jour à traiter"),
+            libelle: pluriel(
+                tj.a_traiter,
+                "absence du jour à traiter",
+                "absences du jour à traiter",
+            ),
             detail: None,
-            ton: if tj.a_traiter > 0 { TonLigne::Attention } else { TonLigne::Neutre },
+            ton: if tj.a_traiter > 0 {
+                TonLigne::Attention
+            } else {
+                TonLigne::Neutre
+            },
             lien: Some("/web/journee".into()),
         });
         t.lignes.push(LignePortail {
@@ -892,15 +1237,27 @@ impl PgEnt {
             lien: Some("/web/journee".into()),
         });
         t.lignes.push(LignePortail {
-            libelle: if sans_appel == 0 { "Tous les appels sont faits".into() } else { pluriel(sans_appel, "appel non fait", "appels non faits") },
+            libelle: if sans_appel == 0 {
+                "Tous les appels sont faits".into()
+            } else {
+                pluriel(sans_appel, "appel non fait", "appels non faits")
+            },
             detail: None,
-            ton: if sans_appel > 0 { TonLigne::Alerte } else { TonLigne::Neutre },
+            ton: if sans_appel > 0 {
+                TonLigne::Alerte
+            } else {
+                TonLigne::Neutre
+            },
             lien: Some("/web/journee".into()),
         });
         for s in tj.verification.seances_sans_appel.iter().take(MAX_LIGNES) {
             t.lignes.push(LignePortail {
                 libelle: format!("{} {} · {}", hhmm(s.heure_debut), s.classe, s.matiere),
-                detail: Some(if s.etat == "non_clos" { "appel non clos".into() } else { "appel non fait".into() }),
+                detail: Some(if s.etat == "non_clos" {
+                    "appel non clos".into()
+                } else {
+                    "appel non fait".into()
+                }),
                 ton: TonLigne::Alerte,
                 lien: Some("/web/journee".into()),
             });
@@ -911,7 +1268,10 @@ impl PgEnt {
 
     /// Accueil : « Déclarer une absence » (appel d'un parent). Conditionné par le droit D-017.
     async fn tuile_accueil(&self, e: Uuid, u: Uuid, r: &str) -> Source {
-        if !self.a_action_etablissement(e, u, r, Action::AbsencesDeclarer).await? {
+        if !self
+            .a_action_etablissement(e, u, r, Action::AbsencesDeclarer)
+            .await?
+        {
             return Ok(None);
         }
         let mut t = TuilePortail::nouvelle("accueil.absence", "Accueil", 4);
@@ -929,7 +1289,12 @@ impl PgEnt {
         let dossiers = self.list_dossiers_for_actor(e, u, r, None, None).await?;
         let n = dossiers
             .iter()
-            .filter(|d| matches!(d.statut.as_str(), "deposee" | "en_instruction" | "incomplet"))
+            .filter(|d| {
+                matches!(
+                    d.statut.as_str(),
+                    "deposee" | "en_instruction" | "incomplet"
+                )
+            })
             .count() as i64;
         Ok(Some(tuile_compteur(
             "inscriptions.instruire",
@@ -985,7 +1350,13 @@ impl PgEnt {
 
     /// Direction : personnels absents aujourd'hui (compte et noms de service ; **jamais le motif**).
     /// Réservé à la direction : la lecture brute du service est ouverte à tout le personnel.
-    async fn tuile_absences_personnels(&self, e: Uuid, _r: &str, jour: NaiveDate, base: Role) -> Source {
+    async fn tuile_absences_personnels(
+        &self,
+        e: Uuid,
+        _r: &str,
+        jour: NaiveDate,
+        base: Role,
+    ) -> Source {
         if !matches!(base, Role::Direction | Role::Admin) {
             return Ok(None);
         }
@@ -996,7 +1367,10 @@ impl PgEnt {
             "Personnels absents",
             4,
             n,
-            ("personnel absent aujourd'hui", "personnels absents aujourd'hui"),
+            (
+                "personnel absent aujourd'hui",
+                "personnels absents aujourd'hui",
+            ),
             "Aucun personnel absent",
             None,
         )))

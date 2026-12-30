@@ -13,7 +13,10 @@ use crate::routes::map_db;
 use crate::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/personnels/engagements/{id}/renouvellement", post(renouveler))
+    Router::new().route(
+        "/personnels/engagements/{id}/renouvellement",
+        post(renouveler),
+    )
 }
 
 async fn renouveler(
@@ -22,5 +25,9 @@ async fn renouveler(
     Path(id): Path<Uuid>,
     Json(b): Json<RenouvelerEngagementBody>,
 ) -> Result<Json<RenouvellementDto>, (StatusCode, String)> {
-    s.ent.renouveler_engagement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+    s.ent
+        .renouveler_engagement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

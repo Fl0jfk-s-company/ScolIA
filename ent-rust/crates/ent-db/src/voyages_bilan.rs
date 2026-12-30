@@ -132,7 +132,9 @@ impl PgEnt {
             (Some(r), Some(c)) => Some(r - c),
             _ => None,
         };
-        let termine = b.as_ref().is_some_and(|b| b.pedagogique_termine_le.is_some());
+        let termine = b
+            .as_ref()
+            .is_some_and(|b| b.pedagogique_termine_le.is_some());
         let traite = solde.is_some_and(|x| x == 0 || decision.is_some());
         Ok(BilanVue {
             etat_sortie: s.etat.clone(),
@@ -186,7 +188,10 @@ impl PgEnt {
         let Some(texte) = texte_borne(&saisie.pedagogique, 8000) else {
             return Err(invalide());
         };
-        let incidents = saisie.incidents.as_deref().and_then(|i| texte_borne(i, 4000));
+        let incidents = saisie
+            .incidents
+            .as_deref()
+            .and_then(|i| texte_borne(i, 4000));
         let maintenant = Utc::now();
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -214,7 +219,11 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        let action = if saisie.termine { "bilan_pedagogique_termine" } else { "bilan_pedagogique_brouillon" };
+        let action = if saisie.termine {
+            "bilan_pedagogique_termine"
+        } else {
+            "bilan_pedagogique_brouillon"
+        };
         journaliser(&mut t, a, id, Fait::simple(action)).await?;
         let v = self.bilan_vue(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
@@ -222,7 +231,12 @@ impl PgEnt {
     }
 
     /// VOY-227 : saisir le coût réel (comptabilité). Il se corrige tant que le solde n'a pas fait l'objet d'une décision.
-    pub async fn voyage_bilan_cout_reel(&self, a: &Acteur<'_>, id: Uuid, saisie: CoutReelSaisie) -> Result<BilanVue, EntDbError> {
+    pub async fn voyage_bilan_cout_reel(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        saisie: CoutReelSaisie,
+    ) -> Result<BilanVue, EntDbError> {
         let Some(cout) = centimes_de_texte(&saisie.cout_reel).filter(|c| *c >= 0) else {
             return Err(invalide());
         };
@@ -263,14 +277,28 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(crate::voyages_argent::euros(cout)), ..Fait::simple("bilan_cout_reel") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(crate::voyages_argent::euros(cout)),
+                ..Fait::simple("bilan_cout_reel")
+            },
+        )
+        .await?;
         let v = self.bilan_vue(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// VOY-230 / VOY-231 : décider du solde (excédent remboursé ou affecté ; déficit pris en charge par l'établissement).
-    pub async fn voyage_bilan_decider(&self, a: &Acteur<'_>, id: Uuid, saisie: DecisionSaisie) -> Result<BilanVue, EntDbError> {
+    pub async fn voyage_bilan_decider(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        saisie: DecisionSaisie,
+    ) -> Result<BilanVue, EntDbError> {
         let motif = saisie.motif.as_deref().and_then(|m| texte_borne(m, 1000));
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -289,8 +317,15 @@ impl PgEnt {
         let Some(solde) = vue.solde_centimes else {
             return Err(conflit());
         };
-        let coherent = if saisie.type_ == "deficit_etablissement" { solde < 0 } else { solde > 0 };
-        if !coherent || (saisie.type_ == "excedent_affecte" && motif.is_none()) || vue.decision.is_some() {
+        let coherent = if saisie.type_ == "deficit_etablissement" {
+            solde < 0
+        } else {
+            solde > 0
+        };
+        if !coherent
+            || (saisie.type_ == "excedent_affecte" && motif.is_none())
+            || vue.decision.is_some()
+        {
             return Err(conflit());
         }
         sqlx::query(
@@ -308,7 +343,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let action = format!("bilan_{}", saisie.type_);
-        journaliser(&mut t, a, id, Fait { apres: Some(crate::voyages_argent::euros(solde.abs())), ..Fait::simple(&action) }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(crate::voyages_argent::euros(solde.abs())),
+                ..Fait::simple(&action)
+            },
+        )
+        .await?;
         let v = self.bilan_vue(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
@@ -337,12 +381,21 @@ impl PgEnt {
             .await
             .map_err(db)?;
         // §21.3 : le conducteur et son téléphone sont effacés à la clôture.
-        crate::voyages_prestataires_repo::effacer_contacts_chauffeur(&mut t, a.etablissement_id, id).await?;
+        crate::voyages_prestataires_repo::effacer_contacts_chauffeur(
+            &mut t,
+            a.etablissement_id,
+            id,
+        )
+        .await?;
         journaliser(
             &mut t,
             a,
             id,
-            Fait { etat_avant: Some("rentree"), etat_apres: Some("close"), ..Fait::simple("sortie_close") },
+            Fait {
+                etat_avant: Some("rentree"),
+                etat_apres: Some("close"),
+                ..Fait::simple("sortie_close")
+            },
         )
         .await?;
         let mut s2 = s.clone();

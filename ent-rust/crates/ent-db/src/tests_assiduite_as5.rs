@@ -10,18 +10,16 @@ use crate::ntf::catalogue::{
     ABSENCE_CONSTATEE, ABSENCE_DECISION, ABSENCE_DEMENTI, RELANCE_JUSTIFICATIF,
 };
 use crate::ntf::expedition::expedier_avis_dus;
-use crate::tests_notifications_n1::{ancien_chemin, basculer, config, distribuer, notifications_legacy};
+use crate::tests_notifications_n1::{
+    ancien_chemin, basculer, config, distribuer, notifications_legacy,
+};
 use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use domain_eleve::DomainError;
 use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-        })
-        .await,
-    )
+    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await)
 }
 
 fn t(h: u32, m: u32) -> NaiveTime {
@@ -703,7 +701,12 @@ async fn as5_sans_bascule_la_requalification_reste_a_l_ancien_circuit() {
         cast.parent_lea.user_id,
         cast.cpe.user_id,
     );
-    ancien_chemin(&ent, etab, &[ABSENCE_DECISION.code, "vie_scolaire.absence_justifiee"]).await;
+    ancien_chemin(
+        &ent,
+        etab,
+        &[ABSENCE_DECISION.code, "vie_scolaire.absence_justifiee"],
+    )
+    .await;
     let jour = aujourdhui(&ent, &cast).await;
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     let ep = episodes(&ent, &cast, lea).await.remove(0);
@@ -1002,10 +1005,20 @@ async fn as5_relance_graduee_etape_par_etape() {
     let cpe = cast.cpe.user_id;
     let aujourdhui = ent.aujourdhui_etablissement(etab).await.unwrap();
     let pause = ent
-        .poser_pause_relance_for_actor(etab, cpe, "cpe", lea, aujourdhui + Duration::days(30), "Deuil")
+        .poser_pause_relance_for_actor(
+            etab,
+            cpe,
+            "cpe",
+            lea,
+            aujourdhui + Duration::days(30),
+            "Deuil",
+        )
         .await
         .unwrap();
-    let liste = ent.pauses_relance_for_actor(etab, cpe, "cpe", Some(lea)).await.unwrap();
+    let liste = ent
+        .pauses_relance_for_actor(etab, cpe, "cpe", Some(lea))
+        .await
+        .unwrap();
     assert_eq!((liste.len(), liste[0].terminee), (1, false));
     sqlx::query("UPDATE ent_asd_relance_pause SET du = $2, jusqu_au = $3 WHERE id = $1")
         .bind(pause)
@@ -1019,8 +1032,13 @@ async fn as5_relance_graduee_etape_par_etape() {
         BilanRelance::default(),
         "élève en pause"
     );
-    ent.lever_pause_relance_for_actor(etab, cpe, "cpe", pause).await.unwrap();
-    assert!(ent.lever_pause_relance_for_actor(etab, cpe, "cpe", pause).await.is_err());
+    ent.lever_pause_relance_for_actor(etab, cpe, "cpe", pause)
+        .await
+        .unwrap();
+    assert!(ent
+        .lever_pause_relance_for_actor(etab, cpe, "cpe", pause)
+        .await
+        .is_err());
     // J+1 : rappel (ENT, push).
     let b = ent.relancer_jour(etab, j[0], Utc::now()).await.unwrap();
     assert_eq!((b.rappels, b.sautees), (1, 0));
@@ -1441,10 +1459,22 @@ async fn as5_courrier_postal_prepare_decide_puis_poste() {
             .await
     ));
     // La file de la vie scolaire le montre ; la lettre ne s'imprime pas avant la décision.
-    let file = ent.courriers_a_faire_for_actor(etab, adm, "administratif").await.unwrap();
-    assert!(file.iter().any(|x| x.id == c.id && x.statut == "prepare"), "{file:?}");
-    assert!(conflit(ent.courrier_lettre_for_actor(etab, adm, "administratif", c.id).await));
-    assert!(interdit(ent.courrier_lettre_for_actor(etab, parent, "parent", c.id).await));
+    let file = ent
+        .courriers_a_faire_for_actor(etab, adm, "administratif")
+        .await
+        .unwrap();
+    assert!(
+        file.iter().any(|x| x.id == c.id && x.statut == "prepare"),
+        "{file:?}"
+    );
+    assert!(conflit(
+        ent.courrier_lettre_for_actor(etab, adm, "administratif", c.id)
+            .await
+    ));
+    assert!(interdit(
+        ent.courrier_lettre_for_actor(etab, parent, "parent", c.id)
+            .await
+    ));
     // La famille ne voit rien tant que le courrier n'est pas posté.
     assert!(ent
         .communications_famille_for_actor(etab, parent, "parent", lea)
@@ -1483,9 +1513,15 @@ async fn as5_courrier_postal_prepare_decide_puis_poste() {
         .await
         .unwrap();
     assert_eq!((v.statut.as_str(), v.valide_par), ("valide", Some(cpe)));
-    let pdf = ent.courrier_lettre_for_actor(etab, adm, "administratif", c.id).await.unwrap();
+    let pdf = ent
+        .courrier_lettre_for_actor(etab, adm, "administratif", c.id)
+        .await
+        .unwrap();
     assert!(pdf.starts_with(b"%PDF"));
-    assert!(introuvable(ent.courrier_lettre_for_actor(be, bd, "administratif", c.id).await));
+    assert!(introuvable(
+        ent.courrier_lettre_for_actor(be, bd, "administratif", c.id)
+            .await
+    ));
     assert!(
         conflit(ent.valider_courrier_for_actor(etab, cpe, "cpe", c.id).await),
         "déjà validé"
@@ -1610,13 +1646,24 @@ async fn as5_delai_de_consolidation_vient_de_la_regle_et_plafonne_a_30() {
         (10, "standard"),
         "valeurs du code sans règle"
     );
-    assert!(p.avis_demi_journee_actif && p.decision_active && p.relance_active, "actifs par défaut");
-    ancien_chemin(&ent, etab, &[ABSENCE_DECISION.code, RELANCE_JUSTIFICATIF.code]).await;
+    assert!(
+        p.avis_demi_journee_actif && p.decision_active && p.relance_active,
+        "actifs par défaut"
+    );
+    ancien_chemin(
+        &ent,
+        etab,
+        &[ABSENCE_DECISION.code, RELANCE_JUSTIFICATIF.code],
+    )
+    .await;
     let p = ent
         .param_famille_for_actor(etab, cast.cpe.user_id, "cpe")
         .await
         .unwrap();
-    assert!(p.avis_demi_journee_actif && !p.decision_active && !p.relance_active, "coupés par la direction");
+    assert!(
+        p.avis_demi_journee_actif && !p.decision_active && !p.relance_active,
+        "coupés par la direction"
+    );
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     distribuer(&ent, etab).await;
     assert_eq!(delai(&ent).await, Duration::minutes(10));

@@ -23,7 +23,12 @@ fn csv(entetes: &str, lignes: &[Vec<String>]) -> Vec<u8> {
     let mut out = String::from(entetes);
     out.push_str("\r\n");
     for l in lignes {
-        out.push_str(&l.iter().map(|c| csv_cellule(c)).collect::<Vec<_>>().join(","));
+        out.push_str(
+            &l.iter()
+                .map(|c| csv_cellule(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         out.push_str("\r\n");
     }
     out.into_bytes()
@@ -44,7 +49,12 @@ fn csv_apple(entetes: &str, lignes: &[Vec<String>]) -> Vec<u8> {
     let mut out = String::from(entetes);
     out.push('\n');
     for l in lignes {
-        out.push_str(&l.iter().map(|c| cellule_apple(c)).collect::<Vec<_>>().join(","));
+        out.push_str(
+            &l.iter()
+                .map(|c| cellule_apple(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         out.push('\n');
     }
     out.into_bytes()
@@ -80,7 +90,15 @@ impl Annuaire {
         );
         let orgs = csv(
             "sourcedId,status,dateLastModified,name,type,identifier,parentSourcedId",
-            &[vec![org.clone(), String::new(), String::new(), self.etablissement.1.clone(), "school".into(), String::new(), String::new()]],
+            &[vec![
+                org.clone(),
+                String::new(),
+                String::new(),
+                self.etablissement.1.clone(),
+                "school".into(),
+                String::new(),
+                String::new(),
+            ]],
         );
         let sessions = csv(
             "sourcedId,status,dateLastModified,title,type,startDate,endDate,parentSourcedId,schoolYear",
@@ -101,7 +119,18 @@ impl Annuaire {
             .classes
             .iter()
             .map(|(id, code, libelle)| {
-                vec![format!("cours-{id}"), String::new(), String::new(), annee.clone(), libelle.clone(), code.clone(), String::new(), org.clone(), String::new(), String::new()]
+                vec![
+                    format!("cours-{id}"),
+                    String::new(),
+                    String::new(),
+                    annee.clone(),
+                    libelle.clone(),
+                    code.clone(),
+                    String::new(),
+                    org.clone(),
+                    String::new(),
+                    String::new(),
+                ]
             })
             .collect();
         let courses = csv(
@@ -112,7 +141,22 @@ impl Annuaire {
             .classes
             .iter()
             .map(|(id, code, libelle)| {
-                vec![id.to_string(), String::new(), String::new(), libelle.clone(), String::new(), format!("cours-{id}"), code.clone(), "homeroom".into(), String::new(), org.clone(), annee.clone(), String::new(), String::new(), String::new()]
+                vec![
+                    id.to_string(),
+                    String::new(),
+                    String::new(),
+                    libelle.clone(),
+                    String::new(),
+                    format!("cours-{id}"),
+                    code.clone(),
+                    "homeroom".into(),
+                    String::new(),
+                    org.clone(),
+                    annee.clone(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ]
             })
             .collect();
         let classes = csv(
@@ -123,9 +167,43 @@ impl Annuaire {
         let mut inscriptions = Vec::new();
         for (role, gens) in [("student", &self.eleves), ("teacher", &self.enseignants)] {
             for (id, prenom, nom, mail, ses_classes) in gens {
-                users.push(vec![id.to_string(), String::new(), String::new(), "true".into(), org.clone(), role.into(), if mail.is_empty() { id.to_string() } else { mail.clone() }, String::new(), prenom.clone(), nom.clone(), String::new(), String::new(), mail.clone(), String::new(), String::new(), String::new(), String::new(), String::new()]);
+                users.push(vec![
+                    id.to_string(),
+                    String::new(),
+                    String::new(),
+                    "true".into(),
+                    org.clone(),
+                    role.into(),
+                    if mail.is_empty() {
+                        id.to_string()
+                    } else {
+                        mail.clone()
+                    },
+                    String::new(),
+                    prenom.clone(),
+                    nom.clone(),
+                    String::new(),
+                    String::new(),
+                    mail.clone(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ]);
                 for c in ses_classes {
-                    inscriptions.push(vec![format!("{c}-{id}"), String::new(), String::new(), c.to_string(), org.clone(), id.to_string(), role.into(), String::new(), String::new(), String::new()]);
+                    inscriptions.push(vec![
+                        format!("{c}-{id}"),
+                        String::new(),
+                        String::new(),
+                        c.to_string(),
+                        org.clone(),
+                        id.to_string(),
+                        role.into(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                    ]);
                 }
             }
         }
@@ -160,27 +238,60 @@ impl Annuaire {
             .eleves
             .iter()
             .map(|(id, prenom, nom, mail, _)| {
-                vec![id.to_string(), String::new(), prenom.clone(), String::new(), nom.clone(), String::new(), mail.clone(), mail.clone(), String::new(), lieu.clone()]
+                vec![
+                    id.to_string(),
+                    String::new(),
+                    prenom.clone(),
+                    String::new(),
+                    nom.clone(),
+                    String::new(),
+                    mail.clone(),
+                    mail.clone(),
+                    String::new(),
+                    lieu.clone(),
+                ]
             })
             .collect();
         let personnel: Vec<Vec<String>> = self
             .enseignants
             .iter()
             .map(|(id, prenom, nom, mail, _)| {
-                vec![id.to_string(), String::new(), prenom.clone(), String::new(), nom.clone(), mail.clone(), mail.clone(), lieu.clone()]
+                vec![
+                    id.to_string(),
+                    String::new(),
+                    prenom.clone(),
+                    String::new(),
+                    nom.clone(),
+                    mail.clone(),
+                    mail.clone(),
+                    lieu.clone(),
+                ]
             })
             .collect();
         let cours: Vec<Vec<String>> = self
             .classes
             .iter()
-            .map(|(id, code, libelle)| vec![format!("cours-{id}"), code.clone(), libelle.clone(), lieu.clone()])
+            .map(|(id, code, libelle)| {
+                vec![
+                    format!("cours-{id}"),
+                    code.clone(),
+                    libelle.clone(),
+                    lieu.clone(),
+                ]
+            })
             .collect();
         let classes: Vec<Vec<String>> = self
             .classes
             .iter()
             .map(|(id, code, _)| {
                 // Trois professeurs au plus par classe dans le modèle de base.
-                let mut profs: Vec<String> = self.enseignants.iter().filter(|e| e.4.contains(id)).take(3).map(|e| e.0.to_string()).collect();
+                let mut profs: Vec<String> = self
+                    .enseignants
+                    .iter()
+                    .filter(|e| e.4.contains(id))
+                    .take(3)
+                    .map(|e| e.0.to_string())
+                    .collect();
                 profs.resize(3, String::new());
                 let mut l = vec![id.to_string(), code.clone(), format!("cours-{id}")];
                 l.append(&mut profs);
@@ -191,7 +302,10 @@ impl Annuaire {
         let inscrits: Vec<Vec<String>> = self
             .eleves
             .iter()
-            .flat_map(|(eleve, _, _, _, ses)| ses.iter().map(move |c| vec![format!("{c}-{eleve}"), c.to_string(), eleve.to_string()]))
+            .flat_map(|(eleve, _, _, _, ses)| {
+                ses.iter()
+                    .map(move |c| vec![format!("{c}-{eleve}"), c.to_string(), eleve.to_string()])
+            })
             .collect();
         [
             ("locations.csv", csv_apple("location_id,location_name", &lieux)),
@@ -211,14 +325,42 @@ impl Annuaire {
         let org = self.etablissement.0.to_string();
         let orgs = csv(
             "sourcedId,name,type,parentSourcedId",
-            &[vec![org.clone(), self.etablissement.1.clone(), "school".into(), String::new()]],
+            &[vec![
+                org.clone(),
+                self.etablissement.1.clone(),
+                "school".into(),
+                String::new(),
+            ]],
         );
         let (mut users, mut roles, mut inscriptions) = (Vec::new(), Vec::new(), Vec::new());
         for (role, gens) in [("student", &self.eleves), ("teacher", &self.enseignants)] {
             for (id, prenom, nom, mail, ses_classes) in gens {
-                let identifiant = if mail.is_empty() { id.to_string() } else { mail.clone() };
-                users.push(vec![id.to_string(), identifiant, nom.clone(), prenom.clone(), String::new(), mail.clone(), String::new(), String::new(), String::new()]);
-                roles.push(vec![id.to_string(), org.clone(), role.into(), String::new(), String::new(), "true".into(), String::new(), String::new()]);
+                let identifiant = if mail.is_empty() {
+                    id.to_string()
+                } else {
+                    mail.clone()
+                };
+                users.push(vec![
+                    id.to_string(),
+                    identifiant,
+                    nom.clone(),
+                    prenom.clone(),
+                    String::new(),
+                    mail.clone(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ]);
+                roles.push(vec![
+                    id.to_string(),
+                    org.clone(),
+                    role.into(),
+                    String::new(),
+                    String::new(),
+                    "true".into(),
+                    String::new(),
+                    String::new(),
+                ]);
                 for c in ses_classes {
                     inscriptions.push(vec![c.to_string(), id.to_string(), role.into()]);
                 }
@@ -227,7 +369,16 @@ impl Annuaire {
         let classes: Vec<Vec<String>> = self
             .classes
             .iter()
-            .map(|(id, code, libelle)| vec![id.to_string(), org.clone(), libelle.clone(), String::new(), String::new(), code.clone()])
+            .map(|(id, code, libelle)| {
+                vec![
+                    id.to_string(),
+                    org.clone(),
+                    libelle.clone(),
+                    String::new(),
+                    String::new(),
+                    code.clone(),
+                ]
+            })
             .collect();
         [
             ("orgs.csv", orgs),
@@ -250,7 +401,10 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<LotImportResumeDto>, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::ImportsAppliquer).await? {
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::ImportsAppliquer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -266,16 +420,20 @@ impl PgEnt {
         .await?;
         Ok(lots
             .into_iter()
-            .map(|(id, format, nom_fichier, statut, cree_le, nb_lignes, nb_creees, nb_rejets)| LotImportResumeDto {
-                id,
-                format,
-                nom_fichier,
-                statut,
-                cree_le,
-                nb_lignes,
-                nb_creees,
-                nb_rejets,
-            })
+            .map(
+                |(id, format, nom_fichier, statut, cree_le, nb_lignes, nb_creees, nb_rejets)| {
+                    LotImportResumeDto {
+                        id,
+                        format,
+                        nom_fichier,
+                        statut,
+                        cree_le,
+                        nb_lignes,
+                        nb_creees,
+                        nb_rejets,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -288,10 +446,14 @@ impl PgEnt {
         role: &str,
         contenu: &str,
     ) -> Result<RetourBanqueDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let cr = ent_bank::releve::pain002::lire_pain002(contenu)
             .map_err(|_| EntDbError::SaisieInvalide("fichier illisible : déposez le compte rendu pain.002 de la banque, en XML, détaillé par prélèvement"))?;
-        let mut r = RetourBanqueDto { acceptes: cr.autres as i64, ..Default::default() };
+        let mut r = RetourBanqueDto {
+            acceptes: cr.autres as i64,
+            ..Default::default()
+        };
         for rejet in cr.rejets {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             let prelevement: Option<Uuid> = sqlx::query_scalar(
@@ -304,7 +466,10 @@ impl PgEnt {
             .await?;
             drop(tx);
             let Some(prelevement_id) = prelevement else {
-                r.a_voir.push(format!("{} ({}) : aucun prélèvement de cette référence", rejet.end_to_end_id, rejet.code));
+                r.a_voir.push(format!(
+                    "{} ({}) : aucun prélèvement de cette référence",
+                    rejet.end_to_end_id, rejet.code
+                ));
                 continue;
             };
             let body = ent_types::paiements_rtransactions::EnregistrerRtransactionBody {
@@ -314,11 +479,16 @@ impl PgEnt {
                 recue_le: None,
                 motif: None,
             };
-            match self.enregistrer_rtransaction_for_actor(etab, actor, role, &body).await {
+            match self
+                .enregistrer_rtransaction_for_actor(etab, actor, role, &body)
+                .await
+            {
                 Ok(_) => r.enregistres += 1,
                 // Une panne n'est pas un refus : on s'arrête (redéposer le fichier ne double rien).
                 Err(e @ EntDbError::Sqlx(_)) => return Err(e),
-                Err(e) => r.a_voir.push(format!("{} ({}) : {e}", rejet.end_to_end_id, rejet.code)),
+                Err(e) => r
+                    .a_voir
+                    .push(format!("{} ({}) : {e}", rejet.end_to_end_id, rejet.code)),
             }
         }
         Ok(r)
@@ -334,15 +504,23 @@ impl PgEnt {
         role: &str,
         b: &ImportAgendaBody,
     ) -> Result<RapportImportAgendaDto, EntDbError> {
-        self.exiger_action_etab(etab, actor, role, Action::AgendaEvenementsCreer).await?;
+        self.exiger_action_etab(etab, actor, role, Action::AgendaEvenementsCreer)
+            .await?;
         let evenements = crate::calendrier_ics::lire_evenements_ics(&b.texte);
         if evenements.is_empty() {
-            return Err(EntDbError::SaisieInvalide("aucun événement lisible : déposez un fichier .ics"));
+            return Err(EntDbError::SaisieInvalide(
+                "aucun événement lisible : déposez un fichier .ics",
+            ));
         }
         if evenements.len() > 500 {
-            return Err(EntDbError::SaisieInvalide("plus de 500 événements : découpez le fichier"));
+            return Err(EntDbError::SaisieInvalide(
+                "plus de 500 événements : découpez le fichier",
+            ));
         }
-        let mut r = RapportImportAgendaDto { ecrit: !b.apercu, ..Default::default() };
+        let mut r = RapportImportAgendaDto {
+            ecrit: !b.apercu,
+            ..Default::default()
+        };
         for e in evenements {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             let tz = crate::agenda::tz_sql("$2");
@@ -352,25 +530,38 @@ impl PgEnt {
                     Some(MomentIcs::Jour(j)) => Some((j, None)),
                     Some(MomentIcs::Local(h)) => Some((h.date(), Some(h.time()))),
                     Some(MomentIcs::Utc(h)) => {
-                        let l: chrono::NaiveDateTime = sqlx::query_scalar(&format!("SELECT ($1::timestamp AT TIME ZONE 'UTC') AT TIME ZONE {tz}"))
-                            .bind(h)
-                            .bind(etab)
-                            .fetch_one(&mut *tx)
-                            .await?;
+                        let l: chrono::NaiveDateTime = sqlx::query_scalar(&format!(
+                            "SELECT ($1::timestamp AT TIME ZONE 'UTC') AT TIME ZONE {tz}"
+                        ))
+                        .bind(h)
+                        .bind(etab)
+                        .fetch_one(&mut *tx)
+                        .await?;
                         Some((l.date(), Some(l.time())))
                     }
                     None => None,
                 });
             }
-            let Some((jour, h_debut)) = murale[0] else { continue };
+            let Some((jour, h_debut)) = murale[0] else {
+                continue;
+            };
             // DTEND est exclu pour les journées entières ; sans fin, un événement horaire dure une heure.
             let (jour_fin, h_fin) = match (h_debut, murale[1]) {
-                (None, Some((j, None))) => (j.pred_opt().filter(|f| *f >= jour).unwrap_or(jour), None),
+                (None, Some((j, None))) => {
+                    (j.pred_opt().filter(|f| *f >= jour).unwrap_or(jour), None)
+                }
                 (None, _) => (jour, None),
                 (Some(_), Some((j, Some(h)))) => (j, Some(h)),
                 (Some(h), _) => {
                     let (f, reste) = h.overflowing_add_signed(chrono::Duration::hours(1));
-                    (if reste == 0 { jour } else { jour.succ_opt().unwrap_or(jour) }, Some(f))
+                    (
+                        if reste == 0 {
+                            jour
+                        } else {
+                            jour.succ_opt().unwrap_or(jour)
+                        },
+                        Some(f),
+                    )
                 }
             };
             let titre: String = e.titre.chars().take(200).collect();
@@ -416,7 +607,11 @@ impl PgEnt {
                     Err(autre) => return Err(autre),
                 }
             };
-            r.lignes.push(LigneImportAgendaDto { titre, jour, etat: etat.into() });
+            r.lignes.push(LigneImportAgendaDto {
+                titre,
+                jour,
+                etat: etat.into(),
+            });
         }
         Ok(r)
     }
@@ -475,7 +670,13 @@ impl PgEnt {
                 manques.push("sexe".to_string());
             }
             if !manques.is_empty() && r.incomplets.len() < INCOMPLETS_MONTRES {
-                r.incomplets.push(EleveIncompletDto { id, nom, prenom, classe, manques });
+                r.incomplets.push(EleveIncompletDto {
+                    id,
+                    nom,
+                    prenom,
+                    classe,
+                    manques,
+                });
             }
         }
         Ok(r)
@@ -499,34 +700,54 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         Ok(l.into_iter()
-            .map(|(type_export, perimetre, nb_personnes, par, le)| ExportTraceDto {
-                type_export,
-                perimetre,
-                nb_personnes,
-                par,
-                le,
-            })
+            .map(
+                |(type_export, perimetre, nb_personnes, par, le)| ExportTraceDto {
+                    type_export,
+                    perimetre,
+                    nb_personnes,
+                    par,
+                    le,
+                },
+            )
             .collect())
     }
 
     /// Annuaire de l'année courante au format OneRoster 1.1 CSV (archive ZIP), aussi accepté par Apple School Manager :
     /// élèves présents et enseignants, jamais les responsables, les élèves protégés, les agents à identité restreinte,
     /// partis ou au compte fermé. L'export est inscrit au registre avant d'être servi.
-    pub async fn exports_oneroster_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+    pub async fn exports_oneroster_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
         let a = self.annuaire_a(etab, actor, role).await?;
-        self.livrer_annuaire(etab, actor, "oneroster", &a, a.fichiers()).await
+        self.livrer_annuaire(etab, actor, "oneroster", &a, a.fichiers())
+            .await
     }
 
     /// Le même annuaire au format Microsoft School Data Sync v2.1.
-    pub async fn exports_sds_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+    pub async fn exports_sds_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
         let a = self.annuaire_a(etab, actor, role).await?;
-        self.livrer_annuaire(etab, actor, "sds", &a, a.fichiers_sds()).await
+        self.livrer_annuaire(etab, actor, "sds", &a, a.fichiers_sds())
+            .await
     }
 
     /// Le même annuaire avec les modèles CSV d'Apple School Manager.
-    pub async fn exports_apple_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+    pub async fn exports_apple_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
         let a = self.annuaire_a(etab, actor, role).await?;
-        self.livrer_annuaire(etab, actor, "apple", &a, a.fichiers_apple()).await
+        self.livrer_annuaire(etab, actor, "apple", &a, a.fichiers_apple())
+            .await
     }
 
     async fn livrer_annuaire(
@@ -557,15 +778,25 @@ impl PgEnt {
         Ok(octets)
     }
 
-    async fn annuaire_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Annuaire, EntDbError> {
+    async fn annuaire_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Annuaire, EntDbError> {
         self.exiger_export_officiel(etab, actor, role).await?;
-        if !self.a_action_etablissement(etab, actor, role, Action::ElevesExporter).await? {
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::ElevesExporter)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let annee = self
-            .referentiel_annee_courante(etab)
-            .await?
-            .ok_or(EntDbError::SaisieInvalide("aucune année scolaire courante : la choisir avant d'exporter"))?;
+        let annee =
+            self.referentiel_annee_courante(etab)
+                .await?
+                .ok_or(EntDbError::SaisieInvalide(
+                    "aucune année scolaire courante : la choisir avant d'exporter",
+                ))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let nom: String = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
             .bind(etab)
@@ -594,7 +825,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         if eleves.len() as i64 > PLAFOND_ANNUAIRE {
-            return Err(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"));
+            return Err(EntDbError::SaisieInvalide(
+                "annuaire trop volumineux pour un export en un fichier",
+            ));
         }
         let services: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT u.id, COALESCE(u.display_name, ''), u.email, s.classe_id FROM ent_service_enseignement s \
@@ -619,7 +852,10 @@ impl PgEnt {
                 Some(e) => e.4.push(classe),
                 None => {
                     // Le compte ne porte qu'un nom affiché : dernier mot pour le nom, le reste pour le prénom.
-                    let (prenom, nom) = affiche.trim().rsplit_once(' ').unwrap_or(("", affiche.trim()));
+                    let (prenom, nom) = affiche
+                        .trim()
+                        .rsplit_once(' ')
+                        .unwrap_or(("", affiche.trim()));
                     enseignants.push((id, prenom.to_string(), nom.to_string(), mail, vec![classe]));
                 }
             }
@@ -628,7 +864,10 @@ impl PgEnt {
             etablissement: (etab, nom),
             annee: (annee.id, annee.libelle, annee.date_debut, annee.date_fin),
             classes,
-            eleves: eleves.into_iter().map(|(id, p, n, m, c)| (id, p, n, m, c.into_iter().collect())).collect(),
+            eleves: eleves
+                .into_iter()
+                .map(|(id, p, n, m, c)| (id, p, n, m, c.into_iter().collect()))
+                .collect(),
             enseignants,
         })
     }
@@ -646,12 +885,26 @@ mod tests {
             etablissement: (Uuid::new_v4(), "Collège".into()),
             annee: (Uuid::new_v4(), "2026-2027".into(), d(9, 1), d(12, 31)),
             classes: vec![(classe, "6A".into(), "Sixième A".into())],
-            eleves: vec![(Uuid::new_v4(), "=cmd".into(), "Martin".into(), String::new(), vec![classe])],
-            enseignants: vec![(Uuid::new_v4(), "Lou".into(), "Petit".into(), "lou@ex.fr".into(), vec![classe])],
+            eleves: vec![(
+                Uuid::new_v4(),
+                "=cmd".into(),
+                "Martin".into(),
+                String::new(),
+                vec![classe],
+            )],
+            enseignants: vec![(
+                Uuid::new_v4(),
+                "Lou".into(),
+                "Petit".into(),
+                "lou@ex.fr".into(),
+                vec![classe],
+            )],
         };
         let sds = a.fichiers_sds();
         assert_eq!(sds.len(), 5);
-        assert!(sds.iter().any(|x| x.0 == "roles.csv" && String::from_utf8_lossy(&x.1).contains("teacher")));
+        assert!(sds
+            .iter()
+            .any(|x| x.0 == "roles.csv" && String::from_utf8_lossy(&x.1).contains("teacher")));
         let apple = a.fichiers_apple();
         assert_eq!(apple.len(), 6);
         for (nom, o) in &apple {
@@ -663,7 +916,8 @@ mod tests {
         assert_eq!(cellule_apple("Sixième \"A\""), "\"Sixième \\\"A\\\"\"");
         let f = a.fichiers();
         assert_eq!(f.len(), 7);
-        let texte = |n: &str| String::from_utf8(f.iter().find(|x| x.0 == n).unwrap().1.clone()).unwrap();
+        let texte =
+            |n: &str| String::from_utf8(f.iter().find(|x| x.0 == n).unwrap().1.clone()).unwrap();
         assert_eq!(texte("enrollments.csv").lines().count(), 3);
         assert_eq!(texte("users.csv").lines().count(), 3);
         // Une cellule qui commencerait une formule de tableur est neutralisée.

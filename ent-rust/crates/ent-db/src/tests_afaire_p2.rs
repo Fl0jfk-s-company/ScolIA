@@ -16,9 +16,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-    })
-    .await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -1129,7 +1127,12 @@ async fn p3_plage_calme_une_absence_sans_motif_reste_signalee() {
     }
     tx.commit().await.unwrap();
     let pendant = ent
-        .a_faire_de(etab, harry.parent.user_id, "parent", soir + Duration::minutes(5))
+        .a_faire_de(
+            etab,
+            harry.parent.user_id,
+            "parent",
+            soir + Duration::minutes(5),
+        )
         .await
         .unwrap();
     assert_eq!(pendant.compteur, 0);

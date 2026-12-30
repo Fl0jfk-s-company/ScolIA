@@ -8,10 +8,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use ent_types::echanges_ecrans::{
-    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PaquetChiffreDto, PreControleExportDto,
-    CorrespondanceDto, DeciderEcartBody, LeverGardeFouBody, RapprochementLigneDto, RapprocherBody, RapportImportAgendaDto, RetourBanqueBody,
-    RetourBanqueDto, TransmissionDto,
+    AnnulationImportDto, CorrespondanceDto, DeciderEcartBody, EcartImportDto, ExportTraceDto,
+    ImportAgendaBody, LeverGardeFouBody, LotImportResumeDto, PaquetChiffreDto,
+    PreControleExportDto, RapportImportAgendaDto, RapprochementLigneDto, RapprocherBody,
+    RetourBanqueBody, RetourBanqueDto, TransmissionDto,
 };
 use ent_types::echanges_suivi::*;
 use ent_types::sso::{SsoLienDto, SsoMotifBody, SsoRefusDto};
@@ -54,15 +54,24 @@ pub fn routes() -> Router<AppState> {
         .route("/imports/tableau", get(tableau))
         .route("/imports/{id}/ecarts/bloc", post(decider_bloc))
         .route("/imports/{id}/comparer/{autre}", get(comparer))
-        .route("/imports/{id}/disparus", get(disparus).post(decider_disparu))
+        .route(
+            "/imports/{id}/disparus",
+            get(disparus).post(decider_disparu),
+        )
         .route("/exports/effectifs.csv", get(effectifs))
         .route("/exports/registre-eleves.csv", get(registre_eleves))
         .route("/exports/transfert/{eleve}", post(transfert))
         .route("/calendriers/abonnes", get(abonnes))
-        .route("/calendriers/abonnes/{user}/revoquer", post(revoquer_abonnements))
+        .route(
+            "/calendriers/abonnes/{user}/revoquer",
+            post(revoquer_abonnements),
+        )
 }
 
-async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
+async fn historique(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<LotImportResumeDto>>> {
     s.ent
         .imports_historique_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -81,13 +90,21 @@ async fn pre_controle(
     Query(q): Query<FiltreClasse>,
 ) -> Res<Json<PreControleExportDto>> {
     s.ent
-        .exports_precontrole_a(session.etablissement_id, session.user_id, &session.role, q.classe.as_deref())
+        .exports_precontrole_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.classe.as_deref(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn registre(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ExportTraceDto>>> {
+async fn registre(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ExportTraceDto>>> {
     s.ent
         .exports_registre_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -106,7 +123,10 @@ async fn oneroster(State(s): State<AppState>, session: EntSession) -> Res<impl I
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"oneroster.zip\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"oneroster.zip\"",
+            ),
             (header::CACHE_CONTROL, "no-store"),
         ],
         octets,
@@ -119,18 +139,32 @@ async fn sds(State(s): State<AppState>, session: EntSession) -> Res<impl IntoRes
         .exports_sds_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
-    tracer_acces(&s, &session, "export", "sds", "Annuaire Microsoft School Data Sync").await?;
+    tracer_acces(
+        &s,
+        &session,
+        "export",
+        "sds",
+        "Annuaire Microsoft School Data Sync",
+    )
+    .await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"sds.zip\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"sds.zip\"",
+            ),
             (header::CACHE_CONTROL, "no-store"),
         ],
         octets,
     ))
 }
 
-async fn defaire(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AnnulationImportDto>> {
+async fn defaire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AnnulationImportDto>> {
     s.ent
         .annuler_import_applique_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -138,15 +172,28 @@ async fn defaire(State(s): State<AppState>, session: EntSession, Path(id): Path<
         .map_err(map_db)
 }
 
-async fn retour_banque(State(s): State<AppState>, session: EntSession, Json(b): Json<RetourBanqueBody>) -> Res<Json<RetourBanqueDto>> {
+async fn retour_banque(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RetourBanqueBody>,
+) -> Res<Json<RetourBanqueDto>> {
     s.ent
-        .banque_traiter_retour_a(session.etablissement_id, session.user_id, &session.role, &b.contenu)
+        .banque_traiter_retour_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b.contenu,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn importer_agenda(State(s): State<AppState>, session: EntSession, Json(b): Json<ImportAgendaBody>) -> Res<Json<RapportImportAgendaDto>> {
+async fn importer_agenda(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ImportAgendaBody>,
+) -> Res<Json<RapportImportAgendaDto>> {
     s.ent
         .agenda_importer_ics_a(session.etablissement_id, session.user_id, &session.role, &b)
         .await
@@ -154,7 +201,11 @@ async fn importer_agenda(State(s): State<AppState>, session: EntSession, Json(b)
         .map_err(map_db)
 }
 
-async fn ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartImportDto>>> {
+async fn ecarts(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<EcartImportDto>>> {
     s.ent
         .imports_ecarts_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -162,7 +213,11 @@ async fn ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<U
         .map_err(map_db)
 }
 
-async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+async fn noter_ecarts(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<i64>> {
     s.ent
         .imports_ecarts_noter_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -176,7 +231,14 @@ async fn apple(State(s): State<AppState>, session: EntSession) -> Res<impl IntoR
         .exports_apple_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
-    tracer_acces(&s, &session, "export", "apple", "Annuaire Apple School Manager").await?;
+    tracer_acces(
+        &s,
+        &session,
+        "export",
+        "apple",
+        "Annuaire Apple School Manager",
+    )
+    .await?;
     Ok(archive(octets, "apple-school-manager.zip"))
 }
 
@@ -184,7 +246,10 @@ fn archive(octets: Vec<u8>, nom: &str) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{nom}\""),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         octets,
@@ -209,7 +274,14 @@ async fn reversibilite(
         )
         .await
         .map_err(map_db)?;
-    tracer_acces(&s, &session, "export", "reversibilite", "Paquet de réversibilité").await?;
+    tracer_acces(
+        &s,
+        &session,
+        "export",
+        "reversibilite",
+        "Paquet de réversibilité",
+    )
+    .await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(PaquetChiffreDto {
@@ -343,15 +415,32 @@ async fn sso_couper(
         .map_err(map_db)
 }
 
-async fn decider_ecart(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeciderEcartBody>) -> Res<StatusCode> {
+async fn decider_ecart(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeciderEcartBody>,
+) -> Res<StatusCode> {
     s.ent
-        .imports_ecart_decider_a(session.etablissement_id, session.user_id, &session.role, id, b.eleve_id, &b.champ, b.reprendre)
+        .imports_ecart_decider_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            b.eleve_id,
+            &b.champ,
+            b.reprendre,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn rapprochements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<RapprochementLigneDto>>> {
+async fn rapprochements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<RapprochementLigneDto>>> {
     s.ent
         .imports_rapprochements_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -359,15 +448,29 @@ async fn rapprochements(State(s): State<AppState>, session: EntSession, Path(id)
         .map_err(map_db)
 }
 
-async fn rapprocher(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RapprocherBody>) -> Res<StatusCode> {
+async fn rapprocher(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RapprocherBody>,
+) -> Res<StatusCode> {
     s.ent
-        .imports_rapprocher_a(session.etablissement_id, session.user_id, &session.role, id, b.meme)
+        .imports_rapprocher_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            b.meme,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn correspondances(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CorrespondanceDto>>> {
+async fn correspondances(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<CorrespondanceDto>>> {
     s.ent
         .imports_correspondances_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -375,41 +478,95 @@ async fn correspondances(State(s): State<AppState>, session: EntSession) -> Res<
         .map_err(map_db)
 }
 
-async fn oublier(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn oublier(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
-        .imports_oublier_correspondance_a(session.etablissement_id, session.user_id, &session.role, id)
+        .imports_oublier_correspondance_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
 /// ★ : passkey récente.
-async fn lever_garde_fou(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<LeverGardeFouBody>) -> Res<StatusCode> {
+async fn lever_garde_fou(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LeverGardeFouBody>,
+) -> Res<StatusCode> {
     passkey(&s, &session).await?;
     s.ent
-        .imports_lever_garde_fou_a(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
+        .imports_lever_garde_fou_a(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b.motif,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
 async fn tableau(State(s): State<AppState>, se: EntSession) -> Res<Json<TableauEchangesDto>> {
-    s.ent.echanges_tableau_a(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .echanges_tableau_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn decider_bloc(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeciderBlocBody>) -> Res<Json<BlocDto>> {
-    s.ent.imports_ecarts_decider_bloc_a(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+async fn decider_bloc(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeciderBlocBody>,
+) -> Res<Json<BlocDto>> {
+    s.ent
+        .imports_ecarts_decider_bloc_a(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn comparer(State(s): State<AppState>, se: EntSession, Path((id, autre)): Path<(Uuid, Uuid)>) -> Res<Json<ComparaisonLotsDto>> {
-    s.ent.imports_comparer_a(se.etablissement_id, se.user_id, &se.role, id, autre).await.map(Json).map_err(map_db)
+async fn comparer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, autre)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ComparaisonLotsDto>> {
+    s.ent
+        .imports_comparer_a(se.etablissement_id, se.user_id, &se.role, id, autre)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn disparus(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<DisparuDto>>> {
-    s.ent.imports_disparus_a(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn disparus(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DisparuDto>>> {
+    s.ent
+        .imports_disparus_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn decider_disparu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeciderDisparuBody>) -> Res<StatusCode> {
+async fn decider_disparu(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeciderDisparuBody>,
+) -> Res<StatusCode> {
     s.ent
         .imports_disparu_decider_a(se.etablissement_id, se.user_id, &se.role, id, &b)
         .await
@@ -426,21 +583,36 @@ fn csv_joint(octets: Vec<u8>, nom: &str) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{nom}\""),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         octets,
     )
 }
 
-async fn effectifs(State(s): State<AppState>, se: EntSession, Query(q): Query<FiltreDate>) -> Res<impl IntoResponse> {
-    let o = s.ent.exports_effectifs_a(se.etablissement_id, se.user_id, &se.role, q.date).await.map_err(map_db)?;
+async fn effectifs(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<FiltreDate>,
+) -> Res<impl IntoResponse> {
+    let o = s
+        .ent
+        .exports_effectifs_a(se.etablissement_id, se.user_id, &se.role, q.date)
+        .await
+        .map_err(map_db)?;
     tracer_acces(&s, &se, "export", "effectifs", "Effectifs datés").await?;
     Ok(csv_joint(o, "effectifs.csv"))
 }
 
 async fn registre_eleves(State(s): State<AppState>, se: EntSession) -> Res<impl IntoResponse> {
-    let o = s.ent.exports_registre_eleves_a(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    let o = s
+        .ent
+        .exports_registre_eleves_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
     tracer_acces(&s, &se, "export", "registre_eleves", "Registre des élèves").await?;
     Ok(csv_joint(o, "registre-eleves.csv"))
 }
@@ -450,17 +622,38 @@ struct Destination {
     destination: String,
 }
 
-async fn transfert(State(s): State<AppState>, se: EntSession, Path(eleve): Path<Uuid>, Json(b): Json<Destination>) -> Res<impl IntoResponse> {
+async fn transfert(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(eleve): Path<Uuid>,
+    Json(b): Json<Destination>,
+) -> Res<impl IntoResponse> {
     let o = s
         .ent
-        .exports_dossier_transfert_a(&se.role, se.etablissement_id, se.user_id, eleve, &b.destination)
+        .exports_dossier_transfert_a(
+            &se.role,
+            se.etablissement_id,
+            se.user_id,
+            eleve,
+            &b.destination,
+        )
         .await
         .map_err(map_db)?;
-    tracer_acces(&s, &se, "export", "transfert", "Dossier de transfert d'un élève").await?;
+    tracer_acces(
+        &s,
+        &se,
+        "export",
+        "transfert",
+        "Dossier de transfert d'un élève",
+    )
+    .await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/json"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"transfert.json\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"transfert.json\"",
+            ),
             (header::CACHE_CONTROL, "no-store"),
         ],
         o,
@@ -468,9 +661,21 @@ async fn transfert(State(s): State<AppState>, se: EntSession, Path(eleve): Path<
 }
 
 async fn abonnes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AbonnesDto>>> {
-    s.ent.abonnements_personnes_a(se.etablissement_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .abonnements_personnes_a(se.etablissement_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn revoquer_abonnements(State(s): State<AppState>, se: EntSession, Path(user): Path<Uuid>) -> Res<Json<i64>> {
-    s.ent.abonnements_revoquer_personne_a(se.etablissement_id, se.user_id, &se.role, user).await.map(Json).map_err(map_db)
+async fn revoquer_abonnements(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(user): Path<Uuid>,
+) -> Res<Json<i64>> {
+    s.ent
+        .abonnements_revoquer_personne_a(se.etablissement_id, se.user_id, &se.role, user)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

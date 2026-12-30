@@ -40,18 +40,31 @@ async fn l_eleve_peut_demander_de_l_aide_des_le_depart_sans_acces_au_suivi() {
             .filter(|d| d.action.code().starts_with("suivi."))
             .map(|d| (d.action, d.portee))
             .collect::<Vec<_>>(),
-        [(ent_auth::Action::SuiviDemandeEmettre, ent_auth::Portee::Etablissement)]
+        [(
+            ent_auth::Action::SuiviDemandeEmettre,
+            ent_auth::Portee::Etablissement
+        )]
     );
-    assert!(ent.droits_effectifs(etab, eleve, "parent").await.unwrap().is_empty());
+    assert!(ent
+        .droits_effectifs(etab, eleve, "parent")
+        .await
+        .unwrap()
+        .is_empty());
     let id = ent
         .demande_emettre(etab, eleve, "eleve", "psy", None, false, None)
         .await
         .unwrap();
-    assert_eq!(ent.demandes_mes(etab, eleve, "eleve").await.unwrap().len(), 1);
+    assert_eq!(
+        ent.demandes_mes(etab, eleve, "eleve").await.unwrap().len(),
+        1
+    );
     assert!(ent.demandes_file(etab, eleve, "eleve", true).await.is_err());
     assert!(ent.demande_lire(etab, eleve, "eleve", id).await.is_err());
     assert!(ent.demande_prendre(etab, eleve, "eleve", id).await.is_err());
-    assert!(ent.demande_repondre(etab, eleve, "eleve", id, "x").await.is_err());
+    assert!(ent
+        .demande_repondre(etab, eleve, "eleve", id, "x")
+        .await
+        .is_err());
 }
 
 #[tokio::test]

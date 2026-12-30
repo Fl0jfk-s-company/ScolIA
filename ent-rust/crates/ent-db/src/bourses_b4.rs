@@ -19,7 +19,11 @@ use crate::tenant_tx::TenantTx;
 pub fn repartir_trimestres(annuel_centimes: i64) -> [i64; 3] {
     let base = annuel_centimes / 3;
     let reste = annuel_centimes % 3;
-    [base + i64::from(reste > 0), base + i64::from(reste > 1), base]
+    [
+        base + i64::from(reste > 0),
+        base + i64::from(reste > 1),
+        base,
+    ]
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,7 +88,13 @@ fn vue(r: &sqlx::postgres::PgRow) -> EcheanceVue {
 
 impl PgEnt {
     /// Génère les trois échéances d'un accord en mode `famille` (une seule fois par dossier).
-    pub async fn bourses_echeances_generer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<EcheanceVue>, EntDbError> {
+    pub async fn bourses_echeances_generer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT eleve_id, statut, mode_versement, montant_annuel_centimes FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR SHARE")
@@ -98,23 +108,34 @@ impl PgEnt {
         let mode: Option<String> = d.get("mode_versement");
         let annuel: Option<i64> = d.get("montant_annuel_centimes");
         if statut != "accordee" {
-            return Err(refus(RefusMetier::Conflit, "seul un dossier accordé se verse"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "seul un dossier accordé se verse",
+            ));
         }
         if mode.as_deref() != Some("famille") {
-            return Err(refus(RefusMetier::Conflit, "cet accord se déduit de la facture : pas d'échéance de versement"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cet accord se déduit de la facture : pas d'échéance de versement",
+            ));
         }
         let Some(annuel) = annuel.filter(|m| *m > 0) else {
             return Err(refus(RefusMetier::Invalide, "accord sans montant"));
         };
         let eleve: Uuid = d.get("eleve_id");
-        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_echeance WHERE etablissement_id = $1 AND dossier_id = $2 LIMIT 1")
-            .bind(etab)
-            .bind(dossier)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM brs_echeance WHERE etablissement_id = $1 AND dossier_id = $2 LIMIT 1",
+        )
+        .bind(etab)
+        .bind(dossier)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if existe.is_some() {
-            return Err(refus(RefusMetier::Conflit, "les échéances de ce dossier sont déjà générées"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "les échéances de ce dossier sont déjà générées",
+            ));
         }
         for (i, montant) in repartir_trimestres(annuel).into_iter().enumerate() {
             if montant == 0 {
@@ -135,22 +156,34 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let rows = sqlx::query(&format!("{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY trimestre"))
-            .bind(etab)
-            .bind(dossier)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows = sqlx::query(&format!(
+            "{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY trimestre"
+        ))
+        .bind(etab)
+        .bind(dossier)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rows.iter().map(vue).collect())
     }
 
     /// Verse une échéance prévue : date et référence obligatoires ; définitif.
-    pub async fn bourses_echeance_verser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, echeance: Uuid, cmd: VerserEcheance) -> Result<EcheanceVue, EntDbError> {
+    pub async fn bourses_echeance_verser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        echeance: Uuid,
+        cmd: VerserEcheance,
+    ) -> Result<EcheanceVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let reference = cmd.reference.trim().to_string();
         if reference.is_empty() || reference.chars().count() > 80 {
-            return Err(refus(RefusMetier::Invalide, "référence du versement : 1 à 80 caractères"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "référence du versement : 1 à 80 caractères",
+            ));
         }
         self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM brs_echeance x JOIN brs_dossier d ON d.etablissement_id = x.etablissement_id AND d.id = x.dossier_id WHERE x.etablissement_id = $1 AND x.id = $2", echeance).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -162,15 +195,20 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if cur.get::<String, _>("statut") != "prevue" {
-            return Err(refus(RefusMetier::Conflit, "cette échéance est déjà versée ou annulée"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette échéance est déjà versée ou annulée",
+            ));
         }
         let dossier: Uuid = cur.get("dossier_id");
-        let statut: String = sqlx::query_scalar("SELECT statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(dossier)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let statut: String = sqlx::query_scalar(
+            "SELECT statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dossier)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if statut != "accordee" {
             return Err(refus(RefusMetier::Conflit, "le dossier n'est plus accordé"));
         }
@@ -183,15 +221,32 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let row = sqlx::query(&format!("{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(echeance).fetch_one(&mut *tx).await.map_err(db)?;
+        let row = sqlx::query(&format!(
+            "{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(echeance)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(vue(&row))
     }
 
     /// Liste des échéances de l'établissement pour la comptabilité, filtrable par état et par trimestre (500 au plus).
-    pub async fn bourses_echeances_liste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, statut: Option<String>, trimestre: Option<i16>) -> Result<Vec<EcheanceVue>, EntDbError> {
+    pub async fn bourses_echeances_liste_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        statut: Option<String>,
+        trimestre: Option<i16>,
+    ) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        if statut.as_deref().is_some_and(|s| !matches!(s, "prevue" | "versee" | "annulee")) {
+        if statut
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "prevue" | "versee" | "annulee"))
+        {
             return Err(refus(RefusMetier::Invalide, "état d'échéance inconnu"));
         }
         if trimestre.is_some_and(|t| !(1..=3).contains(&t)) {
@@ -213,13 +268,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.iter().map(|r| EcheanceVue { eleve_prenom: r.get("eleve_prenom"), eleve_nom: r.get("eleve_nom"), ..vue(r) }).collect())
+        Ok(rows
+            .iter()
+            .map(|r| EcheanceVue {
+                eleve_prenom: r.get("eleve_prenom"),
+                eleve_nom: r.get("eleve_nom"),
+                ..vue(r)
+            })
+            .collect())
     }
 
     /// Échéances des enfants dont la personne connectée voit les montants (`ent_brs_montants_visibles`), ou les siennes si élève
     /// majeure. Jamais la référence du versement.
-    pub async fn bourses_mes_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EcheanceFamilleVue>, EntDbError> {
-        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
+    pub async fn bourses_mes_echeances_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EcheanceFamilleVue>, EntDbError> {
+        if !matches!(
+            ent_auth::Role::parse(role),
+            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
+        ) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -259,24 +329,33 @@ impl PgEnt {
     }
 
     /// Échéances d'un dossier, par trimestre.
-    pub async fn bourses_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<EcheanceVue>, EntDbError> {
+    pub async fn bourses_echeances_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(dossier)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(dossier)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
-        let rows = sqlx::query(&format!("{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY trimestre"))
-            .bind(etab)
-            .bind(dossier)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows = sqlx::query(&format!(
+            "{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY trimestre"
+        ))
+        .bind(etab)
+        .bind(dossier)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rows.iter().map(vue).collect())
     }
@@ -291,7 +370,10 @@ mod tests {
         for annuel in [1, 2, 3, 4, 5, 100_000, 120_001, 120_002, 499_999, 500_000] {
             let t = repartir_trimestres(annuel);
             assert_eq!(t.iter().sum::<i64>(), annuel, "annuel {annuel}");
-            assert!(t[0] >= t[1] && t[1] >= t[2] && t[0] - t[2] <= 1, "écart d'un centime au plus : {t:?}");
+            assert!(
+                t[0] >= t[1] && t[1] >= t[2] && t[0] - t[2] <= 1,
+                "écart d'un centime au plus : {t:?}"
+            );
         }
         assert_eq!(repartir_trimestres(120_000), [40_000, 40_000, 40_000]);
         assert_eq!(repartir_trimestres(2), [1, 1, 0]);

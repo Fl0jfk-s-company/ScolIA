@@ -1130,7 +1130,6 @@ impl PgEnt {
         Ok(v.flatten().unwrap_or(defaut))
     }
 
-
     // ───────────────────────────── EDT-150 : contrôler ─────────────────────────────
 
     /// Contrôle une version avant publication (sans aucune écriture) : bloquants et avertissements.
@@ -1219,7 +1218,12 @@ impl PgEnt {
         let instant: DateTime<Utc> = match diffusion_le {
             Some(i) => i,
             None => {
-                let delai = crate::structure_etab::structure::entier(&mut *tx, etab, "edt.publication_delai_jours_ouvres").await?;
+                let delai = crate::structure_etab::structure::entier(
+                    &mut *tx,
+                    etab,
+                    "edt.publication_delai_jours_ouvres",
+                )
+                .await?;
                 let jour = ajouter_jours_ouvres(aujourdhui, u32::try_from(delai).unwrap_or(2));
                 sqlx::query_scalar(
                     "SELECT (($2::date + time '06:00') AT TIME ZONE coalesce((SELECT fuseau FROM ent_etablissement_parametre

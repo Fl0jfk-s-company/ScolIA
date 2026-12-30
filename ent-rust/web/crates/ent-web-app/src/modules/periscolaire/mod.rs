@@ -13,7 +13,7 @@ pub mod transports;
 
 use std::collections::HashMap;
 
-use ent_types::periscolaire::{ActiviteDto, InscriptionDto, SeanceDto};
+use ent_types::periscolaire::{ActiviteDto, EncadrementDto, InscriptionDto, SeanceDto};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, GroupeChoix, Selection,
     Squelette, Taille, Variante,
@@ -513,6 +513,7 @@ fn LigneSeance(
     let (tenue, prevue, annulee) = (s.etat == "tenue", s.etat == "prevue", s.etat == "annulee");
     let a_venir = prevue && s.jour >= aujourdhui();
     let suppleant = s.suppleant_agent_id;
+    let s_jour = s.jour;
     view! {
         <li class="per-ligne">
             <strong>{jour}</strong>
@@ -546,7 +547,93 @@ fn LigneSeance(
             {assiduite_possible.then(|| view! { <soir::AppelAssiduite seance=id ecriture=ecriture/> })}
             {a_venir.then(|| view! { <soir::Exception seance=id ecriture=ecriture/> })}
             {(gerer && a_venir).then(|| view! { <Suppleant seance=id courant=suppleant ecriture=ecriture/> })}
+            {(!annulee && s_jour >= aujourdhui()).then(|| view! { <Encadrement seance=id gerer=gerer ecriture=ecriture/> })}
         </li>
+    }
+}
+
+/// Capacité de sécurité (R-PS34) : affichée seulement quand l'activité en déclare une ; au-delà, l'appel est refusé
+/// tant qu'un encadrant n'est pas ajouté ou qu'une dérogation n'est pas motivée.
+#[component]
+fn Encadrement(seance: Uuid, gerer: bool, ecriture: Ecriture) -> impl IntoView {
+    let etat = LocalResource::new(move || async move {
+        session::client().periscolaire_encadrement(seance).await
+    });
+    view! {
+        {move || match etat.get() {
+            Some(Ok(e)) if e.limite => view! { <DetailEncadrement seance=seance etat=e gerer=gerer ecriture=ecriture/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn DetailEncadrement(
+    seance: Uuid,
+    etat: EncadrementDto,
+    gerer: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let agents = LocalResource::new(|| async { session::client().agents_pour_encadrement().await });
+    let choix = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let resume = format!(
+        "{} attendu(s), {} encadrant(s), {} requis.",
+        etat.attendus, etat.encadrants, etat.requis
+    );
+    let renforts = etat.renfort_agent_ids.clone();
+    let insuffisant = !etat.suffisant;
+    view! {
+        <div class="per-encadrement">
+            <span role="status">{resume}</span>
+            {insuffisant.then(|| view! { <strong>"Encadrement insuffisant : l'appel est bloqué."</strong> })}
+            {etat.derogation_motif.map(|m| view! { <span class="texte-attenue">{format!("Dérogation : {m}")}</span> })}
+            {move || agents.get().and_then(Result::ok).map(|l| {
+                let actifs: Vec<_> = l.into_iter().filter(|a| a.etat == "actif").collect();
+                let noms: Vec<(Uuid, String)> = renforts.iter().map(|id| {
+                    (*id, actifs.iter().find(|a| a.agent_id == *id).map(|a| a.nom_affiche.clone()).unwrap_or_else(|| "Agent".to_string()))
+                }).collect();
+                let mut opts = vec![(String::new(), "Choisir un renfort".to_string())];
+                opts.extend(actifs.iter().filter(|a| !renforts.contains(&a.agent_id)).map(|a| (a.agent_id.to_string(), a.nom_affiche.clone())));
+                view! {
+                    <ul class="per-liste">
+                        {noms.into_iter().map(|(agent, nom)| view! {
+                            <li class="per-ligne">
+                                <span>{format!("Renfort : {nom}")}</span>
+                                <Bouton variante=Variante::Discret taille=Taille::Compacte libelle_accessible=format!("Retirer le renfort {nom}")
+                                    on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().periscolaire_renfort(seance, agent, true).await?;
+                                            Ok("Renfort retiré.".to_string())
+                                        });
+                                    })>"Retirer"</Bouton>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                    <Selection id=format!("per-renfort-{seance}") libelle="Second encadrant" valeur=choix options=opts/>
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| {
+                            let Ok(agent) = Uuid::parse_str(&choix.get_untracked()) else { return };
+                            ecriture.lancer(async move {
+                                session::client().periscolaire_renfort(seance, agent, false).await?;
+                                Ok("Renfort ajouté.".to_string())
+                            });
+                        })>"Ajouter"</Bouton>
+                }
+            })}
+            {(gerer && insuffisant).then(|| view! {
+                <ChampTexte id=format!("per-derogation-{seance}") libelle="Motif de la dérogation" valeur=motif/>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte
+                    on_click=Callback::new(move |_| {
+                        let m = motif.get_untracked();
+                        ecriture.lancer(async move {
+                            session::client().periscolaire_derogation_capacite(seance, &m).await?;
+                            Ok("Dérogation enregistrée.".to_string())
+                        });
+                    })>"Accorder la dérogation"</Bouton>
+            })}
+        </div>
     }
 }
 

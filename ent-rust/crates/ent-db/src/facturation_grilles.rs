@@ -1575,7 +1575,9 @@ impl PgEnt {
         // La facturation est mensuelle : la fin prend effet au premier jour d'un mois (valeur prudente, D-069 : pas de
         // mois coupé en deux ni de mois commencé mais gratuit).
         if b.a_partir_du.is_some_and(|j| j.day() != 1) {
-            return Err(invalide("la fin de tarif prend effet au premier jour d'un mois"));
+            return Err(invalide(
+                "la fin de tarif prend effet au premier jour d'un mois",
+            ));
         }
         let mut tx = self.fin_tx(etab).await?;
         let existe: Option<(Uuid,)> = sqlx::query_as(
@@ -1607,7 +1609,10 @@ impl PgEnt {
             .objet(id)
             .motif(&motif)
             .detail(&match b.a_partir_du {
-                Some(j) => format!("article dû jusqu'au mois précédant le {}", j.format("%d/%m/%Y")),
+                Some(j) => format!(
+                    "article dû jusqu'au mois précédant le {}",
+                    j.format("%d/%m/%Y")
+                ),
                 None => "article rétabli (fin de tarif levée)".to_string(),
             }),
         )
@@ -1687,8 +1692,13 @@ impl PgEnt {
             Err(EntDbError::Forbidden) => Ok(false),
             Err(e) => Err(e),
         };
-        let destinataire = droit(self.fin_exiger(etab, actor, role, Action::FacturationParametrer).await)?
-            || droit(self.fin_exiger(etab, actor, role, Action::FacturationVoter).await)?;
+        let destinataire = droit(
+            self.fin_exiger(etab, actor, role, Action::FacturationParametrer)
+                .await,
+        )? || droit(
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter)
+                .await,
+        )?;
         let mut tx = self.fin_tx(etab).await?;
         let (exiger, second) = reglages_tx(&mut tx, etab).await?;
         let n = nb_non_qualifies_tx(&mut tx, etab).await?;
@@ -2246,8 +2256,12 @@ impl PgEnt {
             .iter()
             .filter(|t| b.article_id.is_none_or(|a| a == t.article_id))
             .filter(|t| !b.exclus.contains(&t.id))
-            .filter(|t| b.niveaux.is_empty() || t.niveau.as_ref().is_some_and(|n| b.niveaux.contains(n)))
-            .filter(|t| b.regimes.is_empty() || t.regime.as_ref().is_some_and(|r| b.regimes.contains(r)))
+            .filter(|t| {
+                b.niveaux.is_empty() || t.niveau.as_ref().is_some_and(|n| b.niveaux.contains(n))
+            })
+            .filter(|t| {
+                b.regimes.is_empty() || t.regime.as_ref().is_some_and(|r| b.regimes.contains(r))
+            })
             .filter(|t| {
                 b.article_id.is_some()
                     || b.mode != ModeHausse::Montant
@@ -2557,8 +2571,17 @@ impl PgEnt {
             ));
         }
         let (_, second) = reglages_tx(&mut tx, etab).await?;
-        let auteurs = if second { auteurs_grille_tx(&mut tx, etab, &v).await? } else { BTreeSet::new() };
-        if second && crate::individu::comptes_de(&mut tx, etab, actor).await?.iter().any(|c| auteurs.contains(c)) {
+        let auteurs = if second {
+            auteurs_grille_tx(&mut tx, etab, &v).await?
+        } else {
+            BTreeSet::new()
+        };
+        if second
+            && crate::individu::comptes_de(&mut tx, etab, actor)
+                .await?
+                .iter()
+                .any(|c| auteurs.contains(c))
+        {
             return Err(refus(
                 "second regard : l'auteur de la grille (créateur, proposant ou auteur d'un tarif) ne l'enregistre pas comme votée",
             ));
@@ -3770,7 +3793,10 @@ fn valider_tarif(b: &TarifGrilleBody) -> Result<(Option<String>, Option<String>)
             "le tarif par défaut n'a pas de borne haute (plein tarif)",
         ));
     }
-    if b.statut_apprenant.as_deref().is_some_and(|x| !["scolaire", "apprenti"].contains(&x)) {
+    if b.statut_apprenant
+        .as_deref()
+        .is_some_and(|x| !["scolaire", "apprenti"].contains(&x))
+    {
         return Err(invalide("statut : scolaire ou apprenti"));
     }
     Ok((opt_texte(&b.niveau, 20)?, regime))
@@ -4024,7 +4050,12 @@ async fn donnees_grille_tx(
     // Le simulateur raisonne par niveau et régime : les tarifs à critères (classe, formation, site, statut) en sont écartés.
     let tarifs = tarifs_dto
         .into_iter()
-        .filter(|t| t.classe_id.is_none() && t.mef_id.is_none() && t.site_id.is_none() && t.statut_apprenant.is_none())
+        .filter(|t| {
+            t.classe_id.is_none()
+                && t.mef_id.is_none()
+                && t.site_id.is_none()
+                && t.statut_apprenant.is_none()
+        })
         .map(|t| TarifSim {
             id: t.id,
             article_id: t.article_id,

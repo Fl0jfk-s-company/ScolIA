@@ -11,8 +11,8 @@ use uuid::Uuid;
 use crate::espaces::{LienTelechargement, RoleEspace};
 use crate::espaces_contenu::acces_element;
 use crate::espaces_service::{
-    avertir, conflit, exiger_membre, exiger_ouvert, exiger_personnel, exiger_role, introuvable, invalide, jour_a, journaliser,
-    publier_evenement, Moi,
+    avertir, conflit, exiger_membre, exiger_ouvert, exiger_personnel, exiger_role, introuvable,
+    invalide, jour_a, journaliser, publier_evenement, Moi,
 };
 use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
@@ -75,7 +75,12 @@ pub struct RemiseRecue {
 }
 
 /// Les élèves d'un espace à la date (identifiant d'élève, jamais de personne).
-pub(crate) async fn eleves_de_l_espace(conn: &mut PgConnection, etab: Uuid, espace: Uuid, jour: NaiveDate) -> Result<Vec<EleveCasier>, EntDbError> {
+pub(crate) async fn eleves_de_l_espace(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<EleveCasier>, EntDbError> {
     let l = sqlx::query(
         "SELECT DISTINCT p.eleve_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), lower(p.nom), lower(COALESCE(p.prenom, ''))
            FROM ent_espace_membres_a($1, $2, $3) m
@@ -89,10 +94,21 @@ pub(crate) async fn eleves_de_l_espace(conn: &mut PgConnection, etab: Uuid, espa
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.iter().map(|r| EleveCasier { eleve_id: r.get(0), nom_affiche: r.get(1) }).collect())
+    Ok(l.iter()
+        .map(|r| EleveCasier {
+            eleve_id: r.get(0),
+            nom_affiche: r.get(1),
+        })
+        .collect())
 }
 
-async fn exiger_animateur(conn: &mut PgConnection, etab: Uuid, espace: Uuid, moi: Moi, jour: NaiveDate) -> Result<(), EntDbError> {
+async fn exiger_animateur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+    moi: Moi,
+    jour: NaiveDate,
+) -> Result<(), EntDbError> {
     let (_, r) = exiger_membre(conn, etab, espace, moi.personne, jour, false).await?;
     exiger_role(r, RoleEspace::Animateur)
 }
@@ -116,7 +132,18 @@ async fn avertir_eleve(
             .await
             .map_err(db)?;
     if let Some(p) = personne {
-        avertir(conn, etab, p, kind, titre, "Ouvrez votre casier dans ENT.", source, evenement, maintenant).await?;
+        avertir(
+            conn,
+            etab,
+            p,
+            kind,
+            titre,
+            "Ouvrez votre casier dans ENT.",
+            source,
+            evenement,
+            maintenant,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -151,7 +178,11 @@ impl PgEnt {
         if n.eleves.is_empty() || n.eleves.len() > ELEVES_MAX {
             return Err(invalide("Choisissez entre 1 et 600 élèves."));
         }
-        let consigne = n.consigne.as_deref().map(str::trim).filter(|c| !c.is_empty());
+        let consigne = n
+            .consigne
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
         if consigne.is_some_and(|c| c.chars().count() > 500) {
             return Err(invalide("La consigne dépasse 500 caractères."));
         }
@@ -159,14 +190,24 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let disponible = n.disponible_le.unwrap_or(jour).max(jour);
         if disponible > jour + Duration::days(366) {
-            return Err(invalide("La date de mise à disposition est trop lointaine."));
+            return Err(invalide(
+                "La date de mise à disposition est trop lointaine.",
+            ));
         }
         let (esp, r) = exiger_membre(&mut tx, etab, n.espace_id, moi.personne, jour, false).await?;
         exiger_role(r, RoleEspace::Animateur)?;
         exiger_ouvert(&esp)?;
-        let (el, _, _) = acces_element(&mut tx, etab, n.element_id, moi, jour, false, false).await?;
-        let version = el.version_courante.filter(|_| el.etat == "disponible").ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
-        let permis: Vec<Uuid> = eleves_de_l_espace(&mut tx, etab, n.espace_id, jour).await?.into_iter().map(|e| e.eleve_id).collect();
+        let (el, _, _) =
+            acces_element(&mut tx, etab, n.element_id, moi, jour, false, false).await?;
+        let version = el
+            .version_courante
+            .filter(|_| el.etat == "disponible")
+            .ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
+        let permis: Vec<Uuid> = eleves_de_l_espace(&mut tx, etab, n.espace_id, jour)
+            .await?
+            .into_iter()
+            .map(|e| e.eleve_id)
+            .collect();
         let mut choisis = n.eleves.clone();
         choisis.sort_unstable();
         choisis.dedup();
@@ -203,12 +244,40 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        journaliser(&mut tx, etab, Some(n.espace_id), Some(el.id), Some(moi.personne), "casier.remis", None, maintenant).await?;
-        let ev = publier_evenement(&mut tx, etab, "espaces.casier_remis", n.espace_id, Some(user), json!({ "distribution_id": id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(n.espace_id),
+            Some(el.id),
+            Some(moi.personne),
+            "casier.remis",
+            None,
+            maintenant,
+        )
+        .await?;
+        let ev = publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.casier_remis",
+            n.espace_id,
+            Some(user),
+            json!({ "distribution_id": id }),
+        )
+        .await?;
         // Une remise différée n'est annoncée que le jour venu, par le badge du casier.
         if disponible == jour {
             for eleve in &choisis {
-                avertir_eleve(&mut tx, etab, *eleve, "espaces.casier_remis", "Nouveau document dans votre casier", id, ev, maintenant).await?;
+                avertir_eleve(
+                    &mut tx,
+                    etab,
+                    *eleve,
+                    "espaces.casier_remis",
+                    "Nouveau document dans votre casier",
+                    id,
+                    ev,
+                    maintenant,
+                )
+                .await?;
             }
         }
         tx.commit().await.map_err(db)?;
@@ -216,7 +285,12 @@ impl PgEnt {
     }
 
     /// ETR-203, ETR-208 : mes remises et qui a ouvert.
-    pub async fn casier_envois(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<EnvoiCasier>, EntDbError> {
+    pub async fn casier_envois(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<EnvoiCasier>, EntDbError> {
         exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let l = sqlx::query(
@@ -291,13 +365,38 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, Some(espace), None, Some(moi.personne), "casier.retire", None, maintenant).await?;
-        publier_evenement(&mut tx, etab, "espaces.casier_retire", espace, Some(user), json!({ "distribution_id": distribution })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace),
+            None,
+            Some(moi.personne),
+            "casier.retire",
+            None,
+            maintenant,
+        )
+        .await?;
+        publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.casier_retire",
+            espace,
+            Some(user),
+            json!({ "distribution_id": distribution }),
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
     /// ETR-209 : un seul rappel à ceux qui n'ont pas ouvert ; rend le nombre d'élèves relancés.
-    pub async fn casier_relancer(&self, etab: Uuid, user: Uuid, role: &str, distribution: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn casier_relancer(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        distribution: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
@@ -315,16 +414,41 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let ev = publier_evenement(&mut tx, etab, "espaces.casier_relance", espace, Some(user), json!({ "distribution_id": distribution })).await?;
+        let ev = publier_evenement(
+            &mut tx,
+            etab,
+            "espaces.casier_relance",
+            espace,
+            Some(user),
+            json!({ "distribution_id": distribution }),
+        )
+        .await?;
         for e in &eleves {
-            avertir_eleve(&mut tx, etab, *e, "espaces.casier_relance", "Un document attend dans votre casier", distribution, ev, maintenant).await?;
+            avertir_eleve(
+                &mut tx,
+                etab,
+                *e,
+                "espaces.casier_relance",
+                "Un document attend dans votre casier",
+                distribution,
+                ev,
+                maintenant,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(eleves.len())
     }
 
     /// L'élève dont c'est le compte, ou un enfant du responsable connecté. Tout autre cas : introuvable.
-    async fn casier_lecteur(&self, tx: &mut PgConnection, etab: Uuid, user: Uuid, role: &str, enfant: Option<Uuid>) -> Result<(Uuid, bool), EntDbError> {
+    async fn casier_lecteur(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        enfant: Option<Uuid>,
+    ) -> Result<(Uuid, bool), EntDbError> {
         match (role, enfant) {
             ("eleve", None) => {
                 let id: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
@@ -368,7 +492,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RemiseRecue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, famille) = self.casier_lecteur(&mut tx, etab, user, role, enfant).await?;
+        let (eleve, famille) = self
+            .casier_lecteur(&mut tx, etab, user, role, enfant)
+            .await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let l = sqlx::query(
             "SELECT r.id, d.nom, d.consigne, btrim(COALESCE(p.prenom || ' ', '') || p.nom), d.disponible_le,
@@ -415,7 +541,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<LienTelechargement, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, famille) = self.casier_lecteur(&mut tx, etab, user, role, enfant).await?;
+        let (eleve, famille) = self
+            .casier_lecteur(&mut tx, etab, user, role, enfant)
+            .await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let l = sqlx::query(
             "SELECT o.cle_objet, v.type_reel, d.nom FROM ent_casier_remise r
@@ -441,7 +569,14 @@ impl PgEnt {
         let lien = self
             .presigner()
             .issue(
-                &LinkSpec { key: cle, user_id: user, etablissement_id: etab, disposition: Disposition::Attachment, filename: nom.clone(), mime },
+                &LinkSpec {
+                    key: cle,
+                    user_id: user,
+                    etablissement_id: etab,
+                    disposition: Disposition::Attachment,
+                    filename: nom.clone(),
+                    mime,
+                },
                 maintenant.timestamp(),
             )
             .map_err(|_| conflit("Le téléchargement est momentanément indisponible."))?;
@@ -457,14 +592,20 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(LienTelechargement {
             url: lien.url,
-            expire_le: DateTime::from_timestamp(lien.expires_at, 0).unwrap_or(maintenant + Duration::seconds(60)),
+            expire_le: DateTime::from_timestamp(lien.expires_at, 0)
+                .unwrap_or(maintenant + Duration::seconds(60)),
             nom,
         })
     }
 }
 
 /// L'espace de ma distribution ; une distribution d'autrui répond « introuvable ».
-async fn ma_distribution(conn: &mut PgConnection, etab: Uuid, id: Uuid, moi: Moi) -> Result<Uuid, EntDbError> {
+async fn ma_distribution(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    moi: Moi,
+) -> Result<Uuid, EntDbError> {
     sqlx::query_scalar("SELECT espace_id FROM ent_casier_distribution WHERE etablissement_id = $1 AND id = $2 AND auteur_personne_id = $3")
         .bind(etab)
         .bind(id)

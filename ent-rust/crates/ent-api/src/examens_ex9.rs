@@ -7,7 +7,9 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex9::{DecisionFraude, FraudeDetail, FraudeVue, NouvelleFraude, RapportFraude, SignaturePv};
+use ent_db::examens_ex9::{
+    DecisionFraude, FraudeDetail, FraudeVue, NouvelleFraude, RapportFraude, SignaturePv,
+};
 use ent_db::EntDbError;
 use serde::Serialize;
 use uuid::Uuid;
@@ -31,7 +33,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -44,30 +49,89 @@ struct Cree {
     id: Uuid,
 }
 
-async fn declarer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleFraude>) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent.examens_fraude_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+async fn declarer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(n): Json<NouvelleFraude>,
+) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent
+        .examens_fraude_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, n)
+        .await
+        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
+        .map_err(map_db)
 }
 
-async fn liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<FraudeVue>>> {
-    json(st.ent.examens_fraudes_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn liste(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<FraudeVue>>> {
+    json(
+        st.ent
+            .examens_fraudes_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn detail(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FraudeDetail>> {
-    json(st.ent.examens_fraude_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn detail(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FraudeDetail>> {
+    json(
+        st.ent
+            .examens_fraude_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn rapporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<RapportFraude>) -> Res<StatusCode> {
-    st.ent.examens_fraude_rapporter_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn rapporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<RapportFraude>,
+) -> Res<StatusCode> {
+    st.ent
+        .examens_fraude_rapporter_for_actor(s.etablissement_id, s.user_id, &s.role, id, r)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn signer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(g): Json<SignaturePv>) -> Res<StatusCode> {
-    st.ent.examens_fraude_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id, g).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn signer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(g): Json<SignaturePv>,
+) -> Res<StatusCode> {
+    st.ent
+        .examens_fraude_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id, g)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn transmission(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.examens_fraude_transmission_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn transmission(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .examens_fraude_transmission_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn decider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<DecisionFraude>) -> Res<StatusCode> {
-    st.ent.examens_fraude_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, d).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn decider(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<DecisionFraude>,
+) -> Res<StatusCode> {
+    st.ent
+        .examens_fraude_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, d)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

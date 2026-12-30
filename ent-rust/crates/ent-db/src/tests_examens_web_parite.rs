@@ -14,7 +14,11 @@ use uuid::Uuid;
 fn parite<A: Serialize, B: DeserializeOwned + Serialize>(a: &A) -> B {
     let v = serde_json::to_value(a).unwrap();
     let b: B = serde_json::from_value(v.clone()).unwrap();
-    assert_eq!(serde_json::to_value(&b).unwrap(), v, "le JSON change entre le serveur et le web");
+    assert_eq!(
+        serde_json::to_value(&b).unwrap(),
+        v,
+        "le JSON change entre le serveur et le web"
+    );
     b
 }
 
@@ -36,10 +40,19 @@ fn listes_fermees_identiques_au_serveur() {
     assert_eq!(codes(&web::NATURES_DATE), codes_serveur(&s1::NATURES_DATE));
     assert_eq!(codes(&web::FAMILLES_MESURE), codes_serveur(&s1::FAMILLES));
     assert_eq!(codes(&web::UNITES_MESURE), codes_serveur(&s1::UNITES));
-    assert_eq!(codes(&web::NATURES_CERTIFICATION), codes_serveur(&s1::NATURES_CERT));
-    assert_eq!(codes(&web::NATURES_SESSION), codes_serveur(&s2::NATURES_SESSION));
+    assert_eq!(
+        codes(&web::NATURES_CERTIFICATION),
+        codes_serveur(&s1::NATURES_CERT)
+    );
+    assert_eq!(
+        codes(&web::NATURES_SESSION),
+        codes_serveur(&s2::NATURES_SESSION)
+    );
     assert_eq!(codes(&web::REGLES_NOTES), codes_serveur(&s2::REGLES_NOTES));
-    assert_eq!(codes(&web::NATURES_EPREUVE), codes_serveur(&s2::NATURES_EPREUVE));
+    assert_eq!(
+        codes(&web::NATURES_EPREUVE),
+        codes_serveur(&s2::NATURES_EPREUVE)
+    );
 }
 
 #[test]
@@ -159,7 +172,10 @@ fn ex2_les_vues_du_serveur_se_relisent_cote_web() {
     };
     let e: web::EpreuveExamenDto = parite(&epreuve);
     assert_eq!(e.debut, debut);
-    let _: web::SessionDetailDto = parite(&s2::SessionDetail { session, epreuves: vec![epreuve] });
+    let _: web::SessionDetailDto = parite(&s2::SessionDetail {
+        session,
+        epreuves: vec![epreuve],
+    });
     let _: web::PublicExamenDto = parite(&s2::PublicVue {
         id,
         niveau_id: None,
@@ -213,10 +229,18 @@ fn ex2_les_envois_du_web_sont_acceptes_par_le_serveur() {
         anonymat: false,
     });
     assert_eq!(m.version, 3);
-    let _: s2::CiblePublic = vers_serveur(&web::CiblePublicDto { classe_id: Some(Uuid::from_u128(5)), ..Default::default() });
-    let d: s2::DuplicationSession = vers_serveur(&web::DuplicationSessionDto { titre: "Copie".into(), decalage_jours: Some(364) });
+    let _: s2::CiblePublic = vers_serveur(&web::CiblePublicDto {
+        classe_id: Some(Uuid::from_u128(5)),
+        ..Default::default()
+    });
+    let d: s2::DuplicationSession = vers_serveur(&web::DuplicationSessionDto {
+        titre: "Copie".into(),
+        decalage_jours: Some(364),
+    });
     assert_eq!(d.decalage_jours, Some(364));
-    let _: s2::Motif = vers_serveur(&web::MotifDto { motif: "Erreur de saisie".into() });
+    let _: s2::Motif = vers_serveur(&web::MotifDto {
+        motif: "Erreur de saisie".into(),
+    });
     let v: s2::Version = vers_serveur(&web::VersionDto { version: 9 });
     assert_eq!(v.version, 9);
 }
@@ -247,17 +271,30 @@ fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
         verrouillee: true,
     });
     let p: web::PlanDto = parite(&s3::PlanVue {
-        places: vec![s3::PlaceProposee { candidat_id: id, salle_epreuve_id: id, numero_table: 2 }],
+        places: vec![s3::PlaceProposee {
+            candidat_id: id,
+            salle_epreuve_id: id,
+            numero_table: 2,
+        }],
         sans_place: vec![id],
         voisins_restants: vec![(id, Uuid::from_u128(3))],
     });
     assert_eq!((p.places.len(), p.voisins_restants.len()), (1, 1));
     let c: web::ControleDto = parite(&s3::Controle {
         pret: false,
-        problemes: vec![s3::Probleme { code: "capacite_depassee".into(), candidat_id: None, salle_epreuve_id: Some(id) }],
+        problemes: vec![s3::Probleme {
+            code: "capacite_depassee".into(),
+            candidat_id: None,
+            salle_epreuve_id: Some(id),
+        }],
     });
     assert_eq!(c.problemes[0].salle_epreuve_id, Some(id));
-    let _: web::SurveillanceDto = parite(&s4::SurveillanceVue { id, salle_epreuve_id: id, user_id: id, role: "lecteur".into() });
+    let _: web::SurveillanceDto = parite(&s4::SurveillanceVue {
+        id,
+        salle_epreuve_id: id,
+        user_id: id,
+        role: "lecteur".into(),
+    });
     let _: web::MaSurveillanceDto = parite(&s4::MaSurveillance {
         id,
         salle_epreuve_id: id,
@@ -270,9 +307,16 @@ fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
         echange_demande: true,
     });
     let _: web::PropositionDto = parite(&s4::Proposition {
-        affectations: vec![s4::Affectation { salle_epreuve_id: id, user_id: id, role: "surveillant".into() }],
+        affectations: vec![s4::Affectation {
+            salle_epreuve_id: id,
+            user_id: id,
+            role: "surveillant".into(),
+        }],
         manques: vec![id],
-        ecartes: vec![s4::Ecarte { user_id: id, motif: "absent" }],
+        ecartes: vec![s4::Ecarte {
+            user_id: id,
+            motif: "absent",
+        }],
     });
     let cv: web::ConvocationDto = parite(&s6::Convocation {
         candidat_id: id,
@@ -295,16 +339,38 @@ fn ex3_ex4_les_envois_du_web_sont_acceptes_par_le_serveur() {
     use crate::{examens_ex3 as s3, examens_ex4 as s4};
     let t = Utc.with_ymd_and_hms(2027, 6, 17, 7, 0, 0).unwrap();
     let id = Uuid::from_u128(1);
-    let n: s3::NouvelleSalle = vers_serveur(&web::NouvelleSalleDto { salle_id: id, capacite_utile: Some(12), a_part: true, responsable_user_id: None });
+    let n: s3::NouvelleSalle = vers_serveur(&web::NouvelleSalleDto {
+        salle_id: id,
+        capacite_utile: Some(12),
+        a_part: true,
+        responsable_user_id: None,
+    });
     assert!(n.a_part);
-    let m: s3::ModifSalle = vers_serveur(&web::ModifSalleDto { capacite_utile: 10, responsable_user_id: Some(id), fin_prevue: Some(t) });
+    let m: s3::ModifSalle = vers_serveur(&web::ModifSalleDto {
+        capacite_utile: 10,
+        responsable_user_id: Some(id),
+        fin_prevue: Some(t),
+    });
     assert_eq!(m.capacite_utile, 10);
-    let d: s3::DeplacerPlace = vers_serveur(&web::DeplacerPlaceDto { salle_epreuve_id: id, numero_table: 3 });
+    let d: s3::DeplacerPlace = vers_serveur(&web::DeplacerPlaceDto {
+        salle_epreuve_id: id,
+        numero_table: 3,
+    });
     assert_eq!(d.numero_table, 3);
-    let n: s4::NouvelleSurveillance = vers_serveur(&web::NouvelleSurveillanceDto { user_id: id, role: "lecteur".into() });
+    let n: s4::NouvelleSurveillance = vers_serveur(&web::NouvelleSurveillanceDto {
+        user_id: id,
+        role: "lecteur".into(),
+    });
     assert_eq!(n.role, "lecteur");
-    let _: s4::NouvelleIndisponibilite = vers_serveur(&web::NouvelleIndisponibiliteDto { user_id: None, du: t, au: t });
-    let d: s4::DemandeProposition = vers_serveur(&web::DemandePropositionDto { pool: vec![id], par_salle: 2 });
+    let _: s4::NouvelleIndisponibilite = vers_serveur(&web::NouvelleIndisponibiliteDto {
+        user_id: None,
+        du: t,
+        au: t,
+    });
+    let d: s4::DemandeProposition = vers_serveur(&web::DemandePropositionDto {
+        pool: vec![id],
+        par_salle: 2,
+    });
     assert_eq!(d.par_salle, 2);
     // Rôles et problèmes : listes fermées du web alignées sur celles du serveur.
     assert_eq!(codes(&web::ROLES_SURVEILLANCE), codes_serveur(&s4::ROLES));

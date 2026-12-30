@@ -147,9 +147,15 @@ async fn mes_eleves(c: &mut PgConnection, a: &Acteur<'_>) -> Result<Vec<Uuid>, E
 }
 
 /// Un gestionnaire ne tranche pas le dossier de son propre enfant : un collègue le fait.
-async fn interdit_sur_les_siens(c: &mut PgConnection, a: &Acteur<'_>, eleve: Option<Uuid>) -> Result<(), EntDbError> {
+async fn interdit_sur_les_siens(
+    c: &mut PgConnection,
+    a: &Acteur<'_>,
+    eleve: Option<Uuid>,
+) -> Result<(), EntDbError> {
     if eleve.is_some() && mes_eleves(c, a).await?.iter().any(|e| Some(*e) == eleve) {
-        return Err(refus("Ce dossier concerne votre enfant : un collègue doit le traiter."));
+        return Err(refus(
+            "Ce dossier concerne votre enfant : un collègue doit le traiter.",
+        ));
     }
     Ok(())
 }
@@ -219,7 +225,12 @@ async fn verrouiller(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Verro
 /// Élève majeur : l'élève, et un parent seulement s'il est le payeur (l'autorité parentale cesse à la majorité). Jamais un
 /// lien suspendu, interdit ou « ne pas solliciter ». Le texte ne dit ni le bien, ni la somme, ni l'issue (écran
 /// verrouillé, boîte partagée).
-async fn aviser_reponse(c: &mut PgConnection, etab: Uuid, dossier: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+async fn aviser_reponse(
+    c: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     let comptes: Vec<Uuid> = sqlx::query_scalar(
         "SELECT l.user_id FROM ent_eleve_lien_famille_sollicitable l
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
@@ -301,7 +312,8 @@ impl PgEnt {
         let gerer = self.materiel_gerer(a).await.is_ok();
         let mut t = tx(self, a).await?;
         if gerer {
-            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "pertes", None, None).await?;
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "pertes", None, None)
+                .await?;
         }
         let miens = mes_eleves(&mut t, a).await?;
         let lignes = sqlx::query_as::<_, LigneDossier>(&format!(
@@ -464,7 +476,10 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         // Seule la direction lève le double regard : sinon celui qu'il vise le décocherait.
         if !s.autre_personne_decide
-            && !matches!(ent_auth::Role::parse(a.role), Some(ent_auth::Role::Direction | ent_auth::Role::Admin))
+            && !matches!(
+                ent_auth::Role::parse(a.role),
+                Some(ent_auth::Role::Direction | ent_auth::Role::Admin)
+            )
         {
             let actuel: Option<bool> = sqlx::query_scalar(
                 "SELECT autre_personne_decide FROM ent_materiel_pertes_reglage WHERE etablissement_id = $1",
@@ -878,7 +893,10 @@ impl PgEnt {
             let (eleve, montant, bareme) = ligne.ok_or_else(|| {
                 refus("Un dossier n'est pas transmissible (non décidé, contesté, annulé ou déjà transmis).")
             })?;
-            let d = lignes.iter().find(|d| d.id == *id).ok_or_else(introuvable)?;
+            let d = lignes
+                .iter()
+                .find(|d| d.id == *id)
+                .ok_or_else(introuvable)?;
             let personne = match d.eleve_id {
                 Some(e) if caches.contains(&e) => PROTEGE,
                 _ => d.personne.as_deref().map(str::trim).unwrap_or("Personnel"),

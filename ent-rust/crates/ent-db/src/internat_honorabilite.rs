@@ -18,12 +18,22 @@ pub const STATUTS: [&str; 2] = ["valide", "non_valide"];
 /// Une échéance ne dépasse pas cinq ans après la vérification.
 const ECHEANCE_MAX_MOIS: u32 = 60;
 
-pub(crate) fn a_jour(statut: &str, verifie_le: NaiveDate, echeance: NaiveDate, nuit: NaiveDate) -> bool {
+pub(crate) fn a_jour(
+    statut: &str,
+    verifie_le: NaiveDate,
+    echeance: NaiveDate,
+    nuit: NaiveDate,
+) -> bool {
     statut == "valide" && verifie_le <= nuit && echeance >= nuit
 }
 
 /// La dernière vérification saisie couvre-t-elle cette nuit ? (Absente : non.)
-pub(crate) async fn honorabilite_a_jour_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, nuit: NaiveDate) -> Result<bool, EntDbError> {
+pub(crate) async fn honorabilite_a_jour_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    nuit: NaiveDate,
+) -> Result<bool, EntDbError> {
     let v: Option<(String, NaiveDate, NaiveDate)> = sqlx::query_as(
         "SELECT statut, verifie_le, echeance FROM ( \
              SELECT statut, verifie_le, echeance, saisi_le FROM ent_internat_honorabilite \
@@ -42,8 +52,16 @@ pub(crate) async fn honorabilite_a_jour_tx(conn: &mut PgConnection, etab: Uuid, 
 }
 
 impl PgEnt {
-    pub async fn honorabilite_enregistrer_a(&self, etab: Uuid, actor: Uuid, role: &str, s: &HonorabiliteSaisieDto, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PersonnelsConfidentielGerer).await?;
+    pub async fn honorabilite_enregistrer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &HonorabiliteSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PersonnelsConfidentielGerer)
+            .await?;
         if !STATUTS.contains(&s.statut.as_str()) {
             return Err(refus("statut : valide ou non_valide"));
         }
@@ -52,15 +70,21 @@ impl PgEnt {
         }
         if s.verifie_le > domain_eleve::horloge::date_paris(maintenant)
             || s.echeance <= s.verifie_le
-            || s.verifie_le.checked_add_months(Months::new(ECHEANCE_MAX_MOIS)).is_none_or(|max| s.echeance > max)
+            || s.verifie_le
+                .checked_add_months(Months::new(ECHEANCE_MAX_MOIS))
+                .is_none_or(|max| s.echeance > max)
         {
-            return Err(refus("vérification passée ou du jour ; échéance postérieure, cinq ans au plus"));
+            return Err(refus(
+                "vérification passée ou du jour ; échéance postérieure, cinq ans au plus",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
             .bind(etab).bind(s.user_id).fetch_one(&mut *tx).await.map_err(db)?;
         if !membre {
-            return Err(refus("la vérification porte sur un personnel de l'établissement"));
+            return Err(refus(
+                "la vérification porte sur un personnel de l'établissement",
+            ));
         }
         sqlx::query("INSERT INTO ent_internat_honorabilite (id, etablissement_id, user_id, statut, verifie_le, echeance, saisi_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(Uuid::new_v4()).bind(etab).bind(s.user_id).bind(&s.statut).bind(s.verifie_le).bind(s.echeance).bind(actor)
@@ -70,8 +94,15 @@ impl PgEnt {
     }
 
     /// La vérification en vigueur de chaque personne ; la lecture est journalisée dans la même transaction.
-    pub async fn honorabilite_lister_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<HonorabiliteDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PersonnelsConfidentielGerer).await?;
+    pub async fn honorabilite_lister_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<HonorabiliteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PersonnelsConfidentielGerer)
+            .await?;
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("INSERT INTO ent_internat_honorabilite_lecture (id, etablissement_id, lu_par) VALUES ($1,$2,$3)")
@@ -88,7 +119,13 @@ impl PgEnt {
         Ok(l.into_iter()
             .map(|(user_id, statut, verifie_le, echeance)| {
                 let a_jour = a_jour(&statut, verifie_le, echeance, jour);
-                HonorabiliteDto { user_id, statut, verifie_le, echeance, a_jour }
+                HonorabiliteDto {
+                    user_id,
+                    statut,
+                    verifie_le,
+                    echeance,
+                    a_jour,
+                }
             })
             .collect())
     }
@@ -104,6 +141,9 @@ mod tests {
         assert!(a_jour("valide", d(1), d(20), d(20)));
         assert!(!a_jour("valide", d(1), d(20), d(21)), "échue");
         assert!(!a_jour("non_valide", d(1), d(20), d(10)));
-        assert!(!a_jour("valide", d(11), d(20), d(10)), "pas encore vérifiée");
+        assert!(
+            !a_jour("valide", d(11), d(20), d(10)),
+            "pas encore vérifiée"
+        );
     }
 }

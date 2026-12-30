@@ -79,13 +79,14 @@ async fn e1_truncate_est_refuse_sur_toutes_les_tables_protegees() {
         .execute(ent.pool_verif())
         .await
         .is_err());
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT count(*) FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2")
-            .bind(w.etab)
-            .bind(ev)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2",
+    )
+    .bind(w.etab)
+    .bind(ev)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(n, 1, "rien n'a été vidé");
 }
 
@@ -194,13 +195,14 @@ async fn e3_le_premier_arret_fige_les_regles_meme_sans_jeu_pose_et_m3_tout_est_h
         Err(EntDbError::SaisieInvalide(_))
     ));
     // Aucun jeu de règles posé : un établissement « par défaut » arrête T1.
-    let (avant,): (i64,) =
-        sqlx::query_as("SELECT count(*) FROM eva_reglage WHERE etablissement_id = $1 AND annee_id = $2")
-            .bind(w.etab)
-            .bind(w.annee)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+    let (avant,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM eva_reglage WHERE etablissement_id = $1 AND annee_id = $2",
+    )
+    .bind(w.etab)
+    .bind(w.annee)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(avant, 0);
     arreter(&ent, &w, w.t1, w.classe_a).await;
     let (lignes, figees): (i64, i64) = sqlx::query_as(
@@ -539,7 +541,12 @@ async fn m2_un_eleve_sorti_avant_la_fin_de_la_periode_garde_les_coefficients_de_
     };
     let w = monde_v1(&ent, &cast).await;
     // M3 (V3c) : en période ouverte, chaque professeur écrit dans son cours (la direction ne saisit pas à sa place).
-    let autre_prof = cast.profs.iter().map(|p| p.user_id).find(|x| *x != w.prof).unwrap();
+    let autre_prof = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|x| *x != w.prof)
+        .unwrap();
     let sorti = w.eleves_a[0];
     // Coefficients de la classe A : maths 3, français 1 (valables dès la rentrée, posés avant tout résultat).
     for (matiere, coef) in [(w.maths, 3.0f64), (w.francais, 1.0)] {
@@ -617,7 +624,12 @@ async fn m2_sans_coefficient_trouve_le_calcul_le_dit_au_lieu_de_supposer_un() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let w = monde_v1(&ent, &cast).await;
-    let autre_prof = cast.profs.iter().map(|p| p.user_id).find(|x| *x != w.prof).unwrap();
+    let autre_prof = cast
+        .profs
+        .iter()
+        .map(|p| p.user_id)
+        .find(|x| *x != w.prof)
+        .unwrap();
     let a = w.eleves_a[0];
     let ev_m = evaluation(
         &ent,

@@ -473,10 +473,20 @@ async fn reprise_des_cumuls() {
         .await,
     );
     // Les cumuls repris changent la base du calcul : valider l'ancien calcul est refusé (RH12), on le refait.
-    en_conflit(ent.paie_valider_a(etab, valid, COMPTA, b.calcul.id, t(10, 16)).await);
-    ent.paie_annuler_a(etab, gest, SEC, b.calcul.id, "reprise des cumuls", t(10, 16))
-        .await
-        .unwrap();
+    en_conflit(
+        ent.paie_valider_a(etab, valid, COMPTA, b.calcul.id, t(10, 16))
+            .await,
+    );
+    ent.paie_annuler_a(
+        etab,
+        gest,
+        SEC,
+        b.calcul.id,
+        "reprise des cumuls",
+        t(10, 16),
+    )
+    .await
+    .unwrap();
     let k = ent
         .paie_calculer_a(
             etab,

@@ -22,14 +22,18 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::facturation_comptes_eleve::mandat_a_prelever;
+use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row, introuvable, invalide, notifier_payeurs, params_tx,
-    poser_mode, prochain_numero, publier_finance, verrou_foyer, SELECT_FACTURE, FactureRow,
+    aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row, introuvable, invalide,
+    notifier_payeurs, params_tx, poser_mode, prochain_numero, publier_finance, verrou_foyer,
+    FactureRow, SELECT_FACTURE,
 };
 use crate::outbox::Causalite;
-use crate::paiements_creancier::{completer_preuve, evt, motif_valide, nom_foyer, DELAI_MIN_JOURS, EVT_PRENOTIFICATION, EVT_PRENOTIFICATION_PROUVEE};
+use crate::paiements_creancier::{
+    completer_preuve, evt, motif_valide, nom_foyer, DELAI_MIN_JOURS, EVT_PRENOTIFICATION,
+    EVT_PRENOTIFICATION_PROUVEE,
+};
 use crate::paiements_pain008::{est_jour_ouvre, jour_ouvre_suivant_ou_egal};
 use crate::service::{EntDbError, PgEnt};
 
@@ -64,8 +68,20 @@ pub struct Motif {
 const BANQUE: &[&str] = &["reject", "return"];
 const ETABLISSEMENT: &[&str] = &["reversal", "revocation"];
 
-const fn m(code: &'static str, libelle: &'static str, definitif: bool, cause: bool, types: &'static [&'static str]) -> Motif {
-    Motif { code, libelle, definitif, cause_etablissement: cause, types }
+const fn m(
+    code: &'static str,
+    libelle: &'static str,
+    definitif: bool,
+    cause: bool,
+    types: &'static [&'static str],
+) -> Motif {
+    Motif {
+        code,
+        libelle,
+        definitif,
+        cause_etablissement: cause,
+        types,
+    }
 }
 
 /// Référentiel versionné des motifs (remplace la liste « en dur » de `finances_calcul::motif_rejet`, dont il reprend les libellés).
@@ -73,31 +89,91 @@ pub const REFERENTIEL: &[Motif] = &[
     m("AC01", "Numéro de compte incorrect", true, false, BANQUE),
     m("AC04", "Compte clôturé", true, false, BANQUE),
     m("AC06", "Compte bloqué", true, false, BANQUE),
-    m("AG01", "Prélèvement interdit sur ce compte", true, false, BANQUE),
-    m("AG02", "Code opération bancaire invalide", false, true, BANQUE),
+    m(
+        "AG01",
+        "Prélèvement interdit sur ce compte",
+        true,
+        false,
+        BANQUE,
+    ),
+    m(
+        "AG02",
+        "Code opération bancaire invalide",
+        false,
+        true,
+        BANQUE,
+    ),
     m("AM04", "Provision insuffisante", false, false, BANQUE),
     m("AM05", "Opération en double", false, false, BANQUE),
-    m("BE05", "Identifiant du créancier non reconnu", false, true, BANQUE),
+    m(
+        "BE05",
+        "Identifiant du créancier non reconnu",
+        false,
+        true,
+        BANQUE,
+    ),
     m("DT01", "Date invalide", false, true, BANQUE),
     m("FF05", "Code de prélèvement incorrect", false, true, BANQUE),
-    m("MD01", "Absence de mandat", true, false, &["reject", "return", "refund"]),
-    m("MD02", "Données du mandat incorrectes ou manquantes", true, true, BANQUE),
-    m("MD06", "Contestation du débiteur (remboursement)", false, false, &["return", "refund"]),
+    m(
+        "MD01",
+        "Absence de mandat",
+        true,
+        false,
+        &["reject", "return", "refund"],
+    ),
+    m(
+        "MD02",
+        "Données du mandat incorrectes ou manquantes",
+        true,
+        true,
+        BANQUE,
+    ),
+    m(
+        "MD06",
+        "Contestation du débiteur (remboursement)",
+        false,
+        false,
+        &["return", "refund"],
+    ),
     m("MD07", "Débiteur décédé", true, false, BANQUE),
-    m("MS02", "Refus du débiteur", false, false, &["reject", "return", "refund"]),
+    m(
+        "MS02",
+        "Refus du débiteur",
+        false,
+        false,
+        &["reject", "return", "refund"],
+    ),
     m("MS03", "Raison non communiquée", false, false, BANQUE),
     m("RC01", "BIC incorrect", false, false, BANQUE),
     m("RR01", "Raison réglementaire", true, false, BANQUE),
     m("RR02", "Raison réglementaire", true, false, BANQUE),
     m("RR03", "Raison réglementaire", true, false, BANQUE),
     m("RR04", "Raison réglementaire", true, false, BANQUE),
-    m("SL01", "Service spécifique de la banque du débiteur", false, false, BANQUE),
-    m("SP01", "Paiement arrêté par le débiteur", false, false, BANQUE),
+    m(
+        "SL01",
+        "Service spécifique de la banque du débiteur",
+        false,
+        false,
+        BANQUE,
+    ),
+    m(
+        "SP01",
+        "Paiement arrêté par le débiteur",
+        false,
+        false,
+        BANQUE,
+    ),
     m("TM01", "Remise hors délai", false, true, BANQUE),
     // Gestes de l'établissement (pain.007).
     m("DUPL", "Prélèvement en double", false, true, ETABLISSEMENT),
     m("AM09", "Montant erroné", false, true, ETABLISSEMENT),
-    m("TECH", "Erreur technique de l'établissement", false, true, ETABLISSEMENT),
+    m(
+        "TECH",
+        "Erreur technique de l'établissement",
+        false,
+        true,
+        ETABLISSEMENT,
+    ),
     m("CUST", "Demande du payeur", false, true, ETABLISSEMENT),
     m("FRAD", "Fraude", false, true, ETABLISSEMENT),
 ];
@@ -169,9 +245,14 @@ pub fn libelle_famille(code: &str, libelle: &str) -> String {
 }
 
 /// Fenêtre d'un remboursement : `8_semaines` (sans condition), `13_mois` (non autorisé), sinon refus.
-pub fn fenetre_remboursement(date_reglement: NaiveDate, recue_le: NaiveDate) -> Result<&'static str, EntDbError> {
+pub fn fenetre_remboursement(
+    date_reglement: NaiveDate,
+    recue_le: NaiveDate,
+) -> Result<&'static str, EntDbError> {
     if recue_le < date_reglement {
-        return Err(invalide("un remboursement ne précède pas le règlement du prélèvement"));
+        return Err(invalide(
+            "un remboursement ne précède pas le règlement du prélèvement",
+        ));
     }
     if recue_le <= date_reglement + Duration::weeks(REMBOURSEMENT_SEMAINES) {
         Ok("8_semaines")
@@ -184,12 +265,20 @@ pub fn fenetre_remboursement(date_reglement: NaiveDate, recue_le: NaiveDate) -> 
 
 /// Retour au paiement manuel (R-P7) : motif définitif ou deuxième rejet imputable à la famille sur 365 jours ; jamais pour une
 /// cause imputable à l'établissement. `precedents` : rejets déjà comptés contre ce foyer sur la fenêtre.
-pub fn raison_paiement_manuel(definitif: bool, cause_etablissement: bool, precedents: i64, seuil: i64, libelle: &str) -> Option<String> {
+pub fn raison_paiement_manuel(
+    definitif: bool,
+    cause_etablissement: bool,
+    precedents: i64,
+    seuil: i64,
+    libelle: &str,
+) -> Option<String> {
     if cause_etablissement {
         return None;
     }
     if definitif {
-        return Some(format!("{libelle} : ce motif est définitif, le prélèvement ne peut pas être représenté"));
+        return Some(format!(
+            "{libelle} : ce motif est définitif, le prélèvement ne peut pas être représenté"
+        ));
     }
     if precedents + 1 >= seuil.max(1) {
         return Some(format!(
@@ -201,7 +290,11 @@ pub fn raison_paiement_manuel(definitif: bool, cause_etablissement: bool, preced
 }
 
 /// Frais de rejet : 0 par défaut (Q-F21) ; jamais sur un motif imputable à l'établissement ni sur un geste de l'établissement.
-pub fn frais_applicables(parametre_centimes: i64, cause_etablissement: bool, type_rtr: &str) -> i64 {
+pub fn frais_applicables(
+    parametre_centimes: i64,
+    cause_etablissement: bool,
+    type_rtr: &str,
+) -> i64 {
     if cause_etablissement || !matches!(type_rtr, "reject" | "return") {
         0
     } else {
@@ -299,7 +392,11 @@ struct LigneEnquete {
     close_le: Option<DateTime<Utc>>,
 }
 
-async fn dto_rtr(conn: &mut PgConnection, etab: Uuid, l: LigneRtr) -> Result<RtransactionDto, EntDbError> {
+async fn dto_rtr(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: LigneRtr,
+) -> Result<RtransactionDto, EntDbError> {
     let e: Option<LigneEnquete> = sqlx::query_as(
         "SELECT id, statut, ouverte_le, preuve_mode, preuve_signe_le, preuve_texte_sha256, preuve_canal, conclusion, close_le
            FROM ent_pay_rtr_enquete WHERE etablissement_id = $1 AND rtransaction_id = $2",
@@ -353,14 +450,20 @@ async fn dto_rtr(conn: &mut PgConnection, etab: Uuid, l: LigneRtr) -> Result<Rtr
     })
 }
 
-async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<RtransactionDto, EntDbError> {
-    let l: LigneRtr = sqlx::query_as(&format!("{SELECT_RTR} WHERE r.etablissement_id = $1 AND r.id = $2"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<RtransactionDto, EntDbError> {
+    let l: LigneRtr = sqlx::query_as(&format!(
+        "{SELECT_RTR} WHERE r.etablissement_id = $1 AND r.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)?;
     dto_rtr(conn, etab, l).await
 }
 
@@ -395,11 +498,16 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         let type_rtr = b.type_rtransaction.trim().to_ascii_lowercase();
         if !TYPES.contains(&type_rtr.as_str()) {
-            return Err(invalide("nature de R-transaction : reject, return, refund, reversal ou revocation"));
+            return Err(invalide(
+                "nature de R-transaction : reject, return, refund, reversal ou revocation",
+            ));
         }
-        let motif = motif_du_referentiel(&b.code).ok_or(invalide("code de motif inconnu du référentiel"))?;
+        let motif = motif_du_referentiel(&b.code)
+            .ok_or(invalide("code de motif inconnu du référentiel"))?;
         if !motif.types.contains(&type_rtr.as_str()) {
-            return Err(invalide("ce code de motif ne s'applique pas à cette nature de R-transaction"));
+            return Err(invalide(
+                "ce code de motif ne s'applique pas à cette nature de R-transaction",
+            ));
         }
         let geste_etab = ETABLISSEMENT.contains(&type_rtr.as_str());
         let motif_saisie = match (geste_etab, b.motif.as_deref()) {
@@ -429,21 +537,31 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if deja > 0 {
-            return Err(conflit("une R-transaction est déjà enregistrée pour ce prélèvement"));
+            return Err(conflit(
+                "une R-transaction est déjà enregistrée pour ce prélèvement",
+            ));
         }
         // États et délais propres à chaque nature.
-        let regle = p.statut == "execute" || (p.statut == "exporte" && p.date_execution <= recue_le && type_rtr != "reject" && type_rtr != "revocation");
+        let regle = p.statut == "execute"
+            || (p.statut == "exporte"
+                && p.date_execution <= recue_le
+                && type_rtr != "reject"
+                && type_rtr != "revocation");
         let mut delai_ouvres: Option<i32> = None;
         let mut fenetre: Option<&'static str> = None;
         match type_rtr.as_str() {
             "reject" => {
                 if p.statut != "exporte" {
-                    return Err(conflit("seul un prélèvement exporté (transmis à la banque) peut être rejeté"));
+                    return Err(conflit(
+                        "seul un prélèvement exporté (transmis à la banque) peut être rejeté",
+                    ));
                 }
             }
             "revocation" => {
                 if p.statut != "exporte" {
-                    return Err(conflit("seul un prélèvement transmis à la banque et pas encore réglé se révoque"));
+                    return Err(conflit(
+                        "seul un prélèvement transmis à la banque et pas encore réglé se révoque",
+                    ));
                 }
                 if jour > veille_ouvree(p.date_execution) {
                     return Err(conflit("la révocation doit parvenir à la banque au plus tard la veille ouvrée du règlement"));
@@ -468,7 +586,9 @@ impl PgEnt {
             }
             _ => {
                 if !regle {
-                    return Err(conflit("seul un prélèvement déjà réglé peut être remboursé"));
+                    return Err(conflit(
+                        "seul un prélèvement déjà réglé peut être remboursé",
+                    ));
                 }
                 fenetre = Some(fenetre_remboursement(p.date_execution, recue_le)?);
             }
@@ -491,8 +611,18 @@ impl PgEnt {
             None
         } else {
             // Raison lue par la famille aussi (mode de paiement, explication) : jamais le décès.
-            let court = if motif.code == "MD07" { "Prélèvement impossible" } else { motif.libelle };
-            raison_paiement_manuel(motif.definitif, motif.cause_etablissement, precedents, i64::from(prm.rejets_avant_manuel), court)
+            let court = if motif.code == "MD07" {
+                "Prélèvement impossible"
+            } else {
+                motif.libelle
+            };
+            raison_paiement_manuel(
+                motif.definitif,
+                motif.cause_etablissement,
+                precedents,
+                i64::from(prm.rejets_avant_manuel),
+                court,
+            )
         };
         let est_refund = type_rtr == "refund";
         let suite = if raison_manuel.is_some() {
@@ -513,9 +643,21 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if let Some(raison) = &raison_manuel {
-            poser_mode(&mut *tx, etab, p.foyer_id, "manuel", Some(raison), Some(actor)).await?;
+            poser_mode(
+                &mut *tx,
+                etab,
+                p.foyer_id,
+                "manuel",
+                Some(raison),
+                Some(actor),
+            )
+            .await?;
         }
-        let frais = frais_applicables(prm.frais_rejet_centimes, motif.cause_etablissement, &type_rtr);
+        let frais = frais_applicables(
+            prm.frais_rejet_centimes,
+            motif.cause_etablissement,
+            &type_rtr,
+        );
         let frais_facture: FraisFacture = crate::finances_sepa::facturer_frais_rtr(
             &mut *tx,
             etab,
@@ -529,7 +671,10 @@ impl PgEnt {
         // Contre-passation : l'argent avait été encaissé.
         let mut contrepassation: Option<Uuid> = None;
         let mut lettrage_defait: Option<String> = None;
-        if let (Some(enc), true) = (p.encaissement_id, matches!(type_rtr.as_str(), "return" | "refund" | "reversal")) {
+        if let (Some(enc), true) = (
+            p.encaissement_id,
+            matches!(type_rtr.as_str(), "return" | "refund" | "reversal"),
+        ) {
             let cid = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO ent_fac_encaissement (id, etablissement_id, facture_id, montant_centimes, moyen, reference, encaisse_at,
@@ -631,7 +776,15 @@ impl PgEnt {
         }
         let pause = est_refund.then(|| recue_le.max(jour) + Duration::days(PAUSE_RELANCES_JOURS));
         let pour_famille = libelle_famille(motif.code, motif.libelle);
-        let explication = explication_payeur(&type_rtr, p.montant_centimes, &pour_famille, suite, raison_manuel.as_deref(), mandat_suspendu, motif.cause_etablissement);
+        let explication = explication_payeur(
+            &type_rtr,
+            p.montant_centimes,
+            &pour_famille,
+            suite,
+            raison_manuel.as_deref(),
+            mandat_suspendu,
+            motif.cause_etablissement,
+        );
         // Trace historique (rejets) : alimente l'export comptable (contre-passation 411/512) et la liste des rejets.
         let rejet_id = if type_rtr == "revocation" {
             None
@@ -737,7 +890,8 @@ impl PgEnt {
         }
         // Lot : plus aucun prélèvement en cours.
         if let Some(lot) = p.lot_id {
-            self.solder_lot_apres_rtransaction(&mut *tx, etab, lot, actor).await?;
+            self.solder_lot_apres_rtransaction(&mut *tx, etab, lot, actor)
+                .await?;
         }
         // Événement (identifiants seulement), avis au payeur, journal.
         let evenement = if type_rtr == "reject" {
@@ -756,14 +910,29 @@ impl PgEnt {
             .await?
             .id
         } else {
-            evt(&mut *tx, etab, EVT_RTRANSACTION, id, Some(actor), &[("nature", type_rtr.clone()), ("code", motif.code.to_string())]).await?
+            evt(
+                &mut *tx,
+                etab,
+                EVT_RTRANSACTION,
+                id,
+                Some(actor),
+                &[
+                    ("nature", type_rtr.clone()),
+                    ("code", motif.code.to_string()),
+                ],
+            )
+            .await?
         };
         notifier_payeurs(
             &mut *tx,
             etab,
             p.foyer_id,
             evenement,
-            if type_rtr == "reject" { "fin.rejet" } else { "paiements.rtransaction" },
+            if type_rtr == "reject" {
+                "fin.rejet"
+            } else {
+                "paiements.rtransaction"
+            },
             match type_rtr.as_str() {
                 "reject" => "Prélèvement rejeté",
                 "return" => "Prélèvement retourné",
@@ -774,12 +943,26 @@ impl PgEnt {
             &explication,
         )
         .await?;
-        let action = if type_rtr == "reject" { "prelevement.rejeter".to_string() } else { format!("rtransaction.{type_rtr}") };
-        let mut acte = Acte::new(etab, Some(actor), role, Chemin::Finances, &action, "rtransaction")
-            .objet(id)
-            .foyer(p.foyer_id)
-            .montant(p.montant_centimes)
-            .detail(&format!("{type_rtr} {} ({}), suite : {suite}", motif.code, REFERENTIEL_VERSION));
+        let action = if type_rtr == "reject" {
+            "prelevement.rejeter".to_string()
+        } else {
+            format!("rtransaction.{type_rtr}")
+        };
+        let mut acte = Acte::new(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Finances,
+            &action,
+            "rtransaction",
+        )
+        .objet(id)
+        .foyer(p.foyer_id)
+        .montant(p.montant_centimes)
+        .detail(&format!(
+            "{type_rtr} {} ({}), suite : {suite}",
+            motif.code, REFERENTIEL_VERSION
+        ));
         if let Some(m) = &motif_saisie {
             acte = acte.motif(m);
         }
@@ -788,13 +971,21 @@ impl PgEnt {
     }
 
     /// Un lot remis dont plus aucun prélèvement n'est en cours : exécuté s'il en reste un de réglé, sinon annulé (tout rejeté ou révoqué).
-    async fn solder_lot_apres_rtransaction(&self, tx: &mut PgConnection, etab: Uuid, lot: Uuid, actor: Uuid) -> Result<(), EntDbError> {
-        let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(lot)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+    async fn solder_lot_apres_rtransaction(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        lot: Uuid,
+        actor: Uuid,
+    ) -> Result<(), EntDbError> {
+        let (statut,): (String,) = sqlx::query_as(
+            "SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(lot)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if statut != "remis" {
             return Ok(());
         }
@@ -839,7 +1030,8 @@ impl PgEnt {
         role: &str,
         b: &EnregistrerRtransactionBody,
     ) -> Result<RtransactionDto, EntDbError> {
-        self.enregistrer_rtransaction(etab, actor, role, b, aujourd_hui()).await
+        self.enregistrer_rtransaction(etab, actor, role, b, aujourd_hui())
+            .await
     }
 
     /// Avis de la banque (reject, return, refund : `facturation.gerer`) ou geste de l'établissement (reversal, revocation :
@@ -852,35 +1044,68 @@ impl PgEnt {
         b: &EnregistrerRtransactionBody,
         jour: NaiveDate,
     ) -> Result<RtransactionDto, EntDbError> {
-        let n3 = matches!(b.type_rtransaction.trim().to_ascii_lowercase().as_str(), "reversal" | "revocation");
-        self.fin_exiger(etab, actor, role, if n3 { Action::FacturationExporter } else { Action::FacturationGerer }).await?;
+        let n3 = matches!(
+            b.type_rtransaction.trim().to_ascii_lowercase().as_str(),
+            "reversal" | "revocation"
+        );
+        self.fin_exiger(
+            etab,
+            actor,
+            role,
+            if n3 {
+                Action::FacturationExporter
+            } else {
+                Action::FacturationGerer
+            },
+        )
+        .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let id = self.rtransaction_tx(&mut tx, etab, actor, role, b, jour).await?;
+        let id = self
+            .rtransaction_tx(&mut tx, etab, actor, role, b, jour)
+            .await?;
         let d = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
-    pub async fn revoquer_lot_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &RevoquerLotBody) -> Result<RapportRevocationLotDto, EntDbError> {
+    pub async fn revoquer_lot_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &RevoquerLotBody,
+    ) -> Result<RapportRevocationLotDto, EntDbError> {
         self.revoquer_lot(etab, actor, role, b, aujourd_hui()).await
     }
 
     /// Révocation d'un lot remis : toutes ses lignes encore révocables (règlement au-delà de la veille ouvrée) ; les autres sont
     /// laissées en l'état avec leur raison. Un lot dont plus rien n'est en cours s'annule.
-    pub async fn revoquer_lot(&self, etab: Uuid, actor: Uuid, role: &str, b: &RevoquerLotBody, jour: NaiveDate) -> Result<RapportRevocationLotDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+    pub async fn revoquer_lot(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &RevoquerLotBody,
+        jour: NaiveDate,
+    ) -> Result<RapportRevocationLotDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
         let motif = motif_valide(&b.motif)?;
         let code = b.code.clone().unwrap_or_else(|| "CUST".into());
         let mut tx = self.fin_tx(etab).await?;
-        let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(b.lot_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let (statut,): (String,) = sqlx::query_as(
+            "SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(b.lot_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if statut != "remis" {
-            return Err(conflit("seul un lot remis à la banque se révoque (avant la remise, il s'annule)"));
+            return Err(conflit(
+                "seul un lot remis à la banque se révoque (avant la remise, il s'annule)",
+            ));
         }
         let lignes: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
             "SELECT id, date_execution, end_to_end_id FROM ent_fac_sepa_prelevement
@@ -895,7 +1120,10 @@ impl PgEnt {
         let mut ids = Vec::new();
         for (pid, date, e2e) in lignes {
             if jour > veille_ouvree(date) {
-                rap.laissees.push(format!("{e2e} : règlement du {} trop proche pour une révocation", date.format("%d/%m/%Y")));
+                rap.laissees.push(format!(
+                    "{e2e} : règlement du {} trop proche pour une révocation",
+                    date.format("%d/%m/%Y")
+                ));
                 continue;
             }
             let id = self
@@ -904,7 +1132,13 @@ impl PgEnt {
                     etab,
                     actor,
                     role,
-                    &EnregistrerRtransactionBody { type_rtransaction: "revocation".into(), prelevement_id: pid, code: code.clone(), recue_le: None, motif: Some(motif.clone()) },
+                    &EnregistrerRtransactionBody {
+                        type_rtransaction: "revocation".into(),
+                        prelevement_id: pid,
+                        code: code.clone(),
+                        recue_le: None,
+                        motif: Some(motif.clone()),
+                    },
                     jour,
                 )
                 .await?;
@@ -916,12 +1150,14 @@ impl PgEnt {
         for id in ids {
             rap.revoquees.push(charger(&mut tx, etab, id).await?);
         }
-        let (st,): (String,) = sqlx::query_as("SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(b.lot_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (st,): (String,) = sqlx::query_as(
+            "SELECT statut FROM ent_pay_lot WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(b.lot_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         rap.lot_annule = st == "annule";
         tx.commit().await.map_err(db)?;
         Ok(rap)
@@ -935,7 +1171,8 @@ impl PgEnt {
         foyer: Option<Uuid>,
         nature: Option<&str>,
     ) -> Result<Vec<RtransactionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let lignes: Vec<LigneRtr> = sqlx::query_as(&format!(
             "{SELECT_RTR} WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.foyer_id = $2) AND ($3::text IS NULL OR r.type = $3)
@@ -954,15 +1191,30 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn rtransaction_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<RtransactionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn rtransaction_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<RtransactionDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         charger(&mut tx, etab, id).await
     }
 
     /// Ce que la famille voit : les incidents des foyers dont elle est payeur, expliqués. Ni IBAN, ni motif interne.
-    pub async fn incidents_famille_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<IncidentFamilleDto>, EntDbError> {
-        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
+    pub async fn incidents_famille_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<IncidentFamilleDto>, EntDbError> {
+        if !matches!(
+            ent_auth::Role::parse(role),
+            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
+        ) {
             return Err(EntDbError::Forbidden);
         }
         let foyers = self.foyer_ids_payeur(etab, actor).await?;
@@ -988,7 +1240,11 @@ impl PgEnt {
                 foyer: nom_foyer(&l.foyer, l.foyer_id),
                 montant_centimes: l.montant_centimes,
                 date_reglement: l.date_reglement,
-                libelle_motif: if l.cause_etablissement { "Erreur de l'établissement".to_string() } else { libelle_famille(&l.code_motif, &l.libelle_motif) },
+                libelle_motif: if l.cause_etablissement {
+                    "Erreur de l'établissement".to_string()
+                } else {
+                    libelle_famille(&l.code_motif, &l.libelle_motif)
+                },
                 explication: l.explication,
                 suite: l.suite,
                 mandat_suspendu: l.mandat_suspendu,
@@ -1001,8 +1257,15 @@ impl PgEnt {
 
     /// Joint à l'enquête la **preuve de signature** du mandat (mode, instant, empreinte du texte signé). Sans preuve conservée
     /// (mandat historique), l'enquête ne peut conclure que « fondée ».
-    pub async fn joindre_preuve_enquete_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, rtr: Uuid) -> Result<RtransactionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn joindre_preuve_enquete_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        rtr: Uuid,
+    ) -> Result<RtransactionDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let (statut, mandat): (String, Uuid) = sqlx::query_as(
             "SELECT statut, mandat_id FROM ent_pay_rtr_enquete WHERE etablissement_id = $1 AND rtransaction_id = $2 FOR UPDATE",
@@ -1041,8 +1304,28 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(&mut tx, etab, EVT_ENQUETE, rtr, Some(actor), &[("etape", "preuve_jointe".to_string())]).await?;
-        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "rtransaction.enquete_preuve", "rtransaction").objet(rtr)).await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_ENQUETE,
+            rtr,
+            Some(actor),
+            &[("etape", "preuve_jointe".to_string())],
+        )
+        .await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "rtransaction.enquete_preuve",
+                "rtransaction",
+            )
+            .objet(rtr),
+        )
+        .await?;
         let d = charger(&mut tx, etab, rtr).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1057,7 +1340,8 @@ impl PgEnt {
         rtr: Uuid,
         b: &ConclureEnqueteBody,
     ) -> Result<RtransactionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
         let conclusion = motif_valide(&b.conclusion)?;
         let mut tx = self.fin_tx(etab).await?;
         let (statut, mandat): (String, Uuid) = sqlx::query_as(
@@ -1075,12 +1359,14 @@ impl PgEnt {
         if !b.fondee && statut != "preuve_jointe" {
             return Err(conflit("sans preuve de signature jointe, la réclamation ne peut pas être conclue « non fondée »"));
         }
-        let (foyer,): (Uuid,) = sqlx::query_as("SELECT foyer_id FROM ent_pay_rtransaction WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(rtr)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (foyer,): (Uuid,) = sqlx::query_as(
+            "SELECT foyer_id FROM ent_pay_rtransaction WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(rtr)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         verrou_foyer(&mut tx, etab, foyer).await?;
         sqlx::query("UPDATE ent_pay_rtr_enquete SET statut = $3, conclusion = $4, close_par = $5, close_le = now() WHERE etablissement_id = $1 AND rtransaction_id = $2")
             .bind(etab)
@@ -1094,7 +1380,10 @@ impl PgEnt {
         let (etat, texte) = if b.fondee {
             ("revoke", "réclamation fondée : le mandat est révoqué ; l'échéance se règle par un autre moyen ou sur un nouveau mandat signé")
         } else {
-            ("actif", "réclamation non fondée (signature prouvée) : le mandat est réactivé")
+            (
+                "actif",
+                "réclamation non fondée (signature prouvée) : le mandat est réactivé",
+            )
         };
         sqlx::query("UPDATE ent_fac_sepa_mandat SET statut = $3, motif_etat = $4, etat_le = now() WHERE etablissement_id = $1 AND id = $2 AND statut = 'suspendu'")
             .bind(etab)
@@ -1104,11 +1393,46 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let e = evt(&mut tx, etab, EVT_ENQUETE, rtr, Some(actor), &[("etape", if b.fondee { "close_fondee" } else { "close_non_fondee" }.to_string())]).await?;
-        notifier_payeurs(&mut tx, etab, foyer, e, "paiements.rtransaction_enquete", "Votre demande de remboursement a été examinée", texte).await?;
+        let e = evt(
+            &mut tx,
+            etab,
+            EVT_ENQUETE,
+            rtr,
+            Some(actor),
+            &[(
+                "etape",
+                if b.fondee {
+                    "close_fondee"
+                } else {
+                    "close_non_fondee"
+                }
+                .to_string(),
+            )],
+        )
+        .await?;
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            foyer,
+            e,
+            "paiements.rtransaction_enquete",
+            "Votre demande de remboursement a été examinée",
+            texte,
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "rtransaction.enquete_conclure", "rtransaction").objet(rtr).foyer(foyer).motif(&conclusion),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "rtransaction.enquete_conclure",
+                "rtransaction",
+            )
+            .objet(rtr)
+            .foyer(foyer)
+            .motif(&conclusion),
         )
         .await?;
         let d = charger(&mut tx, etab, rtr).await?;
@@ -1118,8 +1442,16 @@ impl PgEnt {
 
     // ── Re-présentation par pré-notification spécifique ─────────────────────────────────────────────────────────
 
-    pub async fn representer_rtransaction_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, rtr: Uuid, b: &RepresentationBody) -> Result<RtransactionDto, EntDbError> {
-        self.representer_rtransaction(etab, actor, role, rtr, b, aujourd_hui(), Utc::now()).await
+    pub async fn representer_rtransaction_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        rtr: Uuid,
+        b: &RepresentationBody,
+    ) -> Result<RtransactionDto, EntDbError> {
+        self.representer_rtransaction(etab, actor, role, rtr, b, aujourd_hui(), Utc::now())
+            .await
     }
 
     /// Annonce de nouveau l'échéance rouverte par une pré-notification **spécifique** (jour choisi, délai respecté). Refusée si la
@@ -1134,7 +1466,8 @@ impl PgEnt {
         jour: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<RtransactionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let r = charger(&mut tx, etab, rtr).await?;
         if r.suite != "representation" {
@@ -1150,22 +1483,26 @@ impl PgEnt {
         let (mandat_id, rum) = match mandat_a_prelever(&mut tx, etab, r.foyer_id).await? {
             Ok(m) => m,
             Err(m) if m.starts_with("plusieurs") => return Err(conflit(m)),
-            Err(_) => {
-                return Err(conflit("aucun mandat utilisable : le mandat est suspendu, révoqué ou le payeur a changé"))
-            }
+            Err(_) => return Err(conflit(
+                "aucun mandat utilisable : le mandat est suspendu, révoqué ou le payeur a changé",
+            )),
         };
         let prm = params_tx(&mut tx, etab).await?;
         let delai = prm.jours_prenotification.max(DELAI_MIN_JOURS);
         let date_prevue = jour_ouvre_suivant_ou_egal(b.date);
         if (date_prevue - jour).num_days() < i64::from(delai) {
-            return Err(conflit("le jour choisi ne laisse pas le délai de pré-notification avant le prélèvement"));
+            return Err(conflit(
+                "le jour choisi ne laisse pas le délai de pré-notification avant le prélèvement",
+            ));
         }
-        let f: FactureRow = sqlx::query_as(&format!("{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.id = $2"))
-            .bind(etab)
-            .bind(r.facture_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let f: FactureRow = sqlx::query_as(&format!(
+            "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.id = $2"
+        ))
+        .bind(etab)
+        .bind(r.facture_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if f.statut != "emise" {
             return Err(conflit("la facture n'est plus à régler"));
         }
@@ -1193,7 +1530,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if dej > 0 {
-            return Err(conflit("cette échéance a déjà été annoncée de nouveau pour ce jour"));
+            return Err(conflit(
+                "cette échéance a déjà été annoncée de nouveau pour ce jour",
+            ));
         }
         let pid = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_pay_prenotification (id, etablissement_id, foyer_id, mandat_id, nature, delai_jours, cree_par, cree_le) VALUES ($1,$2,$3,$4,'specifique',$5,$6,$7)")
@@ -1227,8 +1566,25 @@ impl PgEnt {
             r.date_reglement.format("%d/%m/%Y")
         );
         let objet = "Prélèvement modifié : nouvelle annonce";
-        let e = evt(&mut tx, etab, EVT_PRENOTIFICATION, pid, Some(actor), &[("nature", "specifique".to_string())]).await?;
-        let n = notifier_payeurs(&mut tx, etab, r.foyer_id, e, "paiements.prenotification", objet, &corps).await?;
+        let e = evt(
+            &mut tx,
+            etab,
+            EVT_PRENOTIFICATION,
+            pid,
+            Some(actor),
+            &[("nature", "specifique".to_string())],
+        )
+        .await?;
+        let n = notifier_payeurs(
+            &mut tx,
+            etab,
+            r.foyer_id,
+            e,
+            "paiements.prenotification",
+            objet,
+            &corps,
+        )
+        .await?;
         if n > 0 {
             sqlx::query("UPDATE ent_pay_prenotification SET remise_in_app_le = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -1238,17 +1594,37 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        evt(&mut tx, etab, EVT_REPRESENTATION, rtr, Some(actor), &[("prenotification", pid.to_string())]).await?;
+        evt(
+            &mut tx,
+            etab,
+            EVT_REPRESENTATION,
+            rtr,
+            Some(actor),
+            &[("prenotification", pid.to_string())],
+        )
+        .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "rtransaction.representer", "rtransaction")
-                .objet(rtr)
-                .foyer(r.foyer_id)
-                .detail(&format!("pré-notification spécifique pour le {}", date_prevue.format("%d/%m/%Y"))),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "rtransaction.representer",
+                "rtransaction",
+            )
+            .objet(rtr)
+            .foyer(r.foyer_id)
+            .detail(&format!(
+                "pré-notification spécifique pour le {}",
+                date_prevue.format("%d/%m/%Y")
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        let email = self.mail_pre_notification(etab, actor, r.foyer_id, pid, objet, &corps).await;
+        let email = self
+            .mail_pre_notification(etab, actor, r.foyer_id, pid, objet, &corps)
+            .await;
         let mut tx = self.fin_tx(etab).await?;
         if email {
             sqlx::query("UPDATE ent_pay_prenotification SET remise_email_le = $3 WHERE etablissement_id = $1 AND id = $2 AND remise_email_le IS NULL")
@@ -1260,7 +1636,15 @@ impl PgEnt {
                 .map_err(db)?;
         }
         if completer_preuve(&mut tx, etab, pid, maintenant).await? {
-            evt(&mut tx, etab, EVT_PRENOTIFICATION_PROUVEE, pid, Some(actor), &[]).await?;
+            evt(
+                &mut tx,
+                etab,
+                EVT_PRENOTIFICATION_PROUVEE,
+                pid,
+                Some(actor),
+                &[],
+            )
+            .await?;
         }
         let d = charger(&mut tx, etab, rtr).await?;
         tx.commit().await.map_err(db)?;
@@ -1269,7 +1653,12 @@ impl PgEnt {
 }
 
 /// Les foyers dont les relances sont suspendues à `jour` (remboursement récent).
-pub(crate) async fn relances_suspendues(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+pub(crate) async fn relances_suspendues(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
     let (b,): (bool,) = sqlx::query_as("SELECT ent_pay_relances_suspendues($1, $2, $3)")
         .bind(etab)
         .bind(foyer)
@@ -1293,15 +1682,27 @@ mod tests {
         let mut vus = std::collections::BTreeSet::new();
         for x in REFERENTIEL {
             assert!(vus.insert(x.code), "code en double : {}", x.code);
-            assert!(x.code.len() >= 2 && x.code.len() <= 8 && x.code.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+            assert!(
+                x.code.len() >= 2
+                    && x.code.len() <= 8
+                    && x.code
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            );
             assert!(x.types.iter().all(|t| TYPES.contains(t)));
             assert!(!x.libelle.is_empty());
         }
         // Les libellés historiques sont conservés.
-        assert_eq!(motif_du_referentiel("am04").unwrap().libelle, "Provision insuffisante");
+        assert_eq!(
+            motif_du_referentiel("am04").unwrap().libelle,
+            "Provision insuffisante"
+        );
         assert!(motif_du_referentiel("ZZ99").is_none());
         // Un geste de l'établissement est toujours imputable à l'établissement.
-        assert!(REFERENTIEL.iter().filter(|x| x.types.contains(&"reversal")).all(|x| x.cause_etablissement));
+        assert!(REFERENTIEL
+            .iter()
+            .filter(|x| x.types.contains(&"reversal"))
+            .all(|x| x.cause_etablissement));
     }
 
     #[test]
@@ -1318,8 +1719,14 @@ mod tests {
         assert_eq!(veille_ouvree(d(2100, 3, 9)), d(2100, 3, 8));
         let r = d(2030, 3, 5);
         assert_eq!(fenetre_remboursement(r, r).unwrap(), "8_semaines");
-        assert_eq!(fenetre_remboursement(r, r + Duration::weeks(8)).unwrap(), "8_semaines");
-        assert_eq!(fenetre_remboursement(r, r + Duration::weeks(8) + Duration::days(1)).unwrap(), "13_mois");
+        assert_eq!(
+            fenetre_remboursement(r, r + Duration::weeks(8)).unwrap(),
+            "8_semaines"
+        );
+        assert_eq!(
+            fenetre_remboursement(r, r + Duration::weeks(8) + Duration::days(1)).unwrap(),
+            "13_mois"
+        );
         assert_eq!(fenetre_remboursement(r, d(2031, 4, 5)).unwrap(), "13_mois");
         assert!(fenetre_remboursement(r, d(2031, 4, 6)).is_err());
         assert!(fenetre_remboursement(r, r - Duration::days(1)).is_err());
@@ -1328,12 +1735,17 @@ mod tests {
     #[test]
     fn retour_au_paiement_manuel() {
         // Motif définitif : dès le premier rejet.
-        assert!(raison_paiement_manuel(true, false, 0, 2, "Compte clôturé").unwrap().contains("définitif"));
+        assert!(raison_paiement_manuel(true, false, 0, 2, "Compte clôturé")
+            .unwrap()
+            .contains("définitif"));
         // Deuxième rejet sur 365 jours.
         assert!(raison_paiement_manuel(false, false, 0, 2, "Provision insuffisante").is_none());
         assert!(raison_paiement_manuel(false, false, 1, 2, "Provision insuffisante").is_some());
         // Jamais sur une cause de l'établissement, même définitive.
-        assert!(raison_paiement_manuel(true, true, 5, 2, "Identifiant du créancier non reconnu").is_none());
+        assert!(
+            raison_paiement_manuel(true, true, 5, 2, "Identifiant du créancier non reconnu")
+                .is_none()
+        );
     }
 
     #[test]
@@ -1347,13 +1759,49 @@ mod tests {
 
     #[test]
     fn explication_dit_pourquoi_et_la_suite() {
-        let t = explication_payeur("reject", 12_000, "Provision insuffisante", "representation", None, false, false);
-        assert!(t.contains("120,00 €") && t.contains("Provision insuffisante") && t.contains("nouvelle pré-notification"));
-        let t = explication_payeur("reject", 12_000, "Compte clôturé", "paiement_manuel", Some("Compte clôturé : ce motif est définitif"), false, false);
+        let t = explication_payeur(
+            "reject",
+            12_000,
+            "Provision insuffisante",
+            "representation",
+            None,
+            false,
+            false,
+        );
+        assert!(
+            t.contains("120,00 €")
+                && t.contains("Provision insuffisante")
+                && t.contains("nouvelle pré-notification")
+        );
+        let t = explication_payeur(
+            "reject",
+            12_000,
+            "Compte clôturé",
+            "paiement_manuel",
+            Some("Compte clôturé : ce motif est définitif"),
+            false,
+            false,
+        );
         assert!(t.contains("autre moyen") && t.contains("ne seront plus prélevées"));
-        let t = explication_payeur("refund", 5_000, "Contestation du débiteur (remboursement)", "echeance_rouverte", None, true, false);
+        let t = explication_payeur(
+            "refund",
+            5_000,
+            "Contestation du débiteur (remboursement)",
+            "echeance_rouverte",
+            None,
+            true,
+            false,
+        );
         assert!(t.contains("suspendu") && t.contains("10 jours"));
-        let t = explication_payeur("reversal", 5_000, "Prélèvement en double", "representation", None, false, true);
+        let t = explication_payeur(
+            "reversal",
+            5_000,
+            "Prélèvement en double",
+            "representation",
+            None,
+            false,
+            true,
+        );
         assert!(t.contains("notre fait") && t.contains("aucun frais"));
     }
 }

@@ -20,8 +20,8 @@ use ent_db::{
 };
 use ent_types::referentiel::{
     AffectationDto, AffecterEleveBody, AnneeScolaireDto, ClasseDetailDto, ClasseDto,
-    CreerAnneeBody, CreerClasseBody, CreerGroupeBody, CreerServiceBody, EleveClasseDto,
-    GroupeDto, RapportAmorcageDto, ServiceDto,
+    CreerAnneeBody, CreerClasseBody, CreerGroupeBody, CreerServiceBody, EleveClasseDto, GroupeDto,
+    RapportAmorcageDto, ServiceDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -143,12 +143,20 @@ fn classe_simple_dto(c: &Classe) -> ClasseDto {
     }
 }
 
-async fn libelles_classes(state: &AppState, etablissement_id: Uuid, list: &[ClasseResume]) -> Res<HashMap<Uuid, String>> {
+async fn libelles_classes(
+    state: &AppState,
+    etablissement_id: Uuid,
+    list: &[ClasseResume],
+) -> Res<HashMap<Uuid, String>> {
     let ids: Vec<Uuid> = list
         .iter()
         .filter_map(|c| c.professeur_principal_id)
         .collect();
-    state.ent.user_labels(etablissement_id, &ids).await.map_err(map_db)
+    state
+        .ent
+        .user_labels(etablissement_id, &ids)
+        .await
+        .map_err(map_db)
 }
 
 fn classe_introuvable() -> (StatusCode, String) {
@@ -183,7 +191,9 @@ pub(crate) fn acteur(session: &EntSession) -> Acteur<'_> {
 }
 
 async fn refus_gestion(state: &AppState, session: &EntSession) -> Res<()> {
-    role_moteur(state, session, Action::ReferentielGerer).await.map(|_| ())
+    role_moteur(state, session, Action::ReferentielGerer)
+        .await
+        .map(|_| ())
 }
 
 async fn list_annees(
@@ -289,7 +299,13 @@ async fn get_classe(
     // classe voit le nom de tous ses élèves (les champs sensibles restent masqués par le profil).
     let tient = state
         .ent
-        .ecole_prof_tient_la_classe(session.etablissement_id, &session.role, session.user_id, id, jour)
+        .ecole_prof_tient_la_classe(
+            session.etablissement_id,
+            &session.role,
+            session.user_id,
+            id,
+            jour,
+        )
         .await
         .map_err(map_db)?;
     let suivis = if tient {
@@ -317,7 +333,11 @@ async fn get_classe(
         .map_err(map_db)?;
     let mut ids: Vec<Uuid> = services.iter().map(|s| s.prof_user_id).collect();
     ids.extend(resume.professeur_principal_id);
-    let labels = state.ent.user_labels(session.etablissement_id, &ids).await.map_err(map_db)?;
+    let labels = state
+        .ent
+        .user_labels(session.etablissement_id, &ids)
+        .await
+        .map_err(map_db)?;
     Ok(Json(ClasseDetailDto {
         classe: classe_dto(&resume, &labels),
         jour,
@@ -459,7 +479,11 @@ async fn mes_classes(
     .map_err(map_db)?;
     let mut list = list;
     if q.premier_degre {
-        let ecole = state.ent.ecole_classes_ids(session.etablissement_id).await.map_err(map_db)?;
+        let ecole = state
+            .ent
+            .ecole_classes_ids(session.etablissement_id)
+            .await
+            .map_err(map_db)?;
         list.retain(|c| ecole.contains(&c.id));
     }
     let labels = libelles_classes(&state, session.etablissement_id, &list).await?;
@@ -524,7 +548,12 @@ async fn membres_groupe(
         .collect();
     let vues = state
         .ent
-        .vues_eleves_pour_acteur(session.etablissement_id, session.user_id, &session.role, eleves)
+        .vues_eleves_pour_acteur(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleves,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(

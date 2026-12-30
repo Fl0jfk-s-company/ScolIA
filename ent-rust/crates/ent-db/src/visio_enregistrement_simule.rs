@@ -15,7 +15,12 @@ pub const MARQUE: &str = "SERVICE_ENREGISTREMENT_SIMULE";
 pub fn simulation_permise(ent_env: Option<&str>, reglage: Option<&str>) -> bool {
     let non_prod = ent_env
         .map(|v| v.trim().to_ascii_lowercase())
-        .is_some_and(|v| matches!(v.as_str(), "lab" | "labo" | "dev" | "local" | "test" | "demo" | "démo"));
+        .is_some_and(|v| {
+            matches!(
+                v.as_str(),
+                "lab" | "labo" | "dev" | "local" | "test" | "demo" | "démo"
+            )
+        });
     non_prod && reglage.is_some_and(|v| v.trim() == "simule")
 }
 
@@ -34,7 +39,10 @@ impl EnregistrementSimule {
 
 impl ServiceEnregistrement for EnregistrementSimule {
     fn demarrer(&self, d: &DemandeEnregistrement) -> Result<String, ErreurMedia> {
-        self.demandes.lock().map_err(|_| ErreurMedia::Indisponible)?.push(d.clone());
+        self.demandes
+            .lock()
+            .map_err(|_| ErreurMedia::Indisponible)?
+            .push(d.clone());
         Ok(format!("{MARQUE}-{}", d.enregistrement_id))
     }
     fn arreter(&self, reference: &str) -> Result<ObjetEnregistre, ErreurMedia> {
@@ -44,7 +52,10 @@ impl ServiceEnregistrement for EnregistrementSimule {
         })
     }
     fn effacer(&self, cle_objet: &str) -> Result<(), ErreurMedia> {
-        self.effaces.lock().map_err(|_| ErreurMedia::Indisponible)?.push(cle_objet.to_string());
+        self.effaces
+            .lock()
+            .map_err(|_| ErreurMedia::Indisponible)?
+            .push(cle_objet.to_string());
         Ok(())
     }
 }

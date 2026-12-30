@@ -142,19 +142,24 @@ pub(crate) async fn conformite_tx(
     derogation: Uuid,
     jour: NaiveDate,
 ) -> Result<Conformite, EntDbError> {
-    let naissance: Option<(Option<NaiveDate>,)> = sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(eleve)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+    let naissance: Option<(Option<NaiveDate>,)> = sqlx::query_as(
+        "SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     let (naissance,) = naissance.ok_or(EntDbError::Domain(DomainError::NotFound))?;
     let mineur = match naissance.and_then(|n| n.checked_add_months(Months::new(18 * 12))) {
         Some(majorite) => jour < majorite,
         None => true,
     };
     if !mineur {
-        return Ok(Conformite { mineur: false, manques: vec![] });
+        return Ok(Conformite {
+            mineur: false,
+            manques: vec![],
+        });
     }
     let mut manques = Vec::new();
     let d: Option<(NaiveDate, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
@@ -196,7 +201,10 @@ pub(crate) async fn conformite_tx(
             }
         }
     }
-    Ok(Conformite { mineur: true, manques })
+    Ok(Conformite {
+        mineur: true,
+        manques,
+    })
 }
 
 /// Manques de cet élève pour entrer dans cet atelier ce jour-là. Liste vide : atelier non réglementé, majeur ou conforme.
@@ -217,9 +225,16 @@ pub(crate) async fn atelier_manques_tx(
             a,
         ),
     };
-    let d: Option<(Uuid,)> = sqlx::query_as(sql).bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?;
+    let d: Option<(Uuid,)> = sqlx::query_as(sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     match d {
-        Some((derogation,)) => Ok(conformite_tx(conn, etab, eleve, derogation, jour).await?.manques),
+        Some((derogation,)) => Ok(conformite_tx(conn, etab, eleve, derogation, jour)
+            .await?
+            .manques),
         None => Ok(Vec::new()),
     }
 }
@@ -253,8 +268,16 @@ fn texte(v: &str, max: usize, msg: &'static str) -> Result<String, EntDbError> {
 const ALERTE_DEROGATION_JOURS: i64 = 30;
 
 impl PgEnt {
-    async fn derogations_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageDerogations).await? {
+    async fn derogations_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ApprentissageDerogations)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -277,7 +300,9 @@ impl PgEnt {
         self.derogations_exiger(etab, acteur, role).await?;
         let lieu = texte(lieu, 200, "lieu requis (200 caractères au plus)")?;
         if travaux_codes.is_empty() || travaux_codes.len() > 40 {
-            return Err(refus("au moins un type de travaux réglementés (40 au plus)"));
+            return Err(refus(
+                "au moins un type de travaux réglementés (40 au plus)",
+            ));
         }
         let mut codes = Vec::new();
         for c in travaux_codes {
@@ -286,10 +311,14 @@ impl PgEnt {
                 codes.push(c);
             }
         }
-        let max = declaree_le.checked_add_months(Months::new(36)).ok_or_else(|| refus("date invalide"))?;
+        let max = declaree_le
+            .checked_add_months(Months::new(36))
+            .ok_or_else(|| refus("date invalide"))?;
         let echeance = echeance.unwrap_or(max);
         if echeance <= declaree_le || echeance > max {
-            return Err(refus("l'échéance d'une dérogation est à 3 ans au plus de sa déclaration"));
+            return Err(refus(
+                "l'échéance d'une dérogation est à 3 ans au plus de sa déclaration",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -316,13 +345,27 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.derogation_declaree", id, Some(acteur)).await?;
+        crate::postbac_pba8::evenement_apprentissage(
+            &mut tx,
+            etab,
+            "apprentissage.derogation_declaree",
+            id,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Retire une dérogation (le registre la garde). Les avis qui s'y rattachent cessent d'ouvrir l'atelier.
-    pub async fn derogation_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, derogation: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
+    pub async fn derogation_retirer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        derogation: Uuid,
+        le: NaiveDate,
+    ) -> Result<(), EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_derogation_travaux SET retiree_le = $3 WHERE etablissement_id = $1 AND id = $2 AND retiree_le IS NULL")
@@ -342,7 +385,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn derogations(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Derogation>, EntDbError> {
+    pub async fn derogations(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Derogation>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as("SELECT id, lieu_libelle, declaree_le, echeance, retiree_le FROM ent_derogation_travaux WHERE etablissement_id = $1 ORDER BY echeance, id")
@@ -353,12 +401,26 @@ impl PgEnt {
     }
 
     /// PBA-228 : dérogations en cours qui arrivent à échéance dans `horizon_jours` (ou déjà échues). Jour de l'établissement.
-    pub async fn derogations_a_echeance(&self, etab: Uuid, acteur: Uuid, role: &str, horizon_jours: i64) -> Result<Vec<DerogationEcheance>, EntDbError> {
+    pub async fn derogations_a_echeance(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        horizon_jours: i64,
+    ) -> Result<Vec<DerogationEcheance>, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
-        self.derogations_a_echeance_le(etab, acteur, role, jour, horizon_jours).await
+        self.derogations_a_echeance_le(etab, acteur, role, jour, horizon_jours)
+            .await
     }
 
-    pub async fn derogations_a_echeance_le(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate, horizon_jours: i64) -> Result<Vec<DerogationEcheance>, EntDbError> {
+    pub async fn derogations_a_echeance_le(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        horizon_jours: i64,
+    ) -> Result<Vec<DerogationEcheance>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         if !(0..=365).contains(&horizon_jours) {
             return Err(refus("horizon de 0 à 365 jours"));
@@ -374,12 +436,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, lieu_libelle, echeance)| DerogationEcheance { id, lieu_libelle, echeance, jours_restants: (echeance - jour).num_days() })
+            .map(|(id, lieu_libelle, echeance)| DerogationEcheance {
+                id,
+                lieu_libelle,
+                echeance,
+                jours_restants: (echeance - jour).num_days(),
+            })
             .collect())
     }
 
     /// PBA-228 : avise la direction (une fois à 30 jours, une fois à l'échéance) des dérogations qui expirent. Passage quotidien.
-    pub(crate) async fn derogations_alerter(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+    pub(crate) async fn derogations_alerter(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
             "SELECT id, lieu_libelle, echeance FROM ent_derogation_travaux \
@@ -394,13 +465,22 @@ impl PgEnt {
         if l.is_empty() {
             return Ok(0);
         }
-        let comptes =
-            crate::acces_controle::comptes_avec_action(self, &mut tx, etab, jour, Action::ApprentissageDerogations).await?;
+        let comptes = crate::acces_controle::comptes_avec_action(
+            self,
+            &mut tx,
+            etab,
+            jour,
+            Action::ApprentissageDerogations,
+        )
+        .await?;
         for (id, lieu, echeance) in &l {
             let (titre, palier) = if *echeance <= jour {
                 ("Dérogation pour travaux réglementés échue", "echue")
             } else {
-                ("Dérogation pour travaux réglementés bientôt échue", "proche")
+                (
+                    "Dérogation pour travaux réglementés bientôt échue",
+                    "proche",
+                )
             };
             let corps = format!("Lieu : {lieu}. Échéance : {}.", echeance.format("%d/%m/%Y"));
             let avis = crate::notif_modules::Avis {
@@ -458,7 +538,14 @@ impl PgEnt {
     }
 
     /// PBA-230 : consigne la formation à la sécurité (date, formateur) sur l'avis le plus récent du jeune pour cette dérogation.
-    pub async fn formation_securite_enregistrer(&self, etab: Uuid, acteur: Uuid, role: &str, aptitude: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
+    pub async fn formation_securite_enregistrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        aptitude: Uuid,
+        le: NaiveDate,
+    ) -> Result<(), EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
@@ -479,7 +566,14 @@ impl PgEnt {
     }
 
     /// Désigne l'encadrant compétent (une personne connue de l'établissement).
-    pub async fn encadrant_designer(&self, etab: Uuid, acteur: Uuid, role: &str, aptitude: Uuid, personne: Uuid) -> Result<(), EntDbError> {
+    pub async fn encadrant_designer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        aptitude: Uuid,
+        personne: Uuid,
+    ) -> Result<(), EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_jeune_aptitude SET encadrant_personne_id = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -499,7 +593,13 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn aptitudes_du_jeune(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<Aptitude>, EntDbError> {
+    pub async fn aptitudes_du_jeune(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<Aptitude>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(&format!("SELECT {COLS_APT} FROM ent_jeune_aptitude WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY avis_le, id"))
@@ -513,14 +613,28 @@ impl PgEnt {
     /// PBA-231 (R-PBA25) : un mineur n'est inscrit à une séance de travaux réglementés qu'avec une dérogation valide (déclarée, non
     /// retirée, non échue), un avis d'aptitude valide ce jour-là, la formation à la sécurité et un encadrant désigné. Un majeur n'est
     /// pas concerné. Appelée par l'inscription à la séance, qui a déjà contrôlé le droit de l'acteur : aucune autorisation ici.
-    pub async fn atelier_conformite(&self, etab: Uuid, eleve: Uuid, derogation: Uuid, jour: NaiveDate) -> Result<Conformite, EntDbError> {
+    pub async fn atelier_conformite(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        derogation: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Conformite, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         conformite_tx(&mut tx, etab, eleve, derogation, jour).await
     }
 
     /// Garde d'inscription : refuse (conflit) un mineur non conforme avec le premier manque en clair.
-    pub async fn atelier_inscription_exiger(&self, etab: Uuid, eleve: Uuid, derogation: Uuid, jour: NaiveDate) -> Result<(), EntDbError> {
-        let c = self.atelier_conformite(etab, eleve, derogation, jour).await?;
+    pub async fn atelier_inscription_exiger(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        derogation: Uuid,
+        jour: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let c = self
+            .atelier_conformite(etab, eleve, derogation, jour)
+            .await?;
         if c.conforme() {
             Ok(())
         } else {
@@ -543,7 +657,9 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         if groupe.is_some() == activite.is_some() {
-            return Err(refus("choisissez un groupe ou une activité (un seul des deux)"));
+            return Err(refus(
+                "choisissez un groupe ou une activité (un seul des deux)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let en_cours: bool = sqlx::query_scalar(
@@ -580,7 +696,13 @@ impl PgEnt {
     }
 
     /// Retire la déclaration (conservée) : les inscriptions ne sont plus contrôlées pour cet atelier.
-    pub async fn atelier_reglemente_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, atelier: Uuid) -> Result<(), EntDbError> {
+    pub async fn atelier_reglemente_retirer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        atelier: Uuid,
+    ) -> Result<(), EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_atelier_reglemente SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
@@ -596,7 +718,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn ateliers_reglementes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AtelierReglemente>, EntDbError> {
+    pub async fn ateliers_reglementes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<AtelierReglemente>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
@@ -615,7 +742,12 @@ impl PgEnt {
     }
 
     /// Groupes ouverts et activités que l'on peut déclarer (libellés seulement).
-    pub async fn ateliers_cibles(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CibleDeclarable>, EntDbError> {
+    pub async fn ateliers_cibles(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CibleDeclarable>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -634,7 +766,13 @@ impl PgEnt {
     }
 
     /// Élèves actuellement inscrits à un atelier déclaré, avec ce qui manque à chacun (pour régulariser avant la séance).
-    pub async fn atelier_inscrits_conformite(&self, etab: Uuid, acteur: Uuid, role: &str, atelier: Uuid) -> Result<Vec<InscritAtelier>, EntDbError> {
+    pub async fn atelier_inscrits_conformite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        atelier: Uuid,
+    ) -> Result<Vec<InscritAtelier>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -664,23 +802,42 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ids: Vec<Uuid> = eleves.iter().map(|x| x.0).collect();
-        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
         let mut res = Vec::with_capacity(eleves.len());
         for (eleve_id, nom, prenom) in eleves.into_iter().filter(|x| !caches.contains(&x.0)) {
             let c = conformite_tx(&mut tx, etab, eleve_id, derogation, jour).await?;
-            res.push(InscritAtelier { eleve_id, nom, prenom: prenom.unwrap_or_default(), mineur: c.mineur, manques: c.manques });
+            res.push(InscritAtelier {
+                eleve_id,
+                nom,
+                prenom: prenom.unwrap_or_default(),
+                mineur: c.mineur,
+                manques: c.manques,
+            });
         }
         Ok(res)
     }
 
     /// Agents de l'établissement (nom et identifiant de personne seulement) pour désigner un encadrant ou un référent.
-    pub async fn apprentissage_personnes_internes(&self, etab: Uuid, acteur: Uuid, role: &str, q: &str) -> Result<Vec<PersonneInterne>, EntDbError> {
+    pub async fn apprentissage_personnes_internes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        q: &str,
+    ) -> Result<Vec<PersonneInterne>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let q = q.trim();
         if q.chars().count() < 2 {
             return Ok(Vec::new());
         }
-        let motif = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let motif = format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
             "SELECT p.id AS personne_id, btrim(coalesce(p.prenom, '') || ' ' || p.nom) AS nom \
@@ -699,7 +856,15 @@ impl PgEnt {
     // ───────────────────────── Référents (PBA-232) ─────────────────────────
 
     /// Désigne le référent handicap ou mobilité à partir de `du` : le précédent est clos la veille.
-    pub async fn referent_designer(&self, etab: Uuid, acteur: Uuid, role: &str, nature: &str, personne: Uuid, du: NaiveDate) -> Result<Uuid, EntDbError> {
+    pub async fn referent_designer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        nature: &str,
+        personne: Uuid,
+        du: NaiveDate,
+    ) -> Result<Uuid, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         if !["handicap", "mobilite"].contains(&nature) {
             return Err(refus("nature de référent inconnue (handicap ou mobilite)"));
@@ -734,7 +899,12 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn referents(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Referent>, EntDbError> {
+    pub async fn referents(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Referent>, EntDbError> {
         self.derogations_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(

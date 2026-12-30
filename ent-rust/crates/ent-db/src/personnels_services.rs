@@ -1820,17 +1820,20 @@ impl PgEnt {
         self.exiger_personnels(etab, actor, role, Action::PersonnelsServicesLire)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<(Uuid, String, String, i16, String, String, Option<Uuid>)> = sqlx::query_as(
-            concat!("SELECT c.id, c.classe, c.matiere_libelle, c.jour_semaine,
+        let rows: Vec<(Uuid, String, String, i16, String, String, Option<Uuid>)> =
+            sqlx::query_as(concat!(
+                "SELECT c.id, c.classe, c.matiere_libelle, c.jour_semaine,
                     to_char(c.heure_debut, 'HH24:MI'), to_char(c.heure_fin, 'HH24:MI'), c.agent_id
-               FROM ", creneaux_courants!(), " c
+               FROM ",
+                creneaux_courants!(),
+                " c
               WHERE c.etablissement_id = $1 AND c.service_id IS NULL
-              ORDER BY c.jour_semaine, c.heure_debut, c.classe LIMIT 500"),
-        )
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+              ORDER BY c.jour_semaine, c.heure_debut, c.classe LIMIT 500"
+            ))
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         Ok(rows
             .into_iter()
             .map(

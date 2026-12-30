@@ -25,7 +25,11 @@ pub const REGLAGE_ATTENTE_JOURS: &str = "echanges.alerte_attente_jours";
 
 /// Une cellule CSV (`;`) : toujours entre guillemets, sans formule de tableur.
 fn cellule(v: &str) -> String {
-    let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{v}") } else { v.to_string() };
+    let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{v}")
+    } else {
+        v.to_string()
+    };
     format!("\"{}\"", v.replace('"', "\"\""))
 }
 
@@ -45,14 +49,24 @@ fn cle_personne(d: &BTreeMap<String, String>) -> (String, String) {
     let (l, _) = valider_ligne(d);
     let n = |v: &str| ent_echanges::normaliser(ent_echanges::Normalisation::Nom, v);
     let cle = l.ine.clone().unwrap_or_else(|| {
-        format!("{}|{}|{}", n(&l.nom), n(&l.prenom), l.date_naissance.map(|d| d.to_string()).unwrap_or_default())
+        format!(
+            "{}|{}|{}",
+            n(&l.nom),
+            n(&l.prenom),
+            l.date_naissance.map(|d| d.to_string()).unwrap_or_default()
+        )
     });
     (cle, format!("{} {}", l.nom, l.prenom))
 }
 
 impl PgEnt {
     /// ITP-110 et 111 : flux, dernier passage, attentes, rejets et alertes calculées (rien n'est envoyé).
-    pub async fn echanges_tableau_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<TableauEchangesDto, EntDbError> {
+    pub async fn echanges_tableau_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<TableauEchangesDto, EntDbError> {
         self.exiger_import(etab, actor, role).await?;
         let exports_visibles = self.exiger_export_officiel(etab, actor, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -108,18 +122,35 @@ impl PgEnt {
             }));
         }
         let mut alertes = Vec::new();
-        let mut alerte = |niveau: &str, message: String| alertes.push(AlerteEchangeDto { niveau: niveau.into(), message });
+        let mut alerte = |niveau: &str, message: String| {
+            alertes.push(AlerteEchangeDto {
+                niveau: niveau.into(),
+                message,
+            })
+        };
         if vieux > 0 {
             alerte("alerte", format!("{vieux} fichier(s) déposé(s) attendent une validation depuis plus de {jours} jours."));
         }
         let rejets: i64 = imports.iter().map(|i| i.3).sum();
         if rejets > 0 {
-            alerte("alerte", format!("{rejets} ligne(s) rejetée(s) à corriger ou à écarter."));
+            alerte(
+                "alerte",
+                format!("{rejets} ligne(s) rejetée(s) à corriger ou à écarter."),
+            );
         }
         if refus_sso > 0 {
-            alerte("info", format!("{refus_sso} connexion(s) par compte externe refusée(s) depuis 7 jours."));
+            alerte(
+                "info",
+                format!("{refus_sso} connexion(s) par compte externe refusée(s) depuis 7 jours."),
+            );
         }
-        Ok(TableauEchangesDto { seuil_volume_pct: pct, effectif_min: effectif, alerte_attente_jours: jours, alertes, flux })
+        Ok(TableauEchangesDto {
+            seuil_volume_pct: pct,
+            effectif_min: effectif,
+            alerte_attente_jours: jours,
+            alertes,
+            flux,
+        })
     }
 
     /// ITP-21 : la même décision pour tous les élèves d'un champ et d'une classe d'écart. Un conflit se tranche un par un.
@@ -131,8 +162,13 @@ impl PgEnt {
         lot_id: Uuid,
         b: &DeciderBlocBody,
     ) -> Result<BlocDto, EntDbError> {
-        if !matches!(b.classe.as_str(), "source_modifiee" | "ecart_initial" | "nouveau") {
-            return Err(refus("un conflit ou une correction locale se décide élève par élève"));
+        if !matches!(
+            b.classe.as_str(),
+            "source_modifiee" | "ecart_initial" | "nouveau"
+        ) {
+            return Err(refus(
+                "un conflit ou une correction locale se décide élève par élève",
+            ));
         }
         let vises: Vec<_> = self
             .imports_ecarts_a(etab, actor, role, lot_id)
@@ -141,12 +177,25 @@ impl PgEnt {
             .filter(|e| e.champ == b.champ && e.classe == b.classe)
             .collect();
         if vises.len() > 500 {
-            return Err(refus("plus de 500 écarts : traitez le fichier en plusieurs fois"));
+            return Err(refus(
+                "plus de 500 écarts : traitez le fichier en plusieurs fois",
+            ));
         }
-        let mut r = BlocDto { traites: 0, refus: Vec::new() };
+        let mut r = BlocDto {
+            traites: 0,
+            refus: Vec::new(),
+        };
         for e in vises {
             match self
-                .imports_ecart_decider_a(etab, actor, role, lot_id, e.eleve_id, &b.champ, b.reprendre)
+                .imports_ecart_decider_a(
+                    etab,
+                    actor,
+                    role,
+                    lot_id,
+                    e.eleve_id,
+                    &b.champ,
+                    b.reprendre,
+                )
                 .await
             {
                 Ok(()) => r.traites += 1,
@@ -215,11 +264,27 @@ impl PgEnt {
                 (None, Some((nom, _))) => r.ajoutes.push(nom),
                 (Some((nom, _)), None) => r.retires.push(nom),
                 (Some((_, av)), Some((nom, ap))) => {
-                    for champ in ["nom", "prenom", "date_naissance", "sexe", "classe", "regime"] {
-                        let lu = |m: &BTreeMap<String, String>| m.get(champ).map(|v| v.trim().to_string()).unwrap_or_default();
+                    for champ in [
+                        "nom",
+                        "prenom",
+                        "date_naissance",
+                        "sexe",
+                        "classe",
+                        "regime",
+                    ] {
+                        let lu = |m: &BTreeMap<String, String>| {
+                            m.get(champ)
+                                .map(|v| v.trim().to_string())
+                                .unwrap_or_default()
+                        };
                         let (x, y) = (lu(&av), lu(&ap));
                         if x.to_lowercase() != y.to_lowercase() {
-                            r.modifies.push(ChampModifieDto { personne: nom.clone(), champ: champ.into(), avant: x, apres: y });
+                            r.modifies.push(ChampModifieDto {
+                                personne: nom.clone(),
+                                champ: champ.into(),
+                                avant: x,
+                                apres: y,
+                            });
                         }
                     }
                 }
@@ -233,17 +298,27 @@ impl PgEnt {
 
     /// ITP-29 : les élèves présents dans ScolIA qu'un fichier complet (SIECLE, XML) ne cite plus. Un élève déclaré
     /// toujours scolarisé il y a moins d'un an n'est plus proposé.
-    pub async fn imports_disparus_a(&self, etab: Uuid, actor: Uuid, role: &str, lot_id: Uuid) -> Result<Vec<DisparuDto>, EntDbError> {
+    pub async fn imports_disparus_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot_id: Uuid,
+    ) -> Result<Vec<DisparuDto>, EntDbError> {
         self.exiger_import(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let nom: Option<String> = sqlx::query_scalar("SELECT nom_fichier FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(lot_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let nom: Option<String> = sqlx::query_scalar(
+            "SELECT nom_fichier FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let nom = nom.ok_or_else(crate::vie_scolaire::introuvable)?;
         if !nom.to_lowercase().ends_with(".xml") {
-            return Err(refus("seul un fichier complet (SIECLE) permet de dire qui a disparu"));
+            return Err(refus(
+                "seul un fichier complet (SIECLE) permet de dire qui a disparu",
+            ));
         }
         let l: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT e.id, e.nom || ' ' || e.prenom, e.classe, d.decision
@@ -261,7 +336,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         Ok(l.into_iter()
-            .map(|(eleve_id, eleve, classe, decision)| DisparuDto { eleve_id, eleve, classe, decision })
+            .map(|(eleve_id, eleve, classe, decision)| DisparuDto {
+                eleve_id,
+                eleve,
+                classe,
+                decision,
+            })
             .collect())
     }
 
@@ -280,7 +360,12 @@ impl PgEnt {
         if !(3..=300).contains(&motif.chars().count()) {
             return Err(refus("indiquez un motif de 3 à 300 caractères"));
         }
-        if !self.imports_disparus_a(etab, actor, role, lot_id).await?.iter().any(|d| d.eleve_id == b.eleve_id) {
+        if !self
+            .imports_disparus_a(etab, actor, role, lot_id)
+            .await?
+            .iter()
+            .any(|d| d.eleve_id == b.eleve_id)
+        {
             return Err(crate::vie_scolaire::introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -304,10 +389,18 @@ impl PgEnt {
     }
 
     /// ITP-60 et 125 : effectifs à une date (passée ou du jour), par niveau, classe, sexe et régime. Agrégés.
-    pub async fn exports_effectifs_a(&self, etab: Uuid, actor: Uuid, role: &str, date: NaiveDate) -> Result<Vec<u8>, EntDbError> {
+    pub async fn exports_effectifs_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        date: NaiveDate,
+    ) -> Result<Vec<u8>, EntDbError> {
         self.exiger_export_officiel(etab, actor, role).await?;
         if date > domain_eleve::horloge::jour_paris() {
-            return Err(refus("les effectifs se comptent à une date passée ou d'aujourd'hui"));
+            return Err(refus(
+                "les effectifs se comptent à une date passée ou d'aujourd'hui",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let l: Vec<(String, String, String, String, i64)> = sqlx::query_as(
@@ -330,18 +423,46 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        let lignes: Vec<Vec<String>> = l.into_iter().map(|x| vec![x.0, x.1, x.2, x.3, x.4.to_string()]).collect();
-        self.exports_tracer_a(etab, actor, "effectifs", &format!("Effectifs au {date}"), PersonnesExport::Aucune)
-            .await?;
-        Ok(csv(&["niveau", "classe", "sexe", "regime", "effectif"], &lignes))
+        let lignes: Vec<Vec<String>> = l
+            .into_iter()
+            .map(|x| vec![x.0, x.1, x.2, x.3, x.4.to_string()])
+            .collect();
+        self.exports_tracer_a(
+            etab,
+            actor,
+            "effectifs",
+            &format!("Effectifs au {date}"),
+            PersonnesExport::Aucune,
+        )
+        .await?;
+        Ok(csv(
+            &["niveau", "classe", "sexe", "regime", "effectif"],
+            &lignes,
+        ))
     }
 
     /// ITP-61 : le registre des entrées et sorties, nominatif. Un décès ne s'y lit pas. Les élèves dont la fiche est
     /// protégée n'y figurent pas : leur nombre est donné en dernière ligne.
-    pub async fn exports_registre_eleves_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+    pub async fn exports_registre_eleves_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
         self.exiger_export_officiel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        type L = (Uuid, String, String, Option<NaiveDate>, NaiveDate, String, Option<String>, Option<NaiveDate>, Option<String>, Option<String>);
+        type L = (
+            Uuid,
+            String,
+            String,
+            Option<NaiveDate>,
+            NaiveDate,
+            String,
+            Option<String>,
+            Option<NaiveDate>,
+            Option<String>,
+            Option<String>,
+        );
         let l: Vec<L> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom, e.date_naissance, s.date_entree, s.motif_entree, s.origine_libelle, s.date_sortie,
                     CASE WHEN s.motif_sortie = 'deces' THEN 'autre' ELSE s.motif_sortie END, s.destination_libelle
@@ -366,16 +487,44 @@ impl PgEnt {
         let mut lignes: Vec<Vec<String>> = l
             .into_iter()
             .map(|x| {
-                vec![x.1, x.2, date(x.3), x.4.to_string(), x.5, x.6.unwrap_or_default(), date(x.7), x.8.unwrap_or_default(), x.9.unwrap_or_default()]
+                vec![
+                    x.1,
+                    x.2,
+                    date(x.3),
+                    x.4.to_string(),
+                    x.5,
+                    x.6.unwrap_or_default(),
+                    date(x.7),
+                    x.8.unwrap_or_default(),
+                    x.9.unwrap_or_default(),
+                ]
             })
             .collect();
         if proteges > 0 {
-            lignes.push(vec![format!("{proteges} élève(s) à fiche protégée non listé(s)")]);
+            lignes.push(vec![format!(
+                "{proteges} élève(s) à fiche protégée non listé(s)"
+            )]);
         }
-        self.exports_tracer_a(etab, actor, "registre_eleves", "Registre des élèves", PersonnesExport::Liste(personnes))
-            .await?;
+        self.exports_tracer_a(
+            etab,
+            actor,
+            "registre_eleves",
+            "Registre des élèves",
+            PersonnesExport::Liste(personnes),
+        )
+        .await?;
         Ok(csv(
-            &["nom", "prenom", "date_naissance", "date_entree", "motif_entree", "origine", "date_sortie", "motif_sortie", "destination"],
+            &[
+                "nom",
+                "prenom",
+                "date_naissance",
+                "date_entree",
+                "motif_entree",
+                "origine",
+                "date_sortie",
+                "motif_sortie",
+                "destination",
+            ],
             &lignes,
         ))
     }
@@ -392,11 +541,15 @@ impl PgEnt {
     ) -> Result<Vec<u8>, EntDbError> {
         let destination = destination.trim();
         if !(2..=200).contains(&destination.chars().count()) {
-            return Err(refus("nommez l'établissement d'accueil (2 à 200 caractères)"));
+            return Err(refus(
+                "nommez l'établissement d'accueil (2 à 200 caractères)",
+            ));
         }
-        let brut = self.exporter_reversibilite_eleve(role, etab, actor, eleve).await?;
-        let mut doc: serde_json::Map<String, Value> =
-            serde_json::from_slice(&brut).map_err(|_| EntDbError::SaisieInvalide("export impossible"))?;
+        let brut = self
+            .exporter_reversibilite_eleve(role, etab, actor, eleve)
+            .await?;
+        let mut doc: serde_json::Map<String, Value> = serde_json::from_slice(&brut)
+            .map_err(|_| EntDbError::SaisieInvalide("export impossible"))?;
         doc.remove("coordonnees");
         doc.insert("format".into(), Value::from("scolia.transfert.eleve"));
         doc.insert("destination".into(), Value::from(destination));
@@ -412,7 +565,11 @@ impl PgEnt {
     }
 
     /// ITP-102 : qui a des abonnements de calendrier en cours (direction).
-    pub async fn abonnements_personnes_a(&self, etab: Uuid, role: &str) -> Result<Vec<AbonnesDto>, EntDbError> {
+    pub async fn abonnements_personnes_a(
+        &self,
+        etab: Uuid,
+        role: &str,
+    ) -> Result<Vec<AbonnesDto>, EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
         }
@@ -431,12 +588,23 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         Ok(l.into_iter()
-            .map(|(user_id, personne, agenda, emploi_du_temps)| AbonnesDto { user_id, personne, agenda, emploi_du_temps })
+            .map(|(user_id, personne, agenda, emploi_du_temps)| AbonnesDto {
+                user_id,
+                personne,
+                agenda,
+                emploi_du_temps,
+            })
             .collect())
     }
 
     /// ITP-102 : coupe tous les flux d'une personne (incident, départ) ; les adresses cessent aussitôt de répondre.
-    pub async fn abonnements_revoquer_personne_a(&self, etab: Uuid, actor: Uuid, role: &str, user: Uuid) -> Result<i64, EntDbError> {
+    pub async fn abonnements_revoquer_personne_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        user: Uuid,
+    ) -> Result<i64, EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
         }
@@ -452,8 +620,15 @@ impl PgEnt {
             return Err(crate::vie_scolaire::introuvable());
         }
         tx.commit().await?;
-        self.audit_acces(etab, Some(actor), "", role, "abonnements_revocation", &format!("{n} abonnement(s) de calendrier révoqué(s)"))
-            .await;
+        self.audit_acces(
+            etab,
+            Some(actor),
+            "",
+            role,
+            "abonnements_revocation",
+            &format!("{n} abonnement(s) de calendrier révoqué(s)"),
+        )
+        .await;
         Ok(i64::try_from(n).unwrap_or(i64::MAX))
     }
 }
@@ -466,6 +641,8 @@ mod tests {
     fn le_csv_neutralise_les_formules() {
         assert_eq!(cellule("=1+1"), "\"'=1+1\"");
         assert_eq!(cellule("a\"b"), "\"a\"\"b\"");
-        assert!(String::from_utf8(csv(&["a"], &[vec!["x".into()]])).unwrap().ends_with("\"x\"\r\n"));
+        assert!(String::from_utf8(csv(&["a"], &[vec!["x".into()]]))
+            .unwrap()
+            .ends_with("\"x\"\r\n"));
     }
 }

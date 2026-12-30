@@ -31,7 +31,10 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<ReglageResponsableInterdit, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::RemiseInterdire).await? {
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::RemiseInterdire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -56,15 +59,22 @@ impl PgEnt {
         lit_scolarite: bool,
         motif: Option<&str>,
     ) -> Result<ReglageResponsableInterdit, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::RemiseInterdire).await? {
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::RemiseInterdire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let motif = motif.map(str::trim).filter(|m| !m.is_empty());
         if motif.is_some_and(|m| m.chars().count() > 300) {
-            return Err(EntDbError::SaisieInvalide("motif trop long (300 caractères au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "motif trop long (300 caractères au plus)",
+            ));
         }
         if lit_scolarite && motif.is_none() {
-            return Err(EntDbError::SaisieInvalide("motif obligatoire pour ouvrir la lecture des notes"));
+            return Err(EntDbError::SaisieInvalide(
+                "motif obligatoire pour ouvrir la lecture des notes",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -97,6 +107,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.reglage_responsable_interdit_for_actor(etab, actor, role).await
+        self.reglage_responsable_interdit_for_actor(etab, actor, role)
+            .await
     }
 }

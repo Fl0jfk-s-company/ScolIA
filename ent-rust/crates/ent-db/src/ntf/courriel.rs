@@ -43,7 +43,10 @@ fn valeur_entete_sure(v: &str) -> bool {
 
 /// Lien de désabonnement : `https` seulement, sans espace ni chevron, avec le jeton déjà dans le chemin.
 fn lien_sur(url: &str) -> bool {
-    url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\r' | '\n'))
+    url.starts_with("https://")
+        && !url
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\r' | '\n'))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -56,15 +59,27 @@ pub enum ErreurCourriel {
 
 /// Compose le courriel d'un avis. `desabonnement` : lien nominatif en un clic, **obligatoire** pour une nature
 /// désactivable, absent pour les avis qu'on ne peut pas refuser (sécurité du compte, U3).
-pub fn composer(rendu: &Rendu, desabonnement: Option<&str>) -> Result<CourrielPrepare, ErreurCourriel> {
+pub fn composer(
+    rendu: &Rendu,
+    desabonnement: Option<&str>,
+) -> Result<CourrielPrepare, ErreurCourriel> {
     if !valeur_entete_sure(&rendu.titre) {
         return Err(ErreurCourriel::Sujet);
     }
     if desabonnement.is_some_and(|u| !lien_sur(u)) {
         return Err(ErreurCourriel::LienDesabonnement);
     }
-    let sens = if rendu.langue.droite_a_gauche() { "rtl" } else { "ltr" };
-    let paragraphes: Vec<&str> = rendu.corps.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect();
+    let sens = if rendu.langue.droite_a_gauche() {
+        "rtl"
+    } else {
+        "ltr"
+    };
+    let paragraphes: Vec<&str> = rendu
+        .corps
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
     let mut texte = String::new();
     texte.push_str(&rendu.titre);
     texte.push_str("\n\n");
@@ -79,18 +94,35 @@ pub fn composer(rendu: &Rendu, desabonnement: Option<&str>) -> Result<CourrielPr
         t = echapper_html(&rendu.titre),
     );
     for p in &paragraphes {
-        html.push_str(&format!("<p>{}</p>\n", echapper_html(p).replace('\n', "<br>\n")));
+        html.push_str(&format!(
+            "<p>{}</p>\n",
+            echapper_html(p).replace('\n', "<br>\n")
+        ));
     }
     html.push_str("</main>\n");
-    let mut entetes = vec![("Content-Language".to_string(), rendu.langue.code().to_string())];
+    let mut entetes = vec![(
+        "Content-Language".to_string(),
+        rendu.langue.code().to_string(),
+    )];
     if let Some(u) = desabonnement {
         texte.push_str(&format!("Ne plus recevoir ce type d'avis : {u}\n"));
-        html.push_str(&format!("<footer><p><a href=\"{}\">Ne plus recevoir ce type d'avis</a></p></footer>\n", echapper_html(u)));
+        html.push_str(&format!(
+            "<footer><p><a href=\"{}\">Ne plus recevoir ce type d'avis</a></p></footer>\n",
+            echapper_html(u)
+        ));
         entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
-        entetes.push(("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()));
+        entetes.push((
+            "List-Unsubscribe-Post".to_string(),
+            "List-Unsubscribe=One-Click".to_string(),
+        ));
     }
     html.push_str("</body>\n</html>\n");
-    Ok(CourrielPrepare { sujet: rendu.titre.clone(), texte, html, entetes })
+    Ok(CourrielPrepare {
+        sujet: rendu.titre.clone(),
+        texte,
+        html,
+        entetes,
+    })
 }
 
 #[cfg(test)]
@@ -101,19 +133,40 @@ mod tests {
     use chrono::NaiveDate;
 
     fn rendu(l: Langue, prenom: &str) -> Rendu {
-        let v = Valeurs { prenom: Some(prenom.into()), jour: NaiveDate::from_ymd_opt(2026, 12, 10), ..Default::default() };
-        rendre(&ABSENCE_CONSTATEE, Choix { langue: l, falc: false }, &v).unwrap()
+        let v = Valeurs {
+            prenom: Some(prenom.into()),
+            jour: NaiveDate::from_ymd_opt(2026, 12, 10),
+            ..Default::default()
+        };
+        rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: l,
+                falc: false,
+            },
+            &v,
+        )
+        .unwrap()
     }
 
     #[test]
     fn html_semantique_langue_et_sens() {
         let c = composer(&rendu(Langue::Fr, "Léa"), None).unwrap();
-        assert!(c.html.contains("<html lang=\"fr\" dir=\"ltr\">") && c.html.contains("<main>") && c.html.contains("<h1>Absence de Léa</h1>"));
-        assert!(!c.html.contains("<img") && !c.html.contains("style="), "aucune image ni style porteur de sens");
+        assert!(
+            c.html.contains("<html lang=\"fr\" dir=\"ltr\">")
+                && c.html.contains("<main>")
+                && c.html.contains("<h1>Absence de Léa</h1>")
+        );
+        assert!(
+            !c.html.contains("<img") && !c.html.contains("style="),
+            "aucune image ni style porteur de sens"
+        );
         assert!(c.texte.starts_with("Absence de Léa\n\n"));
         let ar = composer(&rendu(Langue::Ar, "Léa"), None).unwrap();
         assert!(ar.html.contains("lang=\"ar\" dir=\"rtl\""));
-        assert!(ar.entetes.contains(&("Content-Language".into(), "ar".into())));
+        assert!(ar
+            .entetes
+            .contains(&("Content-Language".into(), "ar".into())));
     }
 
     #[test]
@@ -128,14 +181,29 @@ mod tests {
     fn desabonnement_en_un_clic_rfc_8058() {
         let u = "https://ecole.scolia.fr/notifications/desabonnement/abc123";
         let c = composer(&rendu(Langue::Fr, "Léa"), Some(u)).unwrap();
-        assert!(c.entetes.contains(&("List-Unsubscribe".into(), format!("<{u}>"))));
-        assert!(c.entetes.contains(&("List-Unsubscribe-Post".into(), "List-Unsubscribe=One-Click".into())));
+        assert!(c
+            .entetes
+            .contains(&("List-Unsubscribe".into(), format!("<{u}>"))));
+        assert!(c.entetes.contains(&(
+            "List-Unsubscribe-Post".into(),
+            "List-Unsubscribe=One-Click".into()
+        )));
         assert!(c.html.contains(&format!("href=\"{u}\"")) && c.texte.contains(u));
         // Sans lien : aucun en-tête de désabonnement (avis non désactivable).
         let s = composer(&rendu(Langue::Fr, "Léa"), None).unwrap();
         assert!(!s.entetes.iter().any(|(n, _)| n.starts_with("List-")));
-        for mauvais in ["http://x.fr/d/1", "https://x.fr/d 1", "https://x.fr/<d>", "javascript:alert(1)", "https://x.fr/d\r\nBcc: a@b.c"] {
-            assert_eq!(composer(&rendu(Langue::Fr, "Léa"), Some(mauvais)).unwrap_err(), ErreurCourriel::LienDesabonnement, "{mauvais}");
+        for mauvais in [
+            "http://x.fr/d/1",
+            "https://x.fr/d 1",
+            "https://x.fr/<d>",
+            "javascript:alert(1)",
+            "https://x.fr/d\r\nBcc: a@b.c",
+        ] {
+            assert_eq!(
+                composer(&rendu(Langue::Fr, "Léa"), Some(mauvais)).unwrap_err(),
+                ErreurCourriel::LienDesabonnement,
+                "{mauvais}"
+            );
         }
     }
 }

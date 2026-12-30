@@ -23,12 +23,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/postbac/eleves/{id}/statut", get(historique).post(ouvrir))
         .route("/postbac/eleves/{id}/statut/changer", post(changer))
-        .route("/postbac/eleves/{id}/statut/{statut_id}/annuler", post(annuler))
+        .route(
+            "/postbac/eleves/{id}/statut/{statut_id}/annuler",
+            post(annuler),
+        )
         .route("/postbac/mon-statut", get(mon_statut))
         .route("/postbac/statut/groupes", get(groupes))
         .route("/postbac/statut/masse/apercu", post(masse_apercu))
         .route("/postbac/statut/masse", post(masse_appliquer))
-        .route("/postbac/statut/reprise", get(reprise_proposer).post(reprise_appliquer))
+        .route(
+            "/postbac/statut/reprise",
+            get(reprise_proposer).post(reprise_appliquer),
+        )
 }
 
 fn periode_json(p: &PeriodeStatut) -> Value {
@@ -36,7 +42,10 @@ fn periode_json(p: &PeriodeStatut) -> Value {
 }
 
 fn statut_connu(code: &str) -> Res<StatutApprenant> {
-    StatutApprenant::parse(code).ok_or((StatusCode::BAD_REQUEST, "statut d'apprenant inconnu".to_string()))
+    StatutApprenant::parse(code).ok_or((
+        StatusCode::BAD_REQUEST,
+        "statut d'apprenant inconnu".to_string(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -60,20 +69,46 @@ fn commande(s: &EntSession, eleve: Uuid, b: ChangementBody) -> Res<ChangementSta
     })
 }
 
-async fn historique(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
-    let l = st.ent.statut_historique(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+async fn historique(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Value>> {
+    let l = st
+        .ent
+        .statut_historique(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(Value::Array(l.iter().map(periode_json).collect())))
 }
 
-async fn ouvrir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ChangementBody>) -> Res<(StatusCode, Json<Value>)> {
+async fn ouvrir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChangementBody>,
+) -> Res<(StatusCode, Json<Value>)> {
     let cmd = commande(&s, id, b)?;
-    let p = st.ent.statut_ouvrir(s.user_id, &s.role, cmd).await.map_err(map_db)?;
+    let p = st
+        .ent
+        .statut_ouvrir(s.user_id, &s.role, cmd)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(periode_json(&p))))
 }
 
-async fn changer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ChangementBody>) -> Res<Json<Value>> {
+async fn changer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChangementBody>,
+) -> Res<Json<Value>> {
     let cmd = commande(&s, id, b)?;
-    let p = st.ent.statut_changer(s.user_id, &s.role, cmd).await.map_err(map_db)?;
+    let p = st
+        .ent
+        .statut_changer(s.user_id, &s.role, cmd)
+        .await
+        .map_err(map_db)?;
     Ok(Json(periode_json(&p)))
 }
 
@@ -88,12 +123,26 @@ async fn annuler(
     Path((id, statut_id)): Path<(Uuid, Uuid)>,
     Json(b): Json<AnnulerBody>,
 ) -> Res<StatusCode> {
-    st.ent.statut_annuler_a_venir(s.user_id, &s.role, s.etablissement_id, id, statut_id, b.motif).await.map_err(map_db)?;
+    st.ent
+        .statut_annuler_a_venir(
+            s.user_id,
+            &s.role,
+            s.etablissement_id,
+            id,
+            statut_id,
+            b.motif,
+        )
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn reprise_proposer(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
-    let l = st.ent.statut_proposer_reprise(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .statut_proposer_reprise(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(Value::Array(
         l.iter()
             .map(|p| {
@@ -112,11 +161,22 @@ struct RepriseBody {
     motif: Option<String>,
 }
 
-async fn reprise_appliquer(State(st): State<AppState>, s: EntSession, Json(b): Json<RepriseBody>) -> Res<(StatusCode, Json<Value>)> {
+async fn reprise_appliquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RepriseBody>,
+) -> Res<(StatusCode, Json<Value>)> {
     let choix = b.statut.as_deref().map(statut_connu).transpose()?;
     let p = st
         .ent
-        .statut_appliquer_reprise(s.user_id, &s.role, s.etablissement_id, b.inscription_id, choix, b.motif)
+        .statut_appliquer_reprise(
+            s.user_id,
+            &s.role,
+            s.etablissement_id,
+            b.inscription_id,
+            choix,
+            b.motif,
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(periode_json(&p))))
@@ -124,13 +184,25 @@ async fn reprise_appliquer(State(st): State<AppState>, s: EntSession, Json(b): J
 
 /// Libre-service de l'apprenant : ses propres périodes, sans droit de catalogue (le service lit son compte élève).
 async fn mon_statut(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
-    let l = st.ent.mon_statut_apprenant(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    let l = st
+        .ent
+        .mon_statut_apprenant(s.etablissement_id, s.user_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(Value::Array(l.iter().map(periode_json).collect())))
 }
 
 async fn groupes(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
-    let l = st.ent.statut_groupes(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
-    Ok(Json(Value::Array(l.into_iter().map(|(id, libelle)| json!({"id": id, "libelle": libelle})).collect())))
+    let l = st
+        .ent
+        .statut_groupes(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(Value::Array(
+        l.into_iter()
+            .map(|(id, libelle)| json!({"id": id, "libelle": libelle}))
+            .collect(),
+    )))
 }
 
 /// PBA-271 : mêmes champs pour l'aperçu et la confirmation ; `empreinte` obligatoire à la confirmation seulement.
@@ -158,9 +230,17 @@ fn demande(s: &EntSession, b: &MasseBody) -> Res<DemandeMasse> {
     })
 }
 
-async fn masse_apercu(State(st): State<AppState>, s: EntSession, Json(b): Json<MasseBody>) -> Res<Json<Value>> {
+async fn masse_apercu(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<MasseBody>,
+) -> Res<Json<Value>> {
     let d = demande(&s, &b)?;
-    let a = st.ent.statut_masse_apercu(s.user_id, &s.role, &d).await.map_err(map_db)?;
+    let a = st
+        .ent
+        .statut_masse_apercu(s.user_id, &s.role, &d)
+        .await
+        .map_err(map_db)?;
     let lignes: Vec<Value> = a
         .lignes
         .iter()
@@ -168,12 +248,25 @@ async fn masse_apercu(State(st): State<AppState>, s: EntSession, Json(b): Json<M
             json!({"eleve_id": l.eleve_id, "libelle": l.libelle, "statut_avant": l.statut_avant, "action": l.action, "refus": l.refus})
         })
         .collect();
-    Ok(Json(json!({"lignes": lignes, "ignores": a.ignores, "empreinte": a.empreinte})))
+    Ok(Json(
+        json!({"lignes": lignes, "ignores": a.ignores, "empreinte": a.empreinte}),
+    ))
 }
 
-async fn masse_appliquer(State(st): State<AppState>, s: EntSession, Json(b): Json<MasseBody>) -> Res<Json<Value>> {
+async fn masse_appliquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<MasseBody>,
+) -> Res<Json<Value>> {
     let d = demande(&s, &b)?;
-    let empreinte = b.empreinte.as_deref().ok_or((StatusCode::BAD_REQUEST, "empreinte de l'aperçu obligatoire".to_string()))?;
-    let n = st.ent.statut_masse_appliquer(s.user_id, &s.role, &d, empreinte).await.map_err(map_db)?;
+    let empreinte = b.empreinte.as_deref().ok_or((
+        StatusCode::BAD_REQUEST,
+        "empreinte de l'aperçu obligatoire".to_string(),
+    ))?;
+    let n = st
+        .ent
+        .statut_masse_appliquer(s.user_id, &s.role, &d, empreinte)
+        .await
+        .map_err(map_db)?;
     Ok(Json(json!({"modifies": n})))
 }

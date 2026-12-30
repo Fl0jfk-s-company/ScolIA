@@ -36,19 +36,29 @@ use crate::service::{EntDbError, PgEnt};
 pub const PLAFOND_ESPECES_CENTIMES: i64 = 100_000;
 /// Au-delà, la clôture exige un second comptage (S-170, défaut 500 €).
 pub const SEUIL_DOUBLE_COMPTAGE_CENTIMES: i64 = 50_000;
-const COUPURES: [i32; 15] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+const COUPURES: [i32; 15] = [
+    1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000,
+];
 
 /// Vrai si un paiement en espèces de ce montant, ajouté à ce que le foyer a déjà versé en espèces le même jour, reste
 /// dans le plafond (R-P18).
 pub fn especes_dans_le_plafond(deja_verse_centimes: i64, montant_centimes: i64) -> bool {
-    montant_centimes > 0 && deja_verse_centimes >= 0 && deja_verse_centimes + montant_centimes <= PLAFOND_ESPECES_CENTIMES
+    montant_centimes > 0
+        && deja_verse_centimes >= 0
+        && deja_verse_centimes + montant_centimes <= PLAFOND_ESPECES_CENTIMES
 }
 
-pub(crate) const HORS_PLAFOND_ESPECES: &str = "Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement.";
+pub(crate) const HORS_PLAFOND_ESPECES: &str =
+    "Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement.";
 
 /// Ce que le foyer a déjà versé en espèces ce jour-là : règlements **et** recharges de porte-monnaie, sans ce qui a été annulé.
 /// Seul cumul du plafond (R-P18) ; à appeler sous le verrou du foyer.
-pub(crate) async fn especes_du_jour(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, jour: chrono::NaiveDate) -> Result<i64, EntDbError> {
+pub(crate) async fn especes_du_jour(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    jour: chrono::NaiveDate,
+) -> Result<i64, EntDbError> {
     let (deja,): (i64,) = sqlx::query_as(
         "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
                 WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes' AND r.recu_le = $3
@@ -70,7 +80,11 @@ pub(crate) async fn especes_du_jour(conn: &mut PgConnection, etab: Uuid, foyer: 
 /// Espèces **saisies aujourd'hui** pour le foyer, quelle que soit la date de réception déclarée : règlements et recharges de
 /// porte-monnaie, sans ce qui a été annulé. Le plafond du jour (R-P18) porte aussi sur ce total : sans lui, un gros versement se
 /// répartirait sur plusieurs dates passées déclarées. À appeler sous le verrou du foyer.
-pub(crate) async fn especes_saisies_aujourd_hui(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
+pub(crate) async fn especes_saisies_aujourd_hui(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+) -> Result<i64, EntDbError> {
     let (deja,): (i64,) = sqlx::query_as(
         "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
                 WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes'
@@ -96,15 +110,24 @@ fn total_comptage(l: &[LigneComptage]) -> Option<i64> {
     let mut vues = std::collections::BTreeSet::new();
     let mut total: i64 = 0;
     for x in l {
-        if !COUPURES.contains(&x.coupure_centimes) || x.quantite < 0 || !vues.insert(x.coupure_centimes) {
+        if !COUPURES.contains(&x.coupure_centimes)
+            || x.quantite < 0
+            || !vues.insert(x.coupure_centimes)
+        {
             return None;
         }
-        total = total.checked_add(i64::from(x.coupure_centimes).checked_mul(i64::from(x.quantite))?)?;
+        total =
+            total.checked_add(i64::from(x.coupure_centimes).checked_mul(i64::from(x.quantite))?)?;
     }
     Some(total)
 }
 
-fn texte(v: &Option<String>, min: usize, max: usize, err: &'static str) -> Result<Option<String>, EntDbError> {
+fn texte(
+    v: &Option<String>,
+    min: usize,
+    max: usize,
+    err: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match v.as_deref().map(str::trim) {
         None | Some("") => Ok(None),
         Some(t) if (min..=max).contains(&t.chars().count()) => Ok(Some(t.to_string())),
@@ -127,7 +150,12 @@ struct LigneSession {
     double_comptage: Option<bool>,
 }
 
-async fn solde_tx(conn: &mut PgConnection, etab: Uuid, session: Uuid, fond: i64) -> Result<i64, EntDbError> {
+async fn solde_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    session: Uuid,
+    fond: i64,
+) -> Result<i64, EntDbError> {
     let (s,): (i64,) = sqlx::query_as(
         "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_caisse_mouvement
           WHERE etablissement_id = $1 AND session_id = $2",
@@ -140,17 +168,32 @@ async fn solde_tx(conn: &mut PgConnection, etab: Uuid, session: Uuid, fond: i64)
     Ok(fond + s)
 }
 
-async fn session_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<LigneSession, EntDbError> {
+async fn session_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<LigneSession, EntDbError> {
     let sql = format!(
         "SELECT id, caisse_id, statut, fond_ouverture_centimes, ouverte_le, close_le, theorique_centimes,
                 compte_centimes, ecart_centimes, motif_ecart, double_comptage
            FROM ent_fin_caisse_session WHERE etablissement_id = $1 AND id = $2 {}",
         if verrou { "FOR UPDATE" } else { "" }
     );
-    sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
-async fn session_dto_tx(conn: &mut PgConnection, etab: Uuid, l: LigneSession) -> Result<SessionDto, EntDbError> {
+async fn session_dto_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: LigneSession,
+) -> Result<SessionDto, EntDbError> {
     let solde = match l.theorique_centimes {
         Some(t) => t,
         None => solde_tx(&mut *conn, etab, l.id, l.fond_ouverture_centimes).await?,
@@ -199,17 +242,24 @@ impl From<LigneMouvement> for MouvementDto {
     }
 }
 
-const SELECT_MOUVEMENT: &str = "SELECT id, session_id, nature, montant_centimes, reglement_id, contre_passe_id,
+const SELECT_MOUVEMENT: &str =
+    "SELECT id, session_id, nature, montant_centimes, reglement_id, contre_passe_id,
         reference, motif, cree_le FROM ent_fin_caisse_mouvement";
 
-async fn caisse_verrou_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(String,), EntDbError> {
-    sqlx::query_as("SELECT etat FROM ent_fin_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+async fn caisse_verrou_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<(String,), EntDbError> {
+    sqlx::query_as(
+        "SELECT etat FROM ent_fin_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
 impl PgEnt {
@@ -220,9 +270,15 @@ impl PgEnt {
         role: &str,
         b: &CreerCaisseBody,
     ) -> Result<CaisseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
-        let libelle = texte(&Some(b.libelle.clone()), 1, 80, "Libellé de 1 à 80 caractères.")?
-            .ok_or_else(|| invalide("Libellé de 1 à 80 caractères."))?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let libelle = texte(
+            &Some(b.libelle.clone()),
+            1,
+            80,
+            "Libellé de 1 à 80 caractères.",
+        )?
+        .ok_or_else(|| invalide("Libellé de 1 à 80 caractères."))?;
         let lieu = texte(&b.lieu, 1, 80, "Lieu de 1 à 80 caractères.")?;
         let nature = b.nature.clone().unwrap_or_else(|| "permanente".into());
         if !["permanente", "temporaire"].contains(&nature.as_str()) {
@@ -251,7 +307,15 @@ impl PgEnt {
         })?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.creer", "caisse").objet(id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "caisse.creer",
+                "caisse",
+            )
+            .objet(id),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -266,8 +330,14 @@ impl PgEnt {
         })
     }
 
-    pub async fn caisses_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CaisseDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn caisses_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<CaisseDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let lignes: Vec<(Uuid, String, Option<String>, String, String, Option<Uuid>, Option<i64>)> = sqlx::query_as(
             "SELECT c.id, c.libelle, c.lieu, c.nature, c.etat, s.id, s.fond_ouverture_centimes
@@ -300,8 +370,15 @@ impl PgEnt {
     }
 
     /// Une caisse sans session ouverte s'archive (le garde SQL refuse sinon).
-    pub async fn archiver_caisse_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn archiver_caisse_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let (etat,) = caisse_verrou_tx(&mut tx, etab, id).await?;
         if etat != "active" {
@@ -316,7 +393,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouverte {
-            return Err(conflit("Une session est ouverte : la clôturer avant d'archiver la caisse."));
+            return Err(conflit(
+                "Une session est ouverte : la clôturer avant d'archiver la caisse.",
+            ));
         }
         sqlx::query("UPDATE ent_fin_caisse SET etat = 'archivee', archivee_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -326,7 +405,15 @@ impl PgEnt {
             .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.archiver", "caisse").objet(id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "caisse.archiver",
+                "caisse",
+            )
+            .objet(id),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -334,8 +421,15 @@ impl PgEnt {
     }
 
     /// PAY-159 — ouvre une session ; le fond est le comptage de la clôture précédente (0 la première fois).
-    pub async fn ouvrir_caisse_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, caisse: Uuid) -> Result<SessionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn ouvrir_caisse_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        caisse: Uuid,
+    ) -> Result<SessionDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let (etat,) = caisse_verrou_tx(&mut tx, etab, caisse).await?;
         if etat != "active" {
@@ -384,9 +478,16 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.ouvrir", "caisse_session")
-                .objet(id)
-                .montant(fond),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "caisse.ouvrir",
+                "caisse_session",
+            )
+            .objet(id)
+            .montant(fond),
         )
         .await?;
         let l = session_tx(&mut tx, etab, id, false).await?;
@@ -395,16 +496,30 @@ impl PgEnt {
         Ok(dto)
     }
 
-    pub async fn session_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<SessionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn session_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<SessionDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let l = session_tx(&mut tx, etab, id, false).await?;
         session_dto_tx(&mut tx, etab, l).await
     }
 
     /// PAY-166 — journal d'une session de caisse, dans l'ordre.
-    pub async fn journal_caisse_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, session: Uuid) -> Result<Vec<MouvementDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn journal_caisse_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        session: Uuid,
+    ) -> Result<Vec<MouvementDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         session_tx(&mut tx, etab, session, false).await?;
         let l: Vec<LigneMouvement> = sqlx::query_as(&format!(
@@ -427,7 +542,8 @@ impl PgEnt {
         caisse: Uuid,
         b: &MouvementBody,
     ) -> Result<MouvementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = texte(&b.motif, 3, 300, "Motif de 3 à 300 caractères.")?;
         let reference = texte(&b.reference, 1, 40, "Référence de 1 à 40 caractères.")?;
         let mut tx = self.fin_tx(etab).await?;
@@ -464,15 +580,21 @@ impl PgEnt {
                     return Err(invalide("Seule une recharge en espèces entre en caisse."));
                 }
                 if annulee {
-                    return Err(conflit("Cette recharge est annulée : elle n'entre pas en caisse."));
+                    return Err(conflit(
+                        "Cette recharge est annulée : elle n'entre pas en caisse.",
+                    ));
                 }
                 if b.montant_centimes.is_some_and(|m| m != montant) {
-                    return Err(invalide("Le montant d'un encaissement est celui de la recharge."));
+                    return Err(invalide(
+                        "Le montant d'un encaissement est celui de la recharge.",
+                    ));
                 }
                 (1, montant, None)
             }
             "encaissement" => {
-                let rid = b.reglement_id.ok_or_else(|| invalide("Un encaissement porte sur un règlement."))?;
+                let rid = b
+                    .reglement_id
+                    .ok_or_else(|| invalide("Un encaissement porte sur un règlement."))?;
                 let r: Option<(String, i64, chrono::NaiveDate, Uuid)> = sqlx::query_as(
                     "SELECT moyen, montant_centimes, recu_le, foyer_id FROM ent_fin_reglement
                       WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
@@ -496,31 +618,51 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if annule > 0 {
-                    return Err(conflit("Ce règlement est annulé : il n'entre pas en caisse."));
+                    return Err(conflit(
+                        "Ce règlement est annulé : il n'entre pas en caisse.",
+                    ));
                 }
                 if b.montant_centimes.is_some_and(|m| m != montant) {
-                    return Err(invalide("Le montant d'un encaissement est celui du règlement."));
+                    return Err(invalide(
+                        "Le montant d'un encaissement est celui du règlement.",
+                    ));
                 }
                 if montant > PLAFOND_ESPECES_CENTIMES {
-                    return Err(invalide("Espèces : 1 000 € au plus par paiement (D. 112-3)."));
+                    return Err(invalide(
+                        "Espèces : 1 000 € au plus par paiement (D. 112-3).",
+                    ));
                 }
                 (1, montant, Some(rid))
             }
             "apport" | "retrait" | "remise_banque" => {
-                let m = b.montant_centimes.ok_or_else(|| invalide("Montant requis."))?;
+                let m = b
+                    .montant_centimes
+                    .ok_or_else(|| invalide("Montant requis."))?;
                 if !(1..=100_000_000).contains(&m) {
                     return Err(invalide("Montant entre 0,01 € et 1 000 000 €."));
                 }
                 if b.reglement_id.is_some() {
                     return Err(invalide("Seul un encaissement porte sur un règlement."));
                 }
-                if b.nature == "apport" { (1, m, None) } else { (-1, m, None) }
+                if b.nature == "apport" {
+                    (1, m, None)
+                } else {
+                    (-1, m, None)
+                }
             }
-            _ => return Err(invalide("Nature : encaissement, apport, retrait ou remise_banque.")),
+            _ => {
+                return Err(invalide(
+                    "Nature : encaissement, apport, retrait ou remise_banque.",
+                ))
+            }
         };
         match b.nature.as_str() {
-            "apport" | "retrait" if motif.is_none() => return Err(invalide("Un motif est requis.")),
-            "remise_banque" if reference.is_none() => return Err(invalide("Le numéro du bordereau est requis.")),
+            "apport" | "retrait" if motif.is_none() => {
+                return Err(invalide("Un motif est requis."))
+            }
+            "remise_banque" if reference.is_none() => {
+                return Err(invalide("Le numéro du bordereau est requis."))
+            }
             _ => {}
         }
         if signe < 0 && solde_tx(&mut tx, etab, session, fond).await? < montant {
@@ -565,25 +707,40 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.mouvement", "caisse_mouvement")
-                .objet(id)
-                .montant(signe * montant)
-                .detail(&b.nature),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "caisse.mouvement",
+                "caisse_mouvement",
+            )
+            .objet(id)
+            .montant(signe * montant)
+            .detail(&b.nature),
         )
         .await?;
-        let l: LigneMouvement = sqlx::query_as(&format!("{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let l: LigneMouvement = sqlx::query_as(&format!(
+            "{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
 
     /// Recharges de porte-monnaie en espèces pas encore entrées en caisse (les annulées exclues).
-    pub async fn recharges_a_entrer_en_caisse_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RechargeAEntrerDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn recharges_a_entrer_en_caisse_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<RechargeAEntrerDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let l: Vec<(Uuid, String, i64, chrono::NaiveDate)> = sqlx::query_as(
             "SELECT m.id, e.prenom || ' ' || e.nom, m.montant_centimes, m.jour FROM ent_fin_porte_monnaie_mouvement m
@@ -599,7 +756,14 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().map(|(id, eleve, montant_centimes, jour)| RechargeAEntrerDto { id, eleve, montant_centimes, jour }).collect())
+        Ok(l.into_iter()
+            .map(|(id, eleve, montant_centimes, jour)| RechargeAEntrerDto {
+                id,
+                eleve,
+                montant_centimes,
+                jour,
+            })
+            .collect())
     }
 
     /// Corrige un mouvement par un mouvement opposé motivé, dans la session ouverte qui le porte.
@@ -611,26 +775,40 @@ impl PgEnt {
         mouvement: Uuid,
         b: &ContrePasserBody,
     ) -> Result<MouvementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
-        let motif = texte(&Some(b.motif.clone()), 3, 300, "Motif de 3 à 300 caractères.")?
-            .ok_or_else(|| invalide("Un motif est requis."))?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let motif = texte(
+            &Some(b.motif.clone()),
+            3,
+            300,
+            "Motif de 3 à 300 caractères.",
+        )?
+        .ok_or_else(|| invalide("Un motif est requis."))?;
         let mut tx = self.fin_tx(etab).await?;
-        let o: LigneMouvement = sqlx::query_as(&format!("{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(mouvement)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let o: LigneMouvement = sqlx::query_as(&format!(
+            "{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(mouvement)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if o.nature == "contre_passation" {
             return Err(invalide("Une contre-passation ne se contre-passe pas."));
         }
         let s = session_tx(&mut tx, etab, o.session_id, true).await?;
         if s.statut != "ouverte" {
-            return Err(conflit("La session est close : le mouvement ne se corrige plus ici."));
+            return Err(conflit(
+                "La session est close : le mouvement ne se corrige plus ici.",
+            ));
         }
         // Le solde ne doit jamais devenir négatif : annuler un apport ou un encaissement retire de l'argent.
-        if -o.montant_centimes < 0 && solde_tx(&mut tx, etab, s.id, s.fond_ouverture_centimes).await? + (-o.montant_centimes) < 0 {
+        if -o.montant_centimes < 0
+            && solde_tx(&mut tx, etab, s.id, s.fond_ouverture_centimes).await?
+                + (-o.montant_centimes)
+                < 0
+        {
             return Err(conflit("La caisse ne contient plus cette somme."));
         }
         let id = Uuid::new_v4();
@@ -669,18 +847,27 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.contre_passer", "caisse_mouvement")
-                .objet(id)
-                .montant(-o.montant_centimes)
-                .motif(&motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "caisse.contre_passer",
+                "caisse_mouvement",
+            )
+            .objet(id)
+            .montant(-o.montant_centimes)
+            .motif(&motif),
         )
         .await?;
-        let l: LigneMouvement = sqlx::query_as(&format!("{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let l: LigneMouvement = sqlx::query_as(&format!(
+            "{SELECT_MOUVEMENT} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -694,32 +881,57 @@ impl PgEnt {
         session: Uuid,
         b: &CloturerBody,
     ) -> Result<SessionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
-        let compte = total_comptage(&b.comptage).ok_or_else(|| invalide("Comptage invalide : coupure inconnue, doublon ou quantité négative."))?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let compte = total_comptage(&b.comptage).ok_or_else(|| {
+            invalide("Comptage invalide : coupure inconnue, doublon ou quantité négative.")
+        })?;
         let second = match &b.second_comptage {
-            Some(l) => Some(total_comptage(l).ok_or_else(|| invalide("Second comptage invalide."))?),
+            Some(l) => {
+                Some(total_comptage(l).ok_or_else(|| invalide("Second comptage invalide."))?)
+            }
             None => None,
         };
-        let motif = texte(&b.motif_ecart, 3, 300, "Motif de l'écart de 3 à 300 caractères.")?;
+        let motif = texte(
+            &b.motif_ecart,
+            3,
+            300,
+            "Motif de l'écart de 3 à 300 caractères.",
+        )?;
         let mut tx = self.fin_tx(etab).await?;
         let s = session_tx(&mut tx, etab, session, true).await?;
         if s.statut != "ouverte" {
             return Err(conflit("Cette session est déjà close."));
         }
         let theorique = solde_tx(&mut tx, etab, s.id, s.fond_ouverture_centimes).await?;
-        let double = theorique > SEUIL_DOUBLE_COMPTAGE_CENTIMES || compte > SEUIL_DOUBLE_COMPTAGE_CENTIMES;
+        let double =
+            theorique > SEUIL_DOUBLE_COMPTAGE_CENTIMES || compte > SEUIL_DOUBLE_COMPTAGE_CENTIMES;
         if double {
             match second {
                 None => return Err(invalide("Au-delà de 500 €, un second comptage est exigé.")),
-                Some(t) if t != compte => return Err(conflit("Les deux comptages diffèrent : recompter.")),
+                Some(t) if t != compte => {
+                    return Err(conflit("Les deux comptages diffèrent : recompter."))
+                }
                 Some(_) => {}
             }
         }
         let ecart = compte - theorique;
         if ecart != 0 && motif.is_none() {
-            return Err(invalide("Le comptage diffère du solde théorique : un motif est exigé."));
+            return Err(invalide(
+                "Le comptage diffère du solde théorique : un motif est exigé.",
+            ));
         }
-        let comptages = [(1_i16, Some(&b.comptage)), (2_i16, if double { b.second_comptage.as_ref() } else { None })];
+        let comptages = [
+            (1_i16, Some(&b.comptage)),
+            (
+                2_i16,
+                if double {
+                    b.second_comptage.as_ref()
+                } else {
+                    None
+                },
+            ),
+        ];
         for (rang, lignes) in comptages {
             for l in lignes.into_iter().flatten().filter(|l| l.quantite > 0) {
                 sqlx::query(
@@ -765,9 +977,16 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let mut acte = Acte::new(etab, Some(actor), role, Chemin::Finances, "caisse.cloturer", "caisse_session")
-            .objet(s.id)
-            .montant(ecart);
+        let mut acte = Acte::new(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Finances,
+            "caisse.cloturer",
+            "caisse_session",
+        )
+        .objet(s.id)
+        .montant(ecart);
         if let Some(m) = &motif {
             acte = acte.motif(m);
         }
@@ -787,15 +1006,24 @@ mod tests {
     fn plafond_especes_compte_le_cumul_du_jour() {
         assert!(especes_dans_le_plafond(0, 100_000));
         assert!(!especes_dans_le_plafond(0, 100_001));
-        assert!(!especes_dans_le_plafond(60_000, 40_001), "fractionnement artificiel");
+        assert!(
+            !especes_dans_le_plafond(60_000, 40_001),
+            "fractionnement artificiel"
+        );
         assert!(especes_dans_le_plafond(60_000, 40_000));
         assert!(!especes_dans_le_plafond(0, 0));
     }
 
     #[test]
     fn comptage_refuse_coupure_inconnue_doublon_et_negatif() {
-        let l = |c, q| LigneComptage { coupure_centimes: c, quantite: q };
-        assert_eq!(total_comptage(&[l(500, 3), l(100, 2), l(2, 5)]), Some(1500 + 200 + 10));
+        let l = |c, q| LigneComptage {
+            coupure_centimes: c,
+            quantite: q,
+        };
+        assert_eq!(
+            total_comptage(&[l(500, 3), l(100, 2), l(2, 5)]),
+            Some(1500 + 200 + 10)
+        );
         assert_eq!(total_comptage(&[]), Some(0));
         assert_eq!(total_comptage(&[l(300, 1)]), None);
         assert_eq!(total_comptage(&[l(500, 1), l(500, 1)]), None);

@@ -63,7 +63,6 @@ pub struct LigneRegistre {
     pub clos_le: Option<DateTime<Utc>>,
 }
 
-
 /// Une démarche telle que l'établissement la règle.
 #[derive(Debug, Clone)]
 pub struct NatureReglee {
@@ -110,10 +109,12 @@ impl PgEnt {
     pub async fn ouvrir_demandes_defaut(&self, etab: Uuid) -> Result<usize, RefusDemande> {
         let deja: i64 = {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_dem_nature_etab WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_one(&mut *tx)
-                .await?;
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_dem_nature_etab WHERE etablissement_id = $1",
+            )
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await?;
             tx.commit().await?;
             n
         };
@@ -153,7 +154,11 @@ impl PgEnt {
 
     /// Tâche de fond : met en service chaque établissement qui ne l'est pas encore (idempotent).
     pub async fn ouvrir_demandes_partout(&self) -> Result<usize, EntDbError> {
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("demandes_ouverture")).await?;
+        let etabs = etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("demandes_ouverture"),
+        )
+        .await?;
         let mut n = 0;
         for etab in etabs {
             match self.ouvrir_demandes_defaut(etab).await {
@@ -194,7 +199,8 @@ impl PgEnt {
         sources: &dyn SourcesDemandes,
         id: Uuid,
     ) -> Result<Vec<(String, DateTime<Utc>)>, RefusDemande> {
-        self.lien_demande_for_actor(etab, user_id, role, sources, id).await?;
+        self.lien_demande_for_actor(etab, user_id, role, sources, id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let l: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT type, le FROM ent_dem_fait WHERE etablissement_id = $1 AND demande_id = $2
@@ -210,8 +216,15 @@ impl PgEnt {
     }
 
     /// L'acteur peut-il agir sur l'état d'une demande de son service ? Libre : tout membre ; prise : son porteur seul.
-    pub async fn tient_demande_for_actor(&self, etab: Uuid, user_id: Uuid, attribuee: Option<Uuid>) -> Result<bool, RefusDemande> {
-        let Some(porteur) = attribuee else { return Ok(true) };
+    pub async fn tient_demande_for_actor(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        attribuee: Option<Uuid>,
+    ) -> Result<bool, RefusDemande> {
+        let Some(porteur) = attribuee else {
+            return Ok(true);
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let moi = crate::personnels::agent_du_user_tx(&mut tx, etab, user_id).await?;
         tx.commit().await?;
@@ -241,7 +254,12 @@ impl PgEnt {
     }
 
     /// Démarches, services, membres et personnels : tout ce qu'il faut à l'écran de réglage.
-    pub async fn reglages_demandes_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<ReglagesDemandes, RefusDemande> {
+    pub async fn reglages_demandes_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<ReglagesDemandes, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
@@ -268,7 +286,11 @@ impl PgEnt {
                     libelle: n.libelle,
                     publics_possibles: n.publics.iter().map(|p| code_public(*p)).collect(),
                     actif: e.is_some_and(|e| e.1),
-                    publics: publics.iter().filter(|p| p.0 == n.code).map(|p| p.1.clone()).collect(),
+                    publics: publics
+                        .iter()
+                        .filter(|p| p.0 == n.code)
+                        .map(|p| p.1.clone())
+                        .collect(),
                     file_code,
                 }
             })
@@ -299,7 +321,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        let ids: Vec<Uuid> = g.membres.values().flatten().map(|m| m.personne_id).collect();
+        let ids: Vec<Uuid> = g
+            .membres
+            .values()
+            .flatten()
+            .map(|m| m.personne_id)
+            .collect();
         let noms = self.noms_personnes(etab, &ids).await?;
         let mut services: Vec<ServiceRegle> = g
             .files
@@ -308,16 +335,31 @@ impl PgEnt {
                 id: f.id,
                 code: f.code.clone(),
                 libelle: f.libelle.clone(),
-                membres: g.membres_hors(f.id, &[]).iter().filter_map(|m| noms.get(&m.personne_id).cloned()).collect(),
+                membres: g
+                    .membres_hors(f.id, &[])
+                    .iter()
+                    .filter_map(|m| noms.get(&m.personne_id).cloned())
+                    .collect(),
                 regles: regles
                     .iter()
                     .filter(|r| r.1 == f.id)
-                    .map(|r| RegleLue { id: r.0, file_id: r.1, source: r.2.clone(), code: r.3.clone(), personne: r.4.clone(), responsable: r.5 })
+                    .map(|r| RegleLue {
+                        id: r.0,
+                        file_id: r.1,
+                        source: r.2.clone(),
+                        code: r.3.clone(),
+                        personne: r.4.clone(),
+                        responsable: r.5,
+                    })
                     .collect(),
             })
             .collect();
         services.sort_by(|a, b| a.libelle.cmp(&b.libelle));
-        Ok(ReglagesDemandes { natures, services, agents })
+        Ok(ReglagesDemandes {
+            natures,
+            services,
+            agents,
+        })
     }
 
     /// Les fichiers d'une demande visibles de cet acteur.
@@ -333,7 +375,12 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let acces = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, false).await?;
         let tout = acces.lien == Lien::Traitant;
-        if !tout && !matches!(acces.lien, Lien::Demandeur | Lien::Deposant | Lien::CoDemandeur | Lien::CopieInterne) {
+        if !tout
+            && !matches!(
+                acces.lien,
+                Lien::Demandeur | Lien::Deposant | Lien::CoDemandeur | Lien::CopieInterne
+            )
+        {
             return Err(RefusDemande::Introuvable);
         }
         let l: Vec<(Uuid, Option<Uuid>, String, String, i64, DateTime<Utc>)> = sqlx::query_as(
@@ -350,7 +397,14 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         Ok(l.into_iter()
-            .map(|(id, message_id, v, mime, taille, le)| FichierVu { id, message_id, interne: v == "interne", mime, taille, le })
+            .map(|(id, message_id, v, mime, taille, le)| FichierVu {
+                id,
+                message_id,
+                interne: v == "interne",
+                mime,
+                taille,
+                le,
+            })
             .collect())
     }
 
@@ -364,7 +418,9 @@ impl PgEnt {
         id: Uuid,
         fichier_id: Uuid,
     ) -> Result<String, RefusDemande> {
-        let visibles = self.fichiers_demande_for_actor(etab, user_id, role, sources, id).await?;
+        let visibles = self
+            .fichiers_demande_for_actor(etab, user_id, role, sources, id)
+            .await?;
         if !visibles.iter().any(|f| f.id == fichier_id) {
             return Err(RefusDemande::Introuvable);
         }
@@ -382,7 +438,11 @@ impl PgEnt {
         .await?
         .ok_or(RefusDemande::Introuvable)?;
         tx.commit().await?;
-        let ext = cle.rsplit_once('.').map(|(_, e)| e).unwrap_or("bin").to_string();
+        let ext = cle
+            .rsplit_once('.')
+            .map(|(_, e)| e)
+            .unwrap_or("bin")
+            .to_string();
         self.presigner()
             .issue(
                 &LinkSpec {
@@ -415,14 +475,20 @@ impl PgEnt {
         fichiers: Vec<FichierJoint>,
     ) -> Result<Uuid, RefusDemande> {
         if fichiers.len() > FICHIERS_PAR_MESSAGE {
-            return Err(RefusDemande::Invalide("Quatre fichiers au plus par message."));
+            return Err(RefusDemande::Invalide(
+                "Quatre fichiers au plus par message.",
+            ));
         }
         let mut valides = Vec::with_capacity(fichiers.len());
         for f in &fichiers {
             let v = self
                 .politique_fichiers()
                 .valider(UsageFichier::Document, &f.nom, Some(&f.mime), &f.contenu)
-                .map_err(|_| RefusDemande::Invalide("Ce fichier n'est pas accepté (PDF ou image, de taille raisonnable)."))?;
+                .map_err(|_| {
+                    RefusDemande::Invalide(
+                        "Ce fichier n'est pas accepté (PDF ou image, de taille raisonnable).",
+                    )
+                })?;
             valides.push((v.mime, v.extension, f.contenu.as_slice()));
         }
         let texte = match texte.trim() {
@@ -430,7 +496,12 @@ impl PgEnt {
             t => t,
         };
         // Message et fichiers dans la même transaction : un échec du stockage ne laisse pas de message sans pièce.
-        self.limiter("demandes.echange", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.echange",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let acces = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
@@ -441,11 +512,23 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await?;
             if n + valides.len() as i64 > FICHIERS_PAR_DEMANDE {
-                return Err(RefusDemande::Invalide("Douze fichiers au plus par demande."));
+                return Err(RefusDemande::Invalide(
+                    "Douze fichiers au plus par demande.",
+                ));
             }
         }
-        let fil = if interne { Fil::Interne } else { Fil::Demandeur };
-        let e = Ecriture { fil, texte, pieces: &[], corrige: None, complement: false };
+        let fil = if interne {
+            Fil::Interne
+        } else {
+            Fil::Demandeur
+        };
+        let e = Ecriture {
+            fil,
+            texte,
+            pieces: &[],
+            corrige: None,
+            complement: false,
+        };
         let m = ecrire_tx(&mut tx, etab, user_id, &DocumentsAbsents, id, &acces, e).await?;
         for (mime, ext, octets) in valides {
             let fid = Uuid::new_v4();
@@ -498,7 +581,9 @@ impl PgEnt {
                 return Err(RefusDemande::Interdit);
             }
             if a.ligne.version != version {
-                return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+                return Err(RefusDemande::Conflit(
+                    "La demande a changé entre-temps : rechargez-la.",
+                ));
             }
             // Mêmes refus que la clôture elle-même, avant tout envoi : le demandeur ne reçoit jamais le message
             // d'une clôture refusée.
@@ -509,27 +594,48 @@ impl PgEnt {
                 return Err(RefusDemande::Conflit("Cette demande est terminée."));
             }
             if matches!(issue, Issue::AnnuleeParDemandeur) {
-                return Err(RefusDemande::Invalide("Cette issue est réservée au demandeur."));
+                return Err(RefusDemande::Invalide(
+                    "Cette issue est réservée au demandeur.",
+                ));
             }
-            self.repondre_demande_for_actor(etab, user_id, role, sources, id, &message, false, fichiers).await?;
+            self.repondre_demande_for_actor(
+                etab, user_id, role, sources, id, &message, false, fichiers,
+            )
+            .await?;
         }
-        self.agir_sur_demande_for_actor(etab, user_id, role, sources, id, version, Geste::Cloturer { issue }).await
+        self.agir_sur_demande_for_actor(
+            etab,
+            user_id,
+            role,
+            sources,
+            id,
+            version,
+            Geste::Cloturer { issue },
+        )
+        .await
     }
 
     /// Registre de santé et de sécurité au travail : consultable par **tout membre du personnel** (les fiches et les
     /// mesures prises). Les familles et les élèves n'y ont pas accès.
-    pub async fn registre_sst_for_actor(&self, etab: Uuid, user_id: Uuid, role: &str) -> Result<Vec<LigneRegistre>, RefusDemande> {
+    pub async fn registre_sst_for_actor(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneRegistre>, RefusDemande> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(RefusDemande::Interdit);
         }
         let direction = Role::parse(role) == Some(Role::Direction);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (nom_visible, _) = reglage_registre(&mut tx, etab).await?;
-        let moi: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1")
-            .bind(etab)
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let moi: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1",
+        )
+        .bind(etab)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let moi = moi.map(|m| m.0);
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
@@ -554,17 +660,42 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await?;
         let mut out = Vec::with_capacity(l.len());
-        for (id, numero, statut, prenom, nom, depose_le, date_constat, lieu, observations, suggestions, clos_le, file_id, demandeur, mesures) in l {
+        for (
+            id,
+            numero,
+            statut,
+            prenom,
+            nom,
+            depose_le,
+            date_constat,
+            lieu,
+            observations,
+            suggestions,
+            clos_le,
+            file_id,
+            demandeur,
+            mesures,
+        ) in l
+        {
             // Nom masqué par réglage : la direction, le service et l'agent lui-même le lisent toujours.
             let voit_nom = nom_visible
                 || direction
-                || moi.is_some_and(|m| demandeur == Some(m) || g.membres_hors(file_id, &[]).iter().any(|x| x.personne_id == m));
+                || moi.is_some_and(|m| {
+                    demandeur == Some(m)
+                        || g.membres_hors(file_id, &[])
+                            .iter()
+                            .any(|x| x.personne_id == m)
+                });
             out.push(LigneRegistre {
                 id,
                 numero,
                 statut,
                 agent: if voit_nom {
-                    [prenom, nom].into_iter().flatten().collect::<Vec<_>>().join(" ")
+                    [prenom, nom]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 } else {
                     "Nom non affiché".to_string()
                 },
@@ -590,13 +721,16 @@ impl PgEnt {
         sources: &dyn SourcesDemandes,
         id: Uuid,
     ) -> Result<Option<String>, RefusDemande> {
-        self.lien_demande_for_actor(etab, user_id, role, sources, id).await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Option<(String,)> = sqlx::query_as("SELECT mesures FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
+        self.lien_demande_for_actor(etab, user_id, role, sources, id)
             .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let l: Option<(String,)> = sqlx::query_as(
+            "SELECT mesures FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(l.map(|l| l.0))
     }
@@ -613,9 +747,15 @@ impl PgEnt {
     ) -> Result<(), RefusDemande> {
         let texte = texte.trim();
         if texte.is_empty() || texte.chars().count() > 2000 {
-            return Err(RefusDemande::Invalide("Décrivez les mesures en 2000 caractères au plus."));
+            return Err(RefusDemande::Invalide(
+                "Décrivez les mesures en 2000 caractères au plus.",
+            ));
         }
-        if self.lien_demande_for_actor(etab, user_id, role, sources, id).await? != "traitant" {
+        if self
+            .lien_demande_for_actor(etab, user_id, role, sources, id)
+            .await?
+            != "traitant"
+        {
             return Err(RefusDemande::Interdit);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -641,7 +781,12 @@ impl PgEnt {
     }
 
     /// Réglage du registre : (nom de l'agent visible de tout le personnel, mois de conservation).
-    pub async fn reglage_registre_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(bool, u32), RefusDemande> {
+    pub async fn reglage_registre_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<(bool, u32), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = reglage_registre(&mut tx, etab).await?;
@@ -660,12 +805,17 @@ impl PgEnt {
     ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         if !(12..=240).contains(&conservation_mois) {
-            return Err(RefusDemande::Invalide("La conservation va de 12 à 240 mois."));
+            return Err(RefusDemande::Invalide(
+                "La conservation va de 12 à 240 mois.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Irréversible : sans confirmation, on refuse une durée qui rendrait des fiches effaçables.
-        if !effacement_confirme && fiches_effacees_par(&mut tx, etab, conservation_mois).await? > 0 {
-            return Err(RefusDemande::Conflit("Cette durée effacera des fiches anciennes : confirmez l'effacement."));
+        if !effacement_confirme && fiches_effacees_par(&mut tx, etab, conservation_mois).await? > 0
+        {
+            return Err(RefusDemande::Conflit(
+                "Cette durée effacera des fiches anciennes : confirmez l'effacement.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_dem_sst_reglage (etablissement_id, nom_visible, conservation_mois, maj_par_user_id)
@@ -706,7 +856,9 @@ impl PgEnt {
     ) -> Result<u32, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         if !(12..=240).contains(&conservation_mois) {
-            return Err(RefusDemande::Invalide("La conservation va de 12 à 240 mois."));
+            return Err(RefusDemande::Invalide(
+                "La conservation va de 12 à 240 mois.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n = fiches_effacees_par(&mut tx, etab, conservation_mois).await?;
@@ -716,7 +868,9 @@ impl PgEnt {
 
     /// Tâche de fond : purge de conservation des demandes de chaque établissement.
     pub async fn purger_demandes_partout(&self) -> Result<u32, EntDbError> {
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("demandes_purge")).await?;
+        let etabs =
+            etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("demandes_purge"))
+                .await?;
         let mut n = 0;
         for etab in etabs {
             match self.purger_demandes_echues(etab).await {
@@ -728,21 +882,36 @@ impl PgEnt {
     }
 
     /// Membres d'une file avec leur nom et la règle qui les fait membres (réglages).
-    pub async fn noms_personnes(&self, etab: Uuid, personnes: &[Uuid]) -> Result<std::collections::BTreeMap<Uuid, String>, RefusDemande> {
+    pub async fn noms_personnes(
+        &self,
+        etab: Uuid,
+        personnes: &[Uuid],
+    ) -> Result<std::collections::BTreeMap<Uuid, String>, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Vec<(Uuid, Option<String>, String)> =
-            sqlx::query_as("SELECT id, prenom, nom FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)")
-                .bind(etab)
-                .bind(personnes)
-                .fetch_all(&mut *tx)
-                .await?;
+        let l: Vec<(Uuid, Option<String>, String)> = sqlx::query_as(
+            "SELECT id, prenom, nom FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(personnes)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
-        Ok(l.into_iter().map(|(i, p, n)| (i, format!("{} {n}", p.unwrap_or_default()).trim().to_string())).collect())
+        Ok(l.into_iter()
+            .map(|(i, p, n)| {
+                (
+                    i,
+                    format!("{} {n}", p.unwrap_or_default()).trim().to_string(),
+                )
+            })
+            .collect())
     }
 }
 
 /// Réglage du registre santé et sécurité (défauts : nom masqué, 60 mois après clôture).
-pub(crate) async fn reglage_registre(conn: &mut PgConnection, etab: Uuid) -> Result<(bool, u32), RefusDemande> {
+pub(crate) async fn reglage_registre(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(bool, u32), RefusDemande> {
     let l: Option<(bool, i32)> =
         sqlx::query_as("SELECT nom_visible, conservation_mois FROM ent_dem_sst_reglage WHERE etablissement_id = $1")
             .bind(etab)
@@ -752,7 +921,11 @@ pub(crate) async fn reglage_registre(conn: &mut PgConnection, etab: Uuid) -> Res
 }
 
 /// Fiches closes, non gelées, dont l'échéance serait dépassée avec cette durée.
-async fn fiches_effacees_par(conn: &mut PgConnection, etab: Uuid, mois: u32) -> Result<u32, RefusDemande> {
+async fn fiches_effacees_par(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mois: u32,
+) -> Result<u32, RefusDemande> {
     let (n,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_dem_demande
           WHERE etablissement_id = $1 AND nature_code = $2 AND clos_le IS NOT NULL AND purgee_le IS NULL AND NOT gel
@@ -777,16 +950,66 @@ pub(crate) async fn avis_demande(
     acteur: Option<Uuid>,
 ) -> Result<(), RefusDemande> {
     let (kind, titre, corps, vers_service) = match evenement {
-        "deposee" => ("demandes.deposee", "Nouvelle demande", format!("La demande {numero} attend votre service."), true),
-        "echange_au_service" => ("demandes.complement_demande", "Réponse du demandeur", format!("La demande {numero} a reçu un message."), true),
-        "echange_au_demandeur" => ("demandes.complement_demande", "Réponse à votre demande", format!("Votre demande {numero} a reçu une réponse."), false),
-        "prise" => ("demandes.prise_en_charge", "Demande prise en charge", format!("Votre demande {numero} est prise en charge."), false),
-        "close" => ("demandes.terminee", "Demande terminée", format!("Votre demande {numero} est terminée."), false),
-        "hse_decidee" => ("demandes.terminee", "Réponse à votre demande", format!("Votre demande {numero} a reçu une décision."), false),
-        "repro_prete" => ("demandes.complement_demande", "Réponse à votre demande", format!("Votre demande {numero} est prête."), false),
-        "transferee" => ("demandes.deposee", "Nouvelle demande", format!("La demande {numero} attend votre service."), true),
-        "en_retard" => ("demandes.en_retard", "Demande en retard", format!("La demande {numero} a dépassé son délai."), true),
-        "hse_rien_declare" => ("demandes.hse_rien_declare", "Heures sans séance déclarée", format!("Demande {numero} : la période est finie et aucune séance n'est déclarée."), true),
+        "deposee" => (
+            "demandes.deposee",
+            "Nouvelle demande",
+            format!("La demande {numero} attend votre service."),
+            true,
+        ),
+        "echange_au_service" => (
+            "demandes.complement_demande",
+            "Réponse du demandeur",
+            format!("La demande {numero} a reçu un message."),
+            true,
+        ),
+        "echange_au_demandeur" => (
+            "demandes.complement_demande",
+            "Réponse à votre demande",
+            format!("Votre demande {numero} a reçu une réponse."),
+            false,
+        ),
+        "prise" => (
+            "demandes.prise_en_charge",
+            "Demande prise en charge",
+            format!("Votre demande {numero} est prise en charge."),
+            false,
+        ),
+        "close" => (
+            "demandes.terminee",
+            "Demande terminée",
+            format!("Votre demande {numero} est terminée."),
+            false,
+        ),
+        "hse_decidee" => (
+            "demandes.terminee",
+            "Réponse à votre demande",
+            format!("Votre demande {numero} a reçu une décision."),
+            false,
+        ),
+        "repro_prete" => (
+            "demandes.complement_demande",
+            "Réponse à votre demande",
+            format!("Votre demande {numero} est prête."),
+            false,
+        ),
+        "transferee" => (
+            "demandes.deposee",
+            "Nouvelle demande",
+            format!("La demande {numero} attend votre service."),
+            true,
+        ),
+        "en_retard" => (
+            "demandes.en_retard",
+            "Demande en retard",
+            format!("La demande {numero} a dépassé son délai."),
+            true,
+        ),
+        "hse_rien_declare" => (
+            "demandes.hse_rien_declare",
+            "Heures sans séance déclarée",
+            format!("Demande {numero} : la période est finie et aucune séance n'est déclarée."),
+            true,
+        ),
         _ => return Ok(()),
     };
     let (file_id, demandeur, attribuee): (Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
@@ -797,7 +1020,11 @@ pub(crate) async fn avis_demande(
     .fetch_one(&mut *conn)
     .await?;
     // La personne visée n'est jamais prévenue, même membre du service ou attributaire (R-DM47).
-    let vises = if vers_service { crate::demandes_prise::vises_de(&mut *conn, etab, demande).await? } else { vec![] };
+    let vises = if vers_service {
+        crate::demandes_prise::vises_de(&mut *conn, etab, demande).await?
+    } else {
+        vec![]
+    };
     // Un retard s'adresse au responsable de la file (et à l'agent qui l'a prise), pas à tout le service.
     let au_responsable = matches!(evenement, "en_retard" | "hse_rien_declare");
     let mut personnes: Vec<Uuid> = if !vers_service {
@@ -806,32 +1033,43 @@ pub(crate) async fn avis_demande(
         let jour = jour_metier(&mut *conn, etab).await?;
         let g = charger_graphe(&mut *conn, etab, jour).await?;
         let membres = g.membres_hors(file_id, &vises);
-        let mut l: Vec<Uuid> = membres.iter().filter(|m| m.responsable).map(|m| m.personne_id).collect();
+        let mut l: Vec<Uuid> = membres
+            .iter()
+            .filter(|m| m.responsable)
+            .map(|m| m.personne_id)
+            .collect();
         if l.is_empty() {
             l = membres.iter().map(|m| m.personne_id).collect();
         }
         if let Some(agent) = attribuee {
-            let a: Vec<(Uuid,)> = sqlx::query_as("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(agent)
-                .fetch_all(&mut *conn)
-                .await?;
+            let a: Vec<(Uuid,)> = sqlx::query_as(
+                "SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(agent)
+            .fetch_all(&mut *conn)
+            .await?;
             l.extend(a.into_iter().map(|(p,)| p));
         }
         l
     } else if let Some(agent) = attribuee {
-        sqlx::query_as::<_, (Uuid,)>("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(agent)
-            .fetch_all(&mut *conn)
-            .await?
-            .into_iter()
-            .map(|(p,)| p)
-            .collect()
+        sqlx::query_as::<_, (Uuid,)>(
+            "SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(agent)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|(p,)| p)
+        .collect()
     } else {
         let jour = jour_metier(&mut *conn, etab).await?;
         let g = charger_graphe(&mut *conn, etab, jour).await?;
-        g.membres_hors(file_id, &vises).into_iter().map(|m| m.personne_id).collect()
+        g.membres_hors(file_id, &vises)
+            .into_iter()
+            .map(|m| m.personne_id)
+            .collect()
     };
     personnes.retain(|p| !vises.contains(p));
     let comptes: Vec<(Uuid,)> = sqlx::query_as(
@@ -857,7 +1095,10 @@ pub(crate) async fn avis_demande(
         corps: &corps,
         eleve_id: None,
         objet_id: demande,
-        cle: format!("{kind}|{demande}|{evenement}|{}", Utc::now().timestamp_micros()),
+        cle: format!(
+            "{kind}|{demande}|{evenement}|{}",
+            Utc::now().timestamp_micros()
+        ),
     };
     notifier_comptes(conn, &avis, &comptes).await?;
     Ok(())

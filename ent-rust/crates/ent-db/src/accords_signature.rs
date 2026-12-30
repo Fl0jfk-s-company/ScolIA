@@ -18,8 +18,12 @@ use crate::accords_verifier::{objet_par_code, version_en_cours};
 use crate::documents::{DemandeRendu, DonneeRendu, ErreurRendu, ACCORD_FAMILLE};
 use crate::documents_natures::est_majeur;
 use crate::documents_repo::{DemandeEmission, Moteur, SujetDoc};
-use crate::documents_signature::{evaluer_mode, menu, nature_signature, ModeSignature, RoleSignataire};
-use crate::documents_signature_repo::{reglage_menu, titulaire_en_droit, DemandeCircuit, SignataireDemande};
+use crate::documents_signature::{
+    evaluer_mode, menu, nature_signature, ModeSignature, RoleSignataire,
+};
+use crate::documents_signature_repo::{
+    reglage_menu, titulaire_en_droit, DemandeCircuit, SignataireDemande,
+};
 use crate::notifications::db;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
@@ -49,7 +53,10 @@ pub struct ConclusionSaisie {
 
 /// Forme canonique des choix : triés par code.
 pub fn choix_encodes(usages: &[ChoixUsage]) -> String {
-    let mut l: Vec<String> = usages.iter().map(|u| format!("{}={}", u.code, u8::from(u.accorde))).collect();
+    let mut l: Vec<String> = usages
+        .iter()
+        .map(|u| format!("{}={}", u.code, u8::from(u.accorde)))
+        .collect();
     l.sort();
     l.join(",")
 }
@@ -57,14 +64,19 @@ pub fn choix_encodes(usages: &[ChoixUsage]) -> String {
 pub fn choix_decodes(t: &str) -> Vec<ChoixUsage> {
     t.split(',')
         .filter_map(|p| p.split_once('='))
-        .map(|(c, v)| ChoixUsage { code: c.to_string(), accorde: v == "1" })
+        .map(|(c, v)| ChoixUsage {
+            code: c.to_string(),
+            accorde: v == "1",
+        })
         .collect()
 }
 
 /// Découpe sans couper un caractère.
 pub fn morceaux(texte: &str, taille: usize) -> Vec<String> {
     let c: Vec<char> = texte.chars().collect();
-    c.chunks(taille.max(1)).map(|m| m.iter().collect()).collect()
+    c.chunks(taille.max(1))
+        .map(|m| m.iter().collect())
+        .collect()
 }
 
 /// Les modes proposés selon la preuve exigée : S2 ne s'obtient que par clé d'accès.
@@ -78,7 +90,12 @@ pub fn modes_pour(preuve_min: &str) -> Vec<ModeSignature> {
 
 /// Rendu du document « accord de la famille » (branché dans `documents_pdf`).
 pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
-    let une = |cle: &str| d.donnees.iter().find(|x| x.cle == cle).map_or("", |x| x.valeur.as_str());
+    let une = |cle: &str| {
+        d.donnees
+            .iter()
+            .find(|x| x.cle == cle)
+            .map_or("", |x| x.valeur.as_str())
+    };
     let suite = |prefixe: &str| -> Vec<String> {
         let mut l: Vec<(&str, &str)> = d
             .donnees
@@ -92,7 +109,9 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     let texte = suite("accord.texte.").concat();
     let choix = suite("accord.choix.");
     if texte.is_empty() || choix.is_empty() || une("accord.eleve").is_empty() {
-        return Err(ErreurRendu::Impossible("texte, réponses ou élève absents de l'accord".into()));
+        return Err(ErreurRendu::Impossible(
+            "texte, réponses ou élève absents de l'accord".into(),
+        ));
     }
     let mut h = match d.habillage {
         Some(h) => h.clone(),
@@ -102,20 +121,35 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     let mut blocs = vec![Bloc::Champs(vec![
         ("Élève".to_string(), une("accord.eleve").to_string()),
         ("Objet".to_string(), une("accord.objet").to_string()),
-        ("Version du texte".to_string(), une("accord.version").to_string()),
+        (
+            "Version du texte".to_string(),
+            une("accord.version").to_string(),
+        ),
     ])];
-    blocs.extend(texte.lines().filter(|l| !l.trim().is_empty()).map(|l| Bloc::Paragraphe(l.to_string())));
+    blocs.extend(
+        texte
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| Bloc::Paragraphe(l.to_string())),
+    );
     blocs.push(Bloc::SousTitre("Ma réponse".into()));
     blocs.push(Bloc::Liste(choix));
     let contenu = Contenu {
         gabarit: Gabarit::Attestation,
         titre: d.nature.libelle.to_string(),
-        reference: Some(format!("N° {} — version {}", d.numero_affiche, d.numero_version)),
+        reference: Some(format!(
+            "N° {} — version {}",
+            d.numero_affiche, d.numero_version
+        )),
         lieu_date: Some(format!("Établi le {}.", d.date_emission)),
         blocs,
         ..Contenu::default()
     };
-    let meta = Meta { titre: d.nature.libelle.to_string(), auteur: d.entite_raison_sociale.to_string(), creation: None };
+    let meta = Meta {
+        titre: d.nature.libelle.to_string(),
+        auteur: d.entite_raison_sociale.to_string(),
+        creation: None,
+    };
     Ok(ent_pdf::rendre_document(meta, &h, &contenu))
 }
 
@@ -132,7 +166,8 @@ impl PgEnt {
             return Err(EntDbError::SaisieInvalide("au moins un usage (40 au plus)"));
         }
         if d.usages.iter().all(|u| !u.accorde) {
-            self.accords_decider_signe(etab, a.user_id, d, Uuid::nil()).await?;
+            self.accords_decider_signe(etab, a.user_id, d, Uuid::nil())
+                .await?;
             return Ok(DemandeSignatureVue {
                 demande_id: None,
                 signataire_id: None,
@@ -144,16 +179,24 @@ impl PgEnt {
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, &d.objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, &d.objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         if !o.actif {
             return Err(EntDbError::ConflitDossier("cet accord n'est plus demandé"));
         }
         if o.preuve_min == "S0" || o.sujet_type != "eleve" {
-            return Err(EntDbError::ConflitDossier("cet accord ne demande pas de document à signer"));
+            return Err(EntDbError::ConflitDossier(
+                "cet accord ne demande pas de document à signer",
+            ));
         }
-        let eleve = d.eleve_id.ok_or(EntDbError::SaisieInvalide("élève requis pour cet accord"))?;
+        let eleve = d
+            .eleve_id
+            .ok_or(EntDbError::SaisieInvalide("élève requis pour cet accord"))?;
         // Même calcul que la décision : on n'émet rien pour qui n'a pas qualité.
-        self.qualite_decideur(&mut tx, etab, a.user_id, eleve, &o, jour, false).await?.ok_or_else(introuvable)?;
+        self.qualite_decideur(&mut tx, etab, a.user_id, eleve, &o, jour, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let (version_id, numero, texte, ..) = version_en_cours(&mut tx, etab, o.id)
             .await?
             .ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
@@ -170,9 +213,14 @@ impl PgEnt {
         let mut lignes = Vec::new();
         for u in &d.usages {
             let Some((_, libelle)) = couverts.iter().find(|(c, _)| *c == u.code) else {
-                return Err(EntDbError::SaisieInvalide("usage non couvert par la version en cours"));
+                return Err(EntDbError::SaisieInvalide(
+                    "usage non couvert par la version en cours",
+                ));
             };
-            lignes.push(format!("{libelle} : {}", if u.accorde { "j'autorise" } else { "je refuse" }));
+            lignes.push(format!(
+                "{libelle} : {}",
+                if u.accorde { "j'autorise" } else { "je refuse" }
+            ));
         }
         let choix = choix_encodes(&d.usages);
         let modes = modes_pour(&o.preuve_min);
@@ -181,8 +229,10 @@ impl PgEnt {
             .ok_or(EntDbError::ConflitDossier("ce document ne se signe pas"))?;
         let reglage = reglage_menu(&mut tx, etab, nature.code).await?;
         let menu_eff = menu(nature, reglage.as_ref());
-        let modes: Vec<ModeSignature> =
-            modes.into_iter().filter(|m| evaluer_mode(nature, &menu_eff, *m).is_ok()).collect();
+        let modes: Vec<ModeSignature> = modes
+            .into_iter()
+            .filter(|m| evaluer_mode(nature, &menu_eff, *m).is_ok())
+            .collect();
         if modes.is_empty() {
             return Err(EntDbError::ConflitDossier(
                 "l'établissement n'a activé aucun mode de signature suffisant pour cet accord : contactez-le",
@@ -227,14 +277,15 @@ impl PgEnt {
                 enregistree: false,
             });
         }
-        let (prenom, nom): (String, String) =
-            sqlx::query_as("SELECT prenom, nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(eleve)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
+        let (prenom, nom): (String, String) = sqlx::query_as(
+            "SELECT prenom, nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let est_l_eleve: Option<(i32,)> = sqlx::query_as(
             "SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
         )
@@ -255,25 +306,30 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let (personne,) = p.ok_or(EntDbError::ConflitDossier("votre fiche ne permet pas de signer : adressez-vous à l'établissement"))?;
+            let (personne,) = p.ok_or(EntDbError::ConflitDossier(
+                "votre fiche ne permet pas de signer : adressez-vous à l'établissement",
+            ))?;
             SignataireDemande::personne(RoleSignataire::Titulaire, personne)
         };
         // Tout ce que la brique de signature refuserait se contrôle **avant** d'émettre : pas de document orphelin.
         if est_l_eleve.is_some() {
-            let (naissance,): (Option<chrono::NaiveDate>,) =
-                sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(eleve)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
+            let (naissance,): (Option<chrono::NaiveDate>,) = sqlx::query_as(
+                "SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if !naissance.is_some_and(|n| est_majeur(n, jour)) {
                 return Err(EntDbError::ConflitDossier(
                     "un élève mineur ne signe pas seul : demandez à un responsable de répondre",
                 ));
             }
         } else if let Some(personne) = signataire.personne_id {
-            if !titulaire_en_droit(&mut tx, etab, personne, eleve, jour, ACCORD_FAMILLE.code).await? {
+            if !titulaire_en_droit(&mut tx, etab, personne, eleve, jour, ACCORD_FAMILLE.code)
+                .await?
+            {
                 return Err(EntDbError::ConflitDossier(
                     "votre situation auprès de cet élève ne permet pas de signer : adressez-vous à l'établissement",
                 ));
@@ -283,15 +339,30 @@ impl PgEnt {
         drop(tx);
 
         let mut donnees = vec![
-            DonneeRendu { cle: "accord.eleve".into(), valeur: format!("{prenom} {}", nom.to_uppercase()) },
-            DonneeRendu { cle: "accord.objet".into(), valeur: o.libelle.clone() },
-            DonneeRendu { cle: "accord.version".into(), valeur: numero.to_string() },
+            DonneeRendu {
+                cle: "accord.eleve".into(),
+                valeur: format!("{prenom} {}", nom.to_uppercase()),
+            },
+            DonneeRendu {
+                cle: "accord.objet".into(),
+                valeur: o.libelle.clone(),
+            },
+            DonneeRendu {
+                cle: "accord.version".into(),
+                valeur: numero.to_string(),
+            },
         ];
         for (i, m) in morceaux(&texte, MORCEAU).into_iter().enumerate() {
-            donnees.push(DonneeRendu { cle: format!("accord.texte.{i:03}"), valeur: m });
+            donnees.push(DonneeRendu {
+                cle: format!("accord.texte.{i:03}"),
+                valeur: m,
+            });
         }
         for (i, l) in lignes.into_iter().enumerate() {
-            donnees.push(DonneeRendu { cle: format!("accord.choix.{i:03}"), valeur: l });
+            donnees.push(DonneeRendu {
+                cle: format!("accord.choix.{i:03}"),
+                valeur: l,
+            });
         }
         let emis = self
             .emettre_document_verifie(
@@ -299,7 +370,10 @@ impl PgEnt {
                 DemandeEmission {
                     nature_code: ACCORD_FAMILLE.code.to_string(),
                     sujet: SujetDoc::Eleve(eleve),
-                    titre: format!("Accord : {}", o.libelle).chars().take(200).collect(),
+                    titre: format!("Accord : {}", o.libelle)
+                        .chars()
+                        .take(200)
+                        .collect(),
                     annee_scolaire_id: None,
                     donnees,
                     destinataires: Vec::new(),
@@ -310,7 +384,8 @@ impl PgEnt {
                 moteur,
             )
             .await?;
-        self.accords_lier_document_service(etab, a.user_id, &o.code, eleve, emis.document_id).await?;
+        self.accords_lier_document_service(etab, a.user_id, &o.code, eleve, emis.document_id)
+            .await?;
         let circuit = self
             .lancer_circuit_service(
                 a,
@@ -377,13 +452,20 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (code, objet_id, version_id, eleve, signataire_id, choix, conclue) = l.ok_or_else(introuvable)?;
+        let (code, objet_id, version_id, eleve, signataire_id, choix, conclue) =
+            l.ok_or_else(introuvable)?;
         if conclue {
-            return Err(EntDbError::ConflitDossier("cette réponse signée a déjà été enregistrée"));
+            return Err(EntDbError::ConflitDossier(
+                "cette réponse signée a déjà été enregistrée",
+            ));
         }
-        let courante = version_en_cours(&mut tx, etab, objet_id).await?.map(|v| v.0);
+        let courante = version_en_cours(&mut tx, etab, objet_id)
+            .await?
+            .map(|v| v.0);
         if courante != Some(version_id) {
-            return Err(EntDbError::ConflitDossier("le texte a changé : relisez-le et signez à nouveau"));
+            return Err(EntDbError::ConflitDossier(
+                "le texte a changé : relisez-le et signez à nouveau",
+            ));
         }
         let signature: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, horodatage_serveur FROM ent_doc_signature WHERE etablissement_id = $1 AND signataire_id = $2
@@ -394,8 +476,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (signature_id, signee_le) =
-            signature.ok_or(EntDbError::ConflitDossier("le document n'est pas encore signé"))?;
+        let (signature_id, signee_le) = signature.ok_or(EntDbError::ConflitDossier(
+            "le document n'est pas encore signé",
+        ))?;
         // Même verrou que la décision : aucun retrait ne se glisse entre le contrôle et l'écriture.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 13))")
             .bind(format!("{etab}:{user}:{eleve}:{objet_id}"))
@@ -407,7 +490,11 @@ impl PgEnt {
                 "vous avez répondu depuis cette signature : relisez le texte et signez à nouveau",
             ));
         }
-        let d = DecisionSaisie { objet_code: code, eleve_id: Some(eleve), usages: choix_decodes(&choix) };
+        let d = DecisionSaisie {
+            objet_code: code,
+            eleve_id: Some(eleve),
+            usages: choix_decodes(&choix),
+        };
         let (mut tx, m) = self
             .decider_dans_tx(tx, etab, user, d, Preuve::D6(signature_id), false, None)
             .await?;
@@ -455,8 +542,14 @@ mod tests {
     #[test]
     fn les_choix_signes_se_relisent_a_l_identique() {
         let u = vec![
-            ChoixUsage { code: "site_public".into(), accorde: false },
-            ChoixUsage { code: "fil_classe".into(), accorde: true },
+            ChoixUsage {
+                code: "site_public".into(),
+                accorde: false,
+            },
+            ChoixUsage {
+                code: "fil_classe".into(),
+                accorde: true,
+            },
         ];
         let t = choix_encodes(&u);
         assert_eq!(t, "fil_classe=1,site_public=0");

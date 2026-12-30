@@ -13,7 +13,9 @@ use ent_mail::OutgoingMail;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::documents::{Correction, NatureDecl, ATTESTATION_ASSIDUITE, ATTESTATION_INSCRIPTION, CERTIFICAT_SCOLARITE};
+use crate::documents::{
+    Correction, NatureDecl, ATTESTATION_ASSIDUITE, ATTESTATION_INSCRIPTION, CERTIFICAT_SCOLARITE,
+};
 use crate::documents_coffre::{jour_etab, majeurs_parmi};
 use crate::documents_repo::{journaliser, DemandeReemission, DocumentEmis, Moteur};
 use crate::documents_signature_signer::DefiCode;
@@ -23,7 +25,11 @@ use crate::stages_convention::PortCourriel;
 use crate::tenant_tx::TenantTx;
 
 /// Les natures qu'une famille peut obtenir seule : elles se produisent entièrement à partir des données.
-const LIBRE_SERVICE: [&NatureDecl; 3] = [&CERTIFICAT_SCOLARITE, &ATTESTATION_INSCRIPTION, &ATTESTATION_ASSIDUITE];
+const LIBRE_SERVICE: [&NatureDecl; 3] = [
+    &CERTIFICAT_SCOLARITE,
+    &ATTESTATION_INSCRIPTION,
+    &ATTESTATION_ASSIDUITE,
+];
 
 /// Une nature et son ouverture dans l'établissement (réglage).
 #[derive(Debug, Clone, PartialEq, Eq)]

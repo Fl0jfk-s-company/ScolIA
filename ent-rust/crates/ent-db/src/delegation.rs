@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::droits_repo::Droit;
 use crate::outbox::Publier;
-use crate::ref_commun::{Acteur, db, introuvable, invalide, publier_agg};
+use crate::ref_commun::{db, introuvable, invalide, publier_agg, Acteur};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -147,7 +147,10 @@ pub fn droits_du_catalogue(saisis: &[DroitDelegue]) -> Result<Vec<Droit>, EntDbE
         // de l'attribution ou du rôle, pas de la délégation).
         if NON_DELEGABLES.contains(&action)
             || !action.portees_admises().contains(&portee)
-            || matches!(portee, Portee::MonPerimetre | Portee::Moi | Portee::SitesDesignes)
+            || matches!(
+                portee,
+                Portee::MonPerimetre | Portee::Moi | Portee::SitesDesignes
+            )
         {
             return Err(invalide());
         }
@@ -239,12 +242,14 @@ pub(crate) async fn ecrire_droits_tx(
     delegation_id: Uuid,
     droits: &[DroitDelegue],
 ) -> Result<(), EntDbError> {
-    sqlx::query("DELETE FROM ent_delegation_droit WHERE etablissement_id = $1 AND delegation_id = $2")
-        .bind(etab)
-        .bind(delegation_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "DELETE FROM ent_delegation_droit WHERE etablissement_id = $1 AND delegation_id = $2",
+    )
+    .bind(etab)
+    .bind(delegation_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
     for (ordre, d) in droits.iter().enumerate() {
         sqlx::query(
             "INSERT INTO ent_delegation_droit (etablissement_id, delegation_id, ordre, action, portee)
@@ -300,13 +305,21 @@ impl PgEnt {
         // (hors exclusions), calculé ici à chaque requête, donc éteint à la date de fin comme le reste.
         let mut out: Vec<Droit> = Vec::new();
         if ids.iter().any(|(_, objet)| objet == "interim_direction") {
-            out.extend(crate::personnels_delegations::droits_interim().into_iter().map(|(action, portee)| Droit {
-                action,
-                portee,
-                cibles: Vec::new(),
-            }));
+            out.extend(
+                crate::personnels_delegations::droits_interim()
+                    .into_iter()
+                    .map(|(action, portee)| Droit {
+                        action,
+                        portee,
+                        cibles: Vec::new(),
+                    }),
+            );
         }
-        let ids: Vec<Uuid> = ids.into_iter().filter(|(_, objet)| objet == "role").map(|(id, _)| id).collect();
+        let ids: Vec<Uuid> = ids
+            .into_iter()
+            .filter(|(_, objet)| objet == "role")
+            .map(|(id, _)| id)
+            .collect();
         let mut par_delegation = charger_droits_conn(&mut *conn, etab, &ids).await?;
         for id in &ids {
             for s in par_delegation.remove(id).unwrap_or_default() {
@@ -386,7 +399,9 @@ impl PgEnt {
                 },
             })
             .collect();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_delegation
                (id, etablissement_id, delegue_user_id, delegant_user_id, debut, fin, motif)
@@ -471,7 +486,9 @@ impl PgEnt {
         if est_delegant.is_none() {
             self.exiger_referentiel(a, Action::DelegationsGerer).await?;
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let touche: Option<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_delegation
                 SET statut = 'revoquee', revoquee_le = now(), revoquee_par_user_id = $3
@@ -487,7 +504,14 @@ impl PgEnt {
         .map_err(db)?;
         if let Some((delegue,)) = touche {
             // Lot P6 : ce que la délégation a produit (pouvoir de signature, mission copiée) se ferme avec elle.
-            crate::personnels_delegations::cloturer_derives_tx(&mut tx, etab, id, a.user_id, today_utc()).await?;
+            crate::personnels_delegations::cloturer_derives_tx(
+                &mut tx,
+                etab,
+                id,
+                a.user_id,
+                today_utc(),
+            )
+            .await?;
             let ev = publier_agg(
                 &mut tx,
                 a,
@@ -581,7 +605,11 @@ impl PgEnt {
         Ok(total)
     }
 
-    async fn delegations_balayer_etab(&self, jour: NaiveDate, etab_job: Uuid) -> Result<usize, EntDbError> {
+    async fn delegations_balayer_etab(
+        &self,
+        jour: NaiveDate,
+        etab_job: Uuid,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab_job).await.map_err(db)?;
         let lignes: Vec<(Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
             "UPDATE ent_delegation SET statut = 'expiree', expiree_le = now()

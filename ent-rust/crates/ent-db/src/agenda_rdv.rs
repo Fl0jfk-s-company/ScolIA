@@ -78,7 +78,10 @@ fn hote_habilite(nature: &str, role: &str) -> bool {
         "psychologue" => r == Some(Role::Psy),
         "infirmerie" => r == Some(Role::Infirmerie),
         "social" | "protection" | "disciplinaire" => {
-            matches!(r, Some(Role::Cpe | Role::Direction | Role::Admin | Role::Psy))
+            matches!(
+                r,
+                Some(Role::Cpe | Role::Direction | Role::Admin | Role::Psy)
+            )
         }
         _ => true,
     }
@@ -112,7 +115,9 @@ pub(crate) fn valider_creneaux(
         return Err(invalide("de 1 à 5 créneaux"));
     }
     if deja_convenu && creneaux.len() != 1 {
-        return Err(invalide("un rendez-vous déjà convenu porte un seul créneau"));
+        return Err(invalide(
+            "un rendez-vous déjà convenu porte un seul créneau",
+        ));
     }
     let tot = if deja_convenu {
         Duration::zero()
@@ -300,10 +305,7 @@ async fn responsables_a_inviter(
         });
     };
     let ancre_ligne = match ancre {
-        Some(u) => *rows
-            .iter()
-            .find(|(x, _)| *x == u)
-            .ok_or_else(introuvable)?,
+        Some(u) => *rows.iter().find(|(x, _)| *x == u).ok_or_else(introuvable)?,
         None => *premier,
     };
     // Interdiction en cours visant l'enfant, ou adresse protégée d'un de ses responsables : aucune
@@ -510,7 +512,13 @@ impl PgEnt {
         // Gestionnaire de service : jamais sur une nature restreinte (R-AG7), seulement son service.
         if !l.restreint
             && self
-                .a_action_etablissement_conn(conn, e, a.user_id, a.role, Action::AgendaRdvGererService)
+                .a_action_etablissement_conn(
+                    conn,
+                    e,
+                    a.user_id,
+                    a.role,
+                    Action::AgendaRdvGererService,
+                )
                 .await?
         {
             if let Some(role_hote) = role_de(conn, e, l.hote_user_id).await? {
@@ -553,7 +561,12 @@ impl PgEnt {
         let motif_detail = if informe {
             None
         } else {
-            ChampsSensibles::depuis_env().ouvrir_opt(T_RDV, "motif_detail", l.id, l.motif_detail.clone())?
+            ChampsSensibles::depuis_env().ouvrir_opt(
+                T_RDV,
+                "motif_detail",
+                l.id,
+                l.motif_detail.clone(),
+            )?
         };
         let salle_libelle: Option<String> = match (l.salle_id, informe) {
             (Some(s), false) => sqlx::query_scalar(
@@ -681,7 +694,11 @@ impl PgEnt {
                 ));
             }
             // Suivi social (socle 36, SOC-221) : un entretien réservé occupe l'agenda, sans dire avec qui ni pourquoi.
-            if !self.so9_occupation(e, hote, c.debut, c.fin).await?.is_empty() {
+            if !self
+                .so9_occupation(e, hote, c.debut, c.fin)
+                .await?
+                .is_empty()
+            {
                 return Err(EntDbError::ConflitDossier(
                     "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
                 ));
@@ -784,7 +801,9 @@ impl PgEnt {
         }
         if p.obligatoire {
             if nature_restreinte(&nature) {
-                return Err(invalide("une convocation n'est pas d'une nature restreinte"));
+                return Err(invalide(
+                    "une convocation n'est pas d'une nature restreinte",
+                ));
             }
             if !self
                 .a_action_etablissement(e, a.user_id, a.role, Action::AgendaRdvConvoquer)
@@ -797,7 +816,11 @@ impl PgEnt {
         if !MOTIFS_RDV.contains(&p.motif_categorie.as_str()) {
             return Err(invalide("motif : valeur de la liste courte"));
         }
-        let motif_cat = if restreint { "autre" } else { p.motif_categorie.as_str() };
+        let motif_cat = if restreint {
+            "autre"
+        } else {
+            p.motif_categorie.as_str()
+        };
         let motif_detail = match p.motif_detail.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(_) if restreint => {
@@ -819,8 +842,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        self.rdv_controler_creneaux(&mut tx, a, a.user_id, a.role, None, &p.creneaux, !p.deja_convenu)
-            .await?;
+        self.rdv_controler_creneaux(
+            &mut tx,
+            a,
+            a.user_id,
+            a.role,
+            None,
+            &p.creneaux,
+            !p.deja_convenu,
+        )
+        .await?;
         // Qui invite-t-on ? Élève majeur : lui seul (R-AG14). Mineur : ses responsables (R-AG12).
         let jour = self.aujourdhui_etablissement(e).await?;
         let eleve_majeur = majeur(&mut tx, e, p.eleve_id, jour).await;
@@ -855,7 +886,11 @@ impl PgEnt {
             motif_detail.as_deref(),
         )?;
         let premier = &p.creneaux[0];
-        let statut = if p.deja_convenu { "confirme" } else { "propose" };
+        let statut = if p.deja_convenu {
+            "confirme"
+        } else {
+            "propose"
+        };
         let r = sqlx::query(
             "INSERT INTO ent_agenda_rdv
                 (id, etablissement_id, eleve_id, nature, hote_user_id, initiative, demande_par_user_id,
@@ -911,14 +946,29 @@ impl PgEnt {
         if let Some(u) = eleve_invite {
             inserer_participant(&mut tx, e, id, u, "eleve", false, a.user_id).await?;
         }
-        fait(&mut tx, e, id, if p.deja_convenu { "confirme" } else { "propose" }, Some(a.user_id), None)
-            .await?;
+        fait(
+            &mut tx,
+            e,
+            id,
+            if p.deja_convenu {
+                "confirme"
+            } else {
+                "propose"
+            },
+            Some(a.user_id),
+            None,
+        )
+        .await?;
         let l = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(
             &mut tx,
             e,
             &l,
-            if p.deja_convenu { "agenda.rdv_confirme" } else { "agenda.rdv_propose" },
+            if p.deja_convenu {
+                "agenda.rdv_confirme"
+            } else {
+                "agenda.rdv_propose"
+            },
             a.user_id,
         )
         .await?;
@@ -932,20 +982,56 @@ impl PgEnt {
         for u in invites.participants.iter().copied().chain(eleve_invite) {
             if p.deja_convenu {
                 let q = quand_txt(&mut tx, e, premier.debut).await?;
-                aviser(&mut tx, e, &l, evt, u, true, "rendezvous_confirme", "Rendez-vous confirmé",
-                    &format!("Rendez-vous avec {hote_nom} le {q}."), &["email", "push"]).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l,
+                    evt,
+                    u,
+                    true,
+                    "rendezvous_confirme",
+                    "Rendez-vous confirmé",
+                    &format!("Rendez-vous avec {hote_nom} le {q}."),
+                    &["email", "push"],
+                )
+                .await?;
             } else {
-                aviser(&mut tx, e, &l, evt, u, true, "rendezvous_propose",
-                    if p.obligatoire { "Convocation à un rendez-vous" } else { "Proposition de rendez-vous" },
-                    &format!("{hote_nom} vous propose {} créneau(x) de rendez-vous : choisissez-en un.", p.creneaux.len()),
-                    &["email", "push"]).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l,
+                    evt,
+                    u,
+                    true,
+                    "rendezvous_propose",
+                    if p.obligatoire {
+                        "Convocation à un rendez-vous"
+                    } else {
+                        "Proposition de rendez-vous"
+                    },
+                    &format!(
+                        "{hote_nom} vous propose {} créneau(x) de rendez-vous : choisissez-en un.",
+                        p.creneaux.len()
+                    ),
+                    &["email", "push"],
+                )
+                .await?;
             }
         }
         for u in &invites.informes {
-            aviser(&mut tx, e, &l, evt, *u, true, "rendezvous_autre_parent_informe",
+            aviser(
+                &mut tx,
+                e,
+                &l,
+                evt,
+                *u,
+                true,
+                "rendezvous_autre_parent_informe",
                 "Rendez-vous concernant votre enfant",
                 &format!("Un rendez-vous a été proposé avec {hote_nom} à propos de votre enfant."),
-                &["push"]).await?;
+                &["push"],
+            )
+            .await?;
         }
         let rel = Rel::Hote;
         let vue = self.rdv_vue(&mut tx, e, &l, &rel, a.user_id).await?;
@@ -1005,11 +1091,20 @@ impl PgEnt {
         let Some(hote_role) = role_de(&mut tx, e, d.hote_user_id).await? else {
             return Err(introuvable());
         };
-        if matches!(Role::parse(&hote_role), None | Some(Role::Parent | Role::Eleve)) {
+        if matches!(
+            Role::parse(&hote_role),
+            None | Some(Role::Parent | Role::Eleve)
+        ) {
             return Err(introuvable());
         }
         if !self
-            .autoriser_eleve(e, d.hote_user_id, &hote_role, Action::AgendaRdvProposer, d.eleve_id)
+            .autoriser_eleve(
+                e,
+                d.hote_user_id,
+                &hote_role,
+                Action::AgendaRdvProposer,
+                d.eleve_id,
+            )
             .await?
         {
             return Err(introuvable());
@@ -1040,7 +1135,12 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let plafond = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.demandes_par_personne").await?;
+        let plafond = crate::structure_etab::structure::entier(
+            &mut tx,
+            e,
+            "rendezvous.demandes_par_personne",
+        )
+        .await?;
         if par_hote >= plafond || total >= plafond * PLAFOND_TOTAL_PAR_PLAFOND {
             return Err(EntDbError::ConflitDossier(
                 "trop de demandes de rendez-vous en attente : attendez une réponse ou annulez-en une",
@@ -1089,7 +1189,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for u in &participants {
-            let r = if initiative == "eleve" && *u == a.user_id { "eleve" } else { "responsable" };
+            let r = if initiative == "eleve" && *u == a.user_id {
+                "eleve"
+            } else {
+                "responsable"
+            };
             inserer_participant(&mut tx, e, id, *u, r, false, a.user_id).await?;
         }
         for u in &informes {
@@ -1098,17 +1202,38 @@ impl PgEnt {
         fait(&mut tx, e, id, "demande", Some(a.user_id), None).await?;
         let l = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(&mut tx, e, &l, "agenda.rdv_demande", a.user_id).await?;
-        aviser(&mut tx, e, &l, evt, d.hote_user_id, false, "rendezvous_demande", "Demande de rendez-vous",
-            "Une famille demande un rendez-vous : répondez par des créneaux ou refusez.", &["push"])
-            .await?;
+        aviser(
+            &mut tx,
+            e,
+            &l,
+            evt,
+            d.hote_user_id,
+            false,
+            "rendezvous_demande",
+            "Demande de rendez-vous",
+            "Une famille demande un rendez-vous : répondez par des créneaux ou refusez.",
+            &["push"],
+        )
+        .await?;
         for u in participants.iter().filter(|u| **u != a.user_id) {
             aviser(&mut tx, e, &l, evt, *u, true, "rendezvous_autre_parent_informe", "Demande de rendez-vous",
                 "Une demande de rendez-vous concernant votre enfant a été déposée dans votre foyer.",
                 &["push"]).await?;
         }
         for u in &informes {
-            aviser(&mut tx, e, &l, evt, *u, true, "rendezvous_autre_parent_informe", "Demande de rendez-vous",
-                "Une demande de rendez-vous concernant votre enfant a été déposée.", &["push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l,
+                evt,
+                *u,
+                true,
+                "rendezvous_autre_parent_informe",
+                "Demande de rendez-vous",
+                "Une demande de rendez-vous concernant votre enfant a été déposée.",
+                &["push"],
+            )
+            .await?;
         }
         let rel = Rel::Participant { informe: false };
         let vue = self.rdv_vue(&mut tx, e, &l, &rel, a.user_id).await?;
@@ -1133,8 +1258,13 @@ impl PgEnt {
         if !matches!(rel, Rel::Hote | Rel::Gerant) {
             return Err(introuvable());
         }
-        if !matches!(l.statut.as_str(), "demande" | "propose" | "confirme" | "a_revoir") {
-            return Err(EntDbError::ConflitDossier("ce rendez-vous n'accepte plus de proposition"));
+        if !matches!(
+            l.statut.as_str(),
+            "demande" | "propose" | "confirme" | "a_revoir"
+        ) {
+            return Err(EntDbError::ConflitDossier(
+                "ce rendez-vous n'accepte plus de proposition",
+            ));
         }
         let actifs = participants_actifs(&mut tx, e, id).await?;
         if !actifs.iter().any(|(_, _, inf)| !inf) {
@@ -1142,16 +1272,32 @@ impl PgEnt {
                 "plus aucun participant joignable : ce rendez-vous est à revoir avec l'organisateur",
             ));
         }
-        let hote_role = role_de(&mut tx, e, l.hote_user_id).await?.unwrap_or_default();
+        let hote_role = role_de(&mut tx, e, l.hote_user_id)
+            .await?
+            .unwrap_or_default();
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 19))")
             .bind(l.hote_user_id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        self.rdv_controler_creneaux(&mut tx, a, l.hote_user_id, &hote_role, Some(id), &p.creneaux, true)
-            .await?;
+        self.rdv_controler_creneaux(
+            &mut tx,
+            a,
+            l.hote_user_id,
+            &hote_role,
+            Some(id),
+            &p.creneaux,
+            true,
+        )
+        .await?;
         let (modalite, lieu) = self
-            .rdv_valider_lieu(&mut tx, e, &p.modalite.clone().or(Some(l.modalite.clone())), p.salle_id.or(l.salle_id), &p.lieu_texte.clone().or(l.lieu_texte.clone()))
+            .rdv_valider_lieu(
+                &mut tx,
+                e,
+                &p.modalite.clone().or(Some(l.modalite.clone())),
+                p.salle_id.or(l.salle_id),
+                &p.lieu_texte.clone().or(l.lieu_texte.clone()),
+            )
             .await?;
         let report = l.statut == "confirme";
         let (serie,): (i32,) = sqlx::query_as(
@@ -1194,11 +1340,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait(&mut tx, e, id, if report { "reporte" } else { "propose" }, Some(a.user_id), None).await?;
+        fait(
+            &mut tx,
+            e,
+            id,
+            if report { "reporte" } else { "propose" },
+            Some(a.user_id),
+            None,
+        )
+        .await?;
         let l2 = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(
-            &mut tx, e, &l2,
-            if report { "agenda.rdv_reporte" } else { "agenda.rdv_propose" },
+            &mut tx,
+            e,
+            &l2,
+            if report {
+                "agenda.rdv_reporte"
+            } else {
+                "agenda.rdv_propose"
+            },
             a.user_id,
         )
         .await?;
@@ -1213,11 +1373,30 @@ impl PgEnt {
             if *inf {
                 continue;
             }
-            aviser(&mut tx, e, &l2, evt, *u, true,
-                if report { "rendezvous_reporte" } else { "rendezvous_propose" },
-                if report { "Rendez-vous à reporter" } else { "Proposition de rendez-vous" },
-                &format!("{hote_nom} propose {} nouveau(x) créneau(x) : choisissez-en un.", p.creneaux.len()),
-                &["email", "push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l2,
+                evt,
+                *u,
+                true,
+                if report {
+                    "rendezvous_reporte"
+                } else {
+                    "rendezvous_propose"
+                },
+                if report {
+                    "Rendez-vous à reporter"
+                } else {
+                    "Proposition de rendez-vous"
+                },
+                &format!(
+                    "{hote_nom} propose {} nouveau(x) créneau(x) : choisissez-en un.",
+                    p.creneaux.len()
+                ),
+                &["email", "push"],
+            )
+            .await?;
         }
         let vue = self.rdv_vue(&mut tx, e, &l2, &rel, a.user_id).await?;
         tx.commit().await.map_err(db)?;
@@ -1241,7 +1420,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if l.statut != "demande" {
-            return Err(EntDbError::ConflitDossier("seule une demande peut être refusée"));
+            return Err(EntDbError::ConflitDossier(
+                "seule une demande peut être refusée",
+            ));
         }
         sqlx::query(
             "UPDATE ent_agenda_rdv SET statut = 'refuse', version = version + 1, updated_at = now()
@@ -1304,7 +1485,8 @@ impl PgEnt {
         let Some((debut, fin)) = prop else {
             return Err(introuvable());
         };
-        let choix = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.choix_heures").await?;
+        let choix =
+            crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.choix_heures").await?;
         if debut < Utc::now() + Duration::hours(choix) {
             return Err(EntDbError::ConflitDossier(
                 "ce créneau est trop proche ou passé : demandez d'autres créneaux",
@@ -1328,7 +1510,9 @@ impl PgEnt {
         .await;
         if let Err(err) = r {
             return Err(if est_exclusion(&err) {
-                EntDbError::ConflitDossier("ce créneau n'est plus disponible : choisissez-en un autre")
+                EntDbError::ConflitDossier(
+                    "ce créneau n'est plus disponible : choisissez-en un autre",
+                )
             } else {
                 db(err)
             });
@@ -1345,14 +1529,36 @@ impl PgEnt {
         let l2 = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(&mut tx, e, &l2, "agenda.rdv_confirme", a.user_id).await?;
         let quand = quand_txt(&mut tx, e, debut).await?;
-        aviser(&mut tx, e, &l2, evt, l.hote_user_id, false, "rendezvous_confirme", "Rendez-vous confirmé",
-            &format!("Rendez-vous confirmé le {quand}."), &["email", "push"]).await?;
+        aviser(
+            &mut tx,
+            e,
+            &l2,
+            evt,
+            l.hote_user_id,
+            false,
+            "rendezvous_confirme",
+            "Rendez-vous confirmé",
+            &format!("Rendez-vous confirmé le {quand}."),
+            &["email", "push"],
+        )
+        .await?;
         for (u, _, inf) in participants_actifs(&mut tx, e, id).await? {
             if inf || u == a.user_id {
                 continue;
             }
-            aviser(&mut tx, e, &l2, evt, u, true, "rendezvous_confirme", "Rendez-vous confirmé",
-                &format!("Rendez-vous confirmé le {quand}."), &["push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l2,
+                evt,
+                u,
+                true,
+                "rendezvous_confirme",
+                "Rendez-vous confirmé",
+                &format!("Rendez-vous confirmé le {quand}."),
+                &["push"],
+            )
+            .await?;
         }
         let vue = self.rdv_vue(&mut tx, e, &l2, &rel, a.user_id).await?;
         tx.commit().await.map_err(db)?;
@@ -1374,8 +1580,13 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let l = charger(&mut tx, e, id, true).await?;
         let rel = self.rdv_relation(&mut tx, a, &l).await?;
-        if !matches!(l.statut.as_str(), "demande" | "propose" | "confirme" | "a_revoir") {
-            return Err(EntDbError::ConflitDossier("ce rendez-vous ne peut plus être annulé"));
+        if !matches!(
+            l.statut.as_str(),
+            "demande" | "propose" | "confirme" | "a_revoir"
+        ) {
+            return Err(EntDbError::ConflitDossier(
+                "ce rendez-vous ne peut plus être annulé",
+            ));
         }
         let par_hote = matches!(rel, Rel::Hote | Rel::Gerant);
         let motif = match (&m, par_hote) {
@@ -1391,7 +1602,11 @@ impl PgEnt {
         if !par_hote && l.statut == "confirme" {
             if let Some(d) = l.debut {
                 let heures = crate::structure_etab::structure::entier(
-                    &mut tx, e, "rendezvous.annulation_famille_heures").await?;
+                    &mut tx,
+                    e,
+                    "rendezvous.annulation_famille_heures",
+                )
+                .await?;
                 if d < Utc::now() + Duration::hours(heures) {
                     return Err(EntDbError::ConflitDossier(
                         "trop tard pour annuler : prévenez d'un empêchement",
@@ -1408,8 +1623,19 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait(&mut tx, e, id, if par_hote { "annule_hote" } else { "annule_participant" }, Some(a.user_id), motif.as_deref())
-            .await?;
+        fait(
+            &mut tx,
+            e,
+            id,
+            if par_hote {
+                "annule_hote"
+            } else {
+                "annule_participant"
+            },
+            Some(a.user_id),
+            motif.as_deref(),
+        )
+        .await?;
         let l2 = charger(&mut tx, e, id, false).await?;
         let evt = publier_evt(&mut tx, e, &l2, "agenda.rdv_annule", a.user_id).await?;
         // Jour même ? (heure de l'établissement)
@@ -1428,24 +1654,52 @@ impl PgEnt {
             }
             None => false,
         };
-        let suite_motif = motif.as_deref().map(|t| format!(" Motif : {t}.")).unwrap_or_default();
+        let suite_motif = motif
+            .as_deref()
+            .map(|t| format!(" Motif : {t}."))
+            .unwrap_or_default();
         let quand = match l.debut {
             Some(d) => format!(" du {}", quand_txt(&mut tx, e, d).await?),
             None => String::new(),
         };
         if par_hote {
-            let canaux: &'static [&'static str] =
-                if jour_meme { &["email", "sms", "push"] } else { &["email", "push"] };
+            let canaux: &'static [&'static str] = if jour_meme {
+                &["email", "sms", "push"]
+            } else {
+                &["email", "push"]
+            };
             for (u, _, inf) in participants_actifs(&mut tx, e, id).await? {
                 if inf {
                     continue;
                 }
-                aviser(&mut tx, e, &l2, evt, u, true, "rendezvous_annule", "Rendez-vous annulé",
-                    &format!("Le rendez-vous{quand} est annulé par l'établissement.{suite_motif}"), canaux).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l2,
+                    evt,
+                    u,
+                    true,
+                    "rendezvous_annule",
+                    "Rendez-vous annulé",
+                    &format!("Le rendez-vous{quand} est annulé par l'établissement.{suite_motif}"),
+                    canaux,
+                )
+                .await?;
             }
         } else {
-            aviser(&mut tx, e, &l2, evt, l.hote_user_id, false, "rendezvous_annule", "Rendez-vous annulé",
-                &format!("Le rendez-vous{quand} est annulé par la famille."), &["email", "push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l2,
+                evt,
+                l.hote_user_id,
+                false,
+                "rendezvous_annule",
+                "Rendez-vous annulé",
+                &format!("Le rendez-vous{quand} est annulé par la famille."),
+                &["email", "push"],
+            )
+            .await?;
         }
         let vue = self.rdv_vue(&mut tx, e, &l2, &rel, a.user_id).await?;
         tx.commit().await.map_err(db)?;
@@ -1471,7 +1725,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if l.statut != "confirme" {
-            return Err(EntDbError::ConflitDossier("seul un rendez-vous confirmé peut être empêché"));
+            return Err(EntDbError::ConflitDossier(
+                "seul un rendez-vous confirmé peut être empêché",
+            ));
         }
         sqlx::query("UPDATE ent_agenda_rdv SET empeche_le = now(), updated_at = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(e)
@@ -1487,12 +1743,36 @@ impl PgEnt {
                 if inf {
                     continue;
                 }
-                aviser(&mut tx, e, &l2, evt, u, true, "rendezvous_empechement", "Rendez-vous : empêchement ou retard",
-                    &format!("Votre interlocuteur prévient d'un empêchement ou d'un retard : {motif}."), &["push"]).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l2,
+                    evt,
+                    u,
+                    true,
+                    "rendezvous_empechement",
+                    "Rendez-vous : empêchement ou retard",
+                    &format!(
+                        "Votre interlocuteur prévient d'un empêchement ou d'un retard : {motif}."
+                    ),
+                    &["push"],
+                )
+                .await?;
             }
         } else {
-            aviser(&mut tx, e, &l2, evt, l.hote_user_id, false, "rendezvous_empechement", "Rendez-vous : empêchement",
-                "Un participant prévient d'un empêchement ou d'un retard.", &["push"]).await?;
+            aviser(
+                &mut tx,
+                e,
+                &l2,
+                evt,
+                l.hote_user_id,
+                false,
+                "rendezvous_empechement",
+                "Rendez-vous : empêchement",
+                "Un participant prévient d'un empêchement ou d'un retard.",
+                &["push"],
+            )
+            .await?;
         }
         let vue = self.rdv_vue(&mut tx, e, &l2, &rel, a.user_id).await?;
         tx.commit().await.map_err(db)?;
@@ -1518,10 +1798,14 @@ impl PgEnt {
             return Err(introuvable());
         }
         let Some(debut) = l.debut.filter(|_| l.statut == "confirme") else {
-            return Err(EntDbError::ConflitDossier("seul un rendez-vous confirmé se marque"));
+            return Err(EntDbError::ConflitDossier(
+                "seul un rendez-vous confirmé se marque",
+            ));
         };
         if debut > Utc::now() {
-            return Err(EntDbError::ConflitDossier("le rendez-vous n'a pas encore commencé"));
+            return Err(EntDbError::ConflitDossier(
+                "le rendez-vous n'a pas encore commencé",
+            ));
         }
         sqlx::query(
             "UPDATE ent_agenda_rdv SET statut = $3, version = version + 1, updated_at = now()
@@ -1536,8 +1820,14 @@ impl PgEnt {
         fait(&mut tx, e, id, &m.issue, Some(a.user_id), None).await?;
         let l2 = charger(&mut tx, e, id, false).await?;
         publier_evt(
-            &mut tx, e, &l2,
-            if m.issue == "honore" { "agenda.rdv_honore" } else { "agenda.rdv_non_venu" },
+            &mut tx,
+            e,
+            &l2,
+            if m.issue == "honore" {
+                "agenda.rdv_honore"
+            } else {
+                "agenda.rdv_non_venu"
+            },
             a.user_id,
         )
         .await?;
@@ -1563,7 +1853,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if !matches!(l.statut.as_str(), "confirme" | "honore" | "non_venu") {
-            return Err(EntDbError::ConflitDossier("la suite se note après un rendez-vous confirmé"));
+            return Err(EntDbError::ConflitDossier(
+                "la suite se note après un rendez-vous confirmé",
+            ));
         }
         let sid = Uuid::new_v4();
         let scelle = ChampsSensibles::depuis_env().sceller(T_SUITE, "texte", sid, &texte)?;
@@ -1600,7 +1892,10 @@ impl PgEnt {
         if !matches!(rel, Rel::Hote | Rel::Gerant) {
             return Err(introuvable());
         }
-        if matches!(l.statut.as_str(), "annule" | "refuse" | "honore" | "non_venu") {
+        if matches!(
+            l.statut.as_str(),
+            "annule" | "refuse" | "honore" | "non_venu"
+        ) {
             return Err(EntDbError::ConflitDossier("ce rendez-vous est clos"));
         }
         let Some(role) = role_de(&mut tx, e, p.user_id).await? else {
@@ -1657,11 +1952,29 @@ impl PgEnt {
         fait(&mut tx, e, id, "participant_ajoute", Some(a.user_id), None).await?;
         let evt = publier_evt(&mut tx, e, &l, "agenda.rdv_participant_ajoute", a.user_id).await?;
         let (corps, titre) = if informe {
-            ("Un rendez-vous concernant votre enfant a été prévu.".to_string(), "Rendez-vous concernant votre enfant")
+            (
+                "Un rendez-vous concernant votre enfant a été prévu.".to_string(),
+                "Rendez-vous concernant votre enfant",
+            )
         } else {
-            ("Vous êtes invité(e) à un rendez-vous : ouvrez-le pour le consulter.".to_string(), "Invitation à un rendez-vous")
+            (
+                "Vous êtes invité(e) à un rendez-vous : ouvrez-le pour le consulter.".to_string(),
+                "Invitation à un rendez-vous",
+            )
         };
-        aviser(&mut tx, e, &l, evt, p.user_id, r != "collegue", "rendezvous_invitation", titre, &corps, &["push"]).await?;
+        aviser(
+            &mut tx,
+            e,
+            &l,
+            evt,
+            p.user_id,
+            r != "collegue",
+            "rendezvous_invitation",
+            titre,
+            &corps,
+            &["push"],
+        )
+        .await?;
         let vue = self.rdv_vue(&mut tx, e, &l, &rel, a.user_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
@@ -1748,7 +2061,9 @@ impl PgEnt {
         }
         let mut precedents = Vec::new();
         if let Some(eleve) = l.eleve_id {
-            let hote_role = role_de(&mut tx, e, l.hote_user_id).await?.unwrap_or_default();
+            let hote_role = role_de(&mut tx, e, l.hote_user_id)
+                .await?
+                .unwrap_or_default();
             let autres: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT r.id FROM ent_agenda_rdv r
                    JOIN ent_membership m ON m.etablissement_id = r.etablissement_id AND m.user_id = r.hote_user_id
@@ -1768,14 +2083,22 @@ impl PgEnt {
             .map_err(db)?;
             for (pid,) in autres {
                 let pl = charger(&mut tx, e, pid, false).await?;
-                precedents.push(self.rdv_vue(&mut tx, e, &pl, &Rel::Gerant, a.user_id).await?);
+                precedents.push(
+                    self.rdv_vue(&mut tx, e, &pl, &Rel::Gerant, a.user_id)
+                        .await?,
+                );
             }
         }
         Ok(FicheRdv {
             rdv,
             faits: faits
                 .into_iter()
-                .map(|(fait, le, par_nom, motif_public)| FaitRdvVue { fait, le, par_nom, motif_public })
+                .map(|(fait, le, par_nom, motif_public)| FaitRdvVue {
+                    fait,
+                    le,
+                    par_nom,
+                    motif_public,
+                })
                 .collect(),
             suites,
             precedents,
@@ -1812,10 +2135,16 @@ impl PgEnt {
         Ok(total)
     }
 
-    async fn agenda_rappels_rdv_etab(&self, maintenant: DateTime<Utc>, e: Uuid) -> Result<usize, EntDbError> {
+    async fn agenda_rappels_rdv_etab(
+        &self,
+        maintenant: DateTime<Utc>,
+        e: Uuid,
+    ) -> Result<usize, EntDbError> {
         let mut total = 0;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
-        let heures = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.rappel_heures").await?;
+        let heures =
+            crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.rappel_heures")
+                .await?;
         if heures <= 0 {
             return Ok(0);
         }
@@ -1837,7 +2166,10 @@ impl PgEnt {
         for (id,) in &ids {
             let l = charger(&mut tx, e, *id, false).await?;
             let Some(debut) = l.debut else { continue };
-            let corps = format!("Vous avez un rendez-vous le {}.", quand_txt(&mut tx, e, debut).await?);
+            let corps = format!(
+                "Vous avez un rendez-vous le {}.",
+                quand_txt(&mut tx, e, debut).await?
+            );
             let evt = Uuid::new_v4();
             let mut destinataires = vec![(l.hote_user_id, false)];
             for (user, role, informe) in participants_actifs(&mut tx, e, *id).await? {
@@ -1846,7 +2178,19 @@ impl PgEnt {
                 }
             }
             for (user, famille) in destinataires {
-                aviser(&mut tx, e, &l, evt, user, famille, "rdv_rappel", "Rappel de rendez-vous", &corps, &["push"]).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l,
+                    evt,
+                    user,
+                    famille,
+                    "rdv_rappel",
+                    "Rappel de rendez-vous",
+                    &corps,
+                    &["push"],
+                )
+                .await?;
             }
             sqlx::query(
                 "INSERT INTO ent_agenda_rdv_fait (id, etablissement_id, rdv_id, fait, le) VALUES ($1,$2,$3,'rappel',$4)",
@@ -1942,11 +2286,31 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                fait(&mut tx, e, id, "a_revoir", None, Some("situation familiale ou scolaire modifiée")).await?;
+                fait(
+                    &mut tx,
+                    e,
+                    id,
+                    "a_revoir",
+                    None,
+                    Some("situation familiale ou scolaire modifiée"),
+                )
+                .await?;
                 let l2 = charger(&mut tx, e, id, false).await?;
-                let evt = publier_evt(&mut tx, e, &l2, "agenda.rdv_a_revoir", l.hote_user_id).await?;
-                aviser(&mut tx, e, &l2, evt, l.hote_user_id, false, "rendezvous_a_revoir", "Rendez-vous à revoir",
-                    "Un rendez-vous est à revoir avec l'organisateur : sa situation a changé.", &["push"]).await?;
+                let evt =
+                    publier_evt(&mut tx, e, &l2, "agenda.rdv_a_revoir", l.hote_user_id).await?;
+                aviser(
+                    &mut tx,
+                    e,
+                    &l2,
+                    evt,
+                    l.hote_user_id,
+                    false,
+                    "rendezvous_a_revoir",
+                    "Rendez-vous à revoir",
+                    "Un rendez-vous est à revoir avec l'organisateur : sa situation a changé.",
+                    &["push"],
+                )
+                .await?;
                 total += 1;
             }
             tx.commit().await.map_err(db)?;

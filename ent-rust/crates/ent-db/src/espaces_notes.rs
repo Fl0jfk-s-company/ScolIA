@@ -32,12 +32,17 @@ pub fn url_propre(brute: &str) -> Result<String, &'static str> {
     if u.chars().count() > URL_MAX {
         return Err("Cette adresse est trop longue.");
     }
-    let reste = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://"));
+    let reste = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"));
     let Some(reste) = reste else {
         return Err("L'adresse doit commencer par https:// ou http://.");
     };
     let hote = reste.split(['/', '?', '#']).next().unwrap_or_default();
-    if hote.is_empty() || hote.contains('@') || u.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if hote.is_empty()
+        || hote.contains('@')
+        || u.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
         return Err("Cette adresse n'est pas valide.");
     }
     Ok(u.to_string())
@@ -60,10 +65,20 @@ pub fn texte_propre(brut: &str) -> Result<String, &'static str> {
     Ok(t)
 }
 
-fn contenu_de(nature: &str, url: Option<&str>, texte: Option<&str>) -> Result<(Option<String>, Option<String>), EntDbError> {
+fn contenu_de(
+    nature: &str,
+    url: Option<&str>,
+    texte: Option<&str>,
+) -> Result<(Option<String>, Option<String>), EntDbError> {
     match nature {
-        "lien" => Ok((Some(url_propre(url.unwrap_or_default()).map_err(invalide)?), None)),
-        "page" => Ok((None, Some(texte_propre(texte.unwrap_or_default()).map_err(invalide)?))),
+        "lien" => Ok((
+            Some(url_propre(url.unwrap_or_default()).map_err(invalide)?),
+            None,
+        )),
+        "page" => Ok((
+            None,
+            Some(texte_propre(texte.unwrap_or_default()).map_err(invalide)?),
+        )),
         _ => Err(invalide("On ajoute un lien ou une page.")),
     }
 }
@@ -88,7 +103,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         if let Some(d) = dossier_id {
-            let dl = dossier_ligne(&mut tx, etab, d, false).await?.ok_or_else(introuvable)?;
+            let dl = dossier_ligne(&mut tx, etab, d, false)
+                .await?
+                .ok_or_else(introuvable)?;
             if dl.supprime || dl.espace_id != espace_id {
                 return Err(introuvable());
             }
@@ -104,7 +121,9 @@ impl PgEnt {
             return Err(conflit("Un élément de ce nom existe déjà dans ce dossier."));
         }
         if noms.len() as i64 >= ELEMENTS_PAR_DOSSIER_MAX {
-            return Err(conflit("Ce dossier contient déjà le nombre maximal d'éléments."));
+            return Err(conflit(
+                "Ce dossier contient déjà le nombre maximal d'éléments.",
+            ));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -127,12 +146,33 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if est_unicite(&e) { conflit("Un élément de ce nom existe déjà dans ce dossier.") } else { db(e) });
+            return Err(if est_unicite(&e) {
+                conflit("Un élément de ce nom existe déjà dans ce dossier.")
+            } else {
+                db(e)
+            });
         }
         toucher_activite(&mut tx, etab, espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(espace_id), Some(id), Some(moi.personne), "element.ajoute", Some(nature), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(espace_id),
+            Some(id),
+            Some(moi.personne),
+            "element.ajoute",
+            Some(nature),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(NoteVue { id, nature: nature.into(), nom: propre, url, texte, peut_modifier: true })
+        Ok(NoteVue {
+            id,
+            nature: nature.into(),
+            nom: propre,
+            url,
+            texte,
+            peut_modifier: true,
+        })
     }
 
     /// Lit un lien ou une page : mêmes droits de lecture que tout élément.
@@ -146,7 +186,8 @@ impl PgEnt {
     ) -> Result<NoteVue, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         let r = sqlx::query("SELECT nature, url, texte FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(element_id)
@@ -158,10 +199,18 @@ impl PgEnt {
             return Err(introuvable());
         }
         let ouvert = e.etat == "ouvert" || e.etat == "propose";
-        let peut_modifier =
-            ouvert && (acces.anime() || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())));
+        let peut_modifier = ouvert
+            && (acces.anime()
+                || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())));
         tx.commit().await.map_err(db)?;
-        Ok(NoteVue { id: element_id, nature, nom: el.nom, url: r.get(1), texte: r.get(2), peut_modifier })
+        Ok(NoteVue {
+            id: element_id,
+            nature,
+            nom: el.nom,
+            url: r.get(1),
+            texte: r.get(2),
+            peut_modifier,
+        })
     }
 
     pub async fn espaces_note_modifier(
@@ -176,17 +225,24 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, e, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, e, acces) =
+            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         exiger_ouvert(&e)?;
-        if !(acces.anime() || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer()))) {
-            return Err(interdit("Seul l'animateur ou l'auteur peut modifier cet élément."));
+        if !(acces.anime()
+            || (el.auteur == moi.personne && acces.role.is_some_and(|r| r.peut_contribuer())))
+        {
+            return Err(interdit(
+                "Seul l'animateur ou l'auteur peut modifier cet élément.",
+            ));
         }
-        let nature: String = sqlx::query_scalar("SELECT nature FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(element_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let nature: String = sqlx::query_scalar(
+            "SELECT nature FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let (url, texte) = contenu_de(&nature, url, texte)?;
         sqlx::query("UPDATE ent_espace_element SET url = $3, texte = $4, modifie_le = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -198,7 +254,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         toucher_activite(&mut tx, etab, el.espace_id, maintenant).await?;
-        journaliser(&mut tx, etab, Some(el.espace_id), Some(element_id), Some(moi.personne), "element.modifie", Some(&nature), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            Some(el.espace_id),
+            Some(element_id),
+            Some(moi.personne),
+            "element.modifie",
+            Some(&nature),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -210,8 +276,18 @@ mod tests {
 
     #[test]
     fn adresses_et_textes() {
-        assert_eq!(url_propre("  https://exemple.fr/a?b=1 ").unwrap(), "https://exemple.fr/a?b=1");
-        for mauvaise in ["javascript:alert(1)", "data:text/html,x", "https://", "https://a:b@exemple.fr", "https://ex emple.fr", "//exemple.fr"] {
+        assert_eq!(
+            url_propre("  https://exemple.fr/a?b=1 ").unwrap(),
+            "https://exemple.fr/a?b=1"
+        );
+        for mauvaise in [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "https://",
+            "https://a:b@exemple.fr",
+            "https://ex emple.fr",
+            "//exemple.fr",
+        ] {
             assert!(url_propre(mauvaise).is_err(), "{mauvaise}");
         }
         assert_eq!(texte_propre(" a\r\nb\u{0} ").unwrap(), "a\nb");

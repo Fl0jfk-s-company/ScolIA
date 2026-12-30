@@ -1886,7 +1886,9 @@ impl PgEnt {
         if s.etat != "planifiee" || s.debut <= Utc::now() {
             return Err(refus(Refus::SeanceIndisponible));
         }
-        let preavis = crate::structure_etab::structure::entier(tx, etab, "discipline.preavis_retenue_jours").await? as u32;
+        let preavis =
+            crate::structure_etab::structure::entier(tx, etab, "discipline.preavis_retenue_jours")
+                .await? as u32;
         if !regles_d2::preavis_suffisant_de(preavis, aujourdhui, s.jour, est_ouvre)
             && !(gestion && preavis_court)
         {
@@ -2228,7 +2230,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.retirer_eleves_caches(etab, acteur, role, &mut v, |x| x.eleve_id).await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |x| x.eleve_id)
+            .await?;
         Ok(v)
     }
 
@@ -2238,7 +2241,10 @@ impl PgEnt {
         &self,
         etab: Uuid,
     ) -> Result<usize, EntDbError> {
-        if !self.automatisme_actif(etab, "discipline.rappels_retenue").await? {
+        if !self
+            .automatisme_actif(etab, "discipline.rappels_retenue")
+            .await?
+        {
             return Ok(0);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2868,15 +2874,27 @@ impl PgEnt {
     }
 
     /// L'élève est bien le titulaire de ce compte et l'établissement a coché `discipline.eleve_voit_punitions`.
-    async fn exiger_eleve_voit_punitions(&self, etab: Uuid, acteur: Uuid, eleve_id: Uuid) -> Result<(), EntDbError> {
+    async fn exiger_eleve_voit_punitions(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let sien: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(acteur)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        let actif = crate::structure_etab::structure::booleen(&mut tx, etab, "discipline.eleve_voit_punitions").await?;
+        let sien: Option<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let actif = crate::structure_etab::structure::booleen(
+            &mut tx,
+            etab,
+            "discipline.eleve_voit_punitions",
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         if sien == Some(eleve_id) && actif {
             Ok(())
@@ -2907,7 +2925,8 @@ impl PgEnt {
             }
             // L'élève ne lit ses punitions que si l'établissement a coché le réglage, et seulement les siennes.
             Some(Role::Eleve) => {
-                self.exiger_eleve_voit_punitions(etab, acteur, eleve_id).await?;
+                self.exiger_eleve_voit_punitions(etab, acteur, eleve_id)
+                    .await?;
                 true
             }
             _ => return Err(interdit()),

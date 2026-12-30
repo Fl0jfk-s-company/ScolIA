@@ -94,7 +94,11 @@ async fn poser_lever_et_historique() {
     );
 
     // Un fil de messagerie : jamais pour un élève marqué, jamais pour une boîte confidentielle (C3).
-    for (de, sensibilite, attendu) in [(eleve, "C2", true), (autre, "C2", false), (autre, "C3", true)] {
+    for (de, sensibilite, attendu) in [
+        (eleve, "C2", true),
+        (autre, "C2", false),
+        (autre, "C3", true),
+    ] {
         let fil = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_msg_fil (id, etablissement_id, eleve_id, sujet, created_by_user_id, audience, sensibilite) \
@@ -108,8 +112,15 @@ async fn poser_lever_et_historique() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-        assert_eq!(ent.ia_fil_hors_ia(etab, fil).await.unwrap(), attendu, "{sensibilite}");
-        assert!(ent.ia_fil_hors_ia(Uuid::new_v4(), fil).await.unwrap(), "autre établissement : refusé");
+        assert_eq!(
+            ent.ia_fil_hors_ia(etab, fil).await.unwrap(),
+            attendu,
+            "{sensibilite}"
+        );
+        assert!(
+            ent.ia_fil_hors_ia(Uuid::new_v4(), fil).await.unwrap(),
+            "autre établissement : refusé"
+        );
     }
 }
 
@@ -160,7 +171,11 @@ async fn fiche_protegee_comptee_sans_etre_nommee() {
     };
     let etab = cast.etablissement_id;
     // Élève propre à ce test : une mesure de confidentialité ne se supprime pas, elle resterait sur un élève partagé.
-    let (adm, tiers, eleve) = (cast.admin.user_id, cast.administratif.user_id, Uuid::new_v4());
+    let (adm, tiers, eleve) = (
+        cast.admin.user_id,
+        cast.administratif.user_id,
+        Uuid::new_v4(),
+    );
     sqlx::query(
         "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) \
          VALUES ($1, $2, 'Protege', 'Test', 'actif', now(), now())",
@@ -203,7 +218,13 @@ async fn fiche_protegee_comptee_sans_etre_nommee() {
         .await
         .is_err());
     assert!(ent
-        .ia_exclusion_poser(etab, tiers, "administratif", eleve, DemandePar::Etablissement)
+        .ia_exclusion_poser(
+            etab,
+            tiers,
+            "administratif",
+            eleve,
+            DemandePar::Etablissement
+        )
         .await
         .is_err());
     // Le filtre appliqué au modèle couvre toujours l'élève.

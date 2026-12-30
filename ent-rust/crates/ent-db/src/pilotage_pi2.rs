@@ -260,12 +260,24 @@ impl PgEnt {
     }
 
     /// Les profils que cette personne peut ouvrir. Droit `pilotage.lire`.
-    pub async fn pilotage_profils(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<&'static str>, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::PilotageLire).await? {
+    pub async fn pilotage_profils(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<&'static str>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::PilotageLire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let regle = self.a_action_etablissement(etab, acteur, role, Action::PilotageParametrer).await?;
-        let dpo = self.a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer).await?;
+        let regle = self
+            .a_action_etablissement(etab, acteur, role, Action::PilotageParametrer)
+            .await?;
+        let dpo = self
+            .a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer)
+            .await?;
         // Le rôle de session peut être un ancien nom (« vs », « enseignant ») : on compare le nom de référence.
         let role = ent_auth::Role::parse(role).map_or(role, |r| r.as_str());
         Ok(profils_permis(role, regle, dpo))
@@ -290,7 +302,11 @@ impl PgEnt {
         if !profil_tableau_valide(profil) {
             return Err(refus("profil de tableau inconnu"));
         }
-        if !self.pilotage_profils(etab, acteur, role).await?.contains(&profil) {
+        if !self
+            .pilotage_profils(etab, acteur, role)
+            .await?
+            .contains(&profil)
+        {
             return Err(EntDbError::Forbidden);
         }
         let catalogue: Vec<IndicateurCatalogue> =

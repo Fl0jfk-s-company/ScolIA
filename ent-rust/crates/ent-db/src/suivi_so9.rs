@@ -212,7 +212,9 @@ impl PgEnt {
             // Une erreur chez l'un n'arrête pas les autres.
             match self.so9_alerter_changements(etab).await {
                 Ok(n) => total += n,
-                Err(e) => tracing::warn!(etablissement = %etab, erreur = %e, "alertes de dossier en échec"),
+                Err(e) => {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "alertes de dossier en échec")
+                }
             }
         }
         Ok(total)

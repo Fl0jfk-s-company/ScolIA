@@ -25,7 +25,8 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::MsgFilIntrouvable)
 }
 
-pub const MOTIFS_SIGNALEMENT: &[&str] = &["harcelement", "maltraitance", "injure", "menace", "autre"];
+pub const MOTIFS_SIGNALEMENT: &[&str] =
+    &["harcelement", "maltraitance", "injure", "menace", "autre"];
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SignalementPose {
@@ -58,7 +59,11 @@ impl PgEnt {
         if !MOTIFS_SIGNALEMENT.contains(&motif) {
             return Err(EntDbError::Forbidden);
         }
-        let fil = self.messages.get_fil(etab, fil_id).await?.ok_or_else(introuvable)?;
+        let fil = self
+            .messages
+            .get_fil(etab, fil_id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !self.actor_can_access_fil(etab, actor, role, &fil).await? {
             return Err(introuvable());
         }
@@ -178,10 +183,16 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((fil_id, motif)) = r else { return Err(EntDbError::Forbidden) };
+        let Some((fil_id, motif)) = r else {
+            return Err(EntDbError::Forbidden);
+        };
         tx.commit().await.map_err(db)?;
         if decision == "gel" {
-            let m = if matches!(motif.as_str(), "harcelement" | "maltraitance") { motif.as_str() } else { "signalement" };
+            let m = if matches!(motif.as_str(), "harcelement" | "maltraitance") {
+                motif.as_str()
+            } else {
+                "signalement"
+            };
             self.poser_gel(etab, actor, fil_id, m).await?;
         }
         self.events

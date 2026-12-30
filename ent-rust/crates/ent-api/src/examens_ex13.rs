@@ -6,7 +6,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex13::{BilanLot, DiplomeVue, LotResultats, MonResultat, RemiseDiplome, ResultatVue};
+use ent_db::examens_ex13::{
+    BilanLot, DiplomeVue, LotResultats, MonResultat, RemiseDiplome, ResultatVue,
+};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -30,7 +32,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -57,32 +62,108 @@ struct Nombre {
     nombre: i64,
 }
 
-async fn liste(State(st): State<AppState>, s: EntSession, Query(q): Query<Session>) -> Res<Json<Vec<ResultatVue>>> {
-    json(st.ent.examens_resultats_for_actor(s.etablissement_id, s.user_id, &s.role, &q.examen_code, &q.session_libelle).await)
+async fn liste(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<Session>,
+) -> Res<Json<Vec<ResultatVue>>> {
+    json(
+        st.ent
+            .examens_resultats_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                &q.examen_code,
+                &q.session_libelle,
+            )
+            .await,
+    )
 }
 
-async fn importer(State(st): State<AppState>, s: EntSession, Json(lot): Json<LotResultats>) -> Res<Json<BilanLot>> {
-    json(st.ent.examens_resultats_importer_for_actor(s.etablissement_id, s.user_id, &s.role, lot).await)
+async fn importer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(lot): Json<LotResultats>,
+) -> Res<Json<BilanLot>> {
+    json(
+        st.ent
+            .examens_resultats_importer_for_actor(s.etablissement_id, s.user_id, &s.role, lot)
+            .await,
+    )
 }
 
-async fn publier(State(st): State<AppState>, s: EntSession, Json(q): Json<Session>) -> Res<Json<Nombre>> {
-    st.ent.examens_resultats_publier_for_actor(s.etablissement_id, s.user_id, &s.role, &q.examen_code, &q.session_libelle).await
-        .map(|nombre| Json(Nombre { nombre })).map_err(map_db)
+async fn publier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(q): Json<Session>,
+) -> Res<Json<Nombre>> {
+    st.ent
+        .examens_resultats_publier_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &q.examen_code,
+            &q.session_libelle,
+        )
+        .await
+        .map(|nombre| Json(Nombre { nombre }))
+        .map_err(map_db)
 }
 
 async fn miens(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MonResultat>>> {
-    json(st.ent.examens_mes_resultats_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .examens_mes_resultats_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn diplomes(State(st): State<AppState>, s: EntSession, Query(q): Query<FiltreDiplomes>) -> Res<Json<Vec<DiplomeVue>>> {
-    json(st.ent.examens_diplomes_for_actor(s.etablissement_id, s.user_id, &s.role, &q.examen_code, &q.session_libelle, q.non_retires).await)
+async fn diplomes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<FiltreDiplomes>,
+) -> Res<Json<Vec<DiplomeVue>>> {
+    json(
+        st.ent
+            .examens_diplomes_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                &q.examen_code,
+                &q.session_libelle,
+                q.non_retires,
+            )
+            .await,
+    )
 }
 
-async fn recevoir(State(st): State<AppState>, s: EntSession, Json(q): Json<Session>) -> Res<Json<Nombre>> {
-    st.ent.examens_diplomes_recevoir_for_actor(s.etablissement_id, s.user_id, &s.role, &q.examen_code, &q.session_libelle).await
-        .map(|nombre| Json(Nombre { nombre })).map_err(map_db)
+async fn recevoir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(q): Json<Session>,
+) -> Res<Json<Nombre>> {
+    st.ent
+        .examens_diplomes_recevoir_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &q.examen_code,
+            &q.session_libelle,
+        )
+        .await
+        .map(|nombre| Json(Nombre { nombre }))
+        .map_err(map_db)
 }
 
-async fn remettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<RemiseDiplome>) -> Res<StatusCode> {
-    st.ent.examens_diplome_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn remettre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<RemiseDiplome>,
+) -> Res<StatusCode> {
+    st.ent
+        .examens_diplome_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, id, r)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

@@ -104,12 +104,21 @@ impl Perimetre {
     fn represente(&self, classe: Option<Uuid>) -> Option<NaiveDate> {
         match classe {
             None => self.etablissement_depuis,
-            Some(c) => self.classes_representees.iter().find(|x| x.0 == c).map(|x| x.1),
+            Some(c) => self
+                .classes_representees
+                .iter()
+                .find(|x| x.0 == c)
+                .map(|x| x.1),
         }
     }
 }
 
-async fn perimetre(conn: &mut PgConnection, etab: Uuid, user: Uuid, jour: NaiveDate) -> Result<Perimetre, EntDbError> {
+async fn perimetre(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    jour: NaiveDate,
+) -> Result<Perimetre, EntDbError> {
     let enfants: Vec<(Option<Uuid>,)> = sqlx::query_as(
         "SELECT DISTINCT a.classe_id FROM ent_personne p
            JOIN ent_eleve_lien_actif l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id AND l.autorite_parentale
@@ -155,7 +164,12 @@ async fn perimetre(conn: &mut PgConnection, etab: Uuid, user: Uuid, jour: NaiveD
 }
 
 /// Comptes représentants d'une boîte, à la date.
-async fn representants(conn: &mut PgConnection, etab: Uuid, classe: Option<Uuid>, jour: NaiveDate) -> Result<Vec<(Uuid, String)>, EntDbError> {
+async fn representants(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    classe: Option<Uuid>,
+    jour: NaiveDate,
+) -> Result<Vec<(Uuid, String)>, EntDbError> {
     let sql = if classe.is_some() {
         "SELECT DISTINCT p.user_id, btrim(concat_ws(' ', p.prenom, p.nom)) FROM ent_representant_classe r
            JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.id = r.personne_id AND p.user_id IS NOT NULL
@@ -167,18 +181,31 @@ async fn representants(conn: &mut PgConnection, etab: Uuid, classe: Option<Uuid>
           WHERE m.etablissement_id = $1 AND $2::uuid IS NULL AND g.college_code = 'parents'
             AND m.du <= $3 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $3 ORDER BY 2"
     };
-    sqlx::query_as(sql).bind(etab).bind(classe).bind(jour).fetch_all(conn).await.map_err(db)
+    sqlx::query_as(sql)
+        .bind(etab)
+        .bind(classe)
+        .bind(jour)
+        .fetch_all(conn)
+        .await
+        .map_err(db)
 }
 
-async fn libelle_boite(conn: &mut PgConnection, etab: Uuid, classe: Option<Uuid>) -> Result<String, EntDbError> {
-    let Some(c) = classe else { return Ok("Représentants des parents de l'établissement".into()) };
-    let (l,): (String,) = sqlx::query_as("SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(c)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+async fn libelle_boite(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    classe: Option<Uuid>,
+) -> Result<String, EntDbError> {
+    let Some(c) = classe else {
+        return Ok("Représentants des parents de l'établissement".into());
+    };
+    let (l,): (String,) =
+        sqlx::query_as("SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(c)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
     Ok(format!("Représentants des parents de {l}"))
 }
 
@@ -192,15 +219,30 @@ async fn nom_de(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Strin
     Ok(r.map_or_else(|| "Parent".into(), |x| x.0))
 }
 
-async fn destination(conn: &mut PgConnection, etab: Uuid, classe: Option<Uuid>, jour: NaiveDate) -> Result<Destination, EntDbError> {
+async fn destination(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    classe: Option<Uuid>,
+    jour: NaiveDate,
+) -> Result<Destination, EntDbError> {
     Ok(Destination {
         classe_id: classe,
         libelle: libelle_boite(conn, etab, classe).await?,
-        representants: representants(conn, etab, classe, jour).await?.into_iter().map(|r| r.1).collect(),
+        representants: representants(conn, etab, classe, jour)
+            .await?
+            .into_iter()
+            .map(|r| r.1)
+            .collect(),
     })
 }
 
-async fn avertir(conn: &mut PgConnection, etab: Uuid, objet: Uuid, cle: String, comptes: &[Uuid]) -> Result<(), EntDbError> {
+async fn avertir(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    objet: Uuid,
+    cle: String,
+    comptes: &[Uuid],
+) -> Result<(), EntDbError> {
     if comptes.is_empty() {
         return Ok(());
     }
@@ -224,8 +266,15 @@ async fn avertir(conn: &mut PgConnection, etab: Uuid, objet: Uuid, cle: String, 
 impl PgEnt {
     /// Tout ce que mon compte voit : à qui écrire, mes fils, les publications qui me concernent (toutes pour la
     /// direction, qui peut les retirer).
-    pub async fn representants_espace(&self, etab: Uuid, user: Uuid, role: &str) -> Result<EspaceRepresentants, EntDbError> {
-        let gere = self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await?;
+    pub async fn representants_espace(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<EspaceRepresentants, EntDbError> {
+        let gere = self
+            .a_action_etablissement(etab, user, role, Action::InstancesGerer)
+            .await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
@@ -259,7 +308,9 @@ impl PgEnt {
             let classe: Option<Uuid> = l.get("classe_id");
             let auteur: Uuid = l.get("auteur_user_id");
             let cree: DateTime<Utc> = l.get("cree_le");
-            let recu = auteur != user && p.represente(classe).is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d);
+            let recu = auteur != user
+                && p.represente(classe)
+                    .is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d);
             if auteur != user && !recu {
                 continue;
             }
@@ -273,9 +324,20 @@ impl PgEnt {
             let mut messages = Vec::new();
             for m in ms {
                 let a: Uuid = m.get("auteur_user_id");
-                messages.push(MessageRep { auteur: nom_de(&mut tx, etab, a).await?, de_moi: a == user, texte: m.get("texte"), cree_le: m.get("cree_le") });
+                messages.push(MessageRep {
+                    auteur: nom_de(&mut tx, etab, a).await?,
+                    de_moi: a == user,
+                    texte: m.get("texte"),
+                    cree_le: m.get("cree_le"),
+                });
             }
-            fils.push(FilRep { id, sujet: l.get("sujet"), destinataire: libelle_boite(&mut tx, etab, classe).await?, recu, messages });
+            fils.push(FilRep {
+                id,
+                sujet: l.get("sujet"),
+                destinataire: libelle_boite(&mut tx, etab, classe).await?,
+                recu,
+                messages,
+            });
         }
         let lignes = sqlx::query("SELECT id, classe_id, auteur_user_id, titre, texte, publie_le FROM ent_representant_publication WHERE etablissement_id = $1 AND retire_le IS NULL AND ($2 OR auteur_user_id = $3 OR classe_id = ANY($4) OR classe_id = ANY($5) OR (classe_id IS NULL AND $6)) ORDER BY publie_le DESC LIMIT 200")
             .bind(etab)
@@ -303,13 +365,29 @@ impl PgEnt {
             });
         }
         tx.commit().await.map_err(db)?;
-        Ok(EspaceRepresentants { destinations, mes_representations: miennes, fils, publications })
+        Ok(EspaceRepresentants {
+            destinations,
+            mes_representations: miennes,
+            fils,
+            publications,
+        })
     }
 
-    pub async fn representants_ecrire(&self, etab: Uuid, user: Uuid, cmd: NouveauFil) -> Result<Uuid, EntDbError> {
+    pub async fn representants_ecrire(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        cmd: NouveauFil,
+    ) -> Result<Uuid, EntDbError> {
         let jour = domain_eleve::horloge::jour_paris();
-        if !texte_ligne(&cmd.sujet, 1, 160) || cmd.texte.trim().is_empty() || cmd.texte.chars().count() > 4000 {
-            return Err(refus(RefusMetier::Invalide, "objet (160 caractères) et message (4000 caractères) requis"));
+        if !texte_ligne(&cmd.sujet, 1, 160)
+            || cmd.texte.trim().is_empty()
+            || cmd.texte.chars().count() > 4000
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "objet (160 caractères) et message (4000 caractères) requis",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
@@ -318,7 +396,10 @@ impl PgEnt {
         }
         let dest = representants(&mut tx, etab, cmd.classe_id, jour).await?;
         if dest.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "aucun représentant à qui écrire pour le moment"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucun représentant à qui écrire pour le moment",
+            ));
         }
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_representant_fil WHERE etablissement_id = $1 AND auteur_user_id = $2 AND cree_le > now() - interval '1 day'")
             .bind(etab)
@@ -327,7 +408,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if n >= FILS_PAR_JOUR {
-            return Err(refus(RefusMetier::Conflit, "nombre de nouveaux messages du jour atteint, répondez dans un fil existant"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "nombre de nouveaux messages du jour atteint, répondez dans un fil existant",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_representant_fil (id, etablissement_id, classe_id, auteur_user_id, sujet) VALUES ($1,$2,$3,$4,$5)")
@@ -349,16 +433,32 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let comptes: Vec<Uuid> = dest.iter().map(|d| d.0).filter(|u| *u != user).collect();
-        avertir(&mut tx, etab, id, format!("representants.message:{id}"), &comptes).await?;
+        avertir(
+            &mut tx,
+            etab,
+            id,
+            format!("representants.message:{id}"),
+            &comptes,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Réponse dans un fil : son auteur, ou un représentant qui peut le lire.
-    pub async fn representants_repondre(&self, etab: Uuid, user: Uuid, fil: Uuid, texte: &str) -> Result<(), EntDbError> {
+    pub async fn representants_repondre(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        fil: Uuid,
+        texte: &str,
+    ) -> Result<(), EntDbError> {
         let jour = domain_eleve::horloge::jour_paris();
         if texte.trim().is_empty() || texte.chars().count() > 4000 {
-            return Err(refus(RefusMetier::Invalide, "message requis (4000 caractères au plus)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "message requis (4000 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f: Option<(Option<Uuid>, Uuid, DateTime<Utc>)> = sqlx::query_as("SELECT classe_id, auteur_user_id, cree_le FROM ent_representant_fil WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -369,7 +469,11 @@ impl PgEnt {
             .map_err(db)?;
         let (classe, auteur, cree) = f.ok_or_else(introuvable)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
-        if auteur != user && !p.represente(classe).is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d) {
+        if auteur != user
+            && !p
+                .represente(classe)
+                .is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d)
+        {
             return Err(introuvable());
         }
         let message = Uuid::new_v4();
@@ -383,19 +487,42 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let comptes: Vec<Uuid> = if user == auteur {
-            representants(&mut tx, etab, classe, jour).await?.into_iter().map(|d| d.0).filter(|u| *u != user).collect()
+            representants(&mut tx, etab, classe, jour)
+                .await?
+                .into_iter()
+                .map(|d| d.0)
+                .filter(|u| *u != user)
+                .collect()
         } else {
             vec![auteur]
         };
-        avertir(&mut tx, etab, fil, format!("representants.message:{message}"), &comptes).await?;
+        avertir(
+            &mut tx,
+            etab,
+            fil,
+            format!("representants.message:{message}"),
+            &comptes,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn representants_publier(&self, etab: Uuid, user: Uuid, cmd: NouvellePublication) -> Result<Uuid, EntDbError> {
+    pub async fn representants_publier(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        cmd: NouvellePublication,
+    ) -> Result<Uuid, EntDbError> {
         let jour = domain_eleve::horloge::jour_paris();
-        if !texte_ligne(&cmd.titre, 1, 160) || cmd.texte.trim().is_empty() || cmd.texte.chars().count() > 8000 {
-            return Err(refus(RefusMetier::Invalide, "titre (160 caractères) et texte (8000 caractères) requis"));
+        if !texte_ligne(&cmd.titre, 1, 160)
+            || cmd.texte.trim().is_empty()
+            || cmd.texte.chars().count() > 8000
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "titre (160 caractères) et texte (8000 caractères) requis",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
@@ -418,8 +545,16 @@ impl PgEnt {
     }
 
     /// Retrait par son auteur, ou par la direction (`instances.gerer`).
-    pub async fn representants_retirer_publication(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        let gere = self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await?;
+    pub async fn representants_retirer_publication(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let gere = self
+            .a_action_etablissement(etab, user, role, Action::InstancesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_representant_publication SET retire_le = now(), retire_par = $3 WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL AND ($4 OR auteur_user_id = $3)")
             .bind(etab)
@@ -436,8 +571,16 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn representants_classe_liste(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<DesignationRep>, EntDbError> {
-        if !self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await? {
+    pub async fn representants_classe_liste(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<DesignationRep>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, user, role, Action::InstancesGerer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -451,12 +594,29 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(r.iter().map(|l| DesignationRep { id: l.get("id"), classe: l.get("libelle"), nom: l.get("nom"), du: l.get("du") }).collect())
+        Ok(r.iter()
+            .map(|l| DesignationRep {
+                id: l.get("id"),
+                classe: l.get("libelle"),
+                nom: l.get("nom"),
+                du: l.get("du"),
+            })
+            .collect())
     }
 
     /// Désigne un responsable d'un élève de la classe comme représentant de cette classe.
-    pub async fn representant_classe_designer(&self, etab: Uuid, user: Uuid, role: &str, classe: Uuid, personne: Uuid) -> Result<(), EntDbError> {
-        if !self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await? {
+    pub async fn representant_classe_designer(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        classe: Uuid,
+        personne: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, user, role, Action::InstancesGerer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let jour = domain_eleve::horloge::jour_paris();
@@ -474,7 +634,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !ok {
-            return Err(refus(RefusMetier::Invalide, "cette personne n'a pas d'enfant dans la classe"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "cette personne n'a pas d'enfant dans la classe",
+            ));
         }
         sqlx::query("INSERT INTO ent_representant_classe (id, etablissement_id, classe_id, personne_id, du, designe_par) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4())
@@ -493,8 +656,17 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn representant_classe_retirer(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
-        if !self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await? {
+    pub async fn representant_classe_retirer(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, user, role, Action::InstancesGerer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let jour = domain_eleve::horloge::jour_paris();

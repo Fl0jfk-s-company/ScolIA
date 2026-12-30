@@ -41,9 +41,18 @@ pub fn routes() -> Router<AppState> {
         .route("/visio/sessions/{id}/conserver-chat", post(conserver_chat))
         .route("/visio/sessions/{id}/sous-groupes", post(sous_groupes))
         .route("/visio/sessions/{id}/sous-groupes/rappeler", post(rappeler))
-        .route("/visio/sessions/{id}/sous-groupes/{groupe}/entrer", post(entrer_sous_groupe))
-        .route("/visio/sessions/{id}/sondage", get(sondage).post(lancer_sondage))
-        .route("/visio/sessions/{id}/sondage/{sondage}", post(repondre_sondage))
+        .route(
+            "/visio/sessions/{id}/sous-groupes/{groupe}/entrer",
+            post(entrer_sous_groupe),
+        )
+        .route(
+            "/visio/sessions/{id}/sondage",
+            get(sondage).post(lancer_sondage),
+        )
+        .route(
+            "/visio/sessions/{id}/sondage/{sondage}",
+            post(repondre_sondage),
+        )
         .route("/visio/sessions/{id}/support", post(support))
         .route("/visio/sessions/{id}/mettre-a-part", post(mettre_a_part))
         .route("/visio/sessions/{id}/transferer", post(transferer))
@@ -56,7 +65,10 @@ pub fn routes() -> Router<AppState> {
         .route("/visio/distances", get(distances).post(poser_distance))
         .route("/visio/distances/{id}", patch(modifier_distance))
         .route("/visio/reglages", get(reglages).put(regler))
-        .route("/visio/preferences", get(preferences).put(enregistrer_preferences))
+        .route(
+            "/visio/preferences",
+            get(preferences).put(enregistrer_preferences),
+        )
         .route("/visio/charte", get(charte).post(accuser_charte))
 }
 
@@ -67,7 +79,8 @@ fn contexte(c: &str) -> Res<Contexte> {
 /// Réponse qui porte un jeton : jamais mise en cache.
 fn sans_cache<T: Serialize>(t: T) -> Response {
     let mut r = Json(t).into_response();
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
 
@@ -91,7 +104,12 @@ fn dto(url: String, e: EntreeClasse) -> Response {
             jeton: None,
             role: None,
         },
-        EntreeClasse::Admis { session_id, role, nom_media, jeton } => EntreeSalleDto {
+        EntreeClasse::Admis {
+            session_id,
+            role,
+            nom_media,
+            jeton,
+        } => EntreeSalleDto {
             etat: "admis",
             session_id: Some(session_id),
             url: Some(url),
@@ -102,11 +120,23 @@ fn dto(url: String, e: EntreeClasse) -> Response {
     })
 }
 
-async fn rejoindre(State(s): State<AppState>, se: EntSession, Path((c, id)): Path<(String, Uuid)>) -> Res<Response> {
+async fn rejoindre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((c, id)): Path<(String, Uuid)>,
+) -> Res<Response> {
     let (url, media) = serveur_media()?;
     let e = s
         .ent
-        .visio_classe_rejoindre_a(se.etablissement_id, se.user_id, &se.role, contexte(&c)?, id, &*media, Utc::now())
+        .visio_classe_rejoindre_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            contexte(&c)?,
+            id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(dto(url, e))
@@ -117,18 +147,32 @@ struct Jour {
     jour: Option<NaiveDate>,
 }
 
-async fn du_jour(State(s): State<AppState>, se: EntSession, Query(q): Query<Jour>) -> Res<Response> {
+async fn du_jour(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<Jour>,
+) -> Res<Response> {
     let maintenant = Utc::now();
     let l = s
         .ent
-        .visio_classe_du_jour_a(se.etablissement_id, se.user_id, &se.role, q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris), maintenant)
+        .visio_classe_du_jour_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris),
+            maintenant,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l).into_response())
 }
 
 async fn etat(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
-    let e = s.ent.visio_classe_etat(se.etablissement_id, se.user_id, id).await.map_err(map_db)?;
+    let e = s
+        .ent
+        .visio_classe_etat(se.etablissement_id, se.user_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(sans_cache(e))
 }
 
@@ -138,24 +182,54 @@ struct Admission {
     admettre: bool,
 }
 
-async fn admission(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Admission>) -> Res<StatusCode> {
+async fn admission(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Admission>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_classe_decider_a(se.etablissement_id, se.user_id, &se.role, id, b.personne_id, b.admettre, Utc::now())
+        .visio_classe_decider_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.personne_id,
+            b.admettre,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn moderation(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(g): Json<ModerationVisio>) -> Res<StatusCode> {
+async fn moderation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(g): Json<ModerationVisio>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_classe_moderer_a(se.etablissement_id, se.user_id, &se.role, id, g, &*media, Utc::now())
+        .visio_classe_moderer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            g,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn quitter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn quitter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
         .visio_classe_quitter_a(se.etablissement_id, se.user_id, id, &*media, Utc::now())
@@ -164,10 +238,21 @@ async fn quitter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn terminer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn terminer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_classe_terminer_a(se.etablissement_id, se.user_id, &se.role, id, &*media, Utc::now())
+        .visio_classe_terminer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -178,7 +263,12 @@ struct Main {
     levee: bool,
 }
 
-async fn main_levee(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Main>) -> Res<StatusCode> {
+async fn main_levee(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Main>,
+) -> Res<StatusCode> {
     s.ent
         .visio_classe_main_a(se.etablissement_id, se.user_id, id, b.levee, Utc::now())
         .await
@@ -198,9 +288,22 @@ fn nature_message() -> String {
     "message".to_string()
 }
 
-async fn ecrire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Ecrit>) -> Res<StatusCode> {
+async fn ecrire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Ecrit>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_classe_ecrire_a(se.etablissement_id, se.user_id, id, &b.nature, &b.texte, b.destinataire_id, Utc::now())
+        .visio_classe_ecrire_a(
+            se.etablissement_id,
+            se.user_id,
+            id,
+            &b.nature,
+            &b.texte,
+            b.destinataire_id,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -211,15 +314,30 @@ struct Signalement {
     motif_code: String,
 }
 
-async fn signaler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Signalement>) -> Res<StatusCode> {
+async fn signaler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Signalement>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_classe_signaler_a(se.etablissement_id, se.user_id, id, &b.motif_code, Utc::now())
+        .visio_classe_signaler_a(
+            se.etablissement_id,
+            se.user_id,
+            id,
+            &b.motif_code,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn conserver_chat(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn conserver_chat(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .visio_classe_conserver_chat_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -233,29 +351,64 @@ struct SousGroupes {
     duree_min: i64,
 }
 
-async fn sous_groupes(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<SousGroupes>) -> Res<Response> {
+async fn sous_groupes(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SousGroupes>,
+) -> Res<Response> {
     let l = s
         .ent
-        .visio_sous_groupes_creer_a(se.etablissement_id, se.user_id, &se.role, id, b.groupes, b.duree_min, Utc::now())
+        .visio_sous_groupes_creer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.groupes,
+            b.duree_min,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l).into_response())
 }
 
-async fn rappeler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn rappeler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_sous_groupes_rappeler_a(se.etablissement_id, se.user_id, &se.role, id, &*media, Utc::now())
+        .visio_sous_groupes_rappeler_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn entrer_sous_groupe(State(s): State<AppState>, se: EntSession, Path((id, groupe)): Path<(Uuid, Uuid)>) -> Res<Response> {
+async fn entrer_sous_groupe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, groupe)): Path<(Uuid, Uuid)>,
+) -> Res<Response> {
     let (url, media) = serveur_media()?;
     let e = s
         .ent
-        .visio_sous_groupe_entrer_a(se.etablissement_id, se.user_id, id, groupe, &*media, Utc::now())
+        .visio_sous_groupe_entrer_a(
+            se.etablissement_id,
+            se.user_id,
+            id,
+            groupe,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(dto(url, e))
@@ -269,17 +422,39 @@ struct NouveauSondage {
     nominatif: bool,
 }
 
-async fn lancer_sondage(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<NouveauSondage>) -> Res<Response> {
+async fn lancer_sondage(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<NouveauSondage>,
+) -> Res<Response> {
     let sondage = s
         .ent
-        .visio_sondage_lancer_a(se.etablissement_id, se.user_id, &se.role, id, &b.question, b.options, b.nominatif, Utc::now())
+        .visio_sondage_lancer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b.question,
+            b.options,
+            b.nominatif,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": sondage }))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "id": sondage })),
+    )
+        .into_response())
 }
 
 async fn sondage(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
-    let r = s.ent.visio_sondage_a(se.etablissement_id, se.user_id, id).await.map_err(map_db)?;
+    let r = s
+        .ent
+        .visio_sondage_a(se.etablissement_id, se.user_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(r).into_response())
 }
 
@@ -296,7 +471,14 @@ async fn repondre_sondage(
     Json(b): Json<ReponseSondage>,
 ) -> Res<StatusCode> {
     s.ent
-        .visio_sondage_repondre_a(se.etablissement_id, se.user_id, id, sondage, b.rang, Utc::now())
+        .visio_sondage_repondre_a(
+            se.etablissement_id,
+            se.user_id,
+            id,
+            sondage,
+            b.rang,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -307,7 +489,12 @@ struct Support {
     element_id: Option<Uuid>,
 }
 
-async fn support(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Support>) -> Res<StatusCode> {
+async fn support(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Support>,
+) -> Res<StatusCode> {
     s.ent
         .visio_support_montrer_a(se.etablissement_id, se.user_id, &se.role, id, b.element_id)
         .await
@@ -320,10 +507,23 @@ struct APart {
     personnes: Vec<Uuid>,
 }
 
-async fn mettre_a_part(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<APart>) -> Res<StatusCode> {
+async fn mettre_a_part(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<APart>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_mettre_a_part_a(se.etablissement_id, se.user_id, &se.role, id, b.personnes, &*media, Utc::now())
+        .visio_mettre_a_part_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.personnes,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -335,17 +535,35 @@ struct Transfert {
     cible_session_id: Uuid,
 }
 
-async fn transferer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Transfert>) -> Res<StatusCode> {
+async fn transferer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Transfert>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_transferer_a(se.etablissement_id, se.user_id, &se.role, id, b.personne_id, b.cible_session_id, &*media, Utc::now())
+        .visio_transferer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.personne_id,
+            b.cible_session_id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn entrants(State(s): State<AppState>, se: EntSession) -> Res<Response> {
-    let l = s.ent.visio_appels_entrants_a(se.etablissement_id, se.user_id, Utc::now()).await.map_err(map_db)?;
+    let l = s
+        .ent
+        .visio_appels_entrants_a(se.etablissement_id, se.user_id, Utc::now())
+        .await
+        .map_err(map_db)?;
     Ok(Json(l).into_response())
 }
 
@@ -353,7 +571,14 @@ async fn appeler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
     let (url, media) = serveur_media()?;
     let e = s
         .ent
-        .visio_appeler_a(se.etablissement_id, se.user_id, &se.role, id, &*media, Utc::now())
+        .visio_appeler_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(dto(url, e))
@@ -364,11 +589,24 @@ struct ReponseAppel {
     accepte: bool,
 }
 
-async fn repondre_appel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ReponseAppel>) -> Res<Response> {
+async fn repondre_appel(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReponseAppel>,
+) -> Res<Response> {
     let (url, media) = serveur_media()?;
     let e = s
         .ent
-        .visio_appel_repondre_a(se.etablissement_id, se.user_id, &se.role, id, b.accepte, &*media, Utc::now())
+        .visio_appel_repondre_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.accepte,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(match e {
@@ -378,11 +616,19 @@ async fn repondre_appel(State(s): State<AppState>, se: EntSession, Path(id): Pat
 }
 
 async fn attente(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
-    let a = s.ent.visio_attente_rdv_a(se.etablissement_id, se.user_id, id, Utc::now()).await.map_err(map_db)?;
+    let a = s
+        .ent
+        .visio_attente_rdv_a(se.etablissement_id, se.user_id, id, Utc::now())
+        .await
+        .map_err(map_db)?;
     Ok(Json(a).into_response())
 }
 
-async fn presence(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+async fn presence(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
     let l = s
         .ent
         .visio_presence_seance_a(se.etablissement_id, se.user_id, &se.role, id)
@@ -392,7 +638,11 @@ async fn presence(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid
 }
 
 async fn historique(State(s): State<AppState>, se: EntSession) -> Res<Response> {
-    let l = s.ent.visio_historique(se.etablissement_id, se.user_id).await.map_err(map_db)?;
+    let l = s
+        .ent
+        .visio_historique(se.etablissement_id, se.user_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(l).into_response())
 }
 
@@ -402,7 +652,11 @@ struct Periode {
     au: NaiveDate,
 }
 
-async fn distances(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<Response> {
+async fn distances(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<Response> {
     let l = s
         .ent
         .visio_distances_a(se.etablissement_id, se.user_id, &se.role, p.du, p.au)
@@ -411,7 +665,11 @@ async fn distances(State(s): State<AppState>, se: EntSession, Query(p): Query<Pe
     Ok(Json(l).into_response())
 }
 
-async fn poser_distance(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelleDistance>) -> Res<Response> {
+async fn poser_distance(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(n): Json<NouvelleDistance>,
+) -> Res<Response> {
     let id = s
         .ent
         .visio_distance_poser_a(se.etablissement_id, se.user_id, &se.role, n, Utc::now())
@@ -426,20 +684,40 @@ struct Prolongation {
     au: Option<NaiveDate>,
 }
 
-async fn modifier_distance(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Prolongation>) -> Res<StatusCode> {
+async fn modifier_distance(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Prolongation>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_distance_modifier_a(se.etablissement_id, se.user_id, &se.role, id, b.au, Utc::now())
+        .visio_distance_modifier_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.au,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn reglages(State(s): State<AppState>, se: EntSession) -> Res<Response> {
-    let r = s.ent.visio_reglages(se.etablissement_id).await.map_err(map_db)?;
+    let r = s
+        .ent
+        .visio_reglages(se.etablissement_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(r).into_response())
 }
 
-async fn regler(State(s): State<AppState>, se: EntSession, Json(r): Json<ReglagesVisio>) -> Res<StatusCode> {
+async fn regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(r): Json<ReglagesVisio>,
+) -> Res<StatusCode> {
     s.ent
         .visio_regler(se.etablissement_id, se.user_id, &se.role, r)
         .await
@@ -448,11 +726,19 @@ async fn regler(State(s): State<AppState>, se: EntSession, Json(r): Json<Reglage
 }
 
 async fn preferences(State(s): State<AppState>, se: EntSession) -> Res<Response> {
-    let r = s.ent.visio_preferences(se.etablissement_id, se.user_id).await.map_err(map_db)?;
+    let r = s
+        .ent
+        .visio_preferences(se.etablissement_id, se.user_id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(r).into_response())
 }
 
-async fn enregistrer_preferences(State(s): State<AppState>, se: EntSession, Json(p): Json<PreferencesVisio>) -> Res<StatusCode> {
+async fn enregistrer_preferences(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(p): Json<PreferencesVisio>,
+) -> Res<StatusCode> {
     s.ent
         .visio_preferences_enregistrer(se.etablissement_id, se.user_id, &se.role, p)
         .await
@@ -463,7 +749,11 @@ async fn enregistrer_preferences(State(s): State<AppState>, se: EntSession, Json
 async fn charte(State(s): State<AppState>, se: EntSession) -> Res<Response> {
     let lue = s
         .ent
-        .visio_charte_lue(se.etablissement_id, se.user_id, domain_eleve::horloge::jour_paris().year())
+        .visio_charte_lue(
+            se.etablissement_id,
+            se.user_id,
+            domain_eleve::horloge::jour_paris().year(),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "lue": lue })).into_response())
@@ -472,7 +762,12 @@ async fn charte(State(s): State<AppState>, se: EntSession) -> Res<Response> {
 async fn accuser_charte(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {
     let maintenant = Utc::now();
     s.ent
-        .visio_charte_accuser_a(se.etablissement_id, se.user_id, domain_eleve::horloge::jour_paris().year(), maintenant)
+        .visio_charte_accuser_a(
+            se.etablissement_id,
+            se.user_id,
+            domain_eleve::horloge::jour_paris().year(),
+            maintenant,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -486,11 +781,22 @@ async fn inviter(
 ) -> Res<Response> {
     let base = base_url_publique();
     if base.is_empty() {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "adresse publique de l'ENT non configurée".to_string()));
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "adresse publique de l'ENT non configurée".to_string(),
+        ));
     }
     let i = s
         .ent
-        .visio_inviter_a(se.etablissement_id, se.user_id, &se.role, contexte(&c)?, id, n, Utc::now())
+        .visio_inviter_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            contexte(&c)?,
+            id,
+            n,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     // Le lien et le code ne sont rendus à personne : ils partent à l'invité.
@@ -502,10 +808,21 @@ async fn inviter(
         .into_response())
 }
 
-async fn revoquer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn revoquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     let (_, media) = serveur_media()?;
     s.ent
-        .visio_revoquer_invitation_a(se.etablissement_id, se.user_id, &se.role, id, &*media, Utc::now())
+        .visio_revoquer_invitation_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &*media,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -534,7 +851,11 @@ async fn invite_entrer(State(s): State<AppState>, Json(b): Json<Invite>) -> Res<
             jeton: None,
             role: None,
         },
-        EntreeInvite::Admis { role, nom_media, jeton } => EntreeSalleDto {
+        EntreeInvite::Admis {
+            role,
+            nom_media,
+            jeton,
+        } => EntreeSalleDto {
             etat: "admis",
             session_id: None,
             url: Some(url),
@@ -555,13 +876,16 @@ mod tests_contrat_mobile {
     /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
     fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
         let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/visio/{nom}.json"));
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/visio/{nom}.json"));
         if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
         }
-        let lu: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 
@@ -596,7 +920,12 @@ mod tests_contrat_mobile {
         );
         for (nom, etat, url, jeton) in [
             ("entree_attente", "attente", None, None),
-            ("entree_admis", "admis", Some("wss://visio.scolia.fr"), Some("jeton-de-test")),
+            (
+                "entree_admis",
+                "admis",
+                Some("wss://visio.scolia.fr"),
+                Some("jeton-de-test"),
+            ),
         ] {
             verifier(
                 nom,
@@ -634,7 +963,10 @@ mod tests_contrat_mobile {
                 micros_verrouilles: false,
                 cameras_verrouillees: false,
                 support_element_id: None,
-                participants: vec![personne(5, "Claire Martin", "hote", true), personne(6, "Paul Durand", "participant", false)],
+                participants: vec![
+                    personne(5, "Claire Martin", "hote", true),
+                    personne(6, "Paul Durand", "participant", false),
+                ],
                 messages: vec![],
                 signalements: vec![],
                 sous_groupe_id: None,

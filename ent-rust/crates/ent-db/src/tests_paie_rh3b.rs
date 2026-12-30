@@ -660,7 +660,10 @@ async fn conges_ouvrables_ou_ouvres() {
     let defaut = employeurs.iter().find(|e| e.id == emp2).unwrap();
     assert_eq!(defaut.conges_mode, "ouvrables");
     // La reprise du second précède le mois acquis plus bas : un mois antérieur à une reprise est réputé compris dedans.
-    for (s, date) in [(s1.id, jour(5, 1)), (s2.id, NaiveDate::from_ymd_opt(2019, 2, 1).unwrap())] {
+    for (s, date) in [
+        (s1.id, jour(5, 1)),
+        (s2.id, NaiveDate::from_ymd_opt(2019, 2, 1).unwrap()),
+    ] {
         ent.rh_mouvement_compteur_a(
             c.etab,
             c.gest,
@@ -787,7 +790,10 @@ async fn reglages_par_defaut_et_passage_automatique() {
     ent.rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 12))
         .await
         .unwrap();
-    let apres = solde(&ent.rh_soldes_a(c.etab, c.gest, SEC, s.id).await.unwrap(), "cp");
+    let apres = solde(
+        &ent.rh_soldes_a(c.etab, c.gest, SEC, s.id).await.unwrap(),
+        "cp",
+    );
     assert!(apres > 0, "les mois échus sont acquis : {apres}");
     let rejeu = ent
         .rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 13))

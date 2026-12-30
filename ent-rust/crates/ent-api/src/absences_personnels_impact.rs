@@ -45,7 +45,10 @@ pub fn routes() -> Router<AppState> {
             "/personnels/absences/{id}/avis-familles",
             get(apercu_avis_familles).post(envoyer_avis_familles),
         )
-        .route("/personnels/absences/{id}/prochaine-etape", get(prochaine_etape))
+        .route(
+            "/personnels/absences/{id}/prochaine-etape",
+            get(prochaine_etape),
+        )
         .route("/personnels/absences/{id}/retour", get(retour))
 }
 
@@ -61,15 +64,27 @@ async fn tableau(
 ) -> Res<Json<TableauJourDto>> {
     let jour = q.jour.unwrap_or_else(|| chrono::Utc::now().date_naive());
     s.ent
-        .tableau_jour_for_actor(session.etablissement_id, session.user_id, &session.role, jour)
+        .tableau_jour_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            jour,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn compteurs(State(s): State<AppState>, session: EntSession) -> Res<Json<CompteursTableauDeBordDto>> {
+async fn compteurs(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<CompteursTableauDeBordDto>> {
     s.ent
-        .compteurs_tableau_de_bord_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .compteurs_tableau_de_bord_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -89,13 +104,21 @@ async fn presence(
     Path(agent_id): Path<Uuid>,
 ) -> Res<Json<PresenceDto>> {
     s.ent
-        .present_for_actor(session.etablissement_id, session.user_id, &session.role, agent_id)
+        .present_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            agent_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn edt_reference(State(s): State<AppState>, session: EntSession) -> Res<Json<EdtReferenceDto>> {
+async fn edt_reference(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<EdtReferenceDto>> {
     s.ent
         .edt_reference_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -109,13 +132,21 @@ async fn definir_edt_reference(
     Json(b): Json<EdtReferenceBody>,
 ) -> Res<Json<EdtReferenceDto>> {
     s.ent
-        .definir_edt_reference_for_actor(session.etablissement_id, session.user_id, &session.role, b.actif)
+        .definir_edt_reference_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.actif,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn parametres(State(s): State<AppState>, session: EntSession) -> Res<Json<ParametresAbsencesDto>> {
+async fn parametres(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ParametresAbsencesDto>> {
     s.ent
         .parametres_absences_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -129,7 +160,12 @@ async fn definir_parametres(
     Json(b): Json<ModifierParametresAbsencesBody>,
 ) -> Res<Json<ParametresAbsencesDto>> {
     s.ent
-        .definir_parametres_absences_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .definir_parametres_absences_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -141,7 +177,12 @@ async fn sans_objet(
     Path(impact_id): Path<Uuid>,
 ) -> Res<Json<ImpactDto>> {
     s.ent
-        .marquer_impact_sans_objet_for_actor(session.etablissement_id, session.user_id, &session.role, impact_id)
+        .marquer_impact_sans_objet_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            impact_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -178,7 +219,13 @@ async fn maintenir_engagement(
     Json(corps): Json<MaintenirEngagementBody>,
 ) -> Res<Json<Vec<EngagementTouche>>> {
     s.ent
-        .maintenir_engagement_for_actor(session.etablissement_id, session.user_id, &session.role, id, &corps)
+        .maintenir_engagement_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &corps,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -190,7 +237,12 @@ async fn apercu_avis_familles(
     Path(id): Path<Uuid>,
 ) -> Res<Json<AvisFamillesApercu>> {
     s.ent
-        .avis_familles_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .avis_familles_absence_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -203,7 +255,13 @@ async fn envoyer_avis_familles(
     Json(corps): Json<EnvoyerAvisFamillesBody>,
 ) -> Res<Json<AvisFamillesApercu>> {
     s.ent
-        .avis_familles_absence_envoyer_for_actor(session.etablissement_id, session.user_id, &session.role, id, &corps)
+        .avis_familles_absence_envoyer_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &corps,
+        )
         .await
         .map(Json)
         .map_err(map_db)

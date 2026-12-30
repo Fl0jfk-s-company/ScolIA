@@ -94,7 +94,9 @@ async fn engagement_tx(
         eleve_id: eleve,
         eleve: nom,
         annee_scolaire: annee.to_string(),
-        clause: lu.as_ref().map_or_else(|| "a_verifier".into(), |l| l.1.clone()),
+        clause: lu
+            .as_ref()
+            .map_or_else(|| "a_verifier".into(), |l| l.1.clone()),
         a_un_document: lu.as_ref().is_some_and(|l| l.2.is_some()),
         signataires: signataires
             .into_iter()
@@ -114,7 +116,8 @@ impl PgEnt {
         role: &str,
         annee: &str,
     ) -> Result<Vec<EngagementDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let annee = annee_valide(annee)?;
         let mut tx = self.fin_tx(etab).await?;
         let eleves: Vec<Uuid> = sqlx::query_scalar(
@@ -149,7 +152,8 @@ impl PgEnt {
         eleve: Uuid,
         annee: &str,
     ) -> Result<EngagementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let annee = annee_valide(annee)?;
         let mut tx = self.fin_tx(etab).await?;
         let r = engagement_tx(&mut tx, etab, eleve, &annee).await?;
@@ -168,7 +172,8 @@ impl PgEnt {
         b: &EnregistrerEngagementBody,
         fichier: Option<(String, Vec<u8>)>,
     ) -> Result<EngagementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let annee = annee_valide(&b.annee_scolaire)?;
         if !["solidaire", "non_solidaire", "a_verifier"].contains(&b.clause.as_str()) {
             return Err(invalide("clause : solidaire, non_solidaire ou a_verifier"));
@@ -178,7 +183,9 @@ impl PgEnt {
         signataires.dedup();
         match b.clause.as_str() {
             "solidaire" if signataires.len() < 2 => {
-                return Err(invalide("une clause solidaire engage au moins deux signataires"))
+                return Err(invalide(
+                    "une clause solidaire engage au moins deux signataires",
+                ))
             }
             "non_solidaire" if signataires.is_empty() => {
                 return Err(invalide("désignez au moins un signataire"))
@@ -190,7 +197,12 @@ impl PgEnt {
             Some((nom, contenu)) => {
                 let v = self
                     .politique_fichiers()
-                    .valider(ent_object::upload::UsageFichier::Document, nom, None, contenu)
+                    .valider(
+                        ent_object::upload::UsageFichier::Document,
+                        nom,
+                        None,
+                        contenu,
+                    )
                     .map_err(EntDbError::Fichier)?;
                 if v.mime != "application/pdf" && !v.mime.starts_with("image/") {
                     return Err(invalide("le contrat signé est un PDF ou une image"));
@@ -200,17 +212,25 @@ impl PgEnt {
         };
         let mut tx = self.fin_tx(etab).await?;
         let candidats = candidats_tx(&mut tx, etab, eleve).await?;
-        if signataires.iter().any(|s| !candidats.iter().any(|c| c.personne_id == *s)) {
-            return Err(invalide("un signataire n'est pas un responsable de l'élève"));
+        if signataires
+            .iter()
+            .any(|s| !candidats.iter().any(|c| c.personne_id == *s))
+        {
+            return Err(invalide(
+                "un signataire n'est pas un responsable de l'élève",
+            ));
         }
         let avant = engagement_tx(&mut tx, etab, eleve, &annee).await?;
         if b.clause != "a_verifier" && valide.is_none() && !avant.a_un_document {
-            return Err(invalide("joignez le contrat signé avant de fixer la clause"));
+            return Err(invalide(
+                "joignez le contrat signé avant de fixer la clause",
+            ));
         }
         let document = match (valide, fichier) {
-            (Some(v), Some((_, contenu))) => {
-                Some(self.deposer_engagement(&mut tx, etab, actor, eleve, &v, &contenu).await?)
-            }
+            (Some(v), Some((_, contenu))) => Some(
+                self.deposer_engagement(&mut tx, etab, actor, eleve, &v, &contenu)
+                    .await?,
+            ),
             _ => None,
         };
         let id: Uuid = sqlx::query_scalar(
@@ -250,9 +270,20 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "engagement.enregistrer", "engagement")
-                .eleve(eleve)
-                .detail(&format!("{annee} : {}, {} signataire(s)", b.clause, signataires.len())),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "engagement.enregistrer",
+                "engagement",
+            )
+            .eleve(eleve)
+            .detail(&format!(
+                "{annee} : {}, {} signataire(s)",
+                b.clause,
+                signataires.len()
+            )),
         )
         .await?;
         publier_finance(
@@ -326,7 +357,8 @@ impl PgEnt {
         role: &str,
         factures: &[Uuid],
     ) -> Result<EchantillonDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEmettre).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEmettre)
+            .await?;
         if factures.is_empty() || factures.len() > 500 {
             return Err(invalide("entre 1 et 500 pièces"));
         }
@@ -356,8 +388,15 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "emission.echantillon", "facture")
-                .detail(&format!("lot de {} pièces", factures.len())),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "emission.echantillon",
+                "facture",
+            )
+            .detail(&format!("lot de {} pièces", factures.len())),
         )
         .await?;
         tx.commit().await.map_err(db)?;

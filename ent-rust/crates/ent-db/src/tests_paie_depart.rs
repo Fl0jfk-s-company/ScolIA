@@ -51,7 +51,9 @@ async fn valider_legales(ent: &PgEnt) {
         else {
             continue;
         };
-        let _ = ent.paie_parametre_valider(id, "Équipe paie B", t(9, 9)).await;
+        let _ = ent
+            .paie_parametre_valider(id, "Équipe paie B", t(9, 9))
+            .await;
     }
 }
 
@@ -60,12 +62,23 @@ async fn preparer(ent: &PgEnt, cast: &crate::seed::LaboCast) -> (Cadre, Uuid) {
     valider_legales(ent).await;
     let c = cadre(ent, cast).await;
     droits_contrat(ent, cast).await;
-    donner(ent, c.etab, c.valid, &["rh.parametrer", "rh.temps.valider", "paie.arreter"]).await;
+    donner(
+        ent,
+        c.etab,
+        c.valid,
+        &["rh.parametrer", "rh.temps.valider", "paie.arreter"],
+    )
+    .await;
     donner(
         ent,
         c.etab,
         c.gest,
-        &["paie.calculer", "paie.bulletins.lire", "paie.variables.gerer", "rh.temps.gerer"],
+        &[
+            "paie.calculer",
+            "paie.bulletins.lire",
+            "paie.variables.gerer",
+            "rh.temps.gerer",
+        ],
     )
     .await;
     referentiel_employeur(ent, &c, EMP).await;
@@ -75,12 +88,27 @@ async fn preparer(ent: &PgEnt, cast: &crate::seed::LaboCast) -> (Cadre, Uuid) {
 
 async fn contrat_cdd(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, au: NaiveDate) -> Uuid {
     let k = ent
-        .rh_preparer_contrat_a(c.etab, c.gest, SEC, salarie, &cdd("accroissement_temporaire", du, Some(au)), t(7, 9))
+        .rh_preparer_contrat_a(
+            c.etab,
+            c.gest,
+            SEC,
+            salarie,
+            &cdd("accroissement_temporaire", du, Some(au)),
+            t(7, 9),
+        )
         .await
         .unwrap();
-    ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, k.id, &signature(), t(7, 10), jour(12, 7))
-        .await
-        .unwrap();
+    ent.rh_signer_contrat_a(
+        c.etab,
+        c.valid,
+        COMPTA,
+        k.id,
+        &signature(),
+        t(7, 10),
+        jour(12, 7),
+    )
+    .await
+    .unwrap();
     ent.rh_fixer_remuneration_a(
         c.etab,
         c.valid,
@@ -95,9 +123,16 @@ async fn contrat_cdd(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, au: N
     )
     .await
     .unwrap();
-    ent.paie_profil_affecter_a(c.etab, c.gest, SEC, k.id, &profil("non_cadre", Some("a1"), du), t(7, 12))
-        .await
-        .unwrap();
+    ent.paie_profil_affecter_a(
+        c.etab,
+        c.gest,
+        SEC,
+        k.id,
+        &profil("non_cadre", Some("a1"), du),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
     k.id
 }
 
@@ -148,7 +183,10 @@ async fn fin_de_cdd_exige_le_solde_et_le_paie() {
         cp_jours_acquis_en_cours_milli: 2_500,
         ..Default::default()
     };
-    interdit(ent.paie_solde_etablir_a(c.etab, c.valid, COMPTA, k, &corps, t(7, 13)).await);
+    interdit(
+        ent.paie_solde_etablir_a(c.etab, c.valid, COMPTA, k, &corps, t(7, 13))
+            .await,
+    );
     let solde = ent
         .paie_solde_etablir_a(c.etab, c.gest, SEC, k, &corps, t(7, 13))
         .await
@@ -281,9 +319,19 @@ async fn semaine_a_cheval_et_absence_corrigee() {
             )
             .await
             .unwrap();
-        ent.rh_decider_heure_a(c.etab, c.valid, COMPTA, h.id, &DecisionBody { accepter: true, motif: None }, t(7, 16))
-            .await
-            .unwrap();
+        ent.rh_decider_heure_a(
+            c.etab,
+            c.valid,
+            COMPTA,
+            h.id,
+            &DecisionBody {
+                accepter: true,
+                motif: None,
+            },
+            t(7, 16),
+        )
+        .await
+        .unwrap();
         let periode = if m == 10 {
             p.id
         } else {
@@ -391,9 +439,19 @@ async fn jour_ferie_dans_un_conge_et_annualisation() {
         )
         .await
         .unwrap();
-    ent.rh_decider_heure_a(c.etab, c.valid, COMPTA, h.id, &DecisionBody { accepter: true, motif: None }, t(7, 9))
-        .await
-        .unwrap();
+    ent.rh_decider_heure_a(
+        c.etab,
+        c.valid,
+        COMPTA,
+        h.id,
+        &DecisionBody {
+            accepter: true,
+            motif: None,
+        },
+        t(7, 9),
+    )
+    .await
+    .unwrap();
     let p = ent
         .rh_ouvrir_periode_a(
             c.etab,
@@ -425,7 +483,14 @@ async fn jour_ferie_dans_un_conge_et_annualisation() {
         .await
         .unwrap();
     let r = ent
-        .paie_regularisation_a(c.etab, c.gest, SEC, a.id, &dues(zero.heures_dues_centiemes + 1_500), apres_sortie)
+        .paie_regularisation_a(
+            c.etab,
+            c.gest,
+            SEC,
+            a.id,
+            &dues(zero.heures_dues_centiemes + 1_500),
+            apres_sortie,
+        )
         .await
         .unwrap();
     assert_eq!((r.sens.as_str(), r.ecart_centiemes), ("a_payer", 500));

@@ -103,7 +103,9 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
-        motif: None, sans_conseil: false };
+        motif: None,
+        sans_conseil: false,
+    };
     let rapport = ent
         .generer_bulletins_for_actor(etab, dir, "direction", &gen)
         .await
@@ -127,7 +129,10 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         "l'appréciation validée du professeur est sur le bulletin : {:?}",
         avant.lignes
     );
-    assert_eq!(avant.appreciation_generale.as_deref(), Some("Trimestre sérieux."));
+    assert_eq!(
+        avant.appreciation_generale.as_deref(),
+        Some("Trimestre sérieux.")
+    );
     let p = avant.presentation.clone().expect("présentation figée");
     assert_eq!(p.type_classe, "lycee_gt");
     assert_eq!(avant.rubriques.projets[0].intitule, "Jardin du collège");
@@ -141,7 +146,10 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         .iter()
         .any(|l| l.elements == ["Les fractions ; La proportionnalité"]));
     assert!(
-        avant.lignes.iter().any(|l| l.synthese.as_deref() == Some("Maîtrise satisfaisante")),
+        avant
+            .lignes
+            .iter()
+            .any(|l| l.synthese.as_deref() == Some("Maîtrise satisfaisante")),
         "la synthèse validée du professeur est sur le bulletin : {:?}",
         avant.lignes
     );

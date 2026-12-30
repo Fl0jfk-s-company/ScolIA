@@ -392,9 +392,16 @@ pub fn decider(
     // La raison : lien d'enseignement, classe, mission, ou lien familial.
     let raison_requise = matches!(
         (acteur, cible),
-        (Acteur::Professeur, Cible::Famille | Cible::Eleve | Cible::Aesh)
-            | (Acteur::ProfPrincipal | Acteur::Aesh | Acteur::Sante, Cible::Famille | Cible::Eleve)
-            | (Acteur::Famille | Acteur::EleveMineur | Acteur::EleveMajeur, Cible::Professeur)
+        (
+            Acteur::Professeur,
+            Cible::Famille | Cible::Eleve | Cible::Aesh
+        ) | (
+            Acteur::ProfPrincipal | Acteur::Aesh | Acteur::Sante,
+            Cible::Famille | Cible::Eleve
+        ) | (
+            Acteur::Famille | Acteur::EleveMineur | Acteur::EleveMajeur,
+            Cible::Professeur
+        )
     );
 
     if raison_requise && !faits.raison {

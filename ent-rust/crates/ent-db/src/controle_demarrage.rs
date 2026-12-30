@@ -30,7 +30,10 @@ pub(crate) async fn droit_annulation(pool: &PgPool) -> Result<DroitAnnulation, s
 }
 
 /// Droit d'exécution du rôle courant sur la fonction de signature SQL donnée (catalogue seul, aucune donnée).
-pub(crate) async fn droit_execution(pool: &PgPool, signature: &str) -> Result<DroitAnnulation, sqlx::Error> {
+pub(crate) async fn droit_execution(
+    pool: &PgPool,
+    signature: &str,
+) -> Result<DroitAnnulation, sqlx::Error> {
     let (existe, droit): (bool, Option<bool>) = sqlx::query_as(
         "SELECT to_regprocedure($1) IS NOT NULL,
                 CASE WHEN to_regprocedure($1) IS NULL THEN NULL
@@ -69,7 +72,9 @@ pub(crate) fn signaler(resultat: Result<DroitAnnulation, sqlx::Error>) -> DroitA
             DroitAnnulation::FonctionAbsente
         }
         Err(e) => {
-            tracing::warn!("contrôle du droit d'exécution de {FONCTION_ANNULATION} impossible : {e}");
+            tracing::warn!(
+                "contrôle du droit d'exécution de {FONCTION_ANNULATION} impossible : {e}"
+            );
             DroitAnnulation::Indetermine
         }
     }

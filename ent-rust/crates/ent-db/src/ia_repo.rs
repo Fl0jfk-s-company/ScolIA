@@ -432,7 +432,9 @@ impl PgEnt {
             .await?;
         let reference = reference.trim();
         if reference.chars().count() > 200 {
-            return Err(refus("référence de contrat trop longue (200 caractères au plus)"));
+            return Err(refus(
+                "référence de contrat trop longue (200 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -491,7 +493,11 @@ impl PgEnt {
             &mut tx,
             etab,
             "ia.aipd",
-            if attester { "Analyse d'impact attestée" } else { "Attestation d'analyse d'impact retirée" },
+            if attester {
+                "Analyse d'impact attestée"
+            } else {
+                "Attestation d'analyse d'impact retirée"
+            },
             acteur,
             serde_json::json!({}),
         )
@@ -555,9 +561,18 @@ impl PgEnt {
 
     /// Demandes envoyées au modèle ce mois-ci, par fonction (tableau des coûts, `ia.journal.lire` ou `ia.parametrer`) : des
     /// compteurs seulement, jamais de personne ni de contenu.
-    pub async fn ia_couts_du_mois(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneCoutIa>, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::IaJournalLire).await?
-            && !self.a_action_etablissement(etab, acteur, role, Action::IaParametrer).await?
+    pub async fn ia_couts_du_mois(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneCoutIa>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaJournalLire)
+            .await?
+            && !self
+                .a_action_etablissement(etab, acteur, role, Action::IaParametrer)
+                .await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -606,7 +621,11 @@ impl PgEnt {
     /// Trace d'une demande : une ligne du journal de l'IA (2601), la trace métier et, si un modèle a été appelé, le compteur du jour, dans
     /// la même transaction. Jamais le texte de la question ni de la réponse (R-CH14). Les capacités et les classes sont celles réellement
     /// lues, fournies par l'appelant.
-    pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<Uuid, EntDbError> {
+    pub async fn ia_tracer_entree(
+        &self,
+        etab: Uuid,
+        e: &EntreeJournal,
+    ) -> Result<Uuid, EntDbError> {
         self.ia_tracer_avec_reserve(etab, e, None).await
     }
 
@@ -628,7 +647,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let reglage = lire_reglage(&mut tx, etab, false).await?;
-        let appels = lire_consommation(&mut tx, etab, acteur).await?.appels_aujourdhui;
+        let appels = lire_consommation(&mut tx, etab, acteur)
+            .await?
+            .appels_aujourdhui;
         if appels >= i64::from(reglage.quota_jour(profil)) {
             return Ok(None);
         }
@@ -677,10 +698,11 @@ impl PgEnt {
         if plafond == 0 || cout.saturating_mul(100) < plafond.saturating_mul(80) {
             return Ok(());
         }
-        let mois: String = sqlx::query_scalar(&format!("SELECT to_char({DEBUT_MOIS_PARIS}, 'YYYY-MM')"))
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+        let mois: String =
+            sqlx::query_scalar(&format!("SELECT to_char({DEBUT_MOIS_PARIS}, 'YYYY-MM')"))
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db)?;
         let comptes = self
             .porteurs_du_droit_conn(conn, etab, Action::IaParametrer)
             .await?;
@@ -735,7 +757,11 @@ impl PgEnt {
         let parti = e.avec_modele && e.fournisseur_code.is_some();
         if let Some(jour) = reserve {
             let (rendu, entree, sortie) = if parti {
-                (0_i32, i64::from(e.jetons_entree), i64::from(e.jetons_sortie))
+                (
+                    0_i32,
+                    i64::from(e.jetons_entree),
+                    i64::from(e.jetons_sortie),
+                )
             } else {
                 (1, 0, 0)
             };

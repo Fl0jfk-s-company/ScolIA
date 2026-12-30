@@ -20,7 +20,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, prochain_numero, publier_finance, verrou_foyer};
+use crate::finances::{
+    aujourd_hui, conflit, db, introuvable, invalide, prochain_numero, publier_finance, verrou_foyer,
+};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
@@ -38,7 +40,17 @@ pub fn etat_solde(solde: i64, seuil_bas: i64, plancher: i64) -> EtatSolde {
     }
 }
 
-type LignePm = (Uuid, Uuid, String, Uuid, String, i64, i64, chrono::DateTime<Utc>, i64);
+type LignePm = (
+    Uuid,
+    Uuid,
+    String,
+    Uuid,
+    String,
+    i64,
+    i64,
+    chrono::DateTime<Utc>,
+    i64,
+);
 const SELECT_PM: &str = "SELECT p.id, p.eleve_id, e.prenom || ' ' || e.nom, p.foyer_id, p.categorie, p.seuil_bas_centimes,
         p.plancher_centimes, p.ouvert_le,
         COALESCE((SELECT sum(m.montant_centimes) FROM ent_fin_porte_monnaie_mouvement m
@@ -75,7 +87,11 @@ async fn solde(conn: &mut PgConnection, etab: Uuid, pm: Uuid) -> Result<i64, Ent
 }
 
 /// Verrouille le porte-monnaie (et son foyer) et rend `(foyer, seuil, plancher, fermé)`.
-async fn verrouiller(conn: &mut PgConnection, etab: Uuid, pm: Uuid) -> Result<(Uuid, i64, i64, bool), EntDbError> {
+async fn verrouiller(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pm: Uuid,
+) -> Result<(Uuid, i64, i64, bool), EntDbError> {
     let r: Option<(Uuid, i64, i64, bool)> = sqlx::query_as(
         "SELECT foyer_id, seuil_bas_centimes, plancher_centimes, ferme_le IS NOT NULL FROM ent_fin_porte_monnaie
           WHERE etablissement_id = $1 AND id = $2",
@@ -101,7 +117,16 @@ async fn recharge_deja_envoyee(
     b: &RechargeBody,
     reference: Option<&str>,
 ) -> Result<Option<MouvementDto>, EntDbError> {
-    type Ligne = (Uuid, String, Uuid, i64, NaiveDate, Option<String>, Option<String>, bool);
+    type Ligne = (
+        Uuid,
+        String,
+        Uuid,
+        i64,
+        NaiveDate,
+        Option<String>,
+        Option<String>,
+        bool,
+    );
     let r: Option<Ligne> = sqlx::query_as(
         "SELECT m.id, m.numero, m.porte_monnaie_id, m.montant_centimes, m.jour, m.moyen, m.reference,
                 EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)
@@ -112,7 +137,9 @@ async fn recharge_deja_envoyee(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((id, numero, porte_monnaie, montant_centimes, jour, moyen, ref_existante, annulee)) = r else {
+    let Some((id, numero, porte_monnaie, montant_centimes, jour, moyen, ref_existante, annulee)) =
+        r
+    else {
         return Ok(None);
     };
     if porte_monnaie != pm
@@ -124,7 +151,9 @@ async fn recharge_deja_envoyee(
         return Err(conflit(CLE_DEJA_PRISE));
     }
     if annulee {
-        return Err(conflit("cette recharge a été enregistrée puis annulée : recommencer la saisie"));
+        return Err(conflit(
+            "cette recharge a été enregistrée puis annulée : recommencer la saisie",
+        ));
     }
     let solde_apres_centimes = solde(conn, etab, pm).await?;
     Ok(Some(MouvementDto {
@@ -156,7 +185,10 @@ async fn mouvement_insere(
     motif: Option<&str>,
     par: Option<Uuid>,
 ) -> Result<(Uuid, String), EntDbError> {
-    mouvement_insere_cle(conn, etab, pm, nature, montant, jour, moyen, reference, passage, contre, motif, par, None).await
+    mouvement_insere_cle(
+        conn, etab, pm, nature, montant, jour, moyen, reference, passage, contre, motif, par, None,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -204,7 +236,16 @@ async fn mouvement_insere_cle(
 }
 
 /// Après un mouvement : alerte sans montant si le solde est bas ou sous le plancher (jamais un blocage).
-async fn alerter(conn: &mut PgConnection, etab: Uuid, pm: Uuid, eleve: Option<Uuid>, solde: i64, seuil: i64, plancher: i64, actor: Option<Uuid>) -> Result<(), EntDbError> {
+async fn alerter(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pm: Uuid,
+    eleve: Option<Uuid>,
+    solde: i64,
+    seuil: i64,
+    plancher: i64,
+    actor: Option<Uuid>,
+) -> Result<(), EntDbError> {
     let etat = etat_solde(solde, seuil, plancher);
     if etat != EtatSolde::Ok {
         publier_finance(
@@ -224,7 +265,13 @@ async fn alerter(conn: &mut PgConnection, etab: Uuid, pm: Uuid, eleve: Option<Uu
 }
 
 impl PgEnt {
-    async fn pm_exiger(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<(), EntDbError> {
+    async fn pm_exiger(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        a: Action,
+    ) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, actor, role, a).await? {
             Ok(())
         } else {
@@ -233,8 +280,15 @@ impl PgEnt {
     }
 
     /// Ouvre le porte-monnaie de cantine d'un élève (un seul par élève), rattaché au foyer dont il fait partie.
-    pub async fn porte_monnaie_ouvrir_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &OuvrirPorteMonnaieBody) -> Result<PorteMonnaieDto, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsEncaisser).await?;
+    pub async fn porte_monnaie_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &OuvrirPorteMonnaieBody,
+    ) -> Result<PorteMonnaieDto, EntDbError> {
+        self.pm_exiger(etab, actor, role, Action::PaiementsEncaisser)
+            .await?;
         let seuil = b.seuil_bas_centimes.unwrap_or(500);
         let plancher = b.plancher_centimes.unwrap_or(-1000);
         if !(0..=100_000).contains(&seuil) {
@@ -279,25 +333,41 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "porte_monnaie.ouvrir", "porte_monnaie")
-                .objet(id)
-                .foyer(b.foyer_id)
-                .eleve(b.eleve_id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "porte_monnaie.ouvrir",
+                "porte_monnaie",
+            )
+            .objet(id)
+            .foyer(b.foyer_id)
+            .eleve(b.eleve_id),
         )
         .await?;
-        let r: LignePm = sqlx::query_as(&format!("{SELECT_PM} WHERE p.etablissement_id = $1 AND p.id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let r: LignePm = sqlx::query_as(&format!(
+            "{SELECT_PM} WHERE p.etablissement_id = $1 AND p.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(pm_dto(r))
     }
 
     /// Les porte-monnaies d'un foyer ou de l'établissement, avec leur solde.
-    pub async fn porte_monnaies_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<Vec<PorteMonnaieDto>, EntDbError> {
-        self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
+    pub async fn porte_monnaies_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Option<Uuid>,
+    ) -> Result<Vec<PorteMonnaieDto>, EntDbError> {
+        self.exiger_lecture_paiements(etab, actor, role, foyer)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<LignePm> = sqlx::query_as(&format!(
             "{SELECT_PM} WHERE p.etablissement_id = $1 AND ($2::uuid IS NULL OR p.foyer_id = $2) AND p.ferme_le IS NULL
@@ -313,8 +383,15 @@ impl PgEnt {
     }
 
     /// Les élèves rattachés au foyer qui n'ont pas encore de porte-monnaie.
-    pub async fn porte_monnaie_eleves_sans_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Uuid) -> Result<Vec<EleveSansPorteMonnaieDto>, EntDbError> {
-        self.exiger_lecture_paiements(etab, actor, role, Some(foyer)).await?;
+    pub async fn porte_monnaie_eleves_sans_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Uuid,
+    ) -> Result<Vec<EleveSansPorteMonnaieDto>, EntDbError> {
+        self.exiger_lecture_paiements(etab, actor, role, Some(foyer))
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT e.id, e.prenom || ' ' || e.nom FROM ent_eleve_lien_actif l
@@ -329,12 +406,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|r| EleveSansPorteMonnaieDto { eleve_id: r.0, eleve_libelle: r.1 }).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| EleveSansPorteMonnaieDto {
+                eleve_id: r.0,
+                eleve_libelle: r.1,
+            })
+            .collect())
     }
 
     /// PAY-205 : recharge au guichet. Journal financier, événement sans montant.
-    pub async fn porte_monnaie_recharger_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, pm: Uuid, b: &RechargeBody) -> Result<MouvementDto, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsEncaisser).await?;
+    pub async fn porte_monnaie_recharger_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        pm: Uuid,
+        b: &RechargeBody,
+    ) -> Result<MouvementDto, EntDbError> {
+        self.pm_exiger(etab, actor, role, Action::PaiementsEncaisser)
+            .await?;
         if !MOYENS.contains(&b.moyen.as_str()) {
             return Err(invalide("moyen : especes, cheque, virement, cb, autre"));
         }
@@ -349,7 +440,11 @@ impl PgEnt {
         if b.moyen == "especes" && jour != aujourd_hui() {
             return Err(invalide("une recharge en espèces porte la date du jour"));
         }
-        let reference = b.reference.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let reference = b
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if reference.is_some_and(|r| r.chars().count() > 80) {
             return Err(invalide("référence trop longue (80 caractères)"));
         }
@@ -371,12 +466,28 @@ impl PgEnt {
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
                 return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
-            let saisi = crate::paiements_caisse::especes_saisies_aujourd_hui(&mut tx, etab, foyer).await?;
+            let saisi =
+                crate::paiements_caisse::especes_saisies_aujourd_hui(&mut tx, etab, foyer).await?;
             if !crate::paiements_caisse::especes_dans_le_plafond(saisi, b.montant_centimes) {
                 return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
         }
-        let (id, numero) = mouvement_insere_cle(&mut tx, etab, pm, "recharge", b.montant_centimes, jour, Some(&b.moyen), reference, None, None, None, Some(actor), cle.as_deref()).await?;
+        let (id, numero) = mouvement_insere_cle(
+            &mut tx,
+            etab,
+            pm,
+            "recharge",
+            b.montant_centimes,
+            jour,
+            Some(&b.moyen),
+            reference,
+            None,
+            None,
+            None,
+            Some(actor),
+            cle.as_deref(),
+        )
+        .await?;
         let apres = solde(&mut tx, etab, pm).await?;
         publier_finance(
             &mut tx,
@@ -392,11 +503,18 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "porte_monnaie.recharger", "porte_monnaie")
-                .objet(pm)
-                .foyer(foyer)
-                .montant(b.montant_centimes)
-                .detail(&format!("mouvement {numero} ; {}", b.moyen)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "porte_monnaie.recharger",
+                "porte_monnaie",
+            )
+            .objet(pm)
+            .foyer(foyer)
+            .montant(b.montant_centimes)
+            .detail(&format!("mouvement {numero} ; {}", b.moyen)),
         )
         .await?;
         let _ = (seuil, plancher);
@@ -417,8 +535,17 @@ impl PgEnt {
 
     /// Contre-passe une recharge (erreur de saisie, chèque rejeté) : mouvement opposé motivé. Refusée si le solde passerait sous le
     /// plancher : le guichet doit alors traiter la dette autrement, jamais la masquer.
-    pub async fn porte_monnaie_annuler_mouvement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, pm: Uuid, mvt: Uuid, motif: &str) -> Result<MouvementDto, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsAnnuler).await?;
+    pub async fn porte_monnaie_annuler_mouvement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        pm: Uuid,
+        mvt: Uuid,
+        motif: &str,
+    ) -> Result<MouvementDto, EntDbError> {
+        self.pm_exiger(etab, actor, role, Action::PaiementsAnnuler)
+            .await?;
         let motif = motif.trim();
         if !(5..=500).contains(&motif.chars().count()) {
             return Err(invalide("motif de 5 à 500 caractères obligatoire"));
@@ -436,7 +563,9 @@ impl PgEnt {
         .map_err(db)?;
         let (nature, montant) = o.ok_or_else(introuvable)?;
         if nature != "recharge" {
-            return Err(conflit("seule une recharge se contre-passe (un débit suit le passage au self)"));
+            return Err(conflit(
+                "seule une recharge se contre-passe (un débit suit le passage au self)",
+            ));
         }
         let deja: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_fin_porte_monnaie_mouvement WHERE etablissement_id = $1 AND contre_passe_id = $2",
@@ -450,18 +579,41 @@ impl PgEnt {
             return Err(conflit("cette recharge est déjà annulée"));
         }
         if solde(&mut tx, etab, pm).await? - montant < plancher {
-            return Err(conflit("annulation impossible : le solde passerait sous le plancher"));
+            return Err(conflit(
+                "annulation impossible : le solde passerait sous le plancher",
+            ));
         }
-        let (id, numero) = mouvement_insere(&mut tx, etab, pm, "contre_passation", -montant, aujourd_hui(), None, None, None, Some(mvt), Some(motif), Some(actor)).await?;
+        let (id, numero) = mouvement_insere(
+            &mut tx,
+            etab,
+            pm,
+            "contre_passation",
+            -montant,
+            aujourd_hui(),
+            None,
+            None,
+            None,
+            Some(mvt),
+            Some(motif),
+            Some(actor),
+        )
+        .await?;
         let apres = solde(&mut tx, etab, pm).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "porte_monnaie.annuler_recharge", "porte_monnaie")
-                .objet(pm)
-                .foyer(foyer)
-                .montant(montant)
-                .motif(motif)
-                .detail(&format!("mouvement {numero}")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "porte_monnaie.annuler_recharge",
+                "porte_monnaie",
+            )
+            .objet(pm)
+            .foyer(foyer)
+            .montant(montant)
+            .motif(motif)
+            .detail(&format!("mouvement {numero}")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -480,25 +632,43 @@ impl PgEnt {
     }
 
     /// Les mouvements d'un porte-monnaie, les plus récents d'abord, avec le solde après chacun.
-    pub async fn porte_monnaie_mouvements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, pm: Uuid) -> Result<Vec<MouvementDto>, EntDbError> {
+    pub async fn porte_monnaie_mouvements_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        pm: Uuid,
+    ) -> Result<Vec<MouvementDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let foyer: Option<Uuid> = sqlx::query_scalar("SELECT foyer_id FROM ent_fin_porte_monnaie WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(pm)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
+        let foyer: Option<Uuid> = sqlx::query_scalar(
+            "SELECT foyer_id FROM ent_fin_porte_monnaie WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(pm)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        self.exiger_lecture_paiements(etab, actor, role, foyer)
+            .await?;
         let v = mouvements_tx(&mut tx, etab, pm, 200).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Fixe le prix du repas d'un type d'activité (0 : pas de débit).
-    pub async fn porte_monnaie_tarif_poser_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &TarifBody) -> Result<TarifDto, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsParametrer).await?;
+    pub async fn porte_monnaie_tarif_poser_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &TarifBody,
+    ) -> Result<TarifDto, EntDbError> {
+        self.pm_exiger(etab, actor, role, Action::PaiementsParametrer)
+            .await?;
         if !KINDS.contains(&b.kind.as_str()) {
-            return Err(invalide("type d'activité : midi, soir, etude, garderie, autre"));
+            return Err(invalide(
+                "type d'activité : midi, soir, etude, garderie, autre",
+            ));
         }
         if !(0..=100_000).contains(&b.tarif_centimes) {
             return Err(invalide("tarif entre 0 et 1 000 €"));
@@ -517,17 +687,33 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "porte_monnaie.tarif", "porte_monnaie_tarif")
-                .montant(b.tarif_centimes)
-                .detail(&b.kind),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "porte_monnaie.tarif",
+                "porte_monnaie_tarif",
+            )
+            .montant(b.tarif_centimes)
+            .detail(&b.kind),
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(TarifDto { kind: b.kind.clone(), tarif_centimes: b.tarif_centimes })
+        Ok(TarifDto {
+            kind: b.kind.clone(),
+            tarif_centimes: b.tarif_centimes,
+        })
     }
 
-    pub async fn porte_monnaie_tarifs_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<TarifDto>, EntDbError> {
-        self.pm_exiger(etab, actor, role, Action::PaiementsLire).await?;
+    pub async fn porte_monnaie_tarifs_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<TarifDto>, EntDbError> {
+        self.pm_exiger(etab, actor, role, Action::PaiementsLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(String, i64)> = sqlx::query_as(
             "SELECT kind, tarif_centimes FROM ent_fin_porte_monnaie_tarif WHERE etablissement_id = $1 ORDER BY kind",
@@ -537,13 +723,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|r| TarifDto { kind: r.0, tarif_centimes: r.1 }).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| TarifDto {
+                kind: r.0,
+                tarif_centimes: r.1,
+            })
+            .collect())
     }
 
     /// PAY-206 : **débit à la consommation**, appelé par le passage au self (socle 40). Sans porte-monnaie ou sans tarif : aucun
     /// effet. Idempotent par passage. Ne refuse jamais un repas : l'appelant ignore l'erreur (R-F20). Rend `true` si un débit a été
     /// inscrit.
-    pub async fn porte_monnaie_debiter_passage(&self, etab: Uuid, eleve: Uuid, passage: Uuid, kind: &str, jour: NaiveDate) -> Result<bool, EntDbError> {
+    pub async fn porte_monnaie_debiter_passage(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        passage: Uuid,
+        kind: &str,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let pm: Option<(Uuid, i64)> = sqlx::query_as(
             "SELECT p.id, t.tarif_centimes FROM ent_fin_porte_monnaie p
@@ -573,7 +772,21 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             return Ok(false);
         }
-        let (id, _) = mouvement_insere(&mut tx, etab, pm, "debit", -tarif, jour, None, None, Some(passage), None, None, None).await?;
+        let (id, _) = mouvement_insere(
+            &mut tx,
+            etab,
+            pm,
+            "debit",
+            -tarif,
+            jour,
+            None,
+            None,
+            Some(passage),
+            None,
+            None,
+            None,
+        )
+        .await?;
         let apres = solde(&mut tx, etab, pm).await?;
         publier_finance(
             &mut tx,
@@ -607,7 +820,11 @@ impl PgEnt {
     }
 
     /// Passage annulé : le débit correspondant, s'il existe, est contre-passé (le repas n'a pas eu lieu).
-    pub async fn porte_monnaie_rembourser_passage(&self, etab: Uuid, passage: Uuid) -> Result<bool, EntDbError> {
+    pub async fn porte_monnaie_rembourser_passage(
+        &self,
+        etab: Uuid,
+        passage: Uuid,
+    ) -> Result<bool, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let d: Option<(Uuid, Uuid, i64)> = sqlx::query_as(
             "SELECT id, porte_monnaie_id, montant_centimes FROM ent_fin_porte_monnaie_mouvement
@@ -635,14 +852,32 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             return Ok(false);
         }
-        mouvement_insere(&mut tx, etab, pm, "contre_passation", -montant, aujourd_hui(), None, None, None, Some(mvt), Some("passage au self annulé"), None).await?;
+        mouvement_insere(
+            &mut tx,
+            etab,
+            pm,
+            "contre_passation",
+            -montant,
+            aujourd_hui(),
+            None,
+            None,
+            None,
+            Some(mvt),
+            Some("passage au self annulé"),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(true)
     }
 
     /// PAY-207 : ce que voit la personne connectée. Un élève : **son solde seul** ; un payeur : solde et derniers mouvements des
     /// seuls élèves dont il est payeur.
-    pub async fn mon_porte_monnaie(&self, etab: Uuid, user: Uuid) -> Result<Vec<MonPorteMonnaieDto>, EntDbError> {
+    pub async fn mon_porte_monnaie(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<MonPorteMonnaieDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let propre: Vec<LignePm> = sqlx::query_as(&format!(
             "{SELECT_PM} JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
@@ -673,7 +908,13 @@ impl PgEnt {
             for m in &mut mouvements {
                 m.motif = None;
             }
-            v.push(MonPorteMonnaieDto { eleve_id: d.eleve_id, eleve_libelle: d.eleve_libelle, solde_centimes: d.solde_centimes, etat: d.etat, mouvements });
+            v.push(MonPorteMonnaieDto {
+                eleve_id: d.eleve_id,
+                eleve_libelle: d.eleve_libelle,
+                solde_centimes: d.solde_centimes,
+                etat: d.etat,
+                mouvements,
+            });
         }
         for r in propre {
             if v.iter().any(|m| m.eleve_id == r.1) {
@@ -681,14 +922,25 @@ impl PgEnt {
             }
             let d = pm_dto(r);
             // R-P24, CF-72 : l'élève voit son solde, ni les paiements ni les mouvements.
-            v.push(MonPorteMonnaieDto { eleve_id: d.eleve_id, eleve_libelle: d.eleve_libelle, solde_centimes: d.solde_centimes, etat: d.etat, mouvements: Vec::new() });
+            v.push(MonPorteMonnaieDto {
+                eleve_id: d.eleve_id,
+                eleve_libelle: d.eleve_libelle,
+                solde_centimes: d.solde_centimes,
+                etat: d.etat,
+                mouvements: Vec::new(),
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 }
 
-async fn mouvements_tx(conn: &mut PgConnection, etab: Uuid, pm: Uuid, limite: i64) -> Result<Vec<MouvementDto>, EntDbError> {
+async fn mouvements_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pm: Uuid,
+    limite: i64,
+) -> Result<Vec<MouvementDto>, EntDbError> {
     let rows: Vec<(Uuid, String, String, i64, NaiveDate, Option<String>, Option<String>, Option<String>, bool, i64)> = sqlx::query_as(
         "SELECT x.id, x.numero, x.nature, x.montant_centimes, x.jour, x.moyen, x.reference, x.motif, x.annule, x.apres FROM (
             SELECT m.id, m.numero, m.nature, m.montant_centimes, m.jour, m.moyen, m.reference, m.motif,
@@ -705,7 +957,18 @@ async fn mouvements_tx(conn: &mut PgConnection, etab: Uuid, pm: Uuid, limite: i6
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(|r| MouvementDto { id: r.0, numero: r.1, nature: r.2, montant_centimes: r.3, jour: r.4, moyen: r.5, reference: r.6, motif: r.7, annule: r.8, solde_apres_centimes: r.9 })
+        .map(|r| MouvementDto {
+            id: r.0,
+            numero: r.1,
+            nature: r.2,
+            montant_centimes: r.3,
+            jour: r.4,
+            moyen: r.5,
+            reference: r.6,
+            motif: r.7,
+            annule: r.8,
+            solde_apres_centimes: r.9,
+        })
         .collect())
 }
 

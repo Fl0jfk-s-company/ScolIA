@@ -20,7 +20,9 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::Action;
-use ent_bank::releve::{self, csv::FormatDate, csv::ProfilCsv, regles, ErreurReleve, FormatReleve, ReleveLu};
+use ent_bank::releve::{
+    self, csv::FormatDate, csv::ProfilCsv, regles, ErreurReleve, FormatReleve, ReleveLu,
+};
 use ent_events::AggregateKind;
 use ent_types::comptabilite::{FaitComptable, ImputationFait};
 use ent_types::paiements_banque::*;
@@ -31,7 +33,10 @@ use uuid::Uuid;
 use crate::champs_chiffres::ChampsSensibles;
 use crate::documents_signature::sha256_hex;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, publier, verrou_foyer, FactureRow, SELECT_FACTURE};
+use crate::finances::{
+    aujourd_hui, conflit, db, introuvable, invalide, publier, verrou_foyer, FactureRow,
+    SELECT_FACTURE,
+};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
@@ -48,8 +53,13 @@ const SUGGESTIONS_MAX: usize = 5;
 fn erreur_releve(e: ErreurReleve) -> EntDbError {
     match e {
         ErreurReleve::Taille => invalide("fichier trop volumineux (12 Mo au plus)"),
-        ErreurReleve::Xml(m) | ErreurReleve::Format(m) | ErreurReleve::Incoherent(m) | ErreurReleve::Profil(m) => invalide(m),
-        ErreurReleve::Ligne(n, m) => EntDbError::ConflitDossierDetail(format!("relevé refusé en entier, ligne {n} : {m}")),
+        ErreurReleve::Xml(m)
+        | ErreurReleve::Format(m)
+        | ErreurReleve::Incoherent(m)
+        | ErreurReleve::Profil(m) => invalide(m),
+        ErreurReleve::Ligne(n, m) => {
+            EntDbError::ConflitDossierDetail(format!("relevé refusé en entier, ligne {n} : {m}"))
+        }
         ErreurReleve::Vide => invalide("relevé vide"),
     }
 }
@@ -57,7 +67,9 @@ fn erreur_releve(e: ErreurReleve) -> EntDbError {
 fn motif_valide(m: &str) -> Result<String, EntDbError> {
     let t = m.trim();
     if t.chars().count() < 3 {
-        return Err(invalide("un motif d'au moins trois caractères est obligatoire"));
+        return Err(invalide(
+            "un motif d'au moins trois caractères est obligatoire",
+        ));
     }
     if t.chars().count() > 300 {
         return Err(invalide("motif trop long"));
@@ -111,16 +123,20 @@ impl ProfilRow {
     }
 
     fn profil_csv(&self) -> Result<ProfilCsv, EntDbError> {
-        let col = |c: Option<i32>| c.map(|v| usize::try_from(v).map_err(|_| invalide("colonne négative")));
+        let col = |c: Option<i32>| {
+            c.map(|v| usize::try_from(v).map_err(|_| invalide("colonne négative")))
+        };
         let un = |s: &str| s.chars().next().ok_or(invalide("séparateur vide"));
         let p = ProfilCsv {
             separateur: un(&self.separateur)?,
             entete: self.entete,
-            format_date: FormatDate::parse_code(&self.format_date).ok_or(invalide("format de date inconnu"))?,
+            format_date: FormatDate::parse_code(&self.format_date)
+                .ok_or(invalide("format de date inconnu"))?,
             decimal: un(&self.decimal)?,
             col_date: usize::try_from(self.col_date).map_err(|_| invalide("colonne négative"))?,
             col_valeur: col(self.col_valeur).transpose()?,
-            col_libelle: usize::try_from(self.col_libelle).map_err(|_| invalide("colonne négative"))?,
+            col_libelle: usize::try_from(self.col_libelle)
+                .map_err(|_| invalide("colonne négative"))?,
             col_montant: col(self.col_montant).transpose()?,
             col_debit: col(self.col_debit).transpose()?,
             col_credit: col(self.col_credit).transpose()?,
@@ -206,7 +222,12 @@ impl LigneRow {
             code_banque: self.code_banque.clone(),
             retour: self.retour,
             motif_retour: self.motif_retour.clone(),
-            etat: if rapprochement.is_some() { "rapprochee" } else { "exception" }.to_string(),
+            etat: if rapprochement.is_some() {
+                "rapprochee"
+            } else {
+                "exception"
+            }
+            .to_string(),
             rapprochement,
         }
     }
@@ -218,7 +239,11 @@ impl LigneRow {
 
     /// Texte où chercher une référence de pièce.
     fn texte(&self) -> String {
-        format!("{} {}", self.libelle, self.reference.as_deref().unwrap_or(""))
+        format!(
+            "{} {}",
+            self.libelle,
+            self.reference.as_deref().unwrap_or("")
+        )
     }
 }
 
@@ -232,17 +257,42 @@ enum ActionPrelevement {
 }
 
 enum Decision {
-    Prelevement { id: Uuid, foyer_id: Uuid, action: ActionPrelevement },
-    Reglement { id: Uuid, foyer_id: Uuid, regle: &'static str },
-    Virement { facture_id: Uuid, foyer_id: Uuid },
+    Prelevement {
+        id: Uuid,
+        foyer_id: Uuid,
+        action: ActionPrelevement,
+    },
+    Reglement {
+        id: Uuid,
+        foyer_id: Uuid,
+        regle: &'static str,
+    },
+    Virement {
+        facture_id: Uuid,
+        foyer_id: Uuid,
+    },
     /// Un seul crédit pour tout un bordereau de chèques.
-    Remise { id: Uuid },
+    Remise {
+        id: Uuid,
+    },
     Frais,
-    Exception { raison: &'static str, explication: String, suggestions: Vec<SuggestionDto> },
+    Exception {
+        raison: &'static str,
+        explication: String,
+        suggestions: Vec<SuggestionDto>,
+    },
 }
 
-fn exception(raison: &'static str, explication: impl Into<String>, suggestions: Vec<SuggestionDto>) -> Decision {
-    Decision::Exception { raison, explication: explication.into(), suggestions }
+fn exception(
+    raison: &'static str,
+    explication: impl Into<String>,
+    suggestions: Vec<SuggestionDto>,
+) -> Decision {
+    Decision::Exception {
+        raison,
+        explication: explication.into(),
+        suggestions,
+    }
 }
 
 fn euros(c: i64) -> String {
@@ -267,7 +317,10 @@ async fn lignes_a_inserer<'a>(
     releve_id: Uuid,
     lignes: &'a [ent_bank::releve::LigneReleve],
 ) -> Result<Vec<&'a ent_bank::releve::LigneReleve>, EntDbError> {
-    let (Some(min), Some(max)) = (lignes.iter().map(|l| l.date_operation).min(), lignes.iter().map(|l| l.date_operation).max()) else {
+    let (Some(min), Some(max)) = (
+        lignes.iter().map(|l| l.date_operation).min(),
+        lignes.iter().map(|l| l.date_operation).max(),
+    ) else {
         return Ok(Vec::new());
     };
     let connues: Vec<(NaiveDate, i64, String, String, String, bool, i64)> = sqlx::query_as(
@@ -286,8 +339,13 @@ async fn lignes_a_inserer<'a>(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let mut restant: std::collections::HashMap<(NaiveDate, i64, String, String, String, bool), i64> =
-        connues.into_iter().map(|(d, m, l, r, e, ret, n)| ((d, m, l, r, e, ret), n)).collect();
+    let mut restant: std::collections::HashMap<
+        (NaiveDate, i64, String, String, String, bool),
+        i64,
+    > = connues
+        .into_iter()
+        .map(|(d, m, l, r, e, ret, n)| ((d, m, l, r, e, ret), n))
+        .collect();
     let mut a_inserer = Vec::new();
     for l in lignes {
         let cle = (
@@ -306,7 +364,10 @@ async fn lignes_a_inserer<'a>(
     Ok(a_inserer)
 }
 
-async fn factures_ouvertes(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Ouverte>, EntDbError> {
+async fn factures_ouvertes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<Ouverte>, EntDbError> {
     let rows: Vec<FactureRow> = sqlx::query_as(&format!(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture' ORDER BY f.emise_at, f.numero"
     ))
@@ -317,7 +378,13 @@ async fn factures_ouvertes(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Ou
     Ok(rows
         .into_iter()
         .filter(|f| f.reste() > 0)
-        .map(|f| Ouverte { id: f.id, numero: f.numero.clone(), foyer_id: f.foyer_id, foyer: f.libelle_foyer(), reste: f.reste() })
+        .map(|f| Ouverte {
+            id: f.id,
+            numero: f.numero.clone(),
+            foyer_id: f.foyer_id,
+            foyer: f.libelle_foyer(),
+            reste: f.reste(),
+        })
         .collect())
 }
 
@@ -333,7 +400,11 @@ struct ReglementCandidat {
 
 /// Règlements saisis (guichet, virement identifié) pas encore adossés à une ligne de relevé, de ce montant, reçus dans les
 /// `FENETRE_JOURS` qui précèdent le crédit bancaire.
-async fn reglements_candidats(conn: &mut PgConnection, etab: Uuid, l: &LigneRow) -> Result<Vec<ReglementCandidat>, EntDbError> {
+async fn reglements_candidats(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: &LigneRow,
+) -> Result<Vec<ReglementCandidat>, EntDbError> {
     let jour = l.jour();
     sqlx::query_as(
         "SELECT r.id, r.foyer_id, r.montant_centimes, r.moyen, r.recu_le, r.reference FROM ent_fin_reglement r
@@ -357,7 +428,11 @@ async fn reglements_candidats(conn: &mut PgConnection, etab: Uuid, l: &LigneRow)
 
 /// Bordereaux de ce total, établis dans les `FENETRE_JOURS` qui précèdent le crédit, dont aucun chèque n'est annulé ni déjà
 /// adossé à une ligne.
-async fn remises_candidates(conn: &mut PgConnection, etab: Uuid, l: &LigneRow) -> Result<Vec<(Uuid, i32, i32)>, EntDbError> {
+async fn remises_candidates(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: &LigneRow,
+) -> Result<Vec<(Uuid, i32, i32)>, EntDbError> {
     let jour = l.jour();
     sqlx::query_as(
         "SELECT m.id, m.numero, m.nombre FROM ent_fin_remise m
@@ -382,7 +457,11 @@ async fn remises_candidates(conn: &mut PgConnection, etab: Uuid, l: &LigneRow) -
 }
 
 /// Combien de lignes de crédit **non rapprochées**, de ce montant, rivalisent pour les mêmes règlements ?
-async fn lignes_concurrentes(conn: &mut PgConnection, etab: Uuid, l: &LigneRow) -> Result<i64, EntDbError> {
+async fn lignes_concurrentes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: &LigneRow,
+) -> Result<i64, EntDbError> {
     let jour = l.jour();
     let (n,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_fin_releve_ligne x
@@ -437,7 +516,12 @@ fn suggestions_reglements(cands: &[ReglementCandidat]) -> Vec<SuggestionDto> {
             cible: "reglement".into(),
             objet_id: r.id,
             foyer_id: Some(r.foyer_id),
-            libelle: format!("Règlement {} du {} ({})", r.moyen, r.recu_le, euros(r.montant_centimes)),
+            libelle: format!(
+                "Règlement {} du {} ({})",
+                r.moyen,
+                r.recu_le,
+                euros(r.montant_centimes)
+            ),
             montant_centimes: r.montant_centimes,
             raison: "même montant, reçu quelques jours avant le crédit".into(),
         })
@@ -453,7 +537,12 @@ struct PrelevementLu {
     statut: String,
 }
 
-async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &[Ouverte]) -> Result<Decision, EntDbError> {
+async fn analyser(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: &LigneRow,
+    ouvertes: &[Ouverte],
+) -> Result<Decision, EntDbError> {
     // 1. Prélèvement émis par l'établissement : l'identifiant de bout en bout est une certitude.
     if let Some(e2e) = &l.end_to_end_id {
         let p: Option<PrelevementLu> = sqlx::query_as(
@@ -468,7 +557,11 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             if p.montant_centimes != l.montant_centimes.abs() {
                 return Ok(exception(
                     "montant_different",
-                    format!("la banque porte {} pour un prélèvement de {}", euros(l.montant_centimes.abs()), euros(p.montant_centimes)),
+                    format!(
+                        "la banque porte {} pour un prélèvement de {}",
+                        euros(l.montant_centimes.abs()),
+                        euros(p.montant_centimes)
+                    ),
                     vec![],
                 ));
             }
@@ -476,7 +569,9 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             let encaissement = l.montant_centimes > 0 && !l.retour;
             // La famille a payé entre-temps : la pièce n'accepte plus tout le prélèvement.
             if encaissement && p.statut == "exporte" {
-                let reste = crate::finances::facture_row(conn, etab, p.facture_id).await?.reste();
+                let reste = crate::finances::facture_row(conn, etab, p.facture_id)
+                    .await?
+                    .reste();
                 if reste < p.montant_centimes {
                     return Ok(exception(
                         "trop_percu",
@@ -508,11 +603,18 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
         if regles::est_frais_bancaires(l.code_banque.as_deref(), &l.libelle) {
             return Ok(Decision::Frais);
         }
-        return Ok(exception("debit_inconnu", "débit sans prélèvement ni nature connue : à affecter (frais, remboursement, achat)", vec![]));
+        return Ok(exception(
+            "debit_inconnu",
+            "débit sans prélèvement ni nature connue : à affecter (frais, remboursement, achat)",
+            vec![],
+        ));
     }
     // 3. Crédits : référence de pièce, puis règlement déjà saisi.
     let texte = l.texte();
-    let citees: Vec<&Ouverte> = ouvertes.iter().filter(|f| regles::cite_numero(&texte, &f.numero)).collect();
+    let citees: Vec<&Ouverte> = ouvertes
+        .iter()
+        .filter(|f| regles::cite_numero(&texte, &f.numero))
+        .collect();
     let candidats = reglements_candidats(conn, etab, l).await?;
     if citees.len() > 1 {
         let sugg = citees
@@ -527,31 +629,70 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
                 raison: "citée dans la référence du virement".into(),
             })
             .collect();
-        return Ok(exception("ambigu", "le virement cite plusieurs pièces : à ventiler par la comptabilité", sugg));
+        return Ok(exception(
+            "ambigu",
+            "le virement cite plusieurs pièces : à ventiler par la comptabilité",
+            sugg,
+        ));
     }
     if let [f] = citees.as_slice() {
         // Un règlement déjà saisi pour ce foyer, de ce montant, relie la ligne sans rien créer.
-        let memes: Vec<&ReglementCandidat> = candidats.iter().filter(|r| r.foyer_id == f.foyer_id).collect();
+        let memes: Vec<&ReglementCandidat> = candidats
+            .iter()
+            .filter(|r| r.foyer_id == f.foyer_id)
+            .collect();
         if let [r] = memes.as_slice() {
-            return Ok(Decision::Reglement { id: r.id, foyer_id: r.foyer_id, regle: "reference_facture" });
+            return Ok(Decision::Reglement {
+                id: r.id,
+                foyer_id: r.foyer_id,
+                regle: "reference_facture",
+            });
         }
         if memes.len() > 1 {
-            return Ok(exception("ambigu", "plusieurs règlements saisis de même montant pour ce foyer", suggestions_reglements(&candidats)));
+            return Ok(exception(
+                "ambigu",
+                "plusieurs règlements saisis de même montant pour ce foyer",
+                suggestions_reglements(&candidats),
+            ));
         }
         if f.reste == l.montant_centimes {
-            return Ok(Decision::Virement { facture_id: f.id, foyer_id: f.foyer_id });
+            return Ok(Decision::Virement {
+                facture_id: f.id,
+                foyer_id: f.foyer_id,
+            });
         }
         return Ok(exception(
             "montant_different",
-            format!("le virement cite {} dont le reste dû est {} ; reçu {}", f.numero, euros(f.reste), euros(l.montant_centimes)),
-            suggestions_factures(l, ouvertes).into_iter().chain(suggestions_reglements(&candidats)).take(SUGGESTIONS_MAX).collect(),
+            format!(
+                "le virement cite {} dont le reste dû est {} ; reçu {}",
+                f.numero,
+                euros(f.reste),
+                euros(l.montant_centimes)
+            ),
+            suggestions_factures(l, ouvertes)
+                .into_iter()
+                .chain(suggestions_reglements(&candidats))
+                .take(SUGGESTIONS_MAX)
+                .collect(),
         ));
     }
     // Pas de pièce citée : référence identique à celle d'un règlement saisi, sinon montant + date (chèques, espèces).
-    if let Some(r) = l.reference.as_deref().map(regles::forme).filter(|r| !r.is_empty()) {
-        let memes: Vec<&ReglementCandidat> = candidats.iter().filter(|c| c.reference.as_deref().map(regles::forme).as_deref() == Some(r.as_str())).collect();
+    if let Some(r) = l
+        .reference
+        .as_deref()
+        .map(regles::forme)
+        .filter(|r| !r.is_empty())
+    {
+        let memes: Vec<&ReglementCandidat> = candidats
+            .iter()
+            .filter(|c| c.reference.as_deref().map(regles::forme).as_deref() == Some(r.as_str()))
+            .collect();
         if let [c] = memes.as_slice() {
-            return Ok(Decision::Reglement { id: c.id, foyer_id: c.foyer_id, regle: "reference" });
+            return Ok(Decision::Reglement {
+                id: c.id,
+                foyer_id: c.foyer_id,
+                regle: "reference",
+            });
         }
     }
     let bordereaux = remises_candidates(conn, etab, l).await?;
@@ -561,11 +702,21 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             return Ok(Decision::Remise { id: *id });
         }
     }
-    let remises: Vec<&ReglementCandidat> = candidats.iter().filter(|c| c.moyen == "cheque" || c.moyen == "especes").collect();
+    let remises: Vec<&ReglementCandidat> = candidats
+        .iter()
+        .filter(|c| c.moyen == "cheque" || c.moyen == "especes")
+        .collect();
     if let [c] = remises.as_slice() {
         // Un seul règlement, une seule ligne : sinon c'est ambigu (deux chèques de même montant le même jour).
-        if candidats.len() == 1 && bordereaux.is_empty() && lignes_concurrentes(conn, etab, l).await? == 1 {
-            return Ok(Decision::Reglement { id: c.id, foyer_id: c.foyer_id, regle: "montant_date" });
+        if candidats.len() == 1
+            && bordereaux.is_empty()
+            && lignes_concurrentes(conn, etab, l).await? == 1
+        {
+            return Ok(Decision::Reglement {
+                id: c.id,
+                foyer_id: c.foyer_id,
+                regle: "montant_date",
+            });
         }
     }
     let mut sugg: Vec<SuggestionDto> = bordereaux
@@ -574,7 +725,10 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             cible: "remise".into(),
             objet_id: *id,
             foyer_id: None,
-            libelle: format!("Bordereau de chèques n° {numero} ({nombre} chèques, {})", euros(l.montant_centimes)),
+            libelle: format!(
+                "Bordereau de chèques n° {numero} ({nombre} chèques, {})",
+                euros(l.montant_centimes)
+            ),
             montant_centimes: l.montant_centimes,
             raison: "total du bordereau égal au crédit".into(),
         })
@@ -582,24 +736,44 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
     sugg.extend(suggestions_reglements(&candidats));
     sugg.extend(suggestions_factures(l, ouvertes));
     sugg.truncate(SUGGESTIONS_MAX);
-    if candidats.len() + bordereaux.len() > 1 || (candidats.len() + bordereaux.len() == 1 && lignes_concurrentes(conn, etab, l).await? > 1) {
+    if candidats.len() + bordereaux.len() > 1
+        || (candidats.len() + bordereaux.len() == 1
+            && lignes_concurrentes(conn, etab, l).await? > 1)
+    {
         return Ok(exception("ambigu", "plusieurs règlements ou plusieurs lignes se ressemblent : aucun rapprochement automatique", sugg));
     }
-    Ok(exception("credit_inconnu", "crédit non identifié : à affecter à une pièce, à un règlement ou à un tiers", sugg))
+    Ok(exception(
+        "credit_inconnu",
+        "crédit non identifié : à affecter à une pièce, à un règlement ou à un tiers",
+        sugg,
+    ))
 }
 
 impl PgEnt {
     // ── Profils ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// PAY-108 — profil d'import d'un CSV de la banque.
-    pub async fn creer_profil_import_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &ProfilImportBody) -> Result<ProfilImportDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn creer_profil_import_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ProfilImportBody,
+    ) -> Result<ProfilImportDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let nom = b.nom.trim();
         if nom.is_empty() || nom.chars().count() > 80 {
             return Err(invalide("nom du profil de 1 à 80 caractères"));
         }
         let col = |c: Option<i32>| -> Result<Option<usize>, EntDbError> {
-            c.map(|v| usize::try_from(v).ok().filter(|v| *v <= 60).ok_or(invalide("numéro de colonne de 0 à 60"))).transpose()
+            c.map(|v| {
+                usize::try_from(v)
+                    .ok()
+                    .filter(|v| *v <= 60)
+                    .ok_or(invalide("numéro de colonne de 0 à 60"))
+            })
+            .transpose()
         };
         let un = |s: &str| -> Result<char, EntDbError> {
             let mut it = s.chars();
@@ -611,7 +785,9 @@ impl PgEnt {
         let p = ProfilCsv {
             separateur: un(&b.separateur)?,
             entete: b.entete,
-            format_date: FormatDate::parse_code(&b.format_date).ok_or(invalide("format de date : jj/mm/aaaa, aaaa-mm-jj ou jj/mm/aa"))?,
+            format_date: FormatDate::parse_code(&b.format_date).ok_or(invalide(
+                "format de date : jj/mm/aaaa, aaaa-mm-jj ou jj/mm/aa",
+            ))?,
             decimal: un(&b.decimal)?,
             col_date: col(Some(b.col_date))?.unwrap_or(0),
             col_valeur: col(b.col_valeur)?,
@@ -651,52 +827,97 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
-            return Err(if crate::finances::est_doublon(&e) { conflit("un profil de ce nom existe déjà") } else { db(e) });
+            return Err(if crate::finances::est_doublon(&e) {
+                conflit("un profil de ce nom existe déjà")
+            } else {
+                db(e)
+            });
         }
-        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "releve.profil_creer", "releve_profil").objet(id).detail("profil d'import CSV"))
-            .await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "releve.profil_creer",
+                "releve_profil",
+            )
+            .objet(id)
+            .detail("profil d'import CSV"),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let row: ProfilRow = {
             let mut tx = self.fin_tx(etab).await?;
-            sqlx::query_as(&format!("{SELECT_PROFIL} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?
+            sqlx::query_as(&format!(
+                "{SELECT_PROFIL} WHERE etablissement_id = $1 AND id = $2"
+            ))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?
         };
         Ok(row.dto())
     }
 
-    pub async fn profils_import_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ProfilImportDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn profils_import_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ProfilImportDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let rows: Vec<ProfilRow> = sqlx::query_as(&format!("{SELECT_PROFIL} WHERE etablissement_id = $1 AND actif ORDER BY nom"))
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<ProfilRow> = sqlx::query_as(&format!(
+            "{SELECT_PROFIL} WHERE etablissement_id = $1 AND actif ORDER BY nom"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(rows.into_iter().map(ProfilRow::dto).collect())
     }
 
     // ── Import (P5a) ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// PAY-175 — importe un relevé. Un relevé déjà importé (même contenu) est **ignoré** : aucune ligne nouvelle.
-    pub async fn importer_releve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &ImporterReleveBody) -> Result<ImportReleveDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn importer_releve_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ImporterReleveBody,
+    ) -> Result<ImportReleveDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         if b.contenu.len() > releve::TAILLE_MAX {
             return Err(erreur_releve(ErreurReleve::Taille));
         }
         let (lus, profil_id): (Vec<ReleveLu>, Option<Uuid>) = match b.format.as_str() {
             "camt" => (releve::lire_camt(&b.contenu).map_err(erreur_releve)?, None),
             "csv" => {
-                let pid = b.profil_id.ok_or(invalide("un profil d'import est obligatoire pour un CSV"))?;
+                let pid = b
+                    .profil_id
+                    .ok_or(invalide("un profil d'import est obligatoire pour un CSV"))?;
                 let row: Option<ProfilRow> = {
                     let mut tx = self.fin_tx(etab).await?;
-                    sqlx::query_as(&format!("{SELECT_PROFIL} WHERE etablissement_id = $1 AND id = $2 AND actif"))
-                        .bind(etab)
-                        .bind(pid)
-                        .fetch_optional(&mut *tx)
-                        .await
-                        .map_err(db)?
+                    sqlx::query_as(&format!(
+                        "{SELECT_PROFIL} WHERE etablissement_id = $1 AND id = $2 AND actif"
+                    ))
+                    .bind(etab)
+                    .bind(pid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?
                 };
                 let profil = row.ok_or_else(introuvable)?.profil_csv()?;
-                (vec![releve::csv::lire(&b.contenu, &profil).map_err(erreur_releve)?], Some(pid))
+                (
+                    vec![releve::csv::lire(&b.contenu, &profil).map_err(erreur_releve)?],
+                    Some(pid),
+                )
             }
             _ => return Err(invalide("format : camt ou csv")),
         };
@@ -707,7 +928,10 @@ impl PgEnt {
         for r in lus {
             let empreinte = sha256_hex(r.contenu_canonique().as_bytes());
             let (emp, masque) = match &r.compte_iban {
-                Some(iban) => (Some(champs.empreinte(USAGE_EMPREINTE, iban)?), Some(domain_eleve::masquer_iban(iban))),
+                Some(iban) => (
+                    Some(champs.empreinte(USAGE_EMPREINTE, iban)?),
+                    Some(domain_eleve::masquer_iban(iban)),
+                ),
                 None => (None, None),
             };
             prets.push((r, empreinte, emp, masque));
@@ -715,7 +939,10 @@ impl PgEnt {
 
         // Une opération passée ne porte pas une date à venir : fichier faux, ou jour et mois inversés dans le profil CSV.
         let jour = crate::finances::aujourd_hui();
-        if prets.iter().any(|(r, ..)| r.lignes.iter().any(|l| l.date_operation > jour)) {
+        if prets
+            .iter()
+            .any(|(r, ..)| r.lignes.iter().any(|l| l.date_operation > jour))
+        {
             return Err(invalide("une opération du relevé porte une date à venir : vérifier le fichier et le format de date"));
         }
         // Le fichier est déposé **avant** la transaction : un stockage lent ne retient ni le verrou ni une connexion. Déposé pour
@@ -733,27 +960,56 @@ impl PgEnt {
         let depose = match fichier_connu {
             Some(_) => None,
             None => {
-                let cle = ent_object::ObjectStore::key_for(etab, "releves-bancaires", Uuid::new_v4(), "txt");
+                let cle = ent_object::ObjectStore::key_for(
+                    etab,
+                    "releves-bancaires",
+                    Uuid::new_v4(),
+                    "txt",
+                );
                 Some(self.objet_put(&cle, b.contenu.as_bytes()).await?)
             }
         };
-        let r = self.enregistrer_releves(etab, actor, role, b.compte_confirme, &prets, &fichier_sha, fichier_connu, depose.as_ref(), profil_id).await;
+        let r = self
+            .enregistrer_releves(
+                etab,
+                actor,
+                role,
+                b.compte_confirme,
+                &prets,
+                &fichier_sha,
+                fichier_connu,
+                depose.as_ref(),
+                profil_id,
+            )
+            .await;
         if let (Some(info), Ok((_, _, false)) | Err(_)) = (&depose, &r) {
             let _ = self.objet_supprimer(&info.key).await;
         }
         let (sorties, nouvelles, _) = r?;
         let mut releves = Vec::new();
         for (id, deja) in sorties {
-            let mut d = self.releves_filtre(etab, Some(id)).await?.into_iter().next().ok_or_else(introuvable)?;
+            let mut d = self
+                .releves_filtre(etab, Some(id))
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(introuvable)?;
             d.deja_importe = deja;
             releves.push(d);
         }
-        Ok(ImportReleveDto { releves, lignes_nouvelles: nouvelles })
+        Ok(ImportReleveDto {
+            releves,
+            lignes_nouvelles: nouvelles,
+        })
     }
 
     /// Le compte du relevé est-il connu : compte d'un créancier de l'établissement, ou compte d'un relevé déjà importé ?
     /// Sans créancier enregistré, il n'y a rien à comparer.
-    async fn compte_releve_connu(conn: &mut PgConnection, etab: Uuid, empreinte: &str) -> Result<bool, EntDbError> {
+    async fn compte_releve_connu(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        empreinte: &str,
+    ) -> Result<bool, EntDbError> {
         let (connu,): (bool,) = sqlx::query_as(
             "SELECT NOT EXISTS (SELECT 1 FROM ent_pay_creancier WHERE etablissement_id = $1)
                  OR EXISTS (SELECT 1 FROM ent_pay_creancier WHERE etablissement_id = $1 AND iban_empreinte = $2)
@@ -783,7 +1039,13 @@ impl PgEnt {
         profil_id: Option<Uuid>,
     ) -> Result<(Vec<(Uuid, bool)>, i64, bool), EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_releve:' || $1::TEXT, 0))").bind(etab).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_releve:' || $1::TEXT, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut sorties: Vec<(Uuid, bool)> = Vec::new();
         let mut cle_fichier = fichier_connu;
         let mut fichier_utilise = false;
@@ -791,12 +1053,14 @@ impl PgEnt {
         // Tous les comptes inconnus du fichier, masqués : la personne qui confirme voit ce qu'elle confirme.
         let mut inconnus: Vec<String> = Vec::new();
         for (r, empreinte, compte_emp, masque) in prets {
-            let existant: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_fin_releve WHERE etablissement_id = $1 AND empreinte = $2")
-                .bind(etab)
-                .bind(empreinte)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+            let existant: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_fin_releve WHERE etablissement_id = $1 AND empreinte = $2",
+            )
+            .bind(etab)
+            .bind(empreinte)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
             if let Some((id,)) = existant {
                 sorties.push((id, true));
                 continue;
@@ -863,7 +1127,8 @@ impl PgEnt {
             // Relevés qui se chevauchent (1-15 puis 1-31, 053 puis 054 du même jour) : une ligne déjà connue du même compte n'est
             // pas reprise une seconde fois (sinon un prélèvement serait exécuté deux fois et les frais comptabilisés deux fois).
             // Deux lignes identiques légitimes le même jour restent possibles : on compare des effectifs, pas des présences.
-            let nouvelles_lignes = lignes_a_inserer(&mut tx, etab, compte_emp.as_deref(), id, &r.lignes).await?;
+            let nouvelles_lignes =
+                lignes_a_inserer(&mut tx, etab, compte_emp.as_deref(), id, &r.lignes).await?;
             for lot in nouvelles_lignes.chunks(5000) {
                 sqlx::query(
                     "INSERT INTO ent_fin_releve_ligne (id, etablissement_id, releve_id, rang, date_operation, date_valeur, montant_centimes,
@@ -904,16 +1169,27 @@ impl PgEnt {
             .await?;
             journaliser_tx(
                 &mut tx,
-                &Acte::new(etab, Some(actor), role, Chemin::Finances, "releve.importer", "releve")
-                    .objet(id)
-                    .detail(&format!(
-                        "{} {} lignes du {} au {}{}",
-                        r.format.code(),
-                        r.lignes.len(),
-                        r.du,
-                        r.au,
-                        if compte_confirme { " ; compte confirmé à la main" } else { "" }
-                    )),
+                &Acte::new(
+                    etab,
+                    Some(actor),
+                    role,
+                    Chemin::Finances,
+                    "releve.importer",
+                    "releve",
+                )
+                .objet(id)
+                .detail(&format!(
+                    "{} {} lignes du {} au {}{}",
+                    r.format.code(),
+                    r.lignes.len(),
+                    r.du,
+                    r.au,
+                    if compte_confirme {
+                        " ; compte confirmé à la main"
+                    } else {
+                        ""
+                    }
+                )),
             )
             .await?;
             sorties.push((id, false));
@@ -929,7 +1205,11 @@ impl PgEnt {
         Ok((sorties, nouvelles, fichier_utilise))
     }
 
-    async fn releves_filtre(&self, etab: Uuid, id: Option<Uuid>) -> Result<Vec<ReleveDto>, EntDbError> {
+    async fn releves_filtre(
+        &self,
+        etab: Uuid,
+        id: Option<Uuid>,
+    ) -> Result<Vec<ReleveDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String, Option<String>, Option<String>, NaiveDate, NaiveDate, i32, i64, i64, DateTime<Utc>, i64)> = sqlx::query_as(
             "SELECT r.id, r.format, r.numero, r.compte_masque, r.du, r.au, r.nb_lignes, r.total_credits_centimes, r.total_debits_centimes,
@@ -966,21 +1246,37 @@ impl PgEnt {
             .collect())
     }
 
-    pub async fn releves_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ReleveDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn releves_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ReleveDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         self.releves_filtre(etab, None).await
     }
 
     /// Lignes d'un relevé ; `etat` : `exceptions`, `rapprochees` ou tout.
-    pub async fn lignes_releve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, releve: Uuid, etat: Option<&str>) -> Result<Vec<LigneReleveDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn lignes_releve_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        releve: Uuid,
+        etat: Option<&str>,
+    ) -> Result<Vec<LigneReleveDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_releve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(releve)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_fin_releve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(releve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if n == 0 {
             return Err(introuvable());
         }
@@ -1001,7 +1297,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut par_ligne: std::collections::HashMap<Uuid, RapprochementDto> = liens.into_iter().map(|r| (r.ligne_id, r.dto())).collect();
+        let mut par_ligne: std::collections::HashMap<Uuid, RapprochementDto> =
+            liens.into_iter().map(|r| (r.ligne_id, r.dto())).collect();
         Ok(lignes
             .into_iter()
             .map(|l| {
@@ -1018,7 +1315,11 @@ impl PgEnt {
 
     // ── Rapprochement (P5b) ──────────────────────────────────────────────────────────────────────────────────────
 
-    async fn lignes_a_rapprocher(&self, etab: Uuid, releve: Option<Uuid>) -> Result<Vec<LigneRow>, EntDbError> {
+    async fn lignes_a_rapprocher(
+        &self,
+        etab: Uuid,
+        releve: Option<Uuid>,
+    ) -> Result<Vec<LigneRow>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_LIGNE} FROM ent_fin_releve_ligne l
@@ -1035,8 +1336,15 @@ impl PgEnt {
     }
 
     /// PAY-176 — rapproche **ce qui est certain**. Rejouable : une ligne déjà rapprochée n'est plus examinée.
-    pub async fn rapprocher_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &RapprocherBody) -> Result<RapprochementResultatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn rapprocher_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &RapprocherBody,
+    ) -> Result<RapprochementResultatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         // Un seul rapprochement à la fois par établissement (jusqu'à la fin de la passe).
         let mut garde = self.fin_tx(etab).await?;
         // Sans attendre : des demandes en file garderaient chacune une connexion pendant toute la passe.
@@ -1046,15 +1354,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !libre {
-            return Err(conflit("un rapprochement est déjà en cours : attendre sa fin"));
+            return Err(conflit(
+                "un rapprochement est déjà en cours : attendre sa fin",
+            ));
         }
         if let Some(r) = b.releve_id {
-            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_releve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(r)
-                .fetch_one(&mut *garde)
-                .await
-                .map_err(db)?;
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_fin_releve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(r)
+            .fetch_one(&mut *garde)
+            .await
+            .map_err(db)?;
             if n == 0 {
                 return Err(introuvable());
             }
@@ -1073,19 +1385,33 @@ impl PgEnt {
                 let mut tx = self.fin_tx(etab).await?;
                 analyser(&mut tx, etab, &l, &ouvertes).await?
             };
-            match self.appliquer_decision(etab, actor, role, &l, decision, &mut res).await {
+            match self
+                .appliquer_decision(etab, actor, role, &l, decision, &mut res)
+                .await
+            {
                 Ok(()) => {}
                 // Refus métier d'une ligne (pièce soldée entre-temps, état changé) : elle va à la file, les suivantes continuent.
-                Err(EntDbError::SaisieInvalide(_) | EntDbError::ConflitDossier(_) | EntDbError::ConflitDossierDetail(_) | EntDbError::Domain(_)) => {
-                    res.exceptions += 1
-                }
+                Err(
+                    EntDbError::SaisieInvalide(_)
+                    | EntDbError::ConflitDossier(_)
+                    | EntDbError::ConflitDossierDetail(_)
+                    | EntDbError::Domain(_),
+                ) => res.exceptions += 1,
                 Err(e) => return Err(e),
             }
         }
         garde.commit().await.map_err(db)?;
-        let auto = res.prelevements_executes + res.prelevements_rejetes + res.virements_imputes + res.reglements_lies + res.frais_bancaires;
+        let auto = res.prelevements_executes
+            + res.prelevements_rejetes
+            + res.virements_imputes
+            + res.reglements_lies
+            + res.frais_bancaires;
         let liees = res.examinees - res.exceptions;
-        res.taux_auto_pct = if res.examinees == 0 { 0 } else { liees * 100 / res.examinees };
+        res.taux_auto_pct = if res.examinees == 0 {
+            0
+        } else {
+            liees * 100 / res.examinees
+        };
         let _ = auto;
         Ok(res)
     }
@@ -1102,33 +1428,95 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         match decision {
             Decision::Exception { .. } => res.exceptions += 1,
-            Decision::Prelevement { id, foyer_id, action } => {
+            Decision::Prelevement {
+                id,
+                foyer_id,
+                action,
+            } => {
                 match &action {
                     ActionPrelevement::Executer => {
-                        self.executer_prelevement_for_actor(etab, id, role, actor).await?;
+                        self.executer_prelevement_for_actor(etab, id, role, actor)
+                            .await?;
                     }
                     ActionPrelevement::Rejeter(motif) => {
-                        self.rejeter_prelevement_for_actor(etab, id, role, motif, actor).await?;
+                        self.rejeter_prelevement_for_actor(etab, id, role, motif, actor)
+                            .await?;
                     }
                     ActionPrelevement::DejaExecute | ActionPrelevement::DejaRejete => {}
                 }
-                self.poser_rapprochement(etab, actor, role, l, "prelevement", Some(id), Some(foyer_id), "auto", "e2e", None, None).await?;
+                self.poser_rapprochement(
+                    etab,
+                    actor,
+                    role,
+                    l,
+                    "prelevement",
+                    Some(id),
+                    Some(foyer_id),
+                    "auto",
+                    "e2e",
+                    None,
+                    None,
+                )
+                .await?;
                 match action {
                     ActionPrelevement::Executer => res.prelevements_executes += 1,
                     ActionPrelevement::Rejeter(_) => res.prelevements_rejetes += 1,
                     ActionPrelevement::DejaExecute | ActionPrelevement::DejaRejete => {}
                 }
             }
-            Decision::Reglement { id, foyer_id, regle } => {
-                self.poser_rapprochement(etab, actor, role, l, "reglement", Some(id), Some(foyer_id), "auto", regle, None, None).await?;
+            Decision::Reglement {
+                id,
+                foyer_id,
+                regle,
+            } => {
+                self.poser_rapprochement(
+                    etab,
+                    actor,
+                    role,
+                    l,
+                    "reglement",
+                    Some(id),
+                    Some(foyer_id),
+                    "auto",
+                    regle,
+                    None,
+                    None,
+                )
+                .await?;
                 res.reglements_lies += 1;
             }
-            Decision::Virement { facture_id, foyer_id } => {
-                self.virement_vers_facture(etab, actor, role, l, facture_id, foyer_id, "auto", "reference_facture").await?;
+            Decision::Virement {
+                facture_id,
+                foyer_id,
+            } => {
+                self.virement_vers_facture(
+                    etab,
+                    actor,
+                    role,
+                    l,
+                    facture_id,
+                    foyer_id,
+                    "auto",
+                    "reference_facture",
+                )
+                .await?;
                 res.virements_imputes += 1;
             }
             Decision::Remise { id } => {
-                self.poser_rapprochement(etab, actor, role, l, "remise", Some(id), None, "auto", "total_remise", None, None).await?;
+                self.poser_rapprochement(
+                    etab,
+                    actor,
+                    role,
+                    l,
+                    "remise",
+                    Some(id),
+                    None,
+                    "auto",
+                    "total_remise",
+                    None,
+                    None,
+                )
+                .await?;
                 res.reglements_lies += 1;
             }
             Decision::Frais => {
@@ -1156,7 +1544,22 @@ impl PgEnt {
         ecriture_id: Option<Uuid>,
     ) -> Result<RapprochementDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let dto = self.lier_tx(&mut tx, etab, actor, role, l, objet_type, objet_id, foyer_id, mode, regle, motif, ecriture_id).await?;
+        let dto = self
+            .lier_tx(
+                &mut tx,
+                etab,
+                actor,
+                role,
+                l,
+                objet_type,
+                objet_id,
+                foyer_id,
+                mode,
+                regle,
+                motif,
+                ecriture_id,
+            )
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1197,7 +1600,9 @@ impl PgEnt {
         .await;
         let row = match r {
             Ok(r) => r,
-            Err(e) if crate::finances::est_doublon(&e) => return Err(conflit("cette ligne ou ce règlement est déjà rapproché")),
+            Err(e) if crate::finances::est_doublon(&e) => {
+                return Err(conflit("cette ligne ou ce règlement est déjà rapproché"))
+            }
             Err(e) => return Err(db(e)),
         };
         publier(
@@ -1212,10 +1617,19 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let mut acte = Acte::new(etab, Some(actor), role, Chemin::Finances, "rapprochement.lier", "rapprochement")
-            .objet(id)
-            .montant(l.montant_centimes.abs())
-            .detail(&format!("{mode} ({regle}) : ligne de relevé ↔ {objet_type}"));
+        let mut acte = Acte::new(
+            etab,
+            Some(actor),
+            role,
+            Chemin::Finances,
+            "rapprochement.lier",
+            "rapprochement",
+        )
+        .objet(id)
+        .montant(l.montant_centimes.abs())
+        .detail(&format!(
+            "{mode} ({regle}) : ligne de relevé ↔ {objet_type}"
+        ));
         if let Some(f) = foyer_id {
             acte = acte.foyer(f);
         }
@@ -1254,10 +1668,15 @@ impl PgEnt {
             return Err(conflit("cette pièce est déjà soldée"));
         }
         if mode == "auto" && part != l.montant_centimes {
-            return Err(conflit("le reste dû de la pièce a changé : à traiter à la main"));
+            return Err(conflit(
+                "le reste dû de la pièce a changé : à traiter à la main",
+            ));
         }
         let recu_le = l.jour();
-        let reference = l.reference.clone().or_else(|| Some(format!("RELEVE-{}", l.rang)));
+        let reference = l
+            .reference
+            .clone()
+            .or_else(|| Some(format!("RELEVE-{}", l.rang)));
         let reglement = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_reglement (id, etablissement_id, foyer_id, montant_centimes, moyen, reference, recu_le, non_impute_centimes, created_by)
@@ -1274,29 +1693,85 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        crate::finances_sepa::encaisser_tx(&mut tx, etab, facture_id, part, "virement", reference.as_deref(), recu_le, Some(reglement), Some(actor)).await?;
-        let regle_complete = if mode == "auto" { regle.to_string() } else { "manuel_facture".to_string() };
-        let dto = self.lier_tx(&mut tx, etab, actor, role, l, "reglement", Some(reglement), Some(foyer_id), mode, &regle_complete, None, None).await?;
+        crate::finances_sepa::encaisser_tx(
+            &mut tx,
+            etab,
+            facture_id,
+            part,
+            "virement",
+            reference.as_deref(),
+            recu_le,
+            Some(reglement),
+            Some(actor),
+        )
+        .await?;
+        let regle_complete = if mode == "auto" {
+            regle.to_string()
+        } else {
+            "manuel_facture".to_string()
+        };
+        let dto = self
+            .lier_tx(
+                &mut tx,
+                etab,
+                actor,
+                role,
+                l,
+                "reglement",
+                Some(reglement),
+                Some(foyer_id),
+                mode,
+                &regle_complete,
+                None,
+                None,
+            )
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Frais bancaires : lien + écriture du 48 par le port `comptabiliser` (jamais une famille).
-    async fn rapprocher_frais(&self, etab: Uuid, actor: Uuid, role: &str, l: &LigneRow, mode: &str) -> Result<RapprochementDto, EntDbError> {
+    async fn rapprocher_frais(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        l: &LigneRow,
+        mode: &str,
+    ) -> Result<RapprochementDto, EntDbError> {
         if l.montant_centimes >= 0 {
             return Err(invalide("seul un débit est un frais bancaire"));
         }
         let mut tx = self.fin_tx(etab).await?;
         let ecriture = self.ecriture_frais(&mut tx, etab, actor, l).await;
         let dto = self
-            .lier_tx(&mut tx, etab, actor, role, l, "frais_bancaires", None, None, mode, if mode == "auto" { "frais" } else { "manuel" }, None, ecriture)
+            .lier_tx(
+                &mut tx,
+                etab,
+                actor,
+                role,
+                l,
+                "frais_bancaires",
+                None,
+                None,
+                mode,
+                if mode == "auto" { "frais" } else { "manuel" },
+                None,
+                ecriture,
+            )
             .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Écriture en brouillard du fait `frais_bancaires` (idempotente par ligne) ; `None` si la comptabilité n'est pas prête.
-    async fn ecriture_frais(&self, conn: &mut PgConnection, etab: Uuid, actor: Uuid, l: &LigneRow) -> Option<Uuid> {
+    async fn ecriture_frais(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        l: &LigneRow,
+    ) -> Option<Uuid> {
         let fait = FaitComptable {
             type_fait: "frais_bancaires".into(),
             fait_id: l.id,
@@ -1304,17 +1779,36 @@ impl PgEnt {
             date_fait: l.date_operation,
             date_piece: Some(l.date_operation),
             // Pièce obligatoire (R-CG13) : sans référence de la banque, le relevé lui-même (date et ligne) fait pièce.
-            piece_ref: Some(match l.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
-                Some(r) => r.chars().take(60).collect(),
-                None => format!("FRAIS-{}-{}", l.date_operation.format("%Y%m%d"), &l.id.simple().to_string()[..8]),
-            }),
+            piece_ref: Some(
+                match l
+                    .reference
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|r| !r.is_empty())
+                {
+                    Some(r) => r.chars().take(60).collect(),
+                    None => format!(
+                        "FRAIS-{}-{}",
+                        l.date_operation.format("%Y%m%d"),
+                        &l.id.simple().to_string()[..8]
+                    ),
+                },
+            ),
             libelle: format!("Frais bancaires du {}", l.date_operation),
             journal_code: None,
             parallele: false,
-            imputations: vec![ImputationFait { role: "montant".into(), montant_centimes: l.montant_centimes.abs(), compte_numero: None, tiers_id: None }],
+            imputations: vec![ImputationFait {
+                role: "montant".into(),
+                montant_centimes: l.montant_centimes.abs(),
+                compte_numero: None,
+                tiers_id: None,
+            }],
         };
         let mut sp = sqlx::Connection::begin(&mut *conn).await.ok()?;
-        match self.cg_comptabiliser_conn(&mut sp, etab, actor, &fait, false, Utc::now()).await {
+        match self
+            .cg_comptabiliser_conn(&mut sp, etab, actor, &fait, false, Utc::now())
+            .await
+        {
             Ok(e) => {
                 sp.commit().await.ok()?;
                 Some(e.id)
@@ -1373,8 +1867,15 @@ impl PgEnt {
     }
 
     /// PAY-177 — la file d'exceptions : chaque ligne avec sa raison et ses suggestions (jamais appliquées seules).
-    pub async fn exceptions_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, releve: Option<Uuid>) -> Result<Vec<ExceptionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn exceptions_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        releve: Option<Uuid>,
+    ) -> Result<Vec<ExceptionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let lignes = self.lignes_a_rapprocher(etab, releve).await?;
         let mut tx = self.fin_tx(etab).await?;
         let ouvertes = factures_ouvertes(&mut tx, etab).await?;
@@ -1384,8 +1885,17 @@ impl PgEnt {
                 break;
             }
             match analyser(&mut tx, etab, &l, &ouvertes).await? {
-                Decision::Exception { raison, explication, suggestions } => {
-                    out.push(ExceptionDto { ligne: l.dto(None), raison: raison.into(), explication, suggestions });
+                Decision::Exception {
+                    raison,
+                    explication,
+                    suggestions,
+                } => {
+                    out.push(ExceptionDto {
+                        ligne: l.dto(None),
+                        raison: raison.into(),
+                        explication,
+                        suggestions,
+                    });
                 }
                 // Une ligne certaine mais pas encore rapprochée : elle attend le prochain rapprochement.
                 _ => out.push(ExceptionDto {
@@ -1400,8 +1910,16 @@ impl PgEnt {
     }
 
     /// PAY-177 — affectation **humaine** d'une ligne de la file.
-    pub async fn affecter_ligne_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, ligne: Uuid, b: &AffecterBody) -> Result<RapprochementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn affecter_ligne_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        ligne: Uuid,
+        b: &AffecterBody,
+    ) -> Result<RapprochementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let l: LigneRow = {
             let mut tx = self.fin_tx(etab).await?;
             sqlx::query_as(&format!("SELECT {COLS_LIGNE} FROM ent_fin_releve_ligne l WHERE l.etablissement_id = $1 AND l.id = $2"))
@@ -1412,7 +1930,10 @@ impl PgEnt {
                 .map_err(db)?
                 .ok_or_else(introuvable)?
         };
-        if let (true, Some(e2e)) = (matches!(b.cible.as_str(), "reglement" | "remise" | "facture"), &l.end_to_end_id) {
+        if let (true, Some(e2e)) = (
+            matches!(b.cible.as_str(), "reglement" | "remise" | "facture"),
+            &l.end_to_end_id,
+        ) {
             // Cet argent entre (ou est entré) par le constat du lot : un règlement de plus le compterait deux fois. Seul un prélèvement
             // d'un lot annulé, que la banque aurait présenté quand même, s'affecte à la main.
             let mut tx = self.fin_tx(etab).await?;
@@ -1449,7 +1970,9 @@ impl PgEnt {
                         .await
                         .map_err(db)?;
                 if annule {
-                    return Err(conflit("ce règlement est annulé : imputer la ligne sur la pièce"));
+                    return Err(conflit(
+                        "ce règlement est annulé : imputer la ligne sur la pièce",
+                    ));
                 }
                 let (dans_remise,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
@@ -1462,12 +1985,31 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if dans_remise {
-                    return Err(conflit("ce chèque est déjà crédité par son bordereau de remise"));
+                    return Err(conflit(
+                        "ce chèque est déjà crédité par son bordereau de remise",
+                    ));
                 }
                 if l.montant_centimes <= 0 || montant != l.montant_centimes {
-                    return Err(conflit("le montant du règlement diffère de celui de la ligne de relevé"));
+                    return Err(conflit(
+                        "le montant du règlement diffère de celui de la ligne de relevé",
+                    ));
                 }
-                let dto = self.lier_tx(&mut tx, etab, actor, role, &l, "reglement", Some(rid), Some(foyer), "manuel", "manuel", b.motif.as_deref(), None).await?;
+                let dto = self
+                    .lier_tx(
+                        &mut tx,
+                        etab,
+                        actor,
+                        role,
+                        &l,
+                        "reglement",
+                        Some(rid),
+                        Some(foyer),
+                        "manuel",
+                        "manuel",
+                        b.motif.as_deref(),
+                        None,
+                    )
+                    .await?;
                 tx.commit().await.map_err(db)?;
                 Ok(dto)
             }
@@ -1482,7 +2024,9 @@ impl PgEnt {
                     .map_err(db)?;
                 let (total,) = r.ok_or_else(introuvable)?;
                 if l.montant_centimes != total {
-                    return Err(conflit("le total du bordereau diffère du montant de la ligne de relevé"));
+                    return Err(conflit(
+                        "le total du bordereau diffère du montant de la ligne de relevé",
+                    ));
                 }
                 let (pris,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
@@ -1495,9 +2039,26 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if pris {
-                    return Err(conflit("un chèque de ce bordereau est déjà adossé à une autre ligne"));
+                    return Err(conflit(
+                        "un chèque de ce bordereau est déjà adossé à une autre ligne",
+                    ));
                 }
-                let dto = self.lier_tx(&mut tx, etab, actor, role, &l, "remise", Some(rid), None, "manuel", "manuel", b.motif.as_deref(), None).await?;
+                let dto = self
+                    .lier_tx(
+                        &mut tx,
+                        etab,
+                        actor,
+                        role,
+                        &l,
+                        "remise",
+                        Some(rid),
+                        None,
+                        "manuel",
+                        "manuel",
+                        b.motif.as_deref(),
+                        None,
+                    )
+                    .await?;
                 tx.commit().await.map_err(db)?;
                 Ok(dto)
             }
@@ -1505,22 +2066,57 @@ impl PgEnt {
                 let fid = b.objet_id.ok_or(invalide("pièce à choisir"))?;
                 let foyer = {
                     let mut tx = self.fin_tx(etab).await?;
-                    crate::finances::facture_row(&mut tx, etab, fid).await?.foyer_id
+                    crate::finances::facture_row(&mut tx, etab, fid)
+                        .await?
+                        .foyer_id
                 };
-                self.virement_vers_facture(etab, actor, role, &l, fid, foyer, "manuel", "manuel_facture").await
+                self.virement_vers_facture(
+                    etab,
+                    actor,
+                    role,
+                    &l,
+                    fid,
+                    foyer,
+                    "manuel",
+                    "manuel_facture",
+                )
+                .await
             }
             "frais_bancaires" => self.rapprocher_frais(etab, actor, role, &l, "manuel").await,
             "autre" => {
                 let m = motif_valide(b.motif.as_deref().unwrap_or(""))?;
-                self.poser_rapprochement(etab, actor, role, &l, "autre", None, None, "manuel", "manuel", Some(&m), None).await
+                self.poser_rapprochement(
+                    etab,
+                    actor,
+                    role,
+                    &l,
+                    "autre",
+                    None,
+                    None,
+                    "manuel",
+                    "manuel",
+                    Some(&m),
+                    None,
+                )
+                .await
             }
-            _ => Err(invalide("cible : reglement, remise, facture, frais_bancaires ou autre")),
+            _ => Err(invalide(
+                "cible : reglement, remise, facture, frais_bancaires ou autre",
+            )),
         }
     }
 
     /// PAY-179 — défait un rapprochement (motif, trace). Ce qui a eu un effet comptable ou bancaire ne se défait pas ici.
-    pub async fn annuler_rapprochement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, motif: &str) -> Result<RapprochementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+    pub async fn annuler_rapprochement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<RapprochementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
         let motif = motif_valide(motif)?;
         let mut tx = self.fin_tx(etab).await?;
         let r: RapprochementRow = sqlx::query_as(&format!(
@@ -1536,10 +2132,14 @@ impl PgEnt {
             return Err(conflit("ce rapprochement est déjà annulé"));
         }
         if r.objet_type == "prelevement" {
-            return Err(conflit("un prélèvement exécuté ou rejeté ne se défait pas ici : R-transaction (lot P4)"));
+            return Err(conflit(
+                "un prélèvement exécuté ou rejeté ne se défait pas ici : R-transaction (lot P4)",
+            ));
         }
         if r.objet_type == "frais_bancaires" && r.ecriture_id.is_some() {
-            return Err(conflit("l'écriture comptable des frais se contrepasse dans la comptabilité (R-CG9)"));
+            return Err(conflit(
+                "l'écriture comptable des frais se contrepasse dans la comptabilité (R-CG9)",
+            ));
         }
         if r.regle == "reference_facture" || r.regle == "manuel_facture" {
             return Err(conflit("le règlement créé par ce rapprochement s'annule par contre-passation du règlement (lot P1d)"));
@@ -1569,7 +2169,16 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "rapprochement.annuler", "rapprochement").objet(id).motif(&motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "rapprochement.annuler",
+                "rapprochement",
+            )
+            .objet(id)
+            .motif(&motif),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1577,14 +2186,24 @@ impl PgEnt {
     }
 
     /// PAY-178 — état d'un mois (`AAAA-MM`) : part rapprochée automatiquement, exceptions restantes.
-    pub async fn etat_rapprochement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, mois: Option<&str>) -> Result<EtatRapprochementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+    pub async fn etat_rapprochement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        mois: Option<&str>,
+    ) -> Result<EtatRapprochementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mois = match mois {
             Some(m) => m.to_string(),
             None => aujourd_hui().format("%Y-%m").to_string(),
         };
-        let debut = NaiveDate::parse_from_str(&format!("{mois}-01"), "%Y-%m-%d").map_err(|_| invalide("mois : AAAA-MM"))?;
-        let fin = debut.checked_add_months(chrono::Months::new(1)).ok_or(invalide("mois : AAAA-MM"))?;
+        let debut = NaiveDate::parse_from_str(&format!("{mois}-01"), "%Y-%m-%d")
+            .map_err(|_| invalide("mois : AAAA-MM"))?;
+        let fin = debut
+            .checked_add_months(chrono::Months::new(1))
+            .ok_or(invalide("mois : AAAA-MM"))?;
         let mut tx = self.fin_tx(etab).await?;
         let r: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT count(*)::BIGINT,

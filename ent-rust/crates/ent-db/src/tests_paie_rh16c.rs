@@ -145,8 +145,15 @@ async fn jamais_en_masse() {
         .unwrap();
     }
     invalide(
-        ent.paie_consulter_bulletin_a(b.c.etab, b.c.valid, COMPTA, id, MOTIF, t(9, 9) + chrono::Duration::minutes(30))
-            .await,
+        ent.paie_consulter_bulletin_a(
+            b.c.etab,
+            b.c.valid,
+            COMPTA,
+            id,
+            MOTIF,
+            t(9, 9) + chrono::Duration::minutes(30),
+        )
+        .await,
     );
     // Une heure plus tard, la fenêtre glissante s'est vidée.
     ent.paie_consulter_bulletin_a(

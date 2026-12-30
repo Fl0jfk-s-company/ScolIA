@@ -445,15 +445,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = evenement(&mut tx, etab, actor, id).await?;
         let r = reglage(&mut tx, etab, id).await?;
-        type Ligne = (
-            Uuid,
-            Option<Uuid>,
-            String,
-            bool,
-            String,
-            i16,
-            Option<i16>,
-        );
+        type Ligne = (Uuid, Option<Uuid>, String, bool, String, i16, Option<i16>);
         let lignes: Vec<Ligne> = sqlx::query_as(
             "SELECT i.id, i.eleve_id,
                     coalesce(i.nom, nullif(btrim(u.display_name), ''), 'Compte sans nom') AS qui,
@@ -476,11 +468,8 @@ impl PgEnt {
             .into_iter()
             .collect();
         let compte = |etat: &str| lignes.iter().filter(|l| l.4 == etat).count() as i64;
-        let (sans_reponse, refus, en_attente) = (
-            compte("invite"),
-            compte("ne_vient_pas"),
-            compte("attente"),
-        );
+        let (sans_reponse, refus, en_attente) =
+            (compte("invite"), compte("ne_vient_pas"), compte("attente"));
         let places_prises = lignes
             .iter()
             .filter(|l| l.4 == "vient")
@@ -711,9 +700,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, id).await?;
         let e = evenement(&mut tx, etab, actor, id).await?;
-        let ouverte = reglage(&mut tx, etab, id).await?.is_some_and(|r| {
-            r.etat == "ouverte" && r.reponse_avant.is_none_or(|d| d > Utc::now())
-        });
+        let ouverte = reglage(&mut tx, etab, id)
+            .await?
+            .is_some_and(|r| r.etat == "ouverte" && r.reponse_avant.is_none_or(|d| d > Utc::now()));
         if !ouverte || e.statut != "publie" || e.debut <= Utc::now() {
             return Err(conflit("les réponses sont closes"));
         }

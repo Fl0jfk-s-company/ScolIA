@@ -54,7 +54,13 @@ async fn avis(
     Ok(())
 }
 
-async fn evenement(conn: &mut PgConnection, etab: Uuid, demande: Uuid, nom: &str, actor: Uuid) -> Result<Uuid, EntDbError> {
+async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    nom: &str,
+    actor: Uuid,
+) -> Result<Uuid, EntDbError> {
     let e = conn
         .publier(MetierEventDraft {
             etablissement_id: etab,
@@ -71,14 +77,28 @@ async fn evenement(conn: &mut PgConnection, etab: Uuid, demande: Uuid, nom: &str
 }
 
 impl PgEnt {
-    async fn rsv_est_gestion(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<bool, EntDbError> {
-        if matches!(Role::parse(role), Some(Role::Admin | Role::Direction | Role::Cpe)) {
+    async fn rsv_est_gestion(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if matches!(
+            Role::parse(role),
+            Some(Role::Admin | Role::Direction | Role::Cpe)
+        ) {
             return Ok(true);
         }
-        self.a_action_etablissement(etab, actor, role, Action::PersonnelsAbsencesValider).await
+        self.a_action_etablissement(etab, actor, role, Action::PersonnelsAbsencesValider)
+            .await
     }
 
-    async fn rsv_exiger_gestion(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn rsv_exiger_gestion(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if self.rsv_est_gestion(etab, actor, role).await? {
             Ok(())
         } else {
@@ -87,21 +107,36 @@ impl PgEnt {
     }
 
     /// Durée de conservation réglée par l'établissement (lisible par le personnel).
-    pub async fn conservation_remplacements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<ConservationRsvDto, EntDbError> {
+    pub async fn conservation_remplacements_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<ConservationRsvDto, EntDbError> {
         if !self.rsv_est_gestion(etab, actor, role).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n: Option<i16> = sqlx::query_scalar("SELECT annees_apres FROM ent_rsv_reglage WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        Ok(ConservationRsvDto { annees_apres: n.unwrap_or(1) })
+        let n: Option<i16> = sqlx::query_scalar(
+            "SELECT annees_apres FROM ent_rsv_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(ConservationRsvDto {
+            annees_apres: n.unwrap_or(1),
+        })
     }
 
     /// Seules la direction et l'administration règlent la conservation.
-    pub async fn regler_conservation_remplacements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: ConservationRsvDto) -> Result<ConservationRsvDto, EntDbError> {
+    pub async fn regler_conservation_remplacements_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: ConservationRsvDto,
+    ) -> Result<ConservationRsvDto, EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
         }
@@ -145,9 +180,12 @@ impl PgEnt {
 
     pub async fn purger_remplacements_echus(&self) -> Result<u64, EntDbError> {
         let mut total = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("remplacements_surveillants_purge"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("remplacements_surveillants_purge"),
+        )
+        .await
+        .map_err(db)?
         {
             total += self.purger_remplacements_echus_etab(etab).await?;
         }
@@ -166,7 +204,9 @@ impl PgEnt {
         let (remplace, mission) = (b.remplace.trim(), b.mission.trim());
         let lieu = b.lieu.as_deref().map(str::trim).filter(|l| !l.is_empty());
         if remplace.is_empty() || remplace.chars().count() > 120 {
-            return Err(invalide("Indiquez qui est remplacé (120 caractères au plus)."));
+            return Err(invalide(
+                "Indiquez qui est remplacé (120 caractères au plus).",
+            ));
         }
         if mission.is_empty() || mission.chars().count() > 200 {
             return Err(invalide("Indiquez la mission (200 caractères au plus)."));
@@ -174,8 +214,13 @@ impl PgEnt {
         if lieu.is_some_and(|l| l.chars().count() > 120) {
             return Err(invalide("Lieu : 120 caractères au plus."));
         }
-        if b.creneaux.is_empty() || b.creneaux.len() > CRENEAUX_MAX || b.creneaux.iter().any(|c| c.fin <= c.debut) {
-            return Err(invalide("De 1 à 12 créneaux, chacun avec une fin après son début."));
+        if b.creneaux.is_empty()
+            || b.creneaux.len() > CRENEAUX_MAX
+            || b.creneaux.iter().any(|c| c.fin <= c.debut)
+        {
+            return Err(invalide(
+                "De 1 à 12 créneaux, chacun avec une fin après son début.",
+            ));
         }
         if b.limite <= Utc::now() {
             return Err(invalide("La limite de réponse doit être à venir."));
@@ -205,7 +250,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if usize::try_from(personnels).ok() != Some(invites.len()) {
-            return Err(invalide("Seuls des membres du personnel peuvent être prévenus."));
+            return Err(invalide(
+                "Seuls des membres du personnel peuvent être prévenus.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -234,7 +281,14 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        let evt = evenement(&mut tx, etab, id, "personnel.remplacement_surveillant_demande", actor).await?;
+        let evt = evenement(
+            &mut tx,
+            etab,
+            id,
+            "personnel.remplacement_surveillant_demande",
+            actor,
+        )
+        .await?;
         let texte = format!(
             "Le {} : {mission}. Répondez avant la limite, créneau par créneau.",
             b.jour.format("%d/%m/%Y")
@@ -247,11 +301,22 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            avis(&mut tx, etab, id, evt, *user, "remplacement_demande", "Remplacement proposé", &texte, &["email", "sms", "push"])
-                .await?;
+            avis(
+                &mut tx,
+                etab,
+                id,
+                evt,
+                *user,
+                "remplacement_demande",
+                "Remplacement proposé",
+                &texte,
+                &["email", "sms", "push"],
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
-        self.remplacements_surveillants_for_actor(etab, actor, role).await
+        self.remplacements_surveillants_for_actor(etab, actor, role)
+            .await
     }
 
     /// Demandes récentes : toutes pour la gestion, celles où l'on est invité sinon.
@@ -314,32 +379,40 @@ impl PgEnt {
         .map_err(db)?;
         Ok(demandes
             .into_iter()
-            .map(|(id, jour, remplace, mission, lieu, limite, etat, invites, invite)| DemandeRemplacementDto {
-                creneaux: creneaux
-                    .iter()
-                    .filter(|c| c.1 == id)
-                    .map(|c| CreneauRemplacementDto {
-                        id: c.0,
-                        debut: c.2,
-                        fin: c.3,
-                        retenu: c.4.clone(),
-                        reponses: reponses
+            .map(
+                |(id, jour, remplace, mission, lieu, limite, etat, invites, invite)| {
+                    DemandeRemplacementDto {
+                        creneaux: creneaux
                             .iter()
-                            .filter(|r| r.0 == c.0)
-                            .map(|r| ReponseCreneauDto { user_id: r.1, nom: r.2.clone(), disponible: r.3 })
+                            .filter(|c| c.1 == id)
+                            .map(|c| CreneauRemplacementDto {
+                                id: c.0,
+                                debut: c.2,
+                                fin: c.3,
+                                retenu: c.4.clone(),
+                                reponses: reponses
+                                    .iter()
+                                    .filter(|r| r.0 == c.0)
+                                    .map(|r| ReponseCreneauDto {
+                                        user_id: r.1,
+                                        nom: r.2.clone(),
+                                        disponible: r.3,
+                                    })
+                                    .collect(),
+                            })
                             .collect(),
-                    })
-                    .collect(),
-                id,
-                jour,
-                remplace,
-                mission,
-                lieu,
-                limite,
-                etat,
-                invites,
-                invite,
-            })
+                        id,
+                        jour,
+                        remplace,
+                        mission,
+                        lieu,
+                        limite,
+                        etat,
+                        invites,
+                        invite,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -390,7 +463,8 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        self.remplacements_surveillants_for_actor(etab, actor, role).await
+        self.remplacements_surveillants_for_actor(etab, actor, role)
+            .await
     }
 
     /// Retient quelqu'un pour un créneau (ou revient dessus). La personne retenue est prévenue ; quand tous les
@@ -442,7 +516,9 @@ impl PgEnt {
         let (ancien,) = ancien.ok_or_else(introuvable)?;
         if ancien == b.user_id {
             drop(tx);
-            return self.remplacements_surveillants_for_actor(etab, actor, role).await;
+            return self
+                .remplacements_surveillants_for_actor(etab, actor, role)
+                .await;
         }
         let heures: Option<(chrono::NaiveTime, chrono::NaiveTime)> = sqlx::query_as(
             "UPDATE ent_rsv_creneau SET retenu_user_id = $3
@@ -472,26 +548,60 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if let Some(remplace) = ancien {
-            let evt = evenement(&mut tx, etab, demande_id, "personnel.remplacement_surveillant_retire", actor).await?;
+            let evt = evenement(
+                &mut tx,
+                etab,
+                demande_id,
+                "personnel.remplacement_surveillant_retire",
+                actor,
+            )
+            .await?;
             let texte = format!(
                 "Vous n'êtes plus retenu pour le remplacement du {} de {} à {}.",
                 jour.format("%d/%m/%Y"),
                 debut.format("%H:%M"),
                 fin.format("%H:%M")
             );
-            avis(&mut tx, etab, demande_id, evt, remplace, "remplacement_retire", "Remplacement retiré", &texte, &["email", "sms", "push"])
-                .await?;
+            avis(
+                &mut tx,
+                etab,
+                demande_id,
+                evt,
+                remplace,
+                "remplacement_retire",
+                "Remplacement retiré",
+                &texte,
+                &["email", "sms", "push"],
+            )
+            .await?;
         }
         if let Some(user) = b.user_id {
-            let evt = evenement(&mut tx, etab, demande_id, "personnel.remplacement_surveillant_retenu", actor).await?;
+            let evt = evenement(
+                &mut tx,
+                etab,
+                demande_id,
+                "personnel.remplacement_surveillant_retenu",
+                actor,
+            )
+            .await?;
             let texte = format!(
                 "Vous remplacez le {} de {} à {}.",
                 jour.format("%d/%m/%Y"),
                 debut.format("%H:%M"),
                 fin.format("%H:%M")
             );
-            avis(&mut tx, etab, demande_id, evt, user, "remplacement_retenu", "Remplacement confirmé", &texte, &["email", "sms", "push"])
-                .await?;
+            avis(
+                &mut tx,
+                etab,
+                demande_id,
+                evt,
+                user,
+                "remplacement_retenu",
+                "Remplacement confirmé",
+                &texte,
+                &["email", "sms", "push"],
+            )
+            .await?;
             if restants == 0 {
                 let autres: Vec<(Uuid,)> = sqlx::query_as(
                     "SELECT user_id FROM ent_rsv_invitation i WHERE i.etablissement_id = $1 AND i.demande_id = $2
@@ -503,14 +613,29 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-                let texte = format!("Le remplacement du {} est pourvu. Merci de vos réponses.", jour.format("%d/%m/%Y"));
+                let texte = format!(
+                    "Le remplacement du {} est pourvu. Merci de vos réponses.",
+                    jour.format("%d/%m/%Y")
+                );
                 for (u,) in autres {
-                    avis(&mut tx, etab, demande_id, evt, u, "remplacement_pourvu", "Remplacement pourvu", &texte, &["push"]).await?;
+                    avis(
+                        &mut tx,
+                        etab,
+                        demande_id,
+                        evt,
+                        u,
+                        "remplacement_pourvu",
+                        "Remplacement pourvu",
+                        &texte,
+                        &["push"],
+                    )
+                    .await?;
                 }
             }
         }
         tx.commit().await.map_err(db)?;
-        self.remplacements_surveillants_for_actor(etab, actor, role).await
+        self.remplacements_surveillants_for_actor(etab, actor, role)
+            .await
     }
 
     /// Annule la demande : les invités sont prévenus, rien n'est effacé.
@@ -533,7 +658,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (jour,) = jour.ok_or_else(introuvable)?;
-        let evt = evenement(&mut tx, etab, demande_id, "personnel.remplacement_surveillant_annule", actor).await?;
+        let evt = evenement(
+            &mut tx,
+            etab,
+            demande_id,
+            "personnel.remplacement_surveillant_annule",
+            actor,
+        )
+        .await?;
         let invites: Vec<(Uuid,)> =
             sqlx::query_as("SELECT user_id FROM ent_rsv_invitation WHERE etablissement_id = $1 AND demande_id = $2")
                 .bind(etab)
@@ -541,11 +673,26 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-        let texte = format!("Le remplacement du {} n'est plus nécessaire.", jour.format("%d/%m/%Y"));
+        let texte = format!(
+            "Le remplacement du {} n'est plus nécessaire.",
+            jour.format("%d/%m/%Y")
+        );
         for (u,) in invites {
-            avis(&mut tx, etab, demande_id, evt, u, "remplacement_annule", "Remplacement annulé", &texte, &["email", "push"]).await?;
+            avis(
+                &mut tx,
+                etab,
+                demande_id,
+                evt,
+                u,
+                "remplacement_annule",
+                "Remplacement annulé",
+                &texte,
+                &["email", "push"],
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
-        self.remplacements_surveillants_for_actor(etab, actor, role).await
+        self.remplacements_surveillants_for_actor(etab, actor, role)
+            .await
     }
 }

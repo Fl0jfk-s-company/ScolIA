@@ -69,7 +69,11 @@ async fn journal_enreg(
     Ok(())
 }
 
-async fn session_seance(c: &mut PgConnection, etab: Uuid, session: Uuid) -> Result<SessionSeance, EntDbError> {
+async fn session_seance(
+    c: &mut PgConnection,
+    etab: Uuid,
+    session: Uuid,
+) -> Result<SessionSeance, EntDbError> {
     let l: Option<(Uuid, Uuid, Uuid, String, bool)> = sqlx::query_as(
         "SELECT s.hote_personne_id, a.cle_media, a.contexte_id, a.contexte, (s.ouverte_le IS NOT NULL AND s.fermee_le IS NULL) \
            FROM ent_visio_session s JOIN ent_visio_salle a ON a.etablissement_id = s.etablissement_id AND a.id = s.salle_id \
@@ -80,15 +84,25 @@ async fn session_seance(c: &mut PgConnection, etab: Uuid, session: Uuid) -> Resu
     .fetch_optional(c)
     .await
     .map_err(db)?;
-    let (hote, cle_media, seance_id, contexte, ouverte) = l.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+    let (hote, cle_media, seance_id, contexte, ouverte) =
+        l.ok_or(EntDbError::Domain(DomainError::NotFound))?;
     if contexte != "seance" {
         return Err(refus("l'enregistrement n'existe que pour les cours"));
     }
-    Ok(SessionSeance { hote, cle_media, seance_id, ouverte })
+    Ok(SessionSeance {
+        hote,
+        cle_media,
+        seance_id,
+        ouverte,
+    })
 }
 
 /// Élèves présents (entrés, pas sortis) dans la session.
-async fn eleves_presents(c: &mut PgConnection, etab: Uuid, session: Uuid) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+async fn eleves_presents(
+    c: &mut PgConnection,
+    etab: Uuid,
+    session: Uuid,
+) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT ec.eleve_id, p.personne_id FROM ent_visio_participation p \
            JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.user_id = p.personne_id \
@@ -102,7 +116,12 @@ async fn eleves_presents(c: &mut PgConnection, etab: Uuid, session: Uuid) -> Res
 }
 
 /// Public du cours à la date : professeur ou remplaçant de la séance, élèves de sa classe.
-async fn du_public(c: &mut PgConnection, etab: Uuid, seance: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
+async fn du_public(
+    c: &mut PgConnection,
+    etab: Uuid,
+    seance: Uuid,
+    personne: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_edt_seance s WHERE s.etablissement_id = $1 AND s.id = $2 AND \
              (s.prof_user_id = $3 OR s.remplacant_user_id = $3 OR EXISTS (SELECT 1 FROM ent_eleve_compte ec \
@@ -119,7 +138,12 @@ async fn du_public(c: &mut PgConnection, etab: Uuid, seance: Uuid, personne: Uui
 }
 
 impl PgEnt {
-    async fn visio_accords(&self, etab: Uuid, eleves: &[Uuid], jour: NaiveDate) -> Vec<(Uuid, Verdict)> {
+    async fn visio_accords(
+        &self,
+        etab: Uuid,
+        eleves: &[Uuid],
+        jour: NaiveDate,
+    ) -> Vec<(Uuid, Verdict)> {
         if eleves.is_empty() {
             return Vec::new();
         }
@@ -150,7 +174,8 @@ impl PgEnt {
         permis: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::VisioParametrer).await?;
+        self.fin_exiger(etab, acteur, role, Action::VisioParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_visio_reglage (etablissement_id, enregistrement_cours_permis) VALUES ($1,$2) \
@@ -161,7 +186,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_enreg(&mut tx, etab, None, Some(acteur), "autorisation", maintenant).await?;
+        journal_enreg(
+            &mut tx,
+            etab,
+            None,
+            Some(acteur),
+            "autorisation",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -173,21 +206,25 @@ impl PgEnt {
         role: &str,
         session: Uuid,
     ) -> Result<SessionSeance, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer).await?;
+        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = session_seance(&mut tx, etab, session).await?;
         if s.hote != acteur {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
-        let permis: Option<bool> =
-            sqlx::query_scalar("SELECT enregistrement_cours_permis FROM ent_visio_reglage WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let permis: Option<bool> = sqlx::query_scalar(
+            "SELECT enregistrement_cours_permis FROM ent_visio_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         if permis != Some(true) {
-            return Err(refus("l'enregistrement des cours n'est pas autorisé par l'établissement"));
+            return Err(refus(
+                "l'enregistrement des cours n'est pas autorisé par l'établissement",
+            ));
         }
         Ok(s)
     }
@@ -201,7 +238,8 @@ impl PgEnt {
         session: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<AccordPresent>, EntDbError> {
-        self.visio_exiger_hote_enregistreur(etab, acteur, role, session).await?;
+        self.visio_exiger_hote_enregistreur(etab, acteur, role, session)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let presents = eleves_presents(&mut tx, etab, session).await?;
         tx.commit().await.map_err(db)?;
@@ -210,7 +248,10 @@ impl PgEnt {
             .visio_accords(etab, &ids, date_paris(maintenant))
             .await
             .into_iter()
-            .map(|(eleve_id, v)| AccordPresent { eleve_id, accord: v == Verdict::Autorise })
+            .map(|(eleve_id, v)| AccordPresent {
+                eleve_id,
+                accord: v == Verdict::Autorise,
+            })
             .collect())
     }
 
@@ -228,9 +269,13 @@ impl PgEnt {
         service: &(dyn ServiceEnregistrement + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        let s = self.visio_exiger_hote_enregistreur(etab, acteur, role, session).await?;
+        let s = self
+            .visio_exiger_hote_enregistreur(etab, acteur, role, session)
+            .await?;
         if !annonce_faite {
-            return Err(conflit("annoncez l'enregistrement à la classe avant de le démarrer"));
+            return Err(conflit(
+                "annoncez l'enregistrement à la classe avant de le démarrer",
+            ));
         }
         if !s.ouverte {
             return Err(conflit("la session n'est pas ouverte"));
@@ -254,12 +299,22 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = presents.iter().map(|p| p.0).collect();
         let verdicts = self.visio_accords(etab, &ids, jour).await;
-        let autorise = |e: Uuid| verdicts.iter().any(|(x, v)| *x == e && *v == Verdict::Autorise);
+        let autorise = |e: Uuid| {
+            verdicts
+                .iter()
+                .any(|(x, v)| *x == e && *v == Verdict::Autorise)
+        };
         let statuts: Vec<(Uuid, &str)> = presents
             .iter()
             .map(|(e, _)| {
                 let statut = match (autorise(*e), salle_entiere) {
-                    (false, _) if verdicts.iter().any(|(x, v)| x == e && *v == Verdict::Refuse) => "refus",
+                    (false, _)
+                        if verdicts
+                            .iter()
+                            .any(|(x, v)| x == e && *v == Verdict::Refuse) =>
+                    {
+                        "refus"
+                    }
                     (false, _) => "sans_accord",
                     (true, true) => "capte",
                     (true, false) => "hors_captation",
@@ -269,10 +324,19 @@ impl PgEnt {
             .collect();
         let mut identites = vec![s.hote];
         if salle_entiere {
-            identites.extend(presents.iter().filter(|(e, _)| autorise(*e)).map(|(_, u)| *u));
+            identites.extend(
+                presents
+                    .iter()
+                    .filter(|(e, _)| autorise(*e))
+                    .map(|(_, u)| *u),
+            );
         }
         let id = Uuid::new_v4();
-        let captation = if salle_entiere { "salle_accords" } else { "ecran_voix_hote" };
+        let captation = if salle_entiere {
+            "salle_accords"
+        } else {
+            "ecran_voix_hote"
+        };
         let reference = service
             .demarrer(&DemandeEnregistrement {
                 enregistrement_id: id,
@@ -331,7 +395,16 @@ impl PgEnt {
         &self,
         etab: Uuid,
         id: Uuid,
-    ) -> Result<(Enregistrement, Uuid, String, Option<String>, Option<DateTime<Utc>>), EntDbError> {
+    ) -> Result<
+        (
+            Enregistrement,
+            Uuid,
+            String,
+            Option<String>,
+            Option<DateTime<Utc>>,
+        ),
+        EntDbError,
+    > {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e: Option<Enregistrement> = sqlx::query_as(
             "SELECT id, session_id, captation, debut, fin, publie_le, expire_le FROM ent_visio_enregistrement \
@@ -365,7 +438,8 @@ impl PgEnt {
         service: &(dyn ServiceEnregistrement + Sync),
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer).await?;
+        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer)
+            .await?;
         let (e, par, reference, _, _) = self.visio_enreg(etab, id).await?;
         if par != acteur {
             return Err(EntDbError::Domain(DomainError::NotFound));
@@ -373,7 +447,9 @@ impl PgEnt {
         if e.fin.is_some() {
             return Err(conflit("cet enregistrement est déjà arrêté"));
         }
-        let objet = service.arreter(&reference).map_err(|_| conflit("le service d'enregistrement est indisponible"))?;
+        let objet = service
+            .arreter(&reference)
+            .map_err(|_| conflit("le service d'enregistrement est indisponible"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_visio_enregistrement SET fin = GREATEST($3, debut), cle_objet = $4, octets = $5, updated_at = $3 \
@@ -400,13 +476,16 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer).await?;
+        self.fin_exiger(etab, acteur, role, Action::VisioEnregistrer)
+            .await?;
         let (e, par, _, _, retire) = self.visio_enreg(etab, id).await?;
         if par != acteur {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
         if e.fin.is_none() || retire.is_some() || e.expire_le < date_paris(maintenant) {
-            return Err(conflit("seul un enregistrement terminé, ni retiré ni expiré, se publie"));
+            return Err(conflit(
+                "seul un enregistrement terminé, ni retiré ni expiré, se publie",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_visio_enregistrement SET publie_le = COALESCE(publie_le, $3), updated_at = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -416,7 +495,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_enreg(&mut tx, etab, Some(id), Some(acteur), "publication", maintenant).await?;
+        journal_enreg(
+            &mut tx,
+            etab,
+            Some(id),
+            Some(acteur),
+            "publication",
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -449,7 +536,12 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            if self.visio_accords(etab, &captes, date_paris(maintenant)).await.iter().any(|(_, v)| *v != Verdict::Autorise) {
+            if self
+                .visio_accords(etab, &captes, date_paris(maintenant))
+                .await
+                .iter()
+                .any(|(_, v)| *v != Verdict::Autorise)
+            {
                 return Err(introuvable());
             }
         }
@@ -474,7 +566,9 @@ impl PgEnt {
         }
         let (e, par, _, cle, _) = self.visio_enreg(etab, id).await?;
         let direction = Role::parse(role) == Some(Role::Direction)
-            && self.a_action_etablissement(etab, acteur, role, Action::VisioParametrer).await?;
+            && self
+                .a_action_etablissement(etab, acteur, role, Action::VisioParametrer)
+                .await?;
         if par != acteur && !direction {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
@@ -508,7 +602,9 @@ impl PgEnt {
         service: Option<&(dyn ServiceEnregistrement + Sync)>,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let Some(service) = service else { return Ok(()) };
+        let Some(service) = service else {
+            return Ok(());
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let orphelins: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT e.id, e.reference_service FROM ent_visio_enregistrement e JOIN ent_visio_session s \
@@ -551,7 +647,8 @@ impl PgEnt {
         service: Option<&(dyn ServiceEnregistrement + Sync)>,
         maintenant: DateTime<Utc>,
     ) -> Result<(u64, u64), EntDbError> {
-        self.visio_enregistrements_arreter_orphelins(etab, service, maintenant).await?;
+        self.visio_enregistrements_arreter_orphelins(etab, service, maintenant)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a_effacer: Vec<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT id, cle_objet FROM ent_visio_enregistrement WHERE etablissement_id = $1 AND efface_le IS NULL AND fin IS NOT NULL \

@@ -153,11 +153,17 @@ pub struct Choix {
 }
 
 impl Choix {
-    pub const FRANCAIS: Choix = Choix { langue: Langue::Fr, falc: false };
+    pub const FRANCAIS: Choix = Choix {
+        langue: Langue::Fr,
+        falc: false,
+    };
 
     /// Depuis la préférence stockée ; langue absente ou non livrée : français.
     pub fn depuis_preference(langue: Option<&str>, falc: bool) -> Choix {
-        Choix { langue: langue.and_then(Langue::depuis_code).unwrap_or(Langue::Fr), falc }
+        Choix {
+            langue: langue.and_then(Langue::depuis_code).unwrap_or(Langue::Fr),
+            falc,
+        }
     }
 }
 
@@ -203,7 +209,10 @@ pub struct Rendu {
 fn valeur(nom: &str, langue: Langue, v: &Valeurs) -> Option<String> {
     Some(match nom {
         "prenom" => v.prenom.clone().unwrap_or_default(),
-        "jour" => v.jour.map(|j| langue.jour(j)).unwrap_or_else(|| langue.ce_jour().to_string()),
+        "jour" => v
+            .jour
+            .map(|j| langue.jour(j))
+            .unwrap_or_else(|| langue.ce_jour().to_string()),
         "periode" => langue.periode(v.periode.as_deref()).to_string(),
         "decision" => langue.decision(v.decision.as_deref()).to_string(),
         _ => return None,
@@ -227,7 +236,8 @@ fn substituer(
             return Err(ErreurRendu::AccoladeOuverte);
         };
         let nom = &apres[..j];
-        let val = valeur(nom, langue, v).ok_or_else(|| ErreurRendu::VariableInconnue(nom.to_string()))?;
+        let val =
+            valeur(nom, langue, v).ok_or_else(|| ErreurRendu::VariableInconnue(nom.to_string()))?;
         sortie.push_str(&traiter(&val));
         reste = &apres[j + 1..];
     }
@@ -247,7 +257,16 @@ fn textes<'a>(n: &'a NatureAvisDecl, choix: Choix) -> (Langue, bool, bool, Varia
         }
     }
     let g = &n.gabarit;
-    (Langue::Fr, false, choix != Choix::FRANCAIS, Variante { titre: g.titre, corps: g.corps, sms: g.sms })
+    (
+        Langue::Fr,
+        false,
+        choix != Choix::FRANCAIS,
+        Variante {
+            titre: g.titre,
+            corps: g.corps,
+            sms: g.sms,
+        },
+    )
 }
 
 /// Rend une nature pour une personne (R-N30 : à appeler au dernier moment, avec les valeurs lues avec ses droits).
@@ -265,7 +284,17 @@ pub fn rendre(n: &NatureAvisDecl, choix: Choix, v: &Valeurs) -> Result<Rendu, Er
     h.update([0]);
     h.update(sms.as_bytes());
     let empreinte = h.finalize().iter().map(|o| format!("{o:02x}")).collect();
-    Ok(Rendu { langue, falc, repli, titre, corps, sms, sms_analyse, gabarit_version: n.version, empreinte })
+    Ok(Rendu {
+        langue,
+        falc,
+        repli,
+        titre,
+        corps,
+        sms,
+        sms_analyse,
+        gabarit_version: n.version,
+        empreinte,
+    })
 }
 
 /// Variables d'un texte, triées et sans doublon (comparaison des traductions au français).
@@ -279,7 +308,9 @@ pub fn ensemble_variables(texte: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ntf::catalogue::{ABSENCE_CONSTATEE, ABSENCE_DECISION, ABSENCE_JUSTIFIEE, NATURES, RETARD_CONSTATE};
+    use crate::ntf::catalogue::{
+        ABSENCE_CONSTATEE, ABSENCE_DECISION, ABSENCE_JUSTIFIEE, NATURES, RETARD_CONSTATE,
+    };
     use crate::ntf::sms::Codage;
 
     fn valeurs() -> Valeurs {
@@ -303,39 +334,112 @@ mod tests {
         assert!(!r.repli);
         assert_eq!(r.langue, Langue::Fr);
         // Sans demi-journée ni jour.
-        let r = rendre(&ABSENCE_CONSTATEE, Choix::FRANCAIS, &Valeurs { prenom: Some("Léa".into()), ..Default::default() })
-            .unwrap();
+        let r = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix::FRANCAIS,
+            &Valeurs {
+                prenom: Some("Léa".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(r.corps.contains("le ce jour"), "{}", r.corps);
-        let d = rendre(&ABSENCE_DECISION, Choix::FRANCAIS, &Valeurs { decision: Some("x".into()), ..valeurs() }).unwrap();
+        let d = rendre(
+            &ABSENCE_DECISION,
+            Choix::FRANCAIS,
+            &Valeurs {
+                decision: Some("x".into()),
+                ..valeurs()
+            },
+        )
+        .unwrap();
         assert!(d.corps.contains("désormais modifiée"), "{}", d.corps);
     }
 
     #[test]
     fn dix_langues_pour_le_parcours_minimal_rendent_sans_variable_residuelle() {
-        for n in [&ABSENCE_CONSTATEE, &RETARD_CONSTATE, &ABSENCE_JUSTIFIEE, &ABSENCE_DECISION] {
+        for n in [
+            &ABSENCE_CONSTATEE,
+            &RETARD_CONSTATE,
+            &ABSENCE_JUSTIFIEE,
+            &ABSENCE_DECISION,
+        ] {
             for l in Langue::TOUTES {
-                let r = rendre(n, Choix { langue: l, falc: false }, &valeurs()).unwrap();
+                let r = rendre(
+                    n,
+                    Choix {
+                        langue: l,
+                        falc: false,
+                    },
+                    &valeurs(),
+                )
+                .unwrap();
                 assert!(!r.repli, "{} / {}", n.code, l.code());
                 assert_eq!(r.langue, l);
                 for t in [&r.titre, &r.corps, &r.sms] {
-                    assert!(!t.is_empty() && !t.contains('{') && !t.contains('}'), "{} / {} : {t}", n.code, l.code());
+                    assert!(
+                        !t.is_empty() && !t.contains('{') && !t.contains('}'),
+                        "{} / {} : {t}",
+                        n.code,
+                        l.code()
+                    );
                 }
                 // Le prénom est dans chaque texte d'enveloppe, tel quel.
-                assert!(r.titre.contains("Léa") && r.sms.contains("Léa"), "{} / {}", n.code, l.code());
+                assert!(
+                    r.titre.contains("Léa") && r.sms.contains("Léa"),
+                    "{} / {}",
+                    n.code,
+                    l.code()
+                );
             }
         }
     }
 
     #[test]
     fn valeurs_localisees_dans_la_langue_du_message() {
-        let en = rendre(&ABSENCE_CONSTATEE, Choix { langue: Langue::En, falc: false }, &valeurs()).unwrap();
+        let en = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: Langue::En,
+                falc: false,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(en.corps.contains("10/12/2026 (morning)"), "{}", en.corps);
-        let zh = rendre(&ABSENCE_CONSTATEE, Choix { langue: Langue::Zh, falc: false }, &valeurs()).unwrap();
+        let zh = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: Langue::Zh,
+                falc: false,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(zh.corps.contains("2026年12月10日（上午）"), "{}", zh.corps);
-        let ru = rendre(&ABSENCE_DECISION, Choix { langue: Langue::Ru, falc: false }, &valeurs()).unwrap();
+        let ru = rendre(
+            &ABSENCE_DECISION,
+            Choix {
+                langue: Langue::Ru,
+                falc: false,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(ru.corps.contains("оправдано"), "{}", ru.corps);
-        let sans = Valeurs { jour: None, ..valeurs() };
-        let tr = rendre(&RETARD_CONSTATE, Choix { langue: Langue::Tr, falc: false }, &sans).unwrap();
+        let sans = Valeurs {
+            jour: None,
+            ..valeurs()
+        };
+        let tr = rendre(
+            &RETARD_CONSTATE,
+            Choix {
+                langue: Langue::Tr,
+                falc: false,
+            },
+            &sans,
+        )
+        .unwrap();
         assert!(tr.corps.contains("o gün"), "{}", tr.corps);
     }
 
@@ -343,7 +447,15 @@ mod tests {
     fn repli_sur_le_francais_jamais_deux_langues() {
         // Nature sans traduction : français, repli signalé, SMS en français seul (R-N62).
         let n = crate::ntf::catalogue::nature("sante.passage_infirmerie").unwrap();
-        let r = rendre(n, Choix { langue: Langue::Uk, falc: false }, &valeurs()).unwrap();
+        let r = rendre(
+            n,
+            Choix {
+                langue: Langue::Uk,
+                falc: false,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(r.repli);
         assert_eq!(r.langue, Langue::Fr);
         assert!(r.corps.contains("L'établissement"));
@@ -354,29 +466,67 @@ mod tests {
 
     #[test]
     fn falc_proposee_pour_trois_natures_sinon_variante_courante() {
-        let falc = rendre(&ABSENCE_CONSTATEE, Choix { langue: Langue::Fr, falc: true }, &valeurs()).unwrap();
+        let falc = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: Langue::Fr,
+                falc: true,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         let courant = rendre(&ABSENCE_CONSTATEE, Choix::FRANCAIS, &valeurs()).unwrap();
         assert!(falc.falc && !falc.repli);
         assert_ne!(falc.corps, courant.corps);
         // FALC : phrases courtes (≤ 12 mots), une idée par phrase.
-        for phrase in falc.corps.split('.').map(str::trim).filter(|p| !p.is_empty()) {
-            assert!(phrase.split_whitespace().count() <= 12, "phrase trop longue : {phrase}");
+        for phrase in falc
+            .corps
+            .split('.')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            assert!(
+                phrase.split_whitespace().count() <= 12,
+                "phrase trop longue : {phrase}"
+            );
         }
         // Nature sans FALC : variante courante, repli signalé.
-        let r = rendre(&ABSENCE_DECISION, Choix { langue: Langue::Fr, falc: true }, &valeurs()).unwrap();
+        let r = rendre(
+            &ABSENCE_DECISION,
+            Choix {
+                langue: Langue::Fr,
+                falc: true,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(!r.falc && r.repli);
         // FALC demandé dans une langue qui n'en a pas : la langue est gardée.
-        let r = rendre(&ABSENCE_CONSTATEE, Choix { langue: Langue::En, falc: true }, &valeurs()).unwrap();
+        let r = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: Langue::En,
+                falc: true,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert!(!r.falc && r.repli && r.langue == Langue::En);
     }
 
     #[test]
     fn une_valeur_n_est_jamais_reinterpretee() {
-        let v = Valeurs { prenom: Some("{jour}".into()), ..valeurs() };
+        let v = Valeurs {
+            prenom: Some("{jour}".into()),
+            ..valeurs()
+        };
         let r = rendre(&RETARD_CONSTATE, Choix::FRANCAIS, &v).unwrap();
         assert_eq!(r.titre, "Retard de {jour}");
         let fausse = NatureAvisDecl {
-            gabarit: crate::ntf::contrat::Gabarit { titre: "x {inconnue}", ..RETARD_CONSTATE.gabarit },
+            gabarit: crate::ntf::contrat::Gabarit {
+                titre: "x {inconnue}",
+                ..RETARD_CONSTATE.gabarit
+            },
             ..RETARD_CONSTATE
         };
         assert_eq!(
@@ -384,10 +534,16 @@ mod tests {
             ErreurRendu::VariableInconnue("inconnue".into())
         );
         let ouverte = NatureAvisDecl {
-            gabarit: crate::ntf::contrat::Gabarit { titre: "x {prenom", ..RETARD_CONSTATE.gabarit },
+            gabarit: crate::ntf::contrat::Gabarit {
+                titre: "x {prenom",
+                ..RETARD_CONSTATE.gabarit
+            },
             ..RETARD_CONSTATE
         };
-        assert_eq!(rendre(&ouverte, Choix::FRANCAIS, &valeurs()).unwrap_err(), ErreurRendu::AccoladeOuverte);
+        assert_eq!(
+            rendre(&ouverte, Choix::FRANCAIS, &valeurs()).unwrap_err(),
+            ErreurRendu::AccoladeOuverte
+        );
     }
 
     #[test]
@@ -402,19 +558,49 @@ mod tests {
         }
         // Langues à alphabet latin : GSM-7 (translittération du gabarit), un segment.
         for l in Langue::TOUTES.into_iter().filter(|l| l.alphabet_latin()) {
-            let r = rendre(&ABSENCE_CONSTATEE, Choix { langue: l, falc: false }, &valeurs()).unwrap();
-            assert_eq!(r.sms_analyse.codage, Codage::Gsm7, "{} : {}", l.code(), r.sms);
+            let r = rendre(
+                &ABSENCE_CONSTATEE,
+                Choix {
+                    langue: l,
+                    falc: false,
+                },
+                &valeurs(),
+            )
+            .unwrap();
+            assert_eq!(
+                r.sms_analyse.codage,
+                Codage::Gsm7,
+                "{} : {}",
+                l.code(),
+                r.sms
+            );
             assert_eq!(r.sms_analyse.segments, 1, "{}", l.code());
         }
         // Autres alphabets : UCS-2, au plus deux segments (coût visible à l'aperçu, CN-72).
         for l in Langue::TOUTES.into_iter().filter(|l| !l.alphabet_latin()) {
-            let r = rendre(&ABSENCE_CONSTATEE, Choix { langue: l, falc: false }, &valeurs()).unwrap();
+            let r = rendre(
+                &ABSENCE_CONSTATEE,
+                Choix {
+                    langue: l,
+                    falc: false,
+                },
+                &valeurs(),
+            )
+            .unwrap();
             assert_eq!(r.sms_analyse.codage, Codage::Ucs2, "{}", l.code());
-            assert!(r.sms_analyse.segments <= 2, "{} : {} segments", l.code(), r.sms_analyse.segments);
+            assert!(
+                r.sms_analyse.segments <= 2,
+                "{} : {} segments",
+                l.code(),
+                r.sms_analyse.segments
+            );
             assert_eq!(ent_sms::ovh::codage_pour(&r.sms), "8bit");
         }
         // Un prénom à caractères spéciaux n'est pas translittéré : il fait passer le SMS en UCS-2, c'est le prix.
-        let v = Valeurs { prenom: Some("Çağla".into()), ..valeurs() };
+        let v = Valeurs {
+            prenom: Some("Çağla".into()),
+            ..valeurs()
+        };
         let r = rendre(&ABSENCE_CONSTATEE, Choix::FRANCAIS, &v).unwrap();
         assert!(r.sms.contains("Çağla"));
         assert_eq!(r.sms_analyse.codage, Codage::Ucs2);
@@ -426,7 +612,15 @@ mod tests {
         let b = rendre(&ABSENCE_CONSTATEE, Choix::FRANCAIS, &valeurs()).unwrap();
         assert_eq!(a.empreinte, b.empreinte);
         assert_eq!(a.empreinte.len(), 64);
-        let c = rendre(&ABSENCE_CONSTATEE, Choix { langue: Langue::En, falc: false }, &valeurs()).unwrap();
+        let c = rendre(
+            &ABSENCE_CONSTATEE,
+            Choix {
+                langue: Langue::En,
+                falc: false,
+            },
+            &valeurs(),
+        )
+        .unwrap();
         assert_ne!(a.empreinte, c.empreinte);
         assert_eq!(a.gabarit_version, 1);
     }
@@ -440,7 +634,13 @@ mod tests {
         assert_eq!(Langue::depuis_code("de"), None);
         assert_eq!(Langue::depuis_code(""), None);
         assert_eq!(Choix::depuis_preference(Some("xx"), false), Choix::FRANCAIS);
-        assert_eq!(Choix::depuis_preference(None, true), Choix { langue: Langue::Fr, falc: true });
+        assert_eq!(
+            Choix::depuis_preference(None, true),
+            Choix {
+                langue: Langue::Fr,
+                falc: true
+            }
+        );
         assert!(Langue::Ar.droite_a_gauche() && !Langue::Fr.droite_a_gauche());
     }
 }

@@ -32,7 +32,10 @@ fn suivant(mois: NaiveDate) -> NaiveDate {
 
 /// Le jour de l'établissement, celui que lit aussi la garde de la base : outre-mer, un mois ne finit pas à minuit
 /// heure de Paris.
-pub(crate) async fn jour_etab_tx(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_etab_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
         .bind(etab)
         .fetch_one(conn)
@@ -135,7 +138,9 @@ async fn anomalies_tx(
     for (numero,) in documents {
         v.push(AnomalieComptableDto {
             code: "document".into(),
-            libelle: format!("Pièce {numero} : le document conservé ne correspond plus à son empreinte."),
+            libelle: format!(
+                "Pièce {numero} : le document conservé ne correspond plus à son empreinte."
+            ),
             bloquante: true,
         });
     }

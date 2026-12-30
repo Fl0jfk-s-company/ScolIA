@@ -80,10 +80,15 @@ pub fn etat_plan(p: &Procedure) -> &'static str {
 pub fn verifier_procedure(p: &Procedure, aujourdhui: NaiveDate) -> Result<(), &'static str> {
     if let Some(i) = p.instance.as_deref() {
         if !INSTANCES.contains(&i) {
-            return Err("Instance inconnue : conseil d'administration ou instance de l'établissement.");
+            return Err(
+                "Instance inconnue : conseil d'administration ou instance de l'établissement.",
+            );
         }
     }
-    for d in [p.avis_cp_le, p.presente_le, p.transmis_le].into_iter().flatten() {
+    for d in [p.avis_cp_le, p.presente_le, p.transmis_le]
+        .into_iter()
+        .flatten()
+    {
         if d > aujourdhui {
             return Err("Une date de procédure ne peut pas être dans le futur.");
         }
@@ -98,7 +103,9 @@ pub fn verifier_procedure(p: &Procedure, aujourdhui: NaiveDate) -> Result<(), &'
             return Err("La transmission au recteur suit la présentation.");
         }
     }
-    if p.transmis_le.is_some() && !(p.avis_cp_le.is_some() && p.presente_le.is_some() && p.instance.is_some()) {
+    if p.transmis_le.is_some()
+        && !(p.avis_cp_le.is_some() && p.presente_le.is_some() && p.instance.is_some())
+    {
         return Err("Le plan doit avoir reçu l'avis du conseil pédagogique et été présenté avant d'être transmis.");
     }
     Ok(())
@@ -167,10 +174,10 @@ pub fn lignes_remontee(
             b.categorie = CATEGORIE_NON_DETAILLEE.to_string();
             b.effectif = 0;
         }
-        match fusion
-            .iter_mut()
-            .find(|x| (&x.discipline, &x.niveau, &x.categorie, &x.mode) == (&b.discipline, &b.niveau, &b.categorie, &b.mode))
-        {
+        match fusion.iter_mut().find(|x| {
+            (&x.discipline, &x.niveau, &x.categorie, &x.mode)
+                == (&b.discipline, &b.niveau, &b.categorie, &b.mode)
+        }) {
             Some(x) => {
                 x.absence += b.absence;
                 x.remplacees += b.remplacees;
@@ -183,14 +190,23 @@ pub fn lignes_remontee(
     }
     let mut brutes = fusion;
     brutes.sort_by(|a, b| {
-        (&a.discipline, &a.niveau, &a.categorie, &a.mode).cmp(&(&b.discipline, &b.niveau, &b.categorie, &b.mode))
+        (&a.discipline, &a.niveau, &a.categorie, &a.mode).cmp(&(
+            &b.discipline,
+            &b.niveau,
+            &b.categorie,
+            &b.mode,
+        ))
     });
     let mut fait: std::collections::HashSet<(String, String)> = Default::default();
     brutes
         .into_iter()
         .map(|b| {
             let cle = (b.discipline.clone(), b.niveau.clone());
-            let p = if fait.insert(cle.clone()) { prevues.get(&cle).copied().unwrap_or(0.0) } else { 0.0 };
+            let p = if fait.insert(cle.clone()) {
+                prevues.get(&cle).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
             LigneRemonteeRcdDto {
                 discipline_code: b.discipline,
                 niveau_code: b.niveau,
@@ -208,7 +224,11 @@ pub fn lignes_remontee(
 
 /// Cellule CSV : guillemets doublés, et neutralisation d'une formule de tableur (`= + - @`).
 pub fn cellule_csv(s: &str) -> String {
-    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     if s.contains([',', ';', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -298,7 +318,8 @@ struct EngagementLigne {
     etat: String,
 }
 
-const ENGAGEMENT_COLONNES: &str = "id, agent_id, annee_id, volume_heures::float8 AS volume_heures, statut, du, au, etat";
+const ENGAGEMENT_COLONNES: &str =
+    "id, agent_id, annee_id, volume_heures::float8 AS volume_heures, statut, du, au, etat";
 
 impl From<EngagementLigne> for EngagementRcdDto {
     fn from(e: EngagementLigne) -> Self {
@@ -370,7 +391,10 @@ pub(super) async fn evenement_rcd(
 }
 
 /// Année courante de l'établissement : (id, début, fin).
-async fn annee_courante(conn: &mut PgConnection, etab: Uuid) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
+async fn annee_courante(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
     sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
         .bind(etab)
         .fetch_optional(conn)
@@ -379,7 +403,11 @@ async fn annee_courante(conn: &mut PgConnection, etab: Uuid) -> Result<(Uuid, Na
         .ok_or_else(|| conflit("aucune année scolaire courante pour cet établissement"))
 }
 
-async fn annee_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
+async fn annee_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
     sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -399,17 +427,33 @@ fn est_garde(e: &sqlx::Error) -> bool {
 }
 
 impl PgEnt {
-    async fn exiger_rcd_gerer(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_rcd_gerer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
     }
 
-    async fn exiger_rcd_remontee(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_rcd_remontee(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsRcdRemontee).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsRcdRemontee)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -435,7 +479,12 @@ impl PgEnt {
         Ok(p)
     }
 
-    async fn plan_dto(&self, conn: &mut PgConnection, etab: Uuid, plan_id: Uuid) -> Result<PlanRcdDto, EntDbError> {
+    async fn plan_dto(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        plan_id: Uuid,
+    ) -> Result<PlanRcdDto, EntDbError> {
         let p = sqlx::query_as::<_, PlanLigne>(&format!(
             "SELECT {PLAN_COLONNES} FROM ent_absp_rcd_plan p WHERE p.etablissement_id = $1 AND p.id = $2"
         ))
@@ -459,18 +508,25 @@ impl PgEnt {
             }
         }
         if let Some(r) = body.referent_agent_id {
-            let existe: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
-                    .bind(etab)
-                    .bind(r)
-                    .fetch_one(conn)
-                    .await
-                    .map_err(db)?;
+            let existe: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(etab)
+            .bind(r)
+            .fetch_one(conn)
+            .await
+            .map_err(db)?;
             if !existe {
-                return Err(invalide("Le référent doit être un agent de l'établissement."));
+                return Err(invalide(
+                    "Le référent doit être un agent de l'établissement.",
+                ));
             }
         }
-        texte_borne(&body.objectifs, 1000, "Les objectifs sont limités à 1 000 caractères.")
+        texte_borne(
+            &body.objectifs,
+            1000,
+            "Les objectifs sont limités à 1 000 caractères.",
+        )
     }
 
     /// ABP-220 : le plan de l'année, première version, en brouillon. Un seul plan vivant par année : pour en
@@ -522,8 +578,18 @@ impl PgEnt {
                 db(e)
             });
         }
-        journal_objet(&mut tx, etab, "rcd_plan", id, "plan_cree", Some("version"), None, Some(&version.to_string()), actor)
-            .await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_plan",
+            id,
+            "plan_cree",
+            Some("version"),
+            None,
+            Some(&version.to_string()),
+            actor,
+        )
+        .await?;
         let d = self.plan_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -543,7 +609,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = self.plan_vivant(&mut tx, etab, plan_id).await?;
         if p.etat != "brouillon" {
-            return Err(conflit("ce plan a été présenté : créez une nouvelle version pour le modifier"));
+            return Err(conflit(
+                "ce plan a été présenté : créez une nouvelle version pour le modifier",
+            ));
         }
         let objectifs = self.verifier_contenu_plan(&mut tx, etab, body).await?;
         sqlx::query(
@@ -564,7 +632,18 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_objet(&mut tx, etab, "rcd_plan", plan_id, "plan_modifie", None, None, None, actor).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_plan",
+            plan_id,
+            "plan_modifie",
+            None,
+            None,
+            None,
+            actor,
+        )
+        .await?;
         let d = self.plan_dto(&mut tx, etab, plan_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -588,7 +667,9 @@ impl PgEnt {
             return Err(conflit("seule la version vivante du plan se versionne"));
         }
         if p.etat == "brouillon" {
-            return Err(conflit("cette version est encore un brouillon : modifiez-la"));
+            return Err(conflit(
+                "cette version est encore un brouillon : modifiez-la",
+            ));
         }
         let objectifs = self.verifier_contenu_plan(&mut tx, etab, body).await?;
         sqlx::query("UPDATE ent_absp_rcd_plan SET etat = 'archive', modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -649,13 +730,19 @@ impl PgEnt {
         body: &ProcedurePlanRcdBody,
     ) -> Result<PlanRcdDto, EntDbError> {
         self.exiger_rcd_gerer(etab, actor, role).await?;
-        if body.avis_cp_le.is_none() && body.presente_le.is_none() && body.instance.is_none() && body.transmis_le.is_none() {
+        if body.avis_cp_le.is_none()
+            && body.presente_le.is_none()
+            && body.instance.is_none()
+            && body.transmis_le.is_none()
+        {
             return Err(invalide("Indiquez au moins un fait de procédure."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = self.plan_vivant(&mut tx, etab, plan_id).await?;
         if matches!(p.etat.as_str(), "archive" | "transmis") {
-            return Err(conflit("cette version ne change plus : créez une nouvelle version du plan"));
+            return Err(conflit(
+                "cette version ne change plus : créez une nouvelle version du plan",
+            ));
         }
         let aujourdhui = jour_etab(&mut tx, etab).await?;
         let proc = Procedure {
@@ -682,10 +769,31 @@ impl PgEnt {
         .await
         .map_err(|e| if est_garde(&e) { conflit("cette version ne change plus") } else { db(e) })?;
         if etat != p.etat {
-            journal_objet(&mut tx, etab, "rcd_plan", plan_id, "plan_etat", Some("etat"), Some(&p.etat), Some(etat), actor)
-                .await?;
+            journal_objet(
+                &mut tx,
+                etab,
+                "rcd_plan",
+                plan_id,
+                "plan_etat",
+                Some("etat"),
+                Some(&p.etat),
+                Some(etat),
+                actor,
+            )
+            .await?;
         } else {
-            journal_objet(&mut tx, etab, "rcd_plan", plan_id, "plan_procedure", None, None, None, actor).await?;
+            journal_objet(
+                &mut tx,
+                etab,
+                "rcd_plan",
+                plan_id,
+                "plan_procedure",
+                None,
+                None,
+                None,
+                actor,
+            )
+            .await?;
         }
         let d = self.plan_dto(&mut tx, etab, plan_id).await?;
         tx.commit().await.map_err(db)?;
@@ -705,10 +813,14 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = self.plan_vivant(&mut tx, etab, plan_id).await?;
         if p.etat == "archive" {
-            return Err(conflit("la campagne se lance sur la version vivante du plan"));
+            return Err(conflit(
+                "la campagne se lance sur la version vivante du plan",
+            ));
         }
         if p.campagne_lancee_le.is_some() {
-            return Err(conflit("la campagne de volontariat est déjà lancée pour cette version"));
+            return Err(conflit(
+                "la campagne de volontariat est déjà lancée pour cette version",
+            ));
         }
         sqlx::query("UPDATE ent_absp_rcd_plan SET campagne_lancee_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -716,7 +828,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_objet(&mut tx, etab, "rcd_plan", plan_id, "campagne_lancee", None, None, None, actor).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_plan",
+            plan_id,
+            "campagne_lancee",
+            None,
+            None,
+            None,
+            actor,
+        )
+        .await?;
         evenement_rcd(
             &mut tx,
             etab,
@@ -748,7 +871,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = self.plan_vivant(&mut tx, etab, plan_id).await?;
         if p.etat == "archive" {
-            return Err(conflit("le compte rendu se rattache à la version vivante du plan"));
+            return Err(conflit(
+                "le compte rendu se rattache à la version vivante du plan",
+            ));
         }
         let (prevues, absence, remplacees, n): (f64, f64, f64, i64) = sqlx::query_as(
             "SELECT COALESCE(sum(l.heures_prevues), 0)::float8, COALESCE(sum(l.heures_absence), 0)::float8,
@@ -764,7 +889,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n == 0 {
-            return Err(conflit("aucune remontée contrôlée sur cette période : rien à rendre compte"));
+            return Err(conflit(
+                "aucune remontée contrôlée sur cette période : rien à rendre compte",
+            ));
         }
         let aujourdhui = jour_etab(&mut tx, etab).await?;
         let id = Uuid::new_v4();
@@ -788,7 +915,18 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_objet(&mut tx, etab, "rcd_plan", plan_id, "compte_rendu", None, None, None, actor).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_plan",
+            plan_id,
+            "compte_rendu",
+            None,
+            None,
+            None,
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(CompteRenduRcdDto {
             id,
@@ -838,7 +976,9 @@ impl PgEnt {
         role: &str,
     ) -> Result<Option<PlanRcdDto>, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        let gere = self.a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer).await?;
+        let gere = self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (annee, _, _) = annee_courante(&mut tx, etab).await?;
         let p = sqlx::query_as::<_, PlanLigne>(&format!(
@@ -868,7 +1008,10 @@ impl PgEnt {
         match (demande, moi) {
             (Some(a), Some(m)) if a == m => Ok(a),
             (Some(a), _) => {
-                if !self.a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer).await? {
+                if !self
+                    .a_droit_abs(etab, actor, role, Action::PersonnelsRcdGerer)
+                    .await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
                 Ok(a)
@@ -898,20 +1041,25 @@ impl PgEnt {
             return Err(invalide("La période de l'engagement est à l'envers."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let agent = self.agent_engagement(&mut tx, etab, actor, role, body.agent_id).await?;
-        let existe: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
-                .bind(etab)
-                .bind(agent)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let agent = self
+            .agent_engagement(&mut tx, etab, actor, role, body.agent_id)
+            .await?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(agent)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
         let (annee, debut, fin) = annee_courante(&mut tx, etab).await?;
         if body.du < debut || body.au > fin {
-            return Err(invalide("L'engagement tient dans l'année scolaire courante."));
+            return Err(invalide(
+                "L'engagement tient dans l'année scolaire courante.",
+            ));
         }
         let id = Uuid::new_v4();
         let res = sqlx::query(
@@ -937,8 +1085,18 @@ impl PgEnt {
                 db(e)
             });
         }
-        journal_objet(&mut tx, etab, "rcd_engagement", id, "engagement_cree", Some("statut"), None, Some(&body.statut), actor)
-            .await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_engagement",
+            id,
+            "engagement_cree",
+            Some("statut"),
+            None,
+            Some(&body.statut),
+            actor,
+        )
+        .await?;
         let e = engagement_tx(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(e.into())
@@ -976,7 +1134,11 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // L'engagement d'un autre n'existe pas pour qui n'a pas `rcd.gerer` (pas d'oracle).
-        if self.agent_engagement(&mut tx, etab, actor, role, Some(e.agent_id)).await.is_err() {
+        if self
+            .agent_engagement(&mut tx, etab, actor, role, Some(e.agent_id))
+            .await
+            .is_err()
+        {
             return Err(introuvable());
         }
         if e.etat != "actif" {
@@ -1026,8 +1188,18 @@ impl PgEnt {
             .await?;
         }
         if statut != e.statut {
-            journal_objet(&mut tx, etab, "rcd_engagement", engagement_id, "engagement_statut", Some("statut"), Some(&e.statut), Some(&statut), actor)
-                .await?;
+            journal_objet(
+                &mut tx,
+                etab,
+                "rcd_engagement",
+                engagement_id,
+                "engagement_statut",
+                Some("statut"),
+                Some(&e.statut),
+                Some(&statut),
+                actor,
+            )
+            .await?;
         }
         if au != e.au || etat != "actif" {
             journal_objet(
@@ -1035,7 +1207,11 @@ impl PgEnt {
                 etab,
                 "rcd_engagement",
                 engagement_id,
-                if etat == "termine" { "engagement_termine" } else { "engagement_fin" },
+                if etat == "termine" {
+                    "engagement_termine"
+                } else {
+                    "engagement_fin"
+                },
                 Some("au"),
                 Some(&e.au.to_string()),
                 Some(&au.to_string()),
@@ -1102,24 +1278,31 @@ impl PgEnt {
         Ok(engagements
             .into_iter()
             .zip(bruts)
-            .map(|(e, (sol, acc, ref_, ref_m, h_acc, h_fait))| CompteurRcdDto {
-                volume_atteint: h_acc >= e.volume_heures,
-                heures_restantes: arrondi1((e.volume_heures - h_acc).max(0.0)),
-                position: position(h_acc, med).to_string(),
-                heures_acceptees: arrondi1(h_acc),
-                heures_faites: arrondi1(h_fait),
-                sollicitees: sol,
-                acceptees: acc,
-                refusees: ref_,
-                refusees_motif_legitime: ref_m,
-                engagement: e.into(),
-            })
+            .map(
+                |(e, (sol, acc, ref_, ref_m, h_acc, h_fait))| CompteurRcdDto {
+                    volume_atteint: h_acc >= e.volume_heures,
+                    heures_restantes: arrondi1((e.volume_heures - h_acc).max(0.0)),
+                    position: position(h_acc, med).to_string(),
+                    heures_acceptees: arrondi1(h_acc),
+                    heures_faites: arrondi1(h_fait),
+                    sollicitees: sol,
+                    acceptees: acc,
+                    refusees: ref_,
+                    refusees_motif_legitime: ref_m,
+                    engagement: e.into(),
+                },
+            )
             .collect())
     }
 
     /// ABP-228 : l'état du vivier (volontaires, volume engagé, heures acceptées, et les compteurs de chacun).
     /// Direction seulement : les compteurs sont nominatifs.
-    pub async fn vivier_rcd_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<VivierRcdDto, EntDbError> {
+    pub async fn vivier_rcd_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<VivierRcdDto, EntDbError> {
         self.exiger_rcd_gerer(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (annee, _, _) = annee_courante(&mut tx, etab).await?;
@@ -1147,7 +1330,11 @@ impl PgEnt {
             return Ok(None);
         };
         let (annee, _, _) = annee_courante(&mut tx, etab).await?;
-        Ok(self.compteurs_annee(&mut tx, etab, annee).await?.into_iter().find(|c| c.engagement.agent_id == moi))
+        Ok(self
+            .compteurs_annee(&mut tx, etab, annee)
+            .await?
+            .into_iter()
+            .find(|c| c.engagement.agent_id == moi))
     }
 
     // ───────────────────────────── Remontée hebdomadaire (ABP-229 à 231) ─────────────────────────────
@@ -1208,8 +1395,10 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let effectifs: std::collections::HashMap<(String, String, String), i64> =
-            effectifs.into_iter().map(|(d, n, c, e)| ((d, n, c), e)).collect();
+        let effectifs: std::collections::HashMap<(String, String, String), i64> = effectifs
+            .into_iter()
+            .map(|(d, n, c, e)| ((d, n, c), e))
+            .collect();
         let prevues: Vec<(String, String, f64)> = sqlx::query_as(
             "SELECT lower(btrim(sc.matiere_libelle)), COALESCE(NULLIF(btrim(cl.niveau), ''), 'inconnu'),
                     sum(EXTRACT(EPOCH FROM (sc.heure_fin - sc.heure_debut)) / 3600.0)::float8
@@ -1224,14 +1413,23 @@ impl PgEnt {
         .map_err(db)?;
         let borne = |s: &str, n: usize, defaut: &str| -> String {
             let t: String = s.chars().take(n).collect();
-            if t.is_empty() { defaut.to_string() } else { t }
+            if t.is_empty() {
+                defaut.to_string()
+            } else {
+                t
+            }
         };
-        let prevues: std::collections::HashMap<(String, String), f64> =
-            prevues.into_iter().map(|(d, n, h)| ((borne(&d, 40, "inconnue"), borne(&n, 20, "inconnu")), h)).collect();
+        let prevues: std::collections::HashMap<(String, String), f64> = prevues
+            .into_iter()
+            .map(|(d, n, h)| ((borne(&d, 40, "inconnue"), borne(&n, 20, "inconnu")), h))
+            .collect();
         let brutes = lignes
             .into_iter()
             .map(|(d, n, c, m, h, r)| LigneBrute {
-                effectif: effectifs.get(&(d.clone(), n.clone(), c.clone())).copied().unwrap_or(0),
+                effectif: effectifs
+                    .get(&(d.clone(), n.clone(), c.clone()))
+                    .copied()
+                    .unwrap_or(0),
                 discipline: borne(&d, 40, "inconnue"),
                 niveau: borne(&n, 20, "inconnu"),
                 categorie: c,
@@ -1262,7 +1460,9 @@ impl PgEnt {
         .map_err(db)?;
         let id = match existante {
             Some((_, etat)) if etat == "transmise" => {
-                return Err(conflit("la remontée de cette semaine est déjà transmise : elle ne change plus"))
+                return Err(conflit(
+                    "la remontée de cette semaine est déjà transmise : elle ne change plus",
+                ))
             }
             Some((id, _)) => {
                 sqlx::query("DELETE FROM ent_absp_rcd_remontee_ligne WHERE etablissement_id = $1 AND remontee_id = $2")
@@ -1319,8 +1519,18 @@ impl PgEnt {
             .map_err(db)?;
         }
         if let Some(a) = actor {
-            journal_objet(conn, etab, "rcd_remontee", id, "remontee_preparee", Some("semaine"), None, Some(&semaine.to_string()), a)
-                .await?;
+            journal_objet(
+                conn,
+                etab,
+                "rcd_remontee",
+                id,
+                "remontee_preparee",
+                Some("semaine"),
+                None,
+                Some(&semaine.to_string()),
+                a,
+            )
+            .await?;
         }
         evenement_rcd(
             conn,
@@ -1351,7 +1561,9 @@ impl PgEnt {
         if lundi_de(semaine) != semaine {
             return Err(invalide("La semaine remontée est désignée par son lundi."));
         }
-        let r = self.preparer_remontee_tx(&mut tx, etab, semaine, Some(actor)).await?;
+        let r = self
+            .preparer_remontee_tx(&mut tx, etab, semaine, Some(actor))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -1377,7 +1589,9 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if !depuis.contains(&etat.as_str()) {
-            return Err(conflit("cette remontée n'est pas dans l'état attendu pour cette action"));
+            return Err(conflit(
+                "cette remontée n'est pas dans l'état attendu pour cette action",
+            ));
         }
         match vers {
             "controlee" => {
@@ -1424,8 +1638,18 @@ impl PgEnt {
                     .map_err(db)?;
             }
         }
-        journal_objet(&mut tx, etab, "rcd_remontee", remontee_id, "remontee_etat", Some("etat"), Some(&etat), Some(vers), actor)
-            .await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_remontee",
+            remontee_id,
+            "remontee_etat",
+            Some("etat"),
+            Some(&etat),
+            Some(vers),
+            actor,
+        )
+        .await?;
         let r = remontee_tx(&mut tx, etab, remontee_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -1439,7 +1663,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<RemonteeRcdDto, EntDbError> {
-        self.changer_etat_remontee(etab, actor, role, id, &["preparee"], "controlee").await
+        self.changer_etat_remontee(etab, actor, role, id, &["preparee"], "controlee")
+            .await
     }
 
     /// ABP-230 : refuser de laisser partir une remontée (à recalculer).
@@ -1450,7 +1675,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<RemonteeRcdDto, EntDbError> {
-        self.changer_etat_remontee(etab, actor, role, id, &["preparee", "controlee"], "rejetee").await
+        self.changer_etat_remontee(etab, actor, role, id, &["preparee", "controlee"], "rejetee")
+            .await
     }
 
     /// ABP-230 : laisser partir. **Seulement après contrôle** : une remontée jamais relue ne part pas.
@@ -1461,7 +1687,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<RemonteeRcdDto, EntDbError> {
-        self.changer_etat_remontee(etab, actor, role, id, &["controlee"], "transmise").await
+        self.changer_etat_remontee(etab, actor, role, id, &["controlee"], "transmise")
+            .await
     }
 
     /// Les remontées des dernières semaines (la plus récente d'abord), lignes comprises.
@@ -1500,10 +1727,22 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = remontee_tx(&mut tx, etab, id).await?;
         if !matches!(r.etat.as_str(), "controlee" | "transmise") {
-            return Err(conflit("la remontée doit être contrôlée avant d'être exportée"));
+            return Err(conflit(
+                "la remontée doit être contrôlée avant d'être exportée",
+            ));
         }
-        journal_objet(&mut tx, etab, "rcd_remontee", id, "remontee_exportee", Some("semaine"), None, Some(&r.semaine.to_string()), actor)
-            .await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "rcd_remontee",
+            id,
+            "remontee_exportee",
+            Some("semaine"),
+            None,
+            Some(&r.semaine.to_string()),
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(csv_remontee(&r))
     }
@@ -1512,9 +1751,12 @@ impl PgEnt {
     /// établissements qui ont un plan RCD vivant. Idempotente : une remontée existante n'est jamais recalculée ici.
     pub async fn preparer_remontees_hebdomadaires(&self) -> Result<BilanRemonteesDto, EntDbError> {
         let mut bilan = BilanRemonteesDto::default();
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("absences_personnels_remontee_rcd"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("absences_personnels_remontee_rcd"),
+        )
+        .await
+        .map_err(db)?
         {
             let r: Result<bool, EntDbError> = async {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1556,7 +1798,11 @@ impl PgEnt {
     }
 }
 
-async fn engagement_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EngagementLigne, EntDbError> {
+async fn engagement_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<EngagementLigne, EntDbError> {
     sqlx::query_as::<_, EngagementLigne>(&format!(
         "SELECT {ENGAGEMENT_COLONNES} FROM ent_absp_rcd_engagement WHERE etablissement_id = $1 AND id = $2"
     ))
@@ -1568,7 +1814,11 @@ async fn engagement_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<
     .ok_or_else(introuvable)
 }
 
-async fn remontee_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<RemonteeRcdDto, EntDbError> {
+async fn remontee_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<RemonteeRcdDto, EntDbError> {
     let (semaine, etat, preparee_le, controlee_le, transmise_le): (
         NaiveDate,
         String,
@@ -1642,7 +1892,11 @@ mod tests {
         let mut p = Procedure::default();
         assert_eq!(etat_plan(&p), "brouillon");
         p.avis_cp_le = Some(j(9, 10));
-        assert_eq!(etat_plan(&p), "brouillon", "l'avis seul ne présente pas le plan");
+        assert_eq!(
+            etat_plan(&p),
+            "brouillon",
+            "l'avis seul ne présente pas le plan"
+        );
         p.presente_le = Some(j(9, 20));
         p.instance = Some("ca".into());
         assert_eq!(etat_plan(&p), "presente");
@@ -1653,13 +1907,28 @@ mod tests {
         // Désordre, futur, transmission sans présentation, instance inconnue.
         let mut q = p.clone();
         q.presente_le = Some(j(9, 5));
-        assert!(verifier_procedure(&q, j(10, 1)).is_err(), "l'avis suit la présentation");
+        assert!(
+            verifier_procedure(&q, j(10, 1)).is_err(),
+            "l'avis suit la présentation"
+        );
         q = p.clone();
         q.transmis_le = Some(j(9, 15));
-        assert!(verifier_procedure(&q, j(10, 1)).is_err(), "transmission avant présentation");
-        assert!(verifier_procedure(&p, j(9, 24)).is_err(), "transmission dans le futur");
-        q = Procedure { transmis_le: Some(j(9, 1)), ..Default::default() };
-        assert!(verifier_procedure(&q, j(10, 1)).is_err(), "pas de transmission sans présentation");
+        assert!(
+            verifier_procedure(&q, j(10, 1)).is_err(),
+            "transmission avant présentation"
+        );
+        assert!(
+            verifier_procedure(&p, j(9, 24)).is_err(),
+            "transmission dans le futur"
+        );
+        q = Procedure {
+            transmis_le: Some(j(9, 1)),
+            ..Default::default()
+        };
+        assert!(
+            verifier_procedure(&q, j(10, 1)).is_err(),
+            "pas de transmission sans présentation"
+        );
         q = p.clone();
         q.instance = Some("autre".into());
         assert!(verifier_procedure(&q, j(10, 1)).is_err());
@@ -1690,11 +1959,22 @@ mod tests {
             effectif: 5,
         };
         let l = lignes_remontee(
-            vec![b("raison_sante", "aucune", 2.0), b("formation", "remplacement", 3.0), b("formation", "aucune", 1.0)],
+            vec![
+                b("raison_sante", "aucune", 2.0),
+                b("formation", "remplacement", 3.0),
+                b("formation", "aucune", 1.0),
+            ],
             &prevues,
         );
-        assert_eq!(l.iter().map(|x| x.heures_prevues).sum::<f64>(), 12.0, "pas de double compte : {l:?}");
-        assert_eq!(l[0].categorie_nationale, "formation", "tri stable par catégorie puis mode");
+        assert_eq!(
+            l.iter().map(|x| x.heures_prevues).sum::<f64>(),
+            12.0,
+            "pas de double compte : {l:?}"
+        );
+        assert_eq!(
+            l[0].categorie_nationale, "formation",
+            "tri stable par catégorie puis mode"
+        );
         assert_eq!(l[0].heures_prevues, 12.0);
         assert_eq!(l.iter().map(|x| x.heures_absence).sum::<f64>(), 6.0);
     }
@@ -1721,7 +2001,11 @@ mod tests {
             &HashMap::new(),
         );
         let latin: Vec<_> = l.iter().filter(|x| x.discipline_code == "latin").collect();
-        assert_eq!(latin.len(), 1, "les deux lignes masquées sont fusionnées : {l:?}");
+        assert_eq!(
+            latin.len(),
+            1,
+            "les deux lignes masquées sont fusionnées : {l:?}"
+        );
         assert_eq!(latin[0].categorie_nationale, CATEGORIE_NON_DETAILLEE);
         assert_eq!(latin[0].effectif, None, "« < 3 » : jamais le chiffre");
         assert_eq!(latin[0].heures_absence, 4.0, "les heures restent comptées");
@@ -1730,7 +2014,10 @@ mod tests {
             assert!(!json.contains(interdit), "{interdit} : {json}");
         }
         let maths = l.iter().find(|x| x.discipline_code == "maths").unwrap();
-        assert_eq!((maths.categorie_nationale.as_str(), maths.effectif), ("raison_sante", Some(3)));
+        assert_eq!(
+            (maths.categorie_nationale.as_str(), maths.effectif),
+            ("raison_sante", Some(3))
+        );
     }
 
     #[test]
@@ -1758,8 +2045,16 @@ mod tests {
             }],
         };
         let c = csv_remontee(&r);
-        assert!(c.starts_with("semaine,discipline,niveau,categorie_nationale,mode_continuite,effectif,"));
-        assert!(c.contains("2027-11-08,'=cmd,4e,formation,aucune,4,12.0,2.0,0.0"), "{c}");
-        assert!(!c.contains(&Uuid::nil().to_string()), "aucun identifiant dans le tableau");
+        assert!(c.starts_with(
+            "semaine,discipline,niveau,categorie_nationale,mode_continuite,effectif,"
+        ));
+        assert!(
+            c.contains("2027-11-08,'=cmd,4e,formation,aucune,4,12.0,2.0,0.0"),
+            "{c}"
+        );
+        assert!(
+            !c.contains(&Uuid::nil().to_string()),
+            "aucun identifiant dans le tableau"
+        );
     }
 }

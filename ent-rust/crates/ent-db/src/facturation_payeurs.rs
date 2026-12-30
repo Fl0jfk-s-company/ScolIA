@@ -172,13 +172,7 @@ pub fn valider_repartition(parts: &[(Uuid, i64, i16)]) -> Result<(), &'static st
             return Err("rang 1 (principal) ou 2 (suivant)");
         }
     }
-    let somme = |r: i16| -> i64 {
-        parts
-            .iter()
-            .filter(|p| p.2 == r)
-            .map(|p| p.1)
-            .sum::<i64>()
-    };
+    let somme = |r: i16| -> i64 { parts.iter().filter(|p| p.2 == r).map(|p| p.1).sum::<i64>() };
     if somme(1) != PART_ENTIERE {
         return Err("la somme des parts du payeur principal doit valoir exactement 100 %");
     }
@@ -228,7 +222,11 @@ pub fn decouper(du: NaiveDate, au: NaiveDate, montant: i64, tranches: &[Tranche]
             non_attribue: montant,
         };
     }
-    let poids: Vec<(usize, i64)> = utiles.iter().enumerate().map(|(i, (m, _))| (i, *m)).collect();
+    let poids: Vec<(usize, i64)> = utiles
+        .iter()
+        .enumerate()
+        .map(|(i, (m, _))| (i, *m))
+        .collect();
     let par_tranche = calcul::repartir(montant, &poids);
     let mut cumul: BTreeMap<Uuid, i64> = BTreeMap::new();
     let mut non_attribue = 0;
@@ -366,7 +364,12 @@ pub fn consequence_ligne(
         .filter(|(c, p)| {
             *c != compte_ligne && *p > avant.iter().find(|a| a.0 == *c).map(|a| a.1).unwrap_or(0)
         })
-        .map(|(c, p)| (*c, *p - avant.iter().find(|a| a.0 == *c).map(|a| a.1).unwrap_or(0)))
+        .map(|(c, p)| {
+            (
+                *c,
+                *p - avant.iter().find(|a| a.0 == *c).map(|a| a.1).unwrap_or(0),
+            )
+        })
         .collect();
     let debits: Vec<(Uuid, i64)> = calcul::repartir(base_plancher, &hausses)
         .into_iter()
@@ -435,11 +438,15 @@ fn en_vigueur(d: &DesignationLue, date: NaiveDate) -> bool {
 /// Choix en mémoire à une date : la catégorie précise l'emporte sur `toutes`.
 fn choisir(rows: &[DesignationLue], categorie: &str, date: NaiveDate) -> Vec<PartPayeur> {
     let a_date: Vec<&DesignationLue> = rows.iter().filter(|d| en_vigueur(d, date)).collect();
-    let precises: Vec<&&DesignationLue> = a_date.iter().filter(|d| d.categorie == categorie).collect();
+    let precises: Vec<&&DesignationLue> =
+        a_date.iter().filter(|d| d.categorie == categorie).collect();
     let retenues: Vec<&DesignationLue> = if categorie != "toutes" && !precises.is_empty() {
         precises.into_iter().copied().collect()
     } else {
-        a_date.into_iter().filter(|d| d.categorie == "toutes").collect()
+        a_date
+            .into_iter()
+            .filter(|d| d.categorie == "toutes")
+            .collect()
     };
     retenues
         .into_iter()
@@ -493,7 +500,10 @@ async fn payeurs_des_liens(
     // ramenées à 10 000 points de base, plus fort reste, comme l'ancien chemin) : jamais de répartition fausse.
     let total: i64 = out.iter().map(|p| p.part_bps).sum();
     if !out.is_empty() && total != PART_ENTIERE {
-        let poids: Vec<(Uuid, i64)> = out.iter().map(|p| (p.compte_id, p.part_bps.max(1))).collect();
+        let poids: Vec<(Uuid, i64)> = out
+            .iter()
+            .map(|p| (p.compte_id, p.part_bps.max(1)))
+            .collect();
         for (p, (_, bps)) in out.iter_mut().zip(calcul::repartir(PART_ENTIERE, &poids)) {
             p.part_bps = bps;
         }
@@ -545,7 +555,11 @@ pub async fn payeurs_a(
     let rows = designations_opposables(conn, etab, eleve, categorie, date, Some(date)).await?;
     let parts = choisir(&rows, categorie, date);
     if !parts.is_empty() {
-        let lue = if categorie != "toutes" && rows.iter().any(|d| d.categorie == categorie && en_vigueur(d, date)) {
+        let lue = if categorie != "toutes"
+            && rows
+                .iter()
+                .any(|d| d.categorie == categorie && en_vigueur(d, date))
+        {
             categorie
         } else {
             "toutes"
@@ -644,7 +658,11 @@ pub async fn tranches(
             du: *debut,
             au: fin,
             // Une répartition incomplète n'est pas facturée.
-            parts: if total == PART_ENTIERE { parts } else { Vec::new() },
+            parts: if total == PART_ENTIERE {
+                parts
+            } else {
+                Vec::new()
+            },
         });
     }
     Ok(out)
@@ -666,7 +684,10 @@ pub(crate) async fn ouvrir_tache(
     detail: &str,
     acteur: Option<Uuid>,
 ) -> Result<bool, EntDbError> {
-    ouvrir_tache_evenement(conn, etab, nature, eleve, compte, categorie, depuis, detail, acteur, None).await
+    ouvrir_tache_evenement(
+        conn, etab, nature, eleve, compte, categorie, depuis, detail, acteur, None,
+    )
+    .await
 }
 
 /// Comme `ouvrir_tache`, liée à un **événement** (M2, suites 3) : une tâche ouverte par (situation, événement).
@@ -898,7 +919,11 @@ async fn verrou_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
 /// M4 : une pièce de répartition est contrôlée. « jugement » et « convention homologuée » exigent un document
 /// **existant dans l'établissement** ; « accord des deux » n'est qu'une déclaration : elle ne rend jamais la
 /// répartition opposable à elle seule (les acceptations de **tous** les payeurs désignés sont exigées).
-async fn valider_piece(conn: &mut PgConnection, etab: Uuid, piece: &PieceRepartition) -> Result<(), EntDbError> {
+async fn valider_piece(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    piece: &PieceRepartition,
+) -> Result<(), EntDbError> {
     if !NATURES_PIECE.contains(&piece.nature.as_str())
         || piece.reference.trim().is_empty()
         || piece.reference.chars().count() > 120
@@ -909,7 +934,9 @@ async fn valider_piece(conn: &mut PgConnection, etab: Uuid, piece: &PieceReparti
     }
     if piece.nature != "accord_des_deux" {
         let Some(doc) = piece.document_id else {
-            return Err(invalide("pièce : le document du jugement ou de la convention est obligatoire"));
+            return Err(invalide(
+                "pièce : le document du jugement ou de la convention est obligatoire",
+            ));
         };
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2)",
@@ -999,7 +1026,9 @@ pub(crate) async fn proposer_tx(
         .map_err(db)?;
         match c {
             None => return Err(introuvable()),
-            Some((etat,)) if etat != "actif" => return Err(conflit("un compte archivé ne peut plus être désigné")),
+            Some((etat,)) if etat != "actif" => {
+                return Err(conflit("un compte archivé ne peut plus être désigné"))
+            }
             _ => {}
         }
         // M4 : seul un compte lié à l'élève (ou un organisme avec prise en charge) peut être désigné ;
@@ -1011,9 +1040,20 @@ pub(crate) async fn proposer_tx(
     let groupe = Uuid::new_v4();
     // Une proposition de la facturation exige l'acceptation, sauf pièce (R-F30, R-F31).
     // « accord des deux » seul ne suffit pas (M4) : il est enregistré mais l'acceptation reste exigée.
-    let avec_piece = p.piece.as_ref().is_some_and(|x| x.nature != "accord_des_deux");
-    let acceptation = if avec_piece || p.source == "dossier" { "non_requise" } else { "en_attente" };
-    let statut = if avec_piece || p.source == "dossier" { "effective" } else { "en_attente" };
+    let avec_piece = p
+        .piece
+        .as_ref()
+        .is_some_and(|x| x.nature != "accord_des_deux");
+    let acceptation = if avec_piece || p.source == "dossier" {
+        "non_requise"
+    } else {
+        "en_attente"
+    };
+    let statut = if avec_piece || p.source == "dossier" {
+        "effective"
+    } else {
+        "en_attente"
+    };
     for (compte, bps, rang) in &p.parts {
         sqlx::query(
             "INSERT INTO ent_fin_designation (id, etablissement_id, groupe_id, eleve_id, categorie, compte_id,
@@ -1043,16 +1083,27 @@ pub(crate) async fn proposer_tx(
     }
     journaliser_tx(
         conn,
-        &Acte::new(etab, Some(acteur), casquette, Chemin::Comptes, "designation.proposer", "designation")
-            .objet(groupe)
-            .eleve(p.eleve_id)
-            .detail(&format!(
-                "catégorie {} à compter du {}, {} payeur(s), {}",
-                p.categorie,
-                p.date_effet,
-                p.parts.len(),
-                if avec_piece { "avec pièce de répartition" } else { "acceptation attendue" }
-            )),
+        &Acte::new(
+            etab,
+            Some(acteur),
+            casquette,
+            Chemin::Comptes,
+            "designation.proposer",
+            "designation",
+        )
+        .objet(groupe)
+        .eleve(p.eleve_id)
+        .detail(&format!(
+            "catégorie {} à compter du {}, {} payeur(s), {}",
+            p.categorie,
+            p.date_effet,
+            p.parts.len(),
+            if avec_piece {
+                "avec pièce de répartition"
+            } else {
+                "acceptation attendue"
+            }
+        )),
     )
     .await?;
     if statut == "effective" {
@@ -1132,7 +1183,8 @@ pub(crate) async fn activer_groupe_tx(
     if lignes.iter().any(|l| l.statut != "en_attente") {
         return Err(conflit("cette répartition n'est plus en attente"));
     }
-    let (eleve, categorie, date_effet) = (premiere.eleve_id, premiere.categorie.clone(), premiere.du);
+    let (eleve, categorie, date_effet) =
+        (premiere.eleve_id, premiere.categorie.clone(), premiere.du);
     let sans_consentement = lignes.iter().any(|l| {
         !(l.source == "dossier"
             || l.source == "reprise"
@@ -1186,19 +1238,49 @@ pub(crate) async fn activer_groupe_tx(
     .execute(&mut *conn)
     .await
     .map_err(|e| {
-        if e.as_database_error().and_then(|d| d.code()).is_some_and(|c| c == "23P01") {
+        if e.as_database_error()
+            .and_then(|d| d.code())
+            .is_some_and(|c| c == "23P01")
+        {
             conflit("une répartition en vigueur chevauche cette période")
         } else {
             db(e)
         }
     })?;
     // 3. Les tâches de cette situation sont réglées.
-    resoudre_taches(conn, etab, "designation_a_accepter", eleve, Some(&categorie), Some(acteur)).await?;
-    resoudre_taches(conn, etab, "demande_repartition", eleve, Some(&categorie), Some(acteur)).await?;
-    resoudre_taches(conn, etab, "payeur_manquant", eleve, Some(&categorie), Some(acteur)).await?;
+    resoudre_taches(
+        conn,
+        etab,
+        "designation_a_accepter",
+        eleve,
+        Some(&categorie),
+        Some(acteur),
+    )
+    .await?;
+    resoudre_taches(
+        conn,
+        etab,
+        "demande_repartition",
+        eleve,
+        Some(&categorie),
+        Some(acteur),
+    )
+    .await?;
+    resoudre_taches(
+        conn,
+        etab,
+        "payeur_manquant",
+        eleve,
+        Some(&categorie),
+        Some(acteur),
+    )
+    .await?;
     // 4. Conséquences sur les pièces émises (proposées seulement).
     let apres = payeurs_a(conn, etab, eleve, &categorie, date_effet, false).await?;
-    let n = proposer_consequences_tx(conn, etab, groupe, eleve, &categorie, date_effet, &avant, &apres).await?;
+    let n = proposer_consequences_tx(
+        conn, etab, groupe, eleve, &categorie, date_effet, &avant, &apres,
+    )
+    .await?;
     journaliser_tx(
         conn,
         &Acte::new(etab, Some(acteur), casquette, Chemin::Comptes, "designation.activer", "designation")
@@ -1250,8 +1332,11 @@ pub(crate) async fn repondre_tx(
     if lignes.iter().any(|l| l.statut != "en_attente") {
         return Err(conflit("cette répartition n'est plus en attente"));
     }
-    let (eleve, categorie, date_effet) =
-        (lignes[0].eleve_id, lignes[0].categorie.clone(), lignes[0].du);
+    let (eleve, categorie, date_effet) = (
+        lignes[0].eleve_id,
+        lignes[0].categorie.clone(),
+        lignes[0].du,
+    );
     for l in &mine {
         sqlx::query(
             "UPDATE ent_fin_designation SET acceptation = $3, acceptee_le = now(), acceptee_par = $4,
@@ -1273,7 +1358,11 @@ pub(crate) async fn repondre_tx(
             Some(acteur),
             casquette,
             Chemin::Famille,
-            if accepte { "designation.accepter" } else { "designation.refuser" },
+            if accepte {
+                "designation.accepter"
+            } else {
+                "designation.refuser"
+            },
             "designation",
         )
         .objet(groupe)
@@ -1291,7 +1380,15 @@ pub(crate) async fn repondre_tx(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        resoudre_taches(conn, etab, "designation_a_accepter", eleve, Some(&categorie), None).await?;
+        resoudre_taches(
+            conn,
+            etab,
+            "designation_a_accepter",
+            eleve,
+            Some(&categorie),
+            None,
+        )
+        .await?;
         ouvrir_tache(
             conn,
             etab,
@@ -1319,7 +1416,9 @@ pub(crate) async fn repondre_tx(
     if restant > 0 {
         return Ok(None);
     }
-    Ok(Some(activer_groupe_tx(conn, etab, acteur, casquette, groupe).await?))
+    Ok(Some(
+        activer_groupe_tx(conn, etab, acteur, casquette, groupe).await?,
+    ))
 }
 
 /// Joint une pièce de répartition (FAC-217) à une proposition en attente : elle devient opposable
@@ -1358,17 +1457,26 @@ pub(crate) async fn joindre_piece_tx(
     .map_err(db)?;
     journaliser_tx(
         conn,
-        &Acte::new(etab, Some(acteur), casquette, Chemin::Comptes, "designation.joindre_piece", "designation")
-            .objet(groupe)
-            .eleve(lignes[0].eleve_id)
-            .detail(&format!("pièce de répartition : {}", piece.nature)),
+        &Acte::new(
+            etab,
+            Some(acteur),
+            casquette,
+            Chemin::Comptes,
+            "designation.joindre_piece",
+            "designation",
+        )
+        .objet(groupe)
+        .eleve(lignes[0].eleve_id)
+        .detail(&format!("pièce de répartition : {}", piece.nature)),
     )
     .await?;
     if !opposable {
         // M4 : l'accord des deux n'est qu'une déclaration : l'acceptation de chaque payeur reste exigée.
         return Ok(None);
     }
-    Ok(Some(activer_groupe_tx(conn, etab, acteur, casquette, groupe).await?))
+    Ok(Some(
+        activer_groupe_tx(conn, etab, acteur, casquette, groupe).await?,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1396,7 +1504,10 @@ pub(crate) async fn miroir_dossier_tx(
     }
     let souhaitees: Vec<(Uuid, i64)> = calcul::repartir(
         PART_ENTIERE,
-        &liens.iter().map(|p| (p.compte_id, p.part_bps)).collect::<Vec<_>>(),
+        &liens
+            .iter()
+            .map(|p| (p.compte_id, p.part_bps))
+            .collect::<Vec<_>>(),
     );
     // Déjà à jour ? (rejeu, ou répartition identique)
     let courantes: Vec<(Uuid, i32, String)> = sqlx::query_as(
@@ -1421,7 +1532,11 @@ pub(crate) async fn miroir_dossier_tx(
     // mais dès qu'une répartition existante (ou la nouvelle) compte plusieurs payeurs et **change**, rien
     // n'est rendu effectif automatiquement : une tâche prévient le secrétariat (changement entre parents).
     let plusieurs = courantes.len() > 1 || souhaitees.len() > 1;
-    if courantes.iter().any(|c| c.2 == "finances" || c.2 == "majeur") || (plusieurs && !courantes.is_empty()) {
+    if courantes
+        .iter()
+        .any(|c| c.2 == "finances" || c.2 == "majeur")
+        || (plusieurs && !courantes.is_empty())
+    {
         ouvrir_tache(
             conn,
             etab,
@@ -1439,7 +1554,11 @@ pub(crate) async fn miroir_dossier_tx(
     let prop = PropositionDesignation {
         eleve_id: eleve,
         categorie: "toutes".into(),
-        parts: souhaitees.iter().map(|(c, p)| (*c, *p, 1)).filter(|(_, p, _)| *p > 0).collect(),
+        parts: souhaitees
+            .iter()
+            .map(|(c, p)| (*c, *p, 1))
+            .filter(|(_, p, _)| *p > 0)
+            .collect(),
         date_effet: date,
         piece: None,
         motif: Some("payeurs définis au dossier de l'élève".into()),
@@ -1525,12 +1644,28 @@ pub(crate) async fn proposer_consequences_tx(
             continue;
         };
         if c.credit > 0 {
-            inserer_consequence(conn, etab, groupe, eleve, categorie, date_effet, "credit", c.compte_sortant, &c, c.credit).await?;
+            inserer_consequence(
+                conn,
+                etab,
+                groupe,
+                eleve,
+                categorie,
+                date_effet,
+                "credit",
+                c.compte_sortant,
+                &c,
+                c.credit,
+            )
+            .await?;
             n += 1;
         }
         for (compte, montant) in &c.debits {
             if *montant != 0 {
-                inserer_consequence(conn, etab, groupe, eleve, categorie, date_effet, "debit", *compte, &c, *montant).await?;
+                inserer_consequence(
+                    conn, etab, groupe, eleve, categorie, date_effet, "debit", *compte, &c,
+                    *montant,
+                )
+                .await?;
                 n += 1;
             }
         }
@@ -1615,16 +1750,33 @@ mod tests {
     fn repartition_valide_somme_et_unicite() {
         assert!(valider_repartition(&[(u(1), 5000, 1), (u(2), 5000, 1)]).is_ok());
         assert!(valider_repartition(&[(u(1), 10_000, 1)]).is_ok());
-        assert!(valider_repartition(&[(u(1), 6000, 1), (u(2), 3999, 1)]).is_err(), "99,99 %");
-        assert!(valider_repartition(&[(u(1), 6000, 1), (u(2), 4001, 1)]).is_err(), "100,01 %");
-        assert!(valider_repartition(&[(u(1), 5000, 1), (u(1), 5000, 1)]).is_err(), "même compte deux fois");
+        assert!(
+            valider_repartition(&[(u(1), 6000, 1), (u(2), 3999, 1)]).is_err(),
+            "99,99 %"
+        );
+        assert!(
+            valider_repartition(&[(u(1), 6000, 1), (u(2), 4001, 1)]).is_err(),
+            "100,01 %"
+        );
+        assert!(
+            valider_repartition(&[(u(1), 5000, 1), (u(1), 5000, 1)]).is_err(),
+            "même compte deux fois"
+        );
         assert!(valider_repartition(&[]).is_err());
-        assert!(valider_repartition(&[(u(1), 0, 1), (u(2), 10_000, 1)]).is_err(), "part nulle");
+        assert!(
+            valider_repartition(&[(u(1), 0, 1), (u(2), 10_000, 1)]).is_err(),
+            "part nulle"
+        );
         assert!(valider_repartition(&[(u(1), 10_001, 1)]).is_err());
         // Rang 2 : somme 100 % ou rien.
         assert!(valider_repartition(&[(u(1), 10_000, 1), (u(2), 4000, 2)]).is_err());
-        assert!(valider_repartition(&[(u(1), 10_000, 1), (u(2), 4000, 2), (u(3), 6000, 2)]).is_ok());
-        assert!(valider_repartition(&[(u(2), 10_000, 2)]).is_err(), "pas de principal");
+        assert!(
+            valider_repartition(&[(u(1), 10_000, 1), (u(2), 4000, 2), (u(3), 6000, 2)]).is_ok()
+        );
+        assert!(
+            valider_repartition(&[(u(2), 10_000, 2)]).is_err(),
+            "pas de principal"
+        );
         assert!(valider_repartition(&[(u(1), 10_000, 3)]).is_err());
     }
 
@@ -1644,8 +1796,16 @@ mod tests {
         let mere = u(1);
         let pere = u(2);
         let tr = [
-            Tranche { du: d(2026, 9, 1), au: d(2026, 11, 30), parts: vec![(mere, 10_000)] },
-            Tranche { du: d(2026, 12, 1), au: d(2027, 6, 30), parts: vec![(mere, 5_000), (pere, 5_000)] },
+            Tranche {
+                du: d(2026, 9, 1),
+                au: d(2026, 11, 30),
+                parts: vec![(mere, 10_000)],
+            },
+            Tranche {
+                du: d(2026, 12, 1),
+                au: d(2027, 6, 30),
+                parts: vec![(mere, 5_000), (pere, 5_000)],
+            },
         ];
         let r = decouper(d(2026, 9, 1), d(2027, 6, 30), 200_000, &tr);
         assert_eq!(r.non_attribue, 0);
@@ -1661,23 +1821,52 @@ mod tests {
         let (a, b, c) = (u(1), u(2), u(3));
         // 1 003 centimes en trois tranches inégales, parts 1/3 chacune : jamais un centime perdu.
         let tr = [
-            Tranche { du: d(2026, 9, 1), au: d(2026, 10, 31), parts: vec![(a, 3334), (b, 3333), (c, 3333)] },
-            Tranche { du: d(2026, 11, 1), au: d(2026, 12, 31), parts: vec![(a, 10_000)] },
-            Tranche { du: d(2027, 1, 1), au: d(2027, 6, 30), parts: vec![] },
+            Tranche {
+                du: d(2026, 9, 1),
+                au: d(2026, 10, 31),
+                parts: vec![(a, 3334), (b, 3333), (c, 3333)],
+            },
+            Tranche {
+                du: d(2026, 11, 1),
+                au: d(2026, 12, 31),
+                parts: vec![(a, 10_000)],
+            },
+            Tranche {
+                du: d(2027, 1, 1),
+                au: d(2027, 6, 30),
+                parts: vec![],
+            },
         ];
         let r = decouper(d(2026, 9, 1), d(2027, 6, 30), 1_003, &tr);
         let somme: i64 = r.parts.iter().map(|p| p.1).sum::<i64>() + r.non_attribue;
         assert_eq!(somme, 1_003);
         // Six mois de la tranche sans payeur : 6/10 non attribués (catégorie non facturée sur ces mois).
-        assert!(r.non_attribue >= 601 && r.non_attribue <= 602, "{}", r.non_attribue);
+        assert!(
+            r.non_attribue >= 601 && r.non_attribue <= 602,
+            "{}",
+            r.non_attribue
+        );
     }
 
     #[test]
     fn decoupage_tranche_hors_periode_ou_aucune_tranche() {
         let r = decouper(d(2026, 9, 1), d(2027, 6, 30), 500, &[]);
-        assert_eq!(r, Decoupage { parts: vec![], non_attribue: 500 });
-        let hors = [Tranche { du: d(2025, 1, 1), au: d(2025, 12, 31), parts: vec![(u(1), 10_000)] }];
-        assert_eq!(decouper(d(2026, 9, 1), d(2027, 6, 30), 500, &hors).non_attribue, 500);
+        assert_eq!(
+            r,
+            Decoupage {
+                parts: vec![],
+                non_attribue: 500
+            }
+        );
+        let hors = [Tranche {
+            du: d(2025, 1, 1),
+            au: d(2025, 12, 31),
+            parts: vec![(u(1), 10_000)],
+        }];
+        assert_eq!(
+            decouper(d(2026, 9, 1), d(2027, 6, 30), 500, &hors).non_attribue,
+            500
+        );
     }
 
     /// CF-82 : l'employeur couvre 100 % de la cantine dans la limite de 900 € ; au-delà, la part non
@@ -1692,7 +1881,10 @@ mod tests {
         assert_eq!(parts, vec![(employeur, 90_000), (mere, 30_000)]);
         let (parts, non_couvert) = plafonner(&[(employeur, 120_000)], &plafonds, &[]);
         assert_eq!(parts, vec![(employeur, 90_000)]);
-        assert_eq!(non_couvert, 30_000, "jamais reporté sur la famille sans décision");
+        assert_eq!(
+            non_couvert, 30_000,
+            "jamais reporté sur la famille sans décision"
+        );
         // Sous le plafond : rien ne change.
         let (parts, non_couvert) = plafonner(&[(employeur, 50_000)], &plafonds, &[(mere, 10_000)]);
         assert_eq!((parts, non_couvert), (vec![(employeur, 50_000)], 0));
@@ -1701,12 +1893,28 @@ mod tests {
     #[test]
     fn mois_transferes_a_la_veille_de_la_date_d_effet() {
         let (deb, fin) = (d(2026, 9, 1), d(2027, 6, 30));
-        assert_eq!(mois_transferes(deb, fin, d(2026, 12, 1)), (10, 7), "01/12 : décembre à juin");
+        assert_eq!(
+            mois_transferes(deb, fin, d(2026, 12, 1)),
+            (10, 7),
+            "01/12 : décembre à juin"
+        );
         // 15/12 : décembre est commencé par l'ancien payeur ; le nouveau reçoit janvier à juin.
         assert_eq!(mois_transferes(deb, fin, d(2026, 12, 15)), (10, 6));
-        assert_eq!(mois_transferes(deb, fin, d(2026, 9, 1)), (10, 10), "dès la rentrée : tout");
-        assert_eq!(mois_transferes(deb, fin, d(2025, 1, 1)), (10, 10), "antérieur à la période : tout");
-        assert_eq!(mois_transferes(deb, fin, d(2027, 7, 1)), (10, 0), "après la période : rien");
+        assert_eq!(
+            mois_transferes(deb, fin, d(2026, 9, 1)),
+            (10, 10),
+            "dès la rentrée : tout"
+        );
+        assert_eq!(
+            mois_transferes(deb, fin, d(2025, 1, 1)),
+            (10, 10),
+            "antérieur à la période : tout"
+        );
+        assert_eq!(
+            mois_transferes(deb, fin, d(2027, 7, 1)),
+            (10, 0),
+            "après la période : rien"
+        );
     }
 
     /// CF-03 chiffré : la mère a payé 2 000,00 € ; au 01/12 le père reprend 50 % : avoir de 700,00 €,
@@ -1747,16 +1955,24 @@ mod tests {
         .unwrap();
         assert_eq!(c.credit, 351, "avoir : au centime supérieur");
         assert_eq!(c.debits, vec![(pere, 350)], "facture : à l'inférieur");
-        assert!(c.credit >= c.debits.iter().map(|d| d.1).sum::<i64>(), "jamais en défaveur de la famille");
+        assert!(
+            c.credit >= c.debits.iter().map(|d| d.1).sum::<i64>(),
+            "jamais en défaveur de la famille"
+        );
     }
 
     #[test]
     fn consequence_ligne_de_reduction_signe_conserve() {
         let (mere, pere) = (u(1), u(2));
         let c = consequence_ligne(
-            u(1), u(2), mere, -20_000,
-            (d(2026, 9, 1), d(2027, 6, 30)), d(2026, 12, 1),
-            &[(mere, 10_000)], &[(mere, 5_000), (pere, 5_000)],
+            u(1),
+            u(2),
+            mere,
+            -20_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2026, 12, 1),
+            &[(mere, 10_000)],
+            &[(mere, 5_000), (pere, 5_000)],
         )
         .unwrap();
         assert_eq!(c.credit, -7_000);
@@ -1767,17 +1983,53 @@ mod tests {
     fn consequence_nulle_quand_rien_ne_change_pour_le_compte_de_la_ligne() {
         let (mere, pere) = (u(1), u(2));
         // La ligne est celle du père dont la part augmente : rien pour lui sur sa propre ligne.
-        assert!(consequence_ligne(u(1), u(2), pere, 5_000, (d(2026, 9, 1), d(2027, 6, 30)), d(2026, 12, 1),
-            &[(mere, 5_000), (pere, 5_000)], &[(mere, 2_000), (pere, 8_000)]).is_none());
+        assert!(consequence_ligne(
+            u(1),
+            u(2),
+            pere,
+            5_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2026, 12, 1),
+            &[(mere, 5_000), (pere, 5_000)],
+            &[(mere, 2_000), (pere, 8_000)]
+        )
+        .is_none());
         // Part inchangée.
-        assert!(consequence_ligne(u(1), u(2), mere, 5_000, (d(2026, 9, 1), d(2027, 6, 30)), d(2026, 12, 1),
-            &[(mere, 10_000)], &[(mere, 10_000)]).is_none());
+        assert!(consequence_ligne(
+            u(1),
+            u(2),
+            mere,
+            5_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2026, 12, 1),
+            &[(mere, 10_000)],
+            &[(mere, 10_000)]
+        )
+        .is_none());
         // Période entièrement écoulée.
-        assert!(consequence_ligne(u(1), u(2), mere, 5_000, (d(2026, 9, 1), d(2026, 11, 30)), d(2026, 12, 1),
-            &[(mere, 10_000)], &[(pere, 10_000)]).is_none());
+        assert!(consequence_ligne(
+            u(1),
+            u(2),
+            mere,
+            5_000,
+            (d(2026, 9, 1), d(2026, 11, 30)),
+            d(2026, 12, 1),
+            &[(mere, 10_000)],
+            &[(pere, 10_000)]
+        )
+        .is_none());
         // Compte absent de l'ancienne répartition.
-        assert!(consequence_ligne(u(1), u(2), u(9), 5_000, (d(2026, 9, 1), d(2027, 6, 30)), d(2026, 12, 1),
-            &[(mere, 10_000)], &[(pere, 10_000)]).is_none());
+        assert!(consequence_ligne(
+            u(1),
+            u(2),
+            u(9),
+            5_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2026, 12, 1),
+            &[(mere, 10_000)],
+            &[(pere, 10_000)]
+        )
+        .is_none());
     }
 
     /// Le payeur sortant quitte tout : avoir de 100 % des mois à venir, tout à l'entrant (CF-84 : l'élève
@@ -1785,8 +2037,17 @@ mod tests {
     #[test]
     fn consequence_transfert_total_au_majeur_cf_84() {
         let (parents, majeur) = (u(1), u(2));
-        let c = consequence_ligne(u(1), u(2), parents, 100_000, (d(2026, 9, 1), d(2027, 6, 30)), d(2027, 1, 1),
-            &[(parents, 10_000)], &[(majeur, 10_000)]).unwrap();
+        let c = consequence_ligne(
+            u(1),
+            u(2),
+            parents,
+            100_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2027, 1, 1),
+            &[(parents, 10_000)],
+            &[(majeur, 10_000)],
+        )
+        .unwrap();
         assert_eq!((c.mois_total, c.mois_apres), (10, 6));
         assert_eq!(c.credit, 60_000);
         assert_eq!(c.debits, vec![(majeur, 60_000)]);
@@ -1795,8 +2056,17 @@ mod tests {
     #[test]
     fn debits_repartis_entre_plusieurs_entrants_somme_exacte() {
         let (a, b, c3) = (u(1), u(2), u(3));
-        let c = consequence_ligne(u(1), u(2), a, 100_000, (d(2026, 9, 1), d(2027, 6, 30)), d(2026, 9, 1),
-            &[(a, 10_000)], &[(a, 4_000), (b, 3_000), (c3, 3_000)]).unwrap();
+        let c = consequence_ligne(
+            u(1),
+            u(2),
+            a,
+            100_000,
+            (d(2026, 9, 1), d(2027, 6, 30)),
+            d(2026, 9, 1),
+            &[(a, 10_000)],
+            &[(a, 4_000), (b, 3_000), (c3, 3_000)],
+        )
+        .unwrap();
         assert_eq!(c.credit, 60_000);
         assert_eq!(c.debits.iter().map(|d| d.1).sum::<i64>(), 60_000);
     }
@@ -1810,7 +2080,14 @@ mod tests {
         assert_eq!(proportion_sup(100, 1, 0), 0);
     }
 
-    fn lue(categorie: &str, compte: u128, bps: i32, rang: i16, du: NaiveDate, au: Option<NaiveDate>) -> DesignationLue {
+    fn lue(
+        categorie: &str,
+        compte: u128,
+        bps: i32,
+        rang: i16,
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+    ) -> DesignationLue {
         DesignationLue {
             categorie: categorie.into(),
             compte_id: u(compte),
@@ -1842,25 +2119,54 @@ mod tests {
             lue("toutes", 1, 10_000, 1, d(2026, 9, 1), None),
             lue("restauration", 2, 10_000, 1, d(2027, 1, 1), None),
         ];
-        assert_eq!(choisir(&rows2, "restauration", d(2026, 12, 31))[0].compte_id, u(1));
-        assert_eq!(choisir(&rows2, "restauration", d(2027, 1, 1))[0].compte_id, u(2));
+        assert_eq!(
+            choisir(&rows2, "restauration", d(2026, 12, 31))[0].compte_id,
+            u(1)
+        );
+        assert_eq!(
+            choisir(&rows2, "restauration", d(2027, 1, 1))[0].compte_id,
+            u(2)
+        );
         // Après la fin : plus de payeur.
-        let rows3 = vec![lue("toutes", 1, 10_000, 1, d(2026, 9, 1), Some(d(2026, 12, 31)))];
+        let rows3 = vec![lue(
+            "toutes",
+            1,
+            10_000,
+            1,
+            d(2026, 9, 1),
+            Some(d(2026, 12, 31)),
+        )];
         assert!(choisir(&rows3, "scolarite", d(2027, 1, 1)).is_empty());
     }
 
     #[test]
     fn repartition_complete_exige_cent_pour_cent() {
         let part = |bps, rang| PartPayeur {
-            compte_id: Uuid::new_v4(), foyer_id: Uuid::new_v4(), libelle: "x".into(),
-            type_debiteur: "personne".into(), part_bps: bps, rang,
+            compte_id: Uuid::new_v4(),
+            foyer_id: Uuid::new_v4(),
+            libelle: "x".into(),
+            type_debiteur: "personne".into(),
+            part_bps: bps,
+            rang,
         };
-        let ok = PayeursLus { parts: vec![part(6000, 1), part(4000, 1)], origine: Origine::Designation, categorie_lue: "toutes".into() };
+        let ok = PayeursLus {
+            parts: vec![part(6000, 1), part(4000, 1)],
+            origine: Origine::Designation,
+            categorie_lue: "toutes".into(),
+        };
         assert!(ok.complete());
-        let manque = PayeursLus { parts: vec![part(6000, 1)], origine: Origine::Designation, categorie_lue: "toutes".into() };
+        let manque = PayeursLus {
+            parts: vec![part(6000, 1)],
+            origine: Origine::Designation,
+            categorie_lue: "toutes".into(),
+        };
         assert!(!manque.complete());
         assert!(!PayeursLus::vide("restauration").complete());
-        let rang2 = PayeursLus { parts: vec![part(10_000, 1), part(5000, 2)], origine: Origine::Designation, categorie_lue: "toutes".into() };
+        let rang2 = PayeursLus {
+            parts: vec![part(10_000, 1), part(5000, 2)],
+            origine: Origine::Designation,
+            categorie_lue: "toutes".into(),
+        };
         assert!(!rang2.complete(), "le rang 2 doit valoir 100 % s'il existe");
     }
 }

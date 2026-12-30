@@ -14,8 +14,9 @@ use axum::Json;
 use base64::Engine as _;
 use ent_echanges::sts::{controler_uai, decoder_xml, homonymes, lire, IndividuSts, RefusIdentite};
 use ent_types::personnels::{
-    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, IdentifiantAgentBody, ImportStsBody, LigneStsDto,
-    PersonneAgentBody, RapportStsDto, ResultatImportStsDto, TypeStsDto,
+    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody,
+    IdentifiantAgentBody, ImportStsBody, LigneStsDto, PersonneAgentBody, RapportStsDto,
+    ResultatImportStsDto, TypeStsDto,
 };
 
 use crate::auth::EntSession;
@@ -54,7 +55,8 @@ async fn lire_et_controler(state: &AppState, s: &EntSession, b: &ImportStsBody) 
                 "fichier trop volumineux (6 Mo au plus)".to_string(),
             ));
         }
-        ent.analyser_echange("sts.xml", &octets).map_err(crate::routes::map_db)?;
+        ent.analyser_echange("sts.xml", &octets)
+            .map_err(crate::routes::map_db)?;
         let xml = decoder_xml(&octets).map_err(|e| refus(e.to_string()))?;
         lire(&xml).map_err(|e| refus(e.to_string()))
     })

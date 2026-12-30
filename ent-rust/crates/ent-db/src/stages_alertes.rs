@@ -26,7 +26,8 @@ impl PgEnt {
         referent: Uuid,
     ) -> Result<ReferentsAffectes, EntDbError> {
         let etab = a.etablissement_id;
-        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer).await?;
+        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2)")
@@ -39,7 +40,10 @@ impl PgEnt {
               WHERE p.etablissement_id = $1 AND p.id = $2 AND p.fusionnee_dans IS NULL AND m.role IN ('prof', 'cpe', 'direction', 'administratif'))")
             .bind(etab).bind(referent).fetch_one(&mut *tx).await.map_err(ecriture)?;
         if !personnel {
-            return Err(crate::sante_s1::refus(RefusMetier::Invalide, "Choisissez un membre du personnel."));
+            return Err(crate::sante_s1::refus(
+                RefusMetier::Invalide,
+                "Choisissez un membre du personnel.",
+            ));
         }
         let max: Option<i16> = sqlx::query_scalar("SELECT max(max_stagiaires_referent) FROM ent_stage_parametre WHERE etablissement_id = $1")
             .bind(etab).fetch_one(&mut *tx).await.map_err(ecriture)?;
@@ -50,14 +54,23 @@ impl PgEnt {
             "SELECT id FROM ent_stage WHERE etablissement_id = $1 AND periode_id = $2 AND referent_personne_id IS NULL
                AND etat NOT IN ('annule', 'clos') ORDER BY id FOR UPDATE")
             .bind(etab).bind(periode).fetch_all(&mut *tx).await.map_err(ecriture)?;
-        let place = max.map(|m| (i64::from(m) - deja).max(0) as usize).unwrap_or(sans.len());
+        let place = max
+            .map(|m| (i64::from(m) - deja).max(0) as usize)
+            .unwrap_or(sans.len());
         let choisis: Vec<Uuid> = sans.iter().copied().take(place).collect();
         sqlx::query("UPDATE ent_stage SET referent_personne_id = $3, version = version + 1 WHERE etablissement_id = $1 AND id = ANY($2)")
             .bind(etab).bind(&choisis).bind(referent).execute(&mut *tx).await.map_err(ecriture)?;
         // STG-132 : le référent apprend ses nouveaux stagiaires, sans aucun nom dans l'avis.
         if let Some(premier) = choisis.first() {
-            let compte: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab).bind(referent).fetch_optional(&mut *tx).await.map_err(ecriture)?.flatten();
+            let compte: Option<Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(referent)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ecriture)?
+            .flatten();
             if let Some(compte) = compte {
                 let avis = Avis {
                     etablissement_id: etab,
@@ -72,7 +85,10 @@ impl PgEnt {
             }
         }
         fin(tx).await?;
-        Ok(ReferentsAffectes { affectes: choisis.len(), restants: sans.len() - choisis.len() })
+        Ok(ReferentsAffectes {
+            affectes: choisis.len(),
+            restants: sans.len() - choisis.len(),
+        })
     }
 
     /// STG-216 : à sept, trois puis un jour du départ, le référent et ceux qui préparent les stages sont prévenus des dossiers
@@ -90,7 +106,9 @@ impl PgEnt {
             fin(tx).await?;
             return Ok(0);
         }
-        let preparateurs = self.porteurs_du_droit_conn(&mut tx, etab, Action::StagesPreparer).await?;
+        let preparateurs = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::StagesPreparer)
+            .await?;
         let mut total = 0;
         for (stage, reste, referent) in l {
             let palier = match reste {

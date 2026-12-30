@@ -184,7 +184,9 @@ async fn g3b_http_extrait_parcours_et_refus() {
     let res = lire(Some("same-origin")).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(
-        res.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+        res.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
         Some("private, no-store")
     );
     let res = lire(Some("cross-site")).await.unwrap();

@@ -124,12 +124,14 @@ async fn exiger_iban_libre(
     empreinte: &str,
 ) -> Result<(), EntDbError> {
     // Deux foyers qui présentent le même compte en même temps passent l'un après l'autre.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('iban_saisi:' || $1::text || $2, 0))")
-        .bind(etab)
-        .bind(empreinte)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('iban_saisi:' || $1::text || $2, 0))",
+    )
+    .bind(etab)
+    .bind(empreinte)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
     let (autre,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3)
              OR EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3
@@ -646,7 +648,12 @@ pub(crate) async fn exiger_delai_iban_recent(
 
 /// Payeur **actuel** du foyer : un ancien payeur garde la lecture des factures qu'il devait (`ancien`), pas le droit de faire
 /// partir de l'argent.
-async fn exiger_payeur_actuel(conn: &mut PgConnection, etab: Uuid, user: Uuid, foyer: Uuid) -> Result<(), EntDbError> {
+async fn exiger_payeur_actuel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    foyer: Uuid,
+) -> Result<(), EntDbError> {
     let (ok,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3 AND NOT ancien)",
     )
@@ -985,7 +992,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for foyer in foyers {
-            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer).await?;
+            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer)
+                .await?;
         }
         let seconde = l.valide_1_par_user_id.is_some();
         let droit = if seconde {
@@ -1003,7 +1011,8 @@ impl PgEnt {
             .map_err(conflit)?;
         // Même règle entre deux comptes d'une même personne.
         if crate::individu::meme_individu(&mut tx, etab, l.prepare_par_user_id, actor).await?
-            || crate::individu::meme_individu_opt(&mut tx, etab, l.valide_1_par_user_id, actor).await?
+            || crate::individu::meme_individu_opt(&mut tx, etab, l.valide_1_par_user_id, actor)
+                .await?
         {
             return Err(conflit(
                 "le lot est validé par une autre personne que celles qui l'ont préparé ou déjà validé",
@@ -1130,7 +1139,9 @@ impl PgEnt {
             .transpose()?;
         let debiteur_nom = champs.ouvrir(T_EMETTEUR, "titulaire_chiffre", emetteur_id, &tit_s)?;
         if l.date_execution < aujourd_hui() {
-            return Err(conflit("la date d'exécution du lot est passée : l'annuler et le refaire"));
+            return Err(conflit(
+                "la date d'exécution du lot est passée : l'annuler et le refaire",
+            ));
         }
         let rows: Vec<(Uuid, i64, Option<String>, String)> =
             sqlx::query_as("SELECT id, montant_centimes, end_to_end_id, statut FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2 ORDER BY end_to_end_id")

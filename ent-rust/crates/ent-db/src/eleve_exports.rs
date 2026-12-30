@@ -72,7 +72,13 @@ struct LigneResponsable {
 }
 
 fn statut_demande(f: &FiltreExport) -> Result<Option<String>, EntDbError> {
-    match f.statut.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("actif") {
+    match f
+        .statut
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("actif")
+    {
         "tous" => Ok(None),
         s @ ("actif" | "preinscrit" | "sorti") => Ok(Some(s.to_string())),
         _ => Err(EntDbError::SaisieInvalide("statut inconnu")),
@@ -80,7 +86,11 @@ fn statut_demande(f: &FiltreExport) -> Result<Option<String>, EntDbError> {
 }
 
 fn classe_demandee(f: &FiltreExport) -> Option<String> {
-    f.classe.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_string)
+    f.classe
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
 }
 
 fn texte(v: Option<&str>) -> String {
@@ -105,12 +115,18 @@ fn assembler(entetes: &[&str], lignes: &[Vec<String>]) -> Vec<u8> {
 
 impl PgEnt {
     /// Mention non désactivable portée par chaque fichier (auteur, date, numéro d'export).
-    async fn mention_export(&self, etab: Uuid, acteur: Uuid, export: Uuid) -> Result<String, EntDbError> {
-        let auteur: Option<String> =
-            sqlx::query_scalar("SELECT COALESCE(NULLIF(btrim(display_name), ''), email) FROM ent_user WHERE id = $1")
-                .bind(acteur)
-                .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await?;
+    async fn mention_export(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        export: Uuid,
+    ) -> Result<String, EntDbError> {
+        let auteur: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(NULLIF(btrim(display_name), ''), email) FROM ent_user WHERE id = $1",
+        )
+        .bind(acteur)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await?;
         Ok(format!(
             "Document confidentiel - export {export} du {} par {}",
             domain_eleve::horloge::jour_paris().format("%d/%m/%Y"),
@@ -125,7 +141,10 @@ impl PgEnt {
         role: &str,
         action: Action,
     ) -> Result<(), EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, action).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -139,7 +158,8 @@ impl PgEnt {
         acteur: Uuid,
         f: &FiltreExport,
     ) -> Result<ExportCsv, EntDbError> {
-        self.exiger_action_export(etab, acteur, role, Action::ElevesExporter).await?;
+        self.exiger_action_export(etab, acteur, role, Action::ElevesExporter)
+            .await?;
         let statut = statut_demande(f)?;
         let profil = self.profil_champs(etab, acteur, role).await?;
         if f.avec_proteges && !profil.ouvert_partout(GroupeChamps::Sensible) {
@@ -162,7 +182,9 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         if lignes.len() > PLAFOND {
-            return Err(EntDbError::SaisieInvalide("trop de lignes : filtrer par classe ou par statut"));
+            return Err(EntDbError::SaisieInvalide(
+                "trop de lignes : filtrer par classe ou par statut",
+            ));
         }
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.id).collect();
         let caches = self.proteges_caches(etab, role, &profil, &ids).await?;
@@ -188,21 +210,51 @@ impl PgEnt {
                     si(sco, date(l.date_sortie)),
                     si(civil, texte(l.sexe.as_deref())),
                     si(civil, date(l.date_naissance)),
-                    si(g.ouvert(GroupeChamps::Identifiants), texte(l.ine.as_deref())),
-                    if l.protege { "élève protégé".into() } else { String::new() },
+                    si(
+                        g.ouvert(GroupeChamps::Identifiants),
+                        texte(l.ine.as_deref()),
+                    ),
+                    if l.protege {
+                        "élève protégé".into()
+                    } else {
+                        String::new()
+                    },
                     mention.clone(),
                 ]
             })
             .collect();
-        let libelle = format!("Export de la liste nominative des élèves ({} lignes, export {export})", rows.len());
-        self.tracer_consultation(etab, acteur, role, None, "liste_export_eleves", &libelle, false).await?;
+        let libelle = format!(
+            "Export de la liste nominative des élèves ({} lignes, export {export})",
+            rows.len()
+        );
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            None,
+            "liste_export_eleves",
+            &libelle,
+            false,
+        )
+        .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         Ok(ExportCsv {
             nom: format!("eleves-{jour}.csv"),
             contenu: assembler(
                 &[
-                    "nom", "prenom", "classe", "statut", "numero", "regime", "date_entree", "date_sortie", "sexe",
-                    "date_naissance", "ine", "protection", "mention",
+                    "nom",
+                    "prenom",
+                    "classe",
+                    "statut",
+                    "numero",
+                    "regime",
+                    "date_entree",
+                    "date_sortie",
+                    "sexe",
+                    "date_naissance",
+                    "ine",
+                    "protection",
+                    "mention",
                 ],
                 &rows,
             ),
@@ -219,7 +271,11 @@ impl PgEnt {
         eleve: Option<Uuid>,
         sollicitables: bool,
     ) -> Result<Vec<LigneResponsable>, EntDbError> {
-        let vue = if sollicitables { "ent_eleve_lien_famille_sollicitable" } else { "ent_eleve_lien_famille" };
+        let vue = if sollicitables {
+            "ent_eleve_lien_famille_sollicitable"
+        } else {
+            "ent_eleve_lien_famille"
+        };
         // Protégée : la personne elle-même, un membre de son foyer, ou un responsable d'un élève protégé.
         let sql = format!(
             "SELECT e.id AS eleve_id, e.nom AS eleve_nom, e.prenom AS eleve_prenom, e.classe,
@@ -255,7 +311,9 @@ impl PgEnt {
             .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
             .await?;
         if lignes.len() > PLAFOND {
-            return Err(EntDbError::SaisieInvalide("trop de lignes : filtrer par classe"));
+            return Err(EntDbError::SaisieInvalide(
+                "trop de lignes : filtrer par classe",
+            ));
         }
         Ok(lignes)
     }
@@ -269,7 +327,8 @@ impl PgEnt {
         f: &FiltreExport,
         etiquettes: bool,
     ) -> Result<ExportCsv, EntDbError> {
-        self.exiger_action_export(etab, acteur, role, Action::DossierAdminExporter).await?;
+        self.exiger_action_export(etab, acteur, role, Action::DossierAdminExporter)
+            .await?;
         let statut = statut_demande(f)?;
         let profil = self.profil_champs(etab, acteur, role).await?;
         if f.avec_proteges && !profil.ouvert_partout(GroupeChamps::Sensible) {
@@ -286,9 +345,13 @@ impl PgEnt {
             .collect();
         // R-A18 : les responsables d'un élève avec lequel l'agent est en conflit ne sortent pas.
         let personnes: Vec<Uuid> = lignes.iter().map(|l| l.personne_id).collect();
-        let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
-        let lignes: Vec<LigneResponsable> =
-            lignes.into_iter().filter(|l| !conflit.contains(&l.personne_id)).collect();
+        let conflit = self
+            .personnes_en_conflit(etab, acteur, role, &personnes)
+            .await?;
+        let lignes: Vec<LigneResponsable> = lignes
+            .into_iter()
+            .filter(|l| !conflit.contains(&l.personne_id))
+            .collect();
         let export = Uuid::new_v4();
         let mention = self.mention_export(etab, acteur, export).await?;
         let nom_complet = |l: &LigneResponsable| {
@@ -297,13 +360,20 @@ impl PgEnt {
                 Some("m") => "M. ",
                 _ => "",
             };
-            format!("{civilite}{} {}", texte(l.prenom.as_deref()), l.nom).trim().to_string()
+            format!("{civilite}{} {}", texte(l.prenom.as_deref()), l.nom)
+                .trim()
+                .to_string()
         };
         let (entetes, rows): (&[&str], Vec<Vec<String>>) = if etiquettes {
             // Une étiquette par adresse : deux parents au même domicile ou une fratrie n'en font qu'une.
             let mut adresses: Vec<(String, Vec<String>)> = Vec::new();
             for l in lignes.iter().filter(|l| l.autorite_parentale && !l.masquer) {
-                let Some(adresse) = l.adresse.as_deref().map(str::trim).filter(|a| !a.is_empty()) else {
+                let Some(adresse) = l
+                    .adresse
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|a| !a.is_empty())
+                else {
                     continue;
                 };
                 let nom = nom_complet(l);
@@ -318,39 +388,86 @@ impl PgEnt {
             }
             (
                 &["destinataire", "adresse", "mention"],
-                adresses.into_iter().map(|(a, noms)| vec![noms.join(" et "), a, mention.clone()]).collect(),
+                adresses
+                    .into_iter()
+                    .map(|(a, noms)| vec![noms.join(" et "), a, mention.clone()])
+                    .collect(),
             )
         } else {
             (
                 &[
-                    "eleve_nom", "eleve_prenom", "classe", "responsable", "lien", "autorite_parentale", "adresse",
-                    "email", "telephone", "protection", "mention",
+                    "eleve_nom",
+                    "eleve_prenom",
+                    "classe",
+                    "responsable",
+                    "lien",
+                    "autorite_parentale",
+                    "adresse",
+                    "email",
+                    "telephone",
+                    "protection",
+                    "mention",
                 ],
                 lignes
                     .iter()
                     .map(|l| {
-                        let ouvert = |v: &Option<String>| if l.masquer { String::new() } else { texte(v.as_deref()) };
+                        let ouvert = |v: &Option<String>| {
+                            if l.masquer {
+                                String::new()
+                            } else {
+                                texte(v.as_deref())
+                            }
+                        };
                         vec![
                             l.eleve_nom.clone(),
                             l.eleve_prenom.clone(),
                             texte(l.classe.as_deref()),
                             nom_complet(l),
                             l.lien.clone(),
-                            if l.autorite_parentale { "oui".into() } else { "non".into() },
-                            if l.masquer { ADRESSE_PROTEGEE.into() } else { texte(l.adresse.as_deref()) },
+                            if l.autorite_parentale {
+                                "oui".into()
+                            } else {
+                                "non".into()
+                            },
+                            if l.masquer {
+                                ADRESSE_PROTEGEE.into()
+                            } else {
+                                texte(l.adresse.as_deref())
+                            },
                             ouvert(&l.email),
                             ouvert(&l.telephone),
-                            if l.protege { "élève protégé".into() } else { String::new() },
+                            if l.protege {
+                                "élève protégé".into()
+                            } else {
+                                String::new()
+                            },
                             mention.clone(),
                         ]
                     })
                     .collect(),
             )
         };
-        let quoi = if etiquettes { "étiquettes d'adresses" } else { "liste des responsables" };
+        let quoi = if etiquettes {
+            "étiquettes d'adresses"
+        } else {
+            "liste des responsables"
+        };
         let libelle = format!("Export : {quoi} ({} lignes, export {export})", rows.len());
-        self.tracer_consultation(etab, acteur, role, None, "liste_export_responsables", &libelle, false).await?;
-        let prefixe = if etiquettes { "etiquettes" } else { "responsables" };
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            None,
+            "liste_export_responsables",
+            &libelle,
+            false,
+        )
+        .await?;
+        let prefixe = if etiquettes {
+            "etiquettes"
+        } else {
+            "responsables"
+        };
         let jour = self.aujourdhui_etablissement(etab).await?;
         Ok(ExportCsv {
             nom: format!("{prefixe}-{jour}.csv"),
@@ -367,7 +484,8 @@ impl PgEnt {
         acteur: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<u8>, EntDbError> {
-        self.exiger_action_export(etab, acteur, role, Action::ElevesExporter).await?;
+        self.exiger_action_export(etab, acteur, role, Action::ElevesExporter)
+            .await?;
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let Some(e) = self.get_eleve(etab, eleve).await? else {
             return Err(DomainError::NotFound.into());
@@ -380,16 +498,24 @@ impl PgEnt {
         let mut omis: HashSet<&str> = HashSet::new();
 
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let numero: Option<String> =
-            sqlx::query_scalar("SELECT numero FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(eleve)
-                .fetch_one(&mut *tx)
-                .await?;
+        let numero: Option<String> = sqlx::query_scalar(
+            "SELECT numero FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(&mut *tx)
+        .await?;
         let mut scolarisations: Vec<Value> = Vec::new();
         let mut periodes: Vec<Value> = Vec::new();
         if g.ouvert(GroupeChamps::Scolarite) {
-            type Sco = (NaiveDate, String, Option<String>, Option<NaiveDate>, Option<String>, Option<String>);
+            type Sco = (
+                NaiveDate,
+                String,
+                Option<String>,
+                Option<NaiveDate>,
+                Option<String>,
+                Option<String>,
+            );
             let l: Vec<Sco> = sqlx::query_as(
                 "SELECT date_entree, motif_entree, origine_libelle, date_sortie, motif_sortie, destination_libelle
                    FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2
@@ -423,7 +549,10 @@ impl PgEnt {
         }
         drop(tx);
 
-        let identifiants: Vec<Value> = match self.identifiants_pour_acteur(etab, acteur, role, eleve).await {
+        let identifiants: Vec<Value> = match self
+            .identifiants_pour_acteur(etab, acteur, role, eleve)
+            .await
+        {
             Ok(l) => l
                 .into_iter()
                 .map(|i| {
@@ -453,9 +582,13 @@ impl PgEnt {
             .a_action_etablissement(etab, acteur, role, Action::DossierAdminExporter)
             .await?
         {
-            let lignes = self.responsables_a_exporter(etab, None, None, Some(eleve), false).await?;
+            let lignes = self
+                .responsables_a_exporter(etab, None, None, Some(eleve), false)
+                .await?;
             let personnes: Vec<Uuid> = lignes.iter().map(|l| l.personne_id).collect();
-            let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
+            let conflit = self
+                .personnes_en_conflit(etab, acteur, role, &personnes)
+                .await?;
             if !conflit.is_empty() {
                 omis.insert("responsables_en_conflit_d_interet");
             }
@@ -497,7 +630,16 @@ impl PgEnt {
         let octets = serde_json::to_vec_pretty(&document)
             .map_err(|_| EntDbError::SaisieInvalide("export impossible"))?;
         let libelle = format!("Export de réversibilité de l'élève (export {export})");
-        self.tracer_consultation(etab, acteur, role, Some(eleve), "export_eleve", &libelle, false).await?;
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "export_eleve",
+            &libelle,
+            false,
+        )
+        .await?;
         Ok(octets)
     }
 }

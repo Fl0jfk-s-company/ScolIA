@@ -33,7 +33,11 @@ pub struct TraductionSaisie {
 
 /// Code de langue (`en`, `ar`, `por`…), jamais le français qui est le texte de référence.
 pub fn langue_admise(l: &str) -> bool {
-    (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()) && l != "fr" && l != "fra" && l != "fre"
+    (2..=3).contains(&l.len())
+        && l.chars().all(|c| c.is_ascii_lowercase())
+        && l != "fr"
+        && l != "fra"
+        && l != "fre"
 }
 
 pub(crate) async fn traductions_de(
@@ -49,7 +53,9 @@ pub(crate) async fn traductions_de(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(langue, texte)| TraductionVue { langue, texte }).collect())
+    Ok(l.into_iter()
+        .map(|(langue, texte)| TraductionVue { langue, texte })
+        .collect())
 }
 
 impl PgEnt {
@@ -60,14 +66,24 @@ impl PgEnt {
         role: &str,
         code: &str,
     ) -> Result<TraductionsObjet, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, code).await?.ok_or_else(introuvable)?;
-        let (version_id, numero, texte, ..) = version_en_cours(&mut tx, etab, o.id)
+        let o = objet_par_code(&mut tx, etab, code)
             .await?
-            .ok_or(EntDbError::ConflitDossier("aucune version publiée à traduire"))?;
+            .ok_or_else(introuvable)?;
+        let (version_id, numero, texte, ..) =
+            version_en_cours(&mut tx, etab, o.id)
+                .await?
+                .ok_or(EntDbError::ConflitDossier(
+                    "aucune version publiée à traduire",
+                ))?;
         let traductions = traductions_de(&mut tx, etab, version_id).await?;
-        Ok(TraductionsObjet { version: numero, texte_francais: texte, traductions })
+        Ok(TraductionsObjet {
+            version: numero,
+            texte_francais: texte,
+            traductions,
+        })
     }
 
     /// Saisit, remplace ou (texte vide) retire la traduction d'une langue pour la version en cours.
@@ -80,21 +96,33 @@ impl PgEnt {
         langue: &str,
         saisie: TraductionSaisie,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer)
+            .await?;
         if !langue_admise(langue) {
-            return Err(EntDbError::SaisieInvalide("langue invalide (le français est le texte de référence)"));
+            return Err(EntDbError::SaisieInvalide(
+                "langue invalide (le français est le texte de référence)",
+            ));
         }
         let texte = saisie.texte.trim();
         if texte.chars().count() > LONGUEUR_MAX_TRADUCTION {
-            return Err(EntDbError::SaisieInvalide("traduction trop longue (20 000 caractères au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "traduction trop longue (20 000 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, code).await?.ok_or_else(introuvable)?;
-        let (version_id, numero, ..) = version_en_cours(&mut tx, etab, o.id)
+        let o = objet_par_code(&mut tx, etab, code)
             .await?
-            .ok_or(EntDbError::ConflitDossier("aucune version publiée à traduire"))?;
+            .ok_or_else(introuvable)?;
+        let (version_id, numero, ..) =
+            version_en_cours(&mut tx, etab, o.id)
+                .await?
+                .ok_or(EntDbError::ConflitDossier(
+                    "aucune version publiée à traduire",
+                ))?;
         if numero != saisie.version_vue {
-            return Err(EntDbError::ConflitDossier("le texte français a changé : rechargez avant de traduire"));
+            return Err(EntDbError::ConflitDossier(
+                "le texte français a changé : rechargez avant de traduire",
+            ));
         }
         if texte.is_empty() {
             sqlx::query("DELETE FROM ent_acc_traduction WHERE etablissement_id = $1 AND version_id = $2 AND langue = $3")

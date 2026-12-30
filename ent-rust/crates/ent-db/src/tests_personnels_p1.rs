@@ -1541,7 +1541,10 @@ async fn isolation_entre_etablissements_commandes_lectures_et_rls() {
     // Les GRANT et les rejeux de migrations modifient les mêmes lignes du catalogue : même verrou que
     // `tests_rls_stricte::assurer_role_strict` et `migrate::rejouer_tout` (sinon « tuple concurrently updated »).
     let mut verrou = admin.acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut *verrou).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7770042)")
+        .execute(&mut *verrou)
+        .await
+        .unwrap();
     let tables = "ent_agent, ent_agent_engagement, ent_agent_engagement_suspension, ent_agent_fonction, ent_agent_discipline, \
                   ent_agent_qualification, ent_agent_contact_urgence, ent_agent_identifiant, ent_fonction, ent_personne";
     for sql in [
@@ -1552,7 +1555,10 @@ async fn isolation_entre_etablissements_commandes_lectures_et_rls() {
     ] {
         sqlx::query(&sql).execute(&mut *verrou).await.unwrap();
     }
-    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut *verrou).await.unwrap();
+    sqlx::query("SELECT pg_advisory_unlock(7770042)")
+        .execute(&mut *verrou)
+        .await
+        .unwrap();
     drop(verrou);
     let mut u = url::Url::parse(&url).unwrap();
     u.set_username("ent_p1_app").unwrap();
@@ -2675,7 +2681,10 @@ async fn reprise_de_l_existant_comptes_ferme_professeur_parent_et_rejeu() {
     let futur = compte(&ent, etab, "cpe").await;
     let parent = compte(&ent, etab, "parent").await;
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     for table in ["ent_agent_fonction", "ent_agent_engagement", "ent_agent"] {
         sqlx::query(&format!("DELETE FROM {table} WHERE etablissement_id = $1"))
             .bind(etab)
@@ -2683,7 +2692,11 @@ async fn reprise_de_l_existant_comptes_ferme_professeur_parent_et_rejeu() {
             .await
             .unwrap();
     }
-    sqlx::query("DELETE FROM ent_personne WHERE etablissement_id = $1").bind(etab).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM ent_personne WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_membership SET created_at = '2024-09-02 08:00+00' WHERE etablissement_id = $1 AND user_id IN ($2, $3, $4)").bind(etab).bind(prof).bind(parti).bind(futur).execute(&mut *tx).await.unwrap();
     // Un accès fermé le 30 juin 2025, un accès avec date de fin AVANT sa création (donnée aberrante).
     sqlx::query("UPDATE ent_membership SET etat = 'ferme', etat_depuis = '2025-06-30 18:00+00', etat_motif = 'depart' WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(parti).execute(&mut *tx).await.unwrap();
@@ -2704,8 +2717,12 @@ async fn reprise_de_l_existant_comptes_ferme_professeur_parent_et_rejeu() {
     );
 
     // Rejeu de la migration (idempotente) : la reprise crée ce qui manque, une seule fois.
-    crate::migrate::rejouer_tout(ent.pool_verif()).await.unwrap(); // rejeu des fichiers (reprise), hors registre
-    crate::migrate::rejouer_tout(ent.pool_verif()).await.unwrap(); // rejeu des fichiers (reprise), hors registre
+    crate::migrate::rejouer_tout(ent.pool_verif())
+        .await
+        .unwrap(); // rejeu des fichiers (reprise), hors registre
+    crate::migrate::rejouer_tout(ent.pool_verif())
+        .await
+        .unwrap(); // rejeu des fichiers (reprise), hors registre
     for u in [prof, parti, futur] {
         assert_eq!(
             compter(

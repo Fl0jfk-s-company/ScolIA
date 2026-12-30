@@ -37,7 +37,11 @@ const CORPS_LU_MAX: usize = 16 * 1024;
 /// (`1.4.0`). Sans réglage, rien n'est refusé.
 fn version(texte: &str) -> Option<(u32, u32, u32)> {
     let mut p = texte.trim().split('.').map(|x| x.parse::<u32>().ok());
-    Some((p.next()??, p.next().unwrap_or(Some(0))?, p.next().unwrap_or(Some(0))?))
+    Some((
+        p.next()??,
+        p.next().unwrap_or(Some(0))?,
+        p.next().unwrap_or(Some(0))?,
+    ))
 }
 
 /// `true` si l'en-tête (`android/1.4.2 (build 142)`) annonce une version sous le minimum de sa plateforme.

@@ -148,7 +148,10 @@ async fn discipline_suit_le_secteur_de_la_fiche() {
     let etab = cast.etablissement_id;
     let dir = cast.direction.user_id;
     let role = Role::Direction.as_str();
-    let p = ent.discipline_profil_for_actor(etab, dir, role).await.unwrap();
+    let p = ent
+        .discipline_profil_for_actor(etab, dir, role)
+        .await
+        .unwrap();
     assert_eq!(p.cadre, "eple");
     let a = crate::ref_commun::Acteur {
         etablissement_id: etab,
@@ -160,7 +163,10 @@ async fn discipline_suit_le_secteur_de_la_fiche() {
     }))
     .unwrap();
     ent.structure_profil_definir(&a, fiche).await.unwrap();
-    let p = ent.discipline_profil_for_actor(etab, dir, role).await.unwrap();
+    let p = ent
+        .discipline_profil_for_actor(etab, dir, role)
+        .await
+        .unwrap();
     assert_eq!(p.cadre, "prive_sous_contrat");
 }
 
@@ -171,7 +177,10 @@ async fn une_famille_ne_pose_pas_de_dispense_sans_decision() {
         return;
     };
     let jour = domain_eleve::today_utc();
-    for (role, acteur) in [(Role::Parent, cast.parent_lea.user_id), (Role::Eleve, cast.parent_lea.user_id)] {
+    for (role, acteur) in [
+        (Role::Parent, cast.parent_lea.user_id),
+        (Role::Eleve, cast.parent_lea.user_id),
+    ] {
         let r = ent
             .poser_dispense_vs_for_actor(
                 role.as_str(),

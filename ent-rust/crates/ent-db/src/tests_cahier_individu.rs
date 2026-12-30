@@ -13,14 +13,30 @@ async fn individu_reouverture_pas_validee_par_un_second_compte_du_demandeur() {
         return;
     };
     let etab = fx.cast.etablissement_id;
-    let annee = fx.ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let annee = fx
+        .ent
+        .referentiel_annee_courante_assuree(etab)
+        .await
+        .unwrap();
     fx.ent
-        .cdt_c8_cloturer(&fx.direction(), ClotureBody { annee_id: annee.id, confirmer: true })
+        .cdt_c8_cloturer(
+            &fx.direction(),
+            ClotureBody {
+                annee_id: annee.id,
+                confirmer: true,
+            },
+        )
         .await
         .unwrap();
     let motif = "Réouverture motivée par une erreur de saisie";
     fx.ent
-        .cdt_c8_rouvrir(&fx.direction(), ReouvrirBody { annee_id: annee.id, motif: motif.into() })
+        .cdt_c8_rouvrir(
+            &fx.direction(),
+            ReouvrirBody {
+                annee_id: annee.id,
+                motif: motif.into(),
+            },
+        )
         .await
         .unwrap();
     // Les deux comptes de direction sont reliés : un seul humain.
@@ -34,7 +50,10 @@ async fn individu_reouverture_pas_validee_par_un_second_compte_du_demandeur() {
     // Application : 403.
     let e = fx
         .ent
-        .cdt_c8_rouvrir_valider(&fx.direction2(), ValiderReouvertureBody { annee_id: annee.id })
+        .cdt_c8_rouvrir_valider(
+            &fx.direction2(),
+            ValiderReouvertureBody { annee_id: annee.id },
+        )
         .await
         .unwrap_err();
     assert!(est_interdit(&e), "{e:?}");

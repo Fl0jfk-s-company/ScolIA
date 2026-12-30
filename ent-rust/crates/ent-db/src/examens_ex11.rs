@@ -136,9 +136,19 @@ fn arrondi(x: f64) -> f64 {
 
 impl PgEnt {
     /// La gestion, ou un évaluateur de la situation ; rend l'épreuve et l'état.
-    async fn exa_ccf_acces(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, situation: Uuid, evaluateur_seul: bool) -> Result<(Uuid, String), EntDbError> {
+    async fn exa_ccf_acces(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+        evaluateur_seul: bool,
+    ) -> Result<(Uuid, String), EntDbError> {
         let r: Option<(Uuid, String)> = sqlx::query_as("SELECT epreuve_id, etat FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(situation).fetch_optional(&mut *conn).await.map_err(db)?;
-        let Some(r) = r else { return Err(EntDbError::Forbidden) };
+        let Some(r) = r else {
+            return Err(EntDbError::Forbidden);
+        };
         let eval: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_ccf_evaluateur WHERE etablissement_id = $1 AND situation_id = $2 AND user_id = $3)").bind(etab).bind(situation).bind(acteur).fetch_one(&mut *conn).await.map_err(db)?;
         if eval {
             return Ok(r);
@@ -152,10 +162,26 @@ impl PgEnt {
 
     // ── Habilitations ──
 
-    pub async fn examens_ccf_habilitation_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleHabilitation) -> Result<Uuid, EntDbError> {
+    pub async fn examens_ccf_habilitation_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleHabilitation,
+    ) -> Result<Uuid, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
-        if n.discipline.len() < 2 || n.discipline.len() > 40 || !n.discipline.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') || !n.discipline.as_bytes()[0].is_ascii_lowercase() {
-            return Err(refus(RefusMetier::Invalide, "Discipline : code en minuscules (ex. eps)."));
+        if n.discipline.len() < 2
+            || n.discipline.len() > 40
+            || !n
+                .discipline
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            || !n.discipline.as_bytes()[0].is_ascii_lowercase()
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Discipline : code en minuscules (ex. eps).",
+            ));
         }
         if n.valide_au.is_some_and(|a| a < n.valide_du) {
             return Err(refus(RefusMetier::Invalide, "La fin précède le début."));
@@ -163,7 +189,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))").bind(etab).bind(n.user_id).fetch_one(&mut *tx).await.map_err(db)?;
         if !ok {
-            return Err(refus(RefusMetier::Invalide, "Une habilitation concerne un membre du personnel."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une habilitation concerne un membre du personnel.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_ccf_habilitation (id, etablissement_id, user_id, discipline, valide_du, valide_au, declare_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -172,31 +201,70 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn examens_ccf_habilitations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<HabilitationVue>, EntDbError> {
+    pub async fn examens_ccf_habilitations_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<HabilitationVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as("SELECT id, user_id, discipline, valide_du, valide_au FROM ent_exa_ccf_habilitation WHERE etablissement_id = $1 ORDER BY discipline, valide_du DESC LIMIT 500").bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, user_id, discipline, valide_du, valide_au)| HabilitationVue { id, user_id, discipline, valide_du, valide_au }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, user_id, discipline, valide_du, valide_au)| HabilitationVue {
+                    id,
+                    user_id,
+                    discipline,
+                    valide_du,
+                    valide_au,
+                },
+            )
+            .collect())
     }
 
     // ── Situations (EXA-300) ──
 
     /// Crée une situation : la gestion, ou une personne habilitée à la discipline qui y siège comme évaluateur.
-    pub async fn examens_ccf_situation_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, n: NouvelleSituation) -> Result<Uuid, EntDbError> {
+    pub async fn examens_ccf_situation_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+        n: NouvelleSituation,
+    ) -> Result<Uuid, EntDbError> {
         let genre = n.genre.clone().unwrap_or_else(|| "ccf".into());
         let lib = n.libelle.trim();
         if !GENRES.contains(&genre.as_str()) || lib.is_empty() || lib.chars().count() > 200 {
-            return Err(refus(RefusMetier::Invalide, "Genre inconnu, ou libellé de 1 à 200 caractères."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Genre inconnu, ou libellé de 1 à 200 caractères.",
+            ));
         }
-        if n.criteres.is_empty() || n.criteres.len() > 20 || n.criteres.iter().any(|c| c.libelle.trim().is_empty() || !c.maximum.is_finite() || c.maximum <= 0.0 || c.maximum > 999.0) {
-            return Err(refus(RefusMetier::Invalide, "Une grille compte de 1 à 20 critères, chacun avec un maximum positif."));
+        if n.criteres.is_empty()
+            || n.criteres.len() > 20
+            || n.criteres.iter().any(|c| {
+                c.libelle.trim().is_empty()
+                    || !c.maximum.is_finite()
+                    || c.maximum <= 0.0
+                    || c.maximum > 999.0
+            })
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une grille compte de 1 à 20 critères, chacun avec un maximum positif.",
+            ));
         }
         let mut evaluateurs = n.evaluateurs.clone();
         evaluateurs.sort();
         evaluateurs.dedup();
         if evaluateurs.is_empty() {
-            return Err(refus(RefusMetier::Invalide, "Désignez au moins un évaluateur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Désignez au moins un évaluateur.",
+            ));
         }
         match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => {}
@@ -229,31 +297,71 @@ impl PgEnt {
     }
 
     /// Évalue un candidat (EXA-302) : un évaluateur de la situation ; la note sur 20 est calculée depuis la grille.
-    pub async fn examens_ccf_evaluer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, situation: Uuid, candidat: Uuid, e: EvaluationCcf) -> Result<Option<f64>, EntDbError> {
+    pub async fn examens_ccf_evaluer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+        candidat: Uuid,
+        e: EvaluationCcf,
+    ) -> Result<Option<f64>, EntDbError> {
         let motif = e.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
-        if motif.is_some_and(|m| m.chars().count() > 300) || !["evalue", "absent_justifie", "dispense"].contains(&e.statut.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Statut inconnu, ou motif de 300 caractères au plus."));
+        if motif.is_some_and(|m| m.chars().count() > 300)
+            || !["evalue", "absent_justifie", "dispense"].contains(&e.statut.as_str())
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Statut inconnu, ou motif de 300 caractères au plus.",
+            ));
         }
         if e.statut != "evalue" && motif.is_none() {
             return Err(refus(RefusMetier::Invalide, "Une absence justifiée ou une dispense porte un motif (décision seulement, aucune pièce médicale)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (epreuve, etat) = self.exa_ccf_acces(&mut tx, etab, acteur, role, situation, true).await?;
+        let (epreuve, etat) = self
+            .exa_ccf_acces(&mut tx, etab, acteur, role, situation, true)
+            .await?;
         if etat != "prevue" {
-            return Err(refus(RefusMetier::Conflit, "Procès-verbal arrêté : la situation est figée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Procès-verbal arrêté : la situation est figée.",
+            ));
         }
-        let lignee: Uuid = sqlx::query_scalar("SELECT lignee_id FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(situation).fetch_one(&mut *tx).await.map_err(db)?;
+        let lignee: Uuid = sqlx::query_scalar(
+            "SELECT lignee_id FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(situation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let grille: Vec<(Uuid, f64)> = sqlx::query_as("SELECT id, maximum::float8 FROM ent_exa_ccf_critere WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY ordre").bind(etab).bind(situation).fetch_all(&mut *tx).await.map_err(db)?;
         let note = if e.statut == "evalue" {
             if e.points.len() != grille.len() {
-                return Err(refus(RefusMetier::Invalide, "Grille incomplète : un nombre de points pour chaque critère."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Grille incomplète : un nombre de points pour chaque critère.",
+                ));
             }
             let mut p_tot = 0.0;
             let mut m_tot = 0.0;
             for (cid, max) in &grille {
-                let p = e.points.iter().find(|p| p.critere_id == *cid).ok_or_else(|| refus(RefusMetier::Invalide, "Grille incomplète : un critère n'a pas de points."))?;
+                let p = e
+                    .points
+                    .iter()
+                    .find(|p| p.critere_id == *cid)
+                    .ok_or_else(|| {
+                        refus(
+                            RefusMetier::Invalide,
+                            "Grille incomplète : un critère n'a pas de points.",
+                        )
+                    })?;
                 if !p.points.is_finite() || p.points < 0.0 || p.points > *max {
-                    return Err(refus(RefusMetier::Invalide, "Les points d'un critère vont de 0 à son maximum."));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "Les points d'un critère vont de 0 à son maximum.",
+                    ));
                 }
                 p_tot += p.points;
                 m_tot += max;
@@ -290,13 +398,28 @@ impl PgEnt {
 
     /// Arrête le procès-verbal (EXA-303) : grille complète pour tous les candidats inscrits ; une absence justifiée exige une situation
     /// de remplacement. Rend l'empreinte du PV.
-    pub async fn examens_ccf_pv_arreter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, situation: Uuid) -> Result<String, EntDbError> {
+    pub async fn examens_ccf_pv_arreter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+    ) -> Result<String, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (epreuve, etat) = self.exa_ccf_acces(&mut tx, etab, acteur, role, situation, false).await?;
+        let (epreuve, etat) = self
+            .exa_ccf_acces(&mut tx, etab, acteur, role, situation, false)
+            .await?;
         if etat != "prevue" {
             return Err(refus(RefusMetier::Conflit, "Procès-verbal déjà arrêté."));
         }
-        let remplace: Option<Uuid> = sqlx::query_scalar("SELECT remplace_id FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(situation).fetch_one(&mut *tx).await.map_err(db)?;
+        let remplace: Option<Uuid> = sqlx::query_scalar(
+            "SELECT remplace_id FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(situation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let manquants: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_exa_candidat c WHERE c.etablissement_id = $1 AND c.epreuve_id = $2 AND c.statut = 'inscrit' AND c.retire_le IS NULL
                 AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM ent_exa_ccf_evaluation o WHERE o.etablissement_id = c.etablissement_id AND o.situation_id = $4 AND o.candidat_id = c.id AND o.statut = 'absent_justifie'))
@@ -310,7 +433,10 @@ impl PgEnt {
         let mut h = Sha256::new();
         h.update(situation.as_bytes());
         for (c, s, n) in &lignes {
-            h.update(format!("|{c}|{s}|{}", n.map(|n| format!("{n:.2}")).unwrap_or_default()));
+            h.update(format!(
+                "|{c}|{s}|{}",
+                n.map(|n| format!("{n:.2}")).unwrap_or_default()
+            ));
         }
         let empreinte: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
         sqlx::query("UPDATE ent_exa_ccf_situation SET etat = 'pv_arrete', pv_empreinte = $3, pv_arrete_par = $4, pv_arrete_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -321,11 +447,22 @@ impl PgEnt {
     }
 
     /// Signe le PV arrêté (EXA-303) : chaque évaluateur de la situation, une fois.
-    pub async fn examens_ccf_pv_signer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, situation: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_ccf_pv_signer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_, etat) = self.exa_ccf_acces(&mut tx, etab, acteur, role, situation, true).await?;
+        let (_, etat) = self
+            .exa_ccf_acces(&mut tx, etab, acteur, role, situation, true)
+            .await?;
         if etat != "pv_arrete" {
-            return Err(refus(RefusMetier::Conflit, "Le procès-verbal n'est pas arrêté."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le procès-verbal n'est pas arrêté.",
+            ));
         }
         sqlx::query("INSERT INTO ent_exa_ccf_pv_signature (id, etablissement_id, situation_id, user_id) VALUES ($1, $2, $3, $4)")
             .bind(Uuid::new_v4()).bind(etab).bind(situation).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -334,19 +471,31 @@ impl PgEnt {
     }
 
     /// Déclare le report manuel vers l'application nationale (EXA-308, secrétariat) : tous les évaluateurs ont signé. Une déclaration, pas une preuve.
-    pub async fn examens_ccf_transmission_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, situation: Uuid) -> Result<(), EntDbError> {
+    pub async fn examens_ccf_transmission_declarer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+    ) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as("SELECT etat, transmission_declaree_le FROM ent_exa_ccf_situation WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(situation).fetch_optional(&mut *tx).await.map_err(db)?;
         let (etat, deja) = r.ok_or_else(introuvable)?;
         if etat != "pv_arrete" || deja.is_some() {
-            return Err(refus(RefusMetier::Conflit, "PV non arrêté, ou transmission déjà déclarée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "PV non arrêté, ou transmission déjà déclarée.",
+            ));
         }
         let non_signes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_exa_ccf_evaluateur v WHERE v.etablissement_id = $1 AND v.situation_id = $2
               AND NOT EXISTS (SELECT 1 FROM ent_exa_ccf_pv_signature s WHERE s.etablissement_id = v.etablissement_id AND s.situation_id = v.situation_id AND s.user_id = v.user_id)")
             .bind(etab).bind(situation).fetch_one(&mut *tx).await.map_err(db)?;
         if non_signes > 0 {
-            return Err(refus(RefusMetier::Conflit, "Des évaluateurs n'ont pas encore signé le procès-verbal."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Des évaluateurs n'ont pas encore signé le procès-verbal.",
+            ));
         }
         sqlx::query("UPDATE ent_exa_ccf_situation SET transmission_declaree_par = $3, transmission_declaree_le = now() WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(situation).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         tx.commit().await.map_err(db)?;
@@ -354,7 +503,13 @@ impl PgEnt {
     }
 
     /// Tableau des CCF d'une épreuve (EXA-307) : candidats manquants, PV non arrêtés ou non signés. Gestion.
-    pub async fn examens_ccf_tableau_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<SituationVue>, EntDbError> {
+    pub async fn examens_ccf_tableau_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        epreuve: Uuid,
+    ) -> Result<Vec<SituationVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String, DateTime<Utc>, Option<Uuid>, String, Option<DateTime<Utc>>, Option<DateTime<Utc>>, i64)> = sqlx::query_as(
@@ -365,19 +520,58 @@ impl PgEnt {
                FROM ent_exa_ccf_situation s WHERE s.etablissement_id = $1 AND s.epreuve_id = $2 ORDER BY s.prevue_le, s.id LIMIT 500")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         let mut out = vec![];
-        for (id, genre, libelle, discipline, prevue_le, remplace_id, etat, pv_arrete_le, transmission_declaree_le, candidats_manquants) in l {
+        for (
+            id,
+            genre,
+            libelle,
+            discipline,
+            prevue_le,
+            remplace_id,
+            etat,
+            pv_arrete_le,
+            transmission_declaree_le,
+            candidats_manquants,
+        ) in l
+        {
             let evaluateurs: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_exa_ccf_evaluateur WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY user_id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
             let signatures: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_exa_ccf_pv_signature WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY user_id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
             let criteres: Vec<(Uuid, String, f64)> = sqlx::query_as("SELECT id, libelle, maximum::float8 FROM ent_exa_ccf_critere WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY ordre, id").bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
-            let criteres = criteres.into_iter().map(|(id, libelle, maximum)| CritereVue { id, libelle, maximum }).collect();
-            out.push(SituationVue { id, genre, libelle, discipline, prevue_le, remplace_id, etat, pv_arrete_le, transmission_declaree_le, evaluateurs, signatures, candidats_manquants, criteres });
+            let criteres = criteres
+                .into_iter()
+                .map(|(id, libelle, maximum)| CritereVue {
+                    id,
+                    libelle,
+                    maximum,
+                })
+                .collect();
+            out.push(SituationVue {
+                id,
+                genre,
+                libelle,
+                discipline,
+                prevue_le,
+                remplace_id,
+                etat,
+                pv_arrete_le,
+                transmission_declaree_le,
+                evaluateurs,
+                signatures,
+                candidats_manquants,
+                criteres,
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
 
     /// Calcul 50/50 du chef-d'œuvre d'un élève, affiché pour information (EXA-305, R-EX21). Gestion et évaluateurs concernés.
-    pub async fn examens_ccf_chef_oeuvre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<ChefOeuvre, EntDbError> {
+    pub async fn examens_ccf_chef_oeuvre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<ChefOeuvre, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let gestion = match self.exa_gestion(etab, acteur, role).await {
             Ok(()) => true,
@@ -397,7 +591,14 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         let derniere = |g: &str| l.iter().rev().find(|(x, _)| x == g).map(|(_, n)| *n);
-        let (elaboration, oral) = (derniere("chef_oeuvre_elaboration"), derniere("chef_oeuvre_oral"));
-        Ok(ChefOeuvre { elaboration, oral, moyenne_affichee: elaboration.zip(oral).map(|(a, b)| arrondi((a + b) / 2.0)) })
+        let (elaboration, oral) = (
+            derniere("chef_oeuvre_elaboration"),
+            derniere("chef_oeuvre_oral"),
+        );
+        Ok(ChefOeuvre {
+            elaboration,
+            oral,
+            moyenne_affichee: elaboration.zip(oral).map(|(a, b)| arrondi((a + b) / 2.0)),
+        })
     }
 }

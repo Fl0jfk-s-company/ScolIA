@@ -395,7 +395,9 @@ impl PgEnt {
             Ok(Some(c)) => c,
             Ok(None) => return Err(refus("aucun contrat ce mois-là")),
             Err(m) => {
-                return Err(EntDbError::ConflitDossierDetail(format!("dossier incomplet : {m}")))
+                return Err(EntDbError::ConflitDossierDetail(format!(
+                    "dossier incomplet : {m}"
+                )))
             }
         };
         let r = referentiel_a(&mut tx, etab, employeur, fin).await?;

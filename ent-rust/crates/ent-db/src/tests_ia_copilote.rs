@@ -102,9 +102,19 @@ async fn groupe_homonyme_et_impayes_dates() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let r = ent.copilote_repondre(etab, dir, "direction", "combien d'élèves en 4Z ?").await.unwrap();
+    let r = ent
+        .copilote_repondre(etab, dir, "direction", "combien d'élèves en 4Z ?")
+        .await
+        .unwrap();
     assert!(r.reponse.contains("est un groupe"), "{}", r.reponse);
-    let r = ent.copilote_repondre(etab, dir, "direction", "factures impayées ?").await.unwrap();
-    assert!(r.reponse.contains("Factures non soldées au "), "{}", r.reponse);
+    let r = ent
+        .copilote_repondre(etab, dir, "direction", "factures impayées ?")
+        .await
+        .unwrap();
+    assert!(
+        r.reponse.contains("Factures non soldées au "),
+        "{}",
+        r.reponse
+    );
     assert_eq!(r.donnees["au"], serde_json::json!(jour));
 }

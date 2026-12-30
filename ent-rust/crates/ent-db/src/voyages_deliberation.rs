@@ -16,7 +16,9 @@ use uuid::Uuid;
 
 use crate::ref_commun::{db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, refus, tx, Fait, SortieLigne};
+use crate::voyages_repo::{
+    charger_avec_acces, interdit, journaliser, refus, tx, Fait, SortieLigne,
+};
 
 const DELAI_EXECUTOIRE_JOURS: i64 = 15;
 
@@ -53,20 +55,29 @@ pub struct DeliberationEtat {
 }
 
 /// La garde joue seulement dans un établissement public (profil présent) pour un voyage avec nuitées.
-async fn circuit_public(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<bool, EntDbError> {
+async fn circuit_public(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+) -> Result<bool, EntDbError> {
     if s.forme != "voyage" {
         return Ok(false);
     }
-    let secteur: Option<String> =
-        sqlx::query_scalar("SELECT secteur FROM ent_etablissement_profil WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?;
+    let secteur: Option<String> = sqlx::query_scalar(
+        "SELECT secteur FROM ent_etablissement_profil WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     Ok(secteur.as_deref() == Some("public"))
 }
 
-async fn historique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<DeliberationVue>, EntDbError> {
+async fn historique(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<DeliberationVue>, EntDbError> {
     sqlx::query_as::<_, DeliberationVue>(
         "SELECT id, decision, deliberation_le, reference, transmise_le, executoire_le, cree_le
            FROM ent_sortie_deliberation WHERE etablissement_id = $1 AND sortie_id = $2
@@ -80,11 +91,16 @@ async fn historique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result
 }
 
 fn executoire(h: &[DeliberationVue], jour: NaiveDate) -> bool {
-    h.first().is_some_and(|d| d.decision == "favorable" && d.executoire_le.is_some_and(|e| e <= jour))
+    h.first()
+        .is_some_and(|d| d.decision == "favorable" && d.executoire_le.is_some_and(|e| e <= jour))
 }
 
 /// Appelée à l'autorisation (Commande::Autoriser) : refuse l'ouverture tant que la délibération n'est pas exécutoire.
-pub(crate) async fn exiger_executoire(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_executoire(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<(), EntDbError> {
     if !circuit_public(conn, a.etablissement_id, s).await? {
         return Ok(());
     }
@@ -110,25 +126,47 @@ impl PgEnt {
         if !matches!(saisie.decision.as_str(), "favorable" | "defavorable") {
             return Err(invalide());
         }
-        let reference = match saisie.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        let reference = match saisie
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+        {
             None => None,
             Some(r) if r.chars().count() <= 60 => Some(r.to_string()),
             Some(_) => return Err(invalide()),
         };
         let aujourdhui = domain_eleve::horloge::jour_paris();
-        if saisie.deliberation_le > aujourdhui || saisie.transmise_le.is_some_and(|t| t > aujourdhui) {
-            return Err(refus(RefusMetier::Invalide, "La délibération et sa transmission ne sont pas dans le futur."));
+        if saisie.deliberation_le > aujourdhui
+            || saisie.transmise_le.is_some_and(|t| t > aujourdhui)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La délibération et sa transmission ne sont pas dans le futur.",
+            ));
         }
-        if saisie.transmise_le.is_some_and(|t| t < saisie.deliberation_le) {
-            return Err(refus(RefusMetier::Invalide, "La transmission ne précède pas la délibération."));
+        if saisie
+            .transmise_le
+            .is_some_and(|t| t < saisie.deliberation_le)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La transmission ne précède pas la délibération.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesValider) {
             return Err(interdit());
         }
-        if matches!(s.etat.as_str(), "en_cours" | "rentree" | "close" | "refusee" | "annulee") {
-            return Err(refus(RefusMetier::Conflit, "La délibération s'enregistre avant le départ."));
+        if matches!(
+            s.etat.as_str(),
+            "en_cours" | "rentree" | "close" | "refusee" | "annulee"
+        ) {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La délibération s'enregistre avant le départ.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_deliberation
@@ -157,7 +195,11 @@ impl PgEnt {
                 champ: None,
                 avant: None,
                 apres: Some(match saisie.transmise_le {
-                    Some(tr) => format!("{} ; transmise, exécutoire le {}", saisie.decision, tr + Duration::days(DELAI_EXECUTOIRE_JOURS)),
+                    Some(tr) => format!(
+                        "{} ; transmise, exécutoire le {}",
+                        saisie.decision,
+                        tr + Duration::days(DELAI_EXECUTOIRE_JOURS)
+                    ),
                     None => format!("{} ; non transmise", saisie.decision),
                 }),
                 motif: None,
@@ -167,19 +209,32 @@ impl PgEnt {
         let h = historique(&mut t, a.etablissement_id, id).await?;
         let circuit = circuit_public(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
-        Ok(DeliberationEtat { executoire: executoire(&h, aujourdhui), historique: h, circuit_public: circuit })
+        Ok(DeliberationEtat {
+            executoire: executoire(&h, aujourdhui),
+            historique: h,
+            circuit_public: circuit,
+        })
     }
 
     /// Historique des délibérations d'une sortie et état courant (porteur, direction).
-    pub async fn voyage_deliberation(&self, a: &Acteur<'_>, id: Uuid) -> Result<DeliberationEtat, EntDbError> {
+    pub async fn voyage_deliberation(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<DeliberationEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser)) {
+        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser))
+        {
             return Err(interdit());
         }
         let h = historique(&mut t, a.etablissement_id, id).await?;
         let circuit = circuit_public(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
-        Ok(DeliberationEtat { executoire: executoire(&h, domain_eleve::horloge::jour_paris()), historique: h, circuit_public: circuit })
+        Ok(DeliberationEtat {
+            executoire: executoire(&h, domain_eleve::horloge::jour_paris()),
+            historique: h,
+            circuit_public: circuit,
+        })
     }
 }

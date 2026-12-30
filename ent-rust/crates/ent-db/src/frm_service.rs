@@ -47,12 +47,16 @@ pub(crate) fn forcer_seuil_test(seuil: Option<usize>) {
 
 /// Seuil d'audience au-delà duquel la publication attend la validation d'un autre responsable
 /// (paramètre `formulaires.seuil_validation`).
-pub(crate) async fn seuil_validation(conn: &mut PgConnection, etab: Uuid) -> Result<usize, EntDbError> {
+pub(crate) async fn seuil_validation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<usize, EntDbError> {
     #[cfg(test)]
     if let Some(s) = SEUIL_TEST.with(|c| c.get()) {
         return Ok(s);
     }
-    let n = crate::structure_etab::structure::entier(conn, etab, "formulaires.seuil_validation").await?;
+    let n = crate::structure_etab::structure::entier(conn, etab, "formulaires.seuil_validation")
+        .await?;
     Ok(usize::try_from(n).unwrap_or(SEUIL_VALIDATION))
 }
 

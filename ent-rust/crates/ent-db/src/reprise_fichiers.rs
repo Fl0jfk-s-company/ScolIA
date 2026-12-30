@@ -1692,13 +1692,33 @@ mod tests {
     #[test]
     fn chaque_modele_est_reconnu_colonne_par_colonne() {
         for d in &ent_types::reprise_fichiers::DOMAINES {
-            let t = lire_tableau(&format!("{}x\n", ent_types::reprise_fichiers::modele_csv(d))).unwrap();
+            let t = lire_tableau(&format!(
+                "{}x\n",
+                ent_types::reprise_fichiers::modele_csv(d)
+            ))
+            .unwrap();
             let proposes = proposer_colonnes(d, &t.titres);
-            assert_eq!(proposes.len(), d.champs.len(), "{} : {:?}", d.code, proposes);
+            assert_eq!(
+                proposes.len(),
+                d.champs.len(),
+                "{} : {:?}",
+                d.code,
+                proposes
+            );
             for (c, p) in d.champs.iter().zip(&proposes) {
-                assert_eq!((c.code, ent_types::reprise_fichiers::titre_modele(c)), (p.champ.as_str(), p.colonne.clone()), "{}", d.code);
+                assert_eq!(
+                    (c.code, ent_types::reprise_fichiers::titre_modele(c)),
+                    (p.champ.as_str(), p.colonne.clone()),
+                    "{}",
+                    d.code
+                );
             }
-            assert_eq!(ent_types::reprise_fichiers::dictionnaire_csv(d).lines().count(), d.champs.len() + 1);
+            assert_eq!(
+                ent_types::reprise_fichiers::dictionnaire_csv(d)
+                    .lines()
+                    .count(),
+                d.champs.len() + 1
+            );
         }
     }
 

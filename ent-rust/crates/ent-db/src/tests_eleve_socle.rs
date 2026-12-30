@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| { }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -35,7 +35,10 @@ fn nouvel_eleve(etab: Uuid, nom: &str, acteur: Uuid) -> CreateEleve {
 
 /// Nom sans chiffre (l'identité versionnée refuse les chiffres dans un nom).
 fn alpha(prefixe: &str) -> String {
-    format!("{prefixe}{}", Uuid::new_v4().simple().to_string()[..8].replace(char::is_numeric, "x"))
+    format!(
+        "{prefixe}{}",
+        Uuid::new_v4().simple().to_string()[..8].replace(char::is_numeric, "x")
+    )
 }
 
 fn unique(prefixe: &str) -> String {
@@ -43,7 +46,11 @@ fn unique(prefixe: &str) -> String {
 }
 
 async fn un_i64(ent: &PgEnt, sql: &str, a: Uuid) -> i64 {
-    let (n,): (i64,) = sqlx::query_as(sql).bind(a).fetch_one(ent.pool_verif()).await.unwrap();
+    let (n,): (i64,) = sqlx::query_as(sql)
+        .bind(a)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
     n
 }
 
@@ -70,7 +77,12 @@ async fn homonymes_minimises_selon_le_profil() {
     let date = e.date_naissance;
     // Gestionnaire : date visible.
     let c = ent
-        .rechercher_homonymes_for_actor(etab, cast.administratif.user_id, Role::Administratif.as_str(), cherche(date))
+        .rechercher_homonymes_for_actor(
+            etab,
+            cast.administratif.user_id,
+            Role::Administratif.as_str(),
+            cherche(date),
+        )
         .await
         .unwrap();
     assert_eq!(c.len(), 1);
@@ -80,11 +92,19 @@ async fn homonymes_minimises_selon_le_profil() {
     // (même score avec ou sans date : pas d'oracle de date de naissance).
     for fournie in [date, chrono::NaiveDate::from_ymd_opt(1999, 1, 1), None] {
         let c = ent
-            .rechercher_homonymes_for_actor(etab, cast.cpe.user_id, Role::Cpe.as_str(), cherche(fournie))
+            .rechercher_homonymes_for_actor(
+                etab,
+                cast.cpe.user_id,
+                Role::Cpe.as_str(),
+                cherche(fournie),
+            )
             .await
             .unwrap();
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].date_naissance, None, "date de naissance exposée au CPE");
+        assert_eq!(
+            c[0].date_naissance, None,
+            "date de naissance exposée au CPE"
+        );
         assert!(c[0].score <= score_complet);
     }
     let sans = ent
@@ -100,7 +120,12 @@ async fn homonymes_minimises_selon_le_profil() {
     assert_eq!(sans, avec);
     // Infirmerie (niveau santé) : voit la date.
     let c = ent
-        .rechercher_homonymes_for_actor(etab, cast.infirmieres[0].user_id, Role::Infirmerie.as_str(), cherche(date))
+        .rechercher_homonymes_for_actor(
+            etab,
+            cast.infirmieres[0].user_id,
+            Role::Infirmerie.as_str(),
+            cherche(date),
+        )
         .await
         .unwrap();
     assert_eq!(c[0].date_naissance, date);
@@ -128,7 +153,10 @@ async fn creation_ecrit_journal_et_evenement_sans_etat_civil() {
     .await
     .unwrap();
     let texte = payload.to_string();
-    assert!(!texte.contains(&nom) && !texte.contains("Zélie"), "état civil dans l'événement : {texte}");
+    assert!(
+        !texte.contains(&nom) && !texte.contains("Zélie"),
+        "état civil dans l'événement : {texte}"
+    );
     assert_eq!(
         un_i64(
             &ent,
@@ -139,7 +167,12 @@ async fn creation_ecrit_journal_et_evenement_sans_etat_civil() {
         1
     );
     assert_eq!(
-        un_i64(&ent, "SELECT count(*) FROM ent_eleve_periode WHERE eleve_id = $1", e.id).await,
+        un_i64(
+            &ent,
+            "SELECT count(*) FROM ent_eleve_periode WHERE eleve_id = $1",
+            e.id
+        )
+        .await,
         1
     );
 }
@@ -217,9 +250,15 @@ async fn creation_defaite_si_le_journal_echoue() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(resultat.is_err(), "la création doit échouer si le journal échoue");
+    assert!(
+        resultat.is_err(),
+        "la création doit échouer si le journal échoue"
+    );
     assert_eq!(restant, 0, "élève créé malgré l'échec du journal");
-    assert!(modif.is_err(), "la modification doit échouer si le journal échoue");
+    assert!(
+        modif.is_err(),
+        "la modification doit échouer si le journal échoue"
+    );
     assert_eq!(avant, apres, "identité modifiée malgré l'échec du journal");
 }
 
@@ -232,7 +271,11 @@ async fn identite_evenement_et_journal_sans_valeurs() {
     };
     let etab = cast.etablissement_id;
     let e = ent
-        .create_eleve(nouvel_eleve(etab, &unique("Ident"), cast.administratif.user_id))
+        .create_eleve(nouvel_eleve(
+            etab,
+            &unique("Ident"),
+            cast.administratif.user_id,
+        ))
         .await
         .unwrap();
     let nouveau = alpha("Nouveau");
@@ -262,7 +305,10 @@ async fn identite_evenement_et_journal_sans_valeurs() {
     // E2 : nom et date de naissance passent par une version (correction) ; l'événement
     // porte la version, la nature et les NOMS de champs.
     assert_eq!(payload["nature"], "correction");
-    assert_eq!(payload["champs"], serde_json::json!(["nom_naissance", "date_naissance"]));
+    assert_eq!(
+        payload["champs"],
+        serde_json::json!(["nom_naissance", "date_naissance"])
+    );
     let (journal, libelle): (serde_json::Value, String) = sqlx::query_as(
         "SELECT payload, libelle FROM ent_journal_modif WHERE eleve_id = $1 AND action = 'identite_correction'",
     )
@@ -271,7 +317,10 @@ async fn identite_evenement_et_journal_sans_valeurs() {
     .await
     .unwrap();
     for t in [payload.to_string(), journal.to_string(), libelle] {
-        assert!(!t.contains(&nouveau) && !t.contains("2009"), "valeur d'identité en clair : {t}");
+        assert!(
+            !t.contains(&nouveau) && !t.contains("2009"),
+            "valeur d'identité en clair : {t}"
+        );
     }
 }
 
@@ -282,7 +331,8 @@ async fn cles_composees_refusent_l_autre_etablissement_et_l_inconnu() {
         eprintln!("skip: ENT_DATABASE_URL");
         return;
     };
-    let sql = "INSERT INTO ent_eleve_periode (id, etablissement_id, eleve_id, kind, valeur, date_debut)
+    let sql =
+        "INSERT INTO ent_eleve_periode (id, etablissement_id, eleve_id, kind, valeur, date_debut)
                VALUES (gen_random_uuid(), $1, $2, 'classe', '6A', ent_aujourdhui())";
     // Élève de l'établissement, mais avec l'identifiant d'un autre établissement.
     let croise = sqlx::query(sql)
@@ -297,12 +347,16 @@ async fn cles_composees_refusent_l_autre_etablissement_et_l_inconnu() {
         .bind(Uuid::new_v4())
         .execute(ent.pool_verif())
         .await;
-    assert!(inconnu.is_err(), "rattachement à un élève inexistant accepté");
+    assert!(
+        inconnu.is_err(),
+        "rattachement à un élève inexistant accepté"
+    );
     // Aucun orphelin non traité n'est signalé sur la base de test.
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_eleve_orphelin WHERE traite_le IS NULL")
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM ent_eleve_orphelin WHERE traite_le IS NULL")
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(n, 0);
 }
 
@@ -324,7 +378,11 @@ fn niveau_historique(role: Role) -> NiveauIdentite {
 }
 
 fn droit(action: Action, portee: Portee, cibles: Vec<Uuid>) -> Droit {
-    Droit { action, portee, cibles }
+    Droit {
+        action,
+        portee,
+        cibles,
+    }
 }
 
 fn role_saisie(nom: &str, droits: Vec<Droit>) -> RoleSaisie {
@@ -369,12 +427,20 @@ async fn e1_niveau_derive_identique_a_l_historique() {
             .await
             .unwrap()
             .pour(harry);
-        assert_eq!(groupes.niveau(), niveau_historique(role), "droits effectifs : {role:?}");
+        assert_eq!(
+            groupes.niveau(),
+            niveau_historique(role),
+            "droits effectifs : {role:?}"
+        );
         // La désignation est ouverte à tout le personnel, comme l'ancien annuaire.
         assert!(groupes.ouvert(GroupeChamps::Designation), "{role:?}");
         // Jamais d'historique ni de sensible sans le droit dédié (aucune fuite de G5/G6).
         let direction = matches!(role, Role::Admin | Role::Direction | Role::Administratif);
-        assert_eq!(groupes.ouvert(GroupeChamps::Historique), direction, "{role:?} G5");
+        assert_eq!(
+            groupes.ouvert(GroupeChamps::Historique),
+            direction,
+            "{role:?} G5"
+        );
         assert_eq!(
             groupes.ouvert(GroupeChamps::Sensible),
             matches!(role, Role::Admin | Role::Direction),
@@ -444,14 +510,22 @@ async fn e1_roles_libres_groupes_portees_site_niveau() {
             dir.1,
             role_saisie(
                 "Cible étrangère",
-                vec![droit(Action::ElevesEtatCivilLire, Portee::Designes, vec![Uuid::new_v4()])],
+                vec![droit(
+                    Action::ElevesEtatCivilLire,
+                    Portee::Designes,
+                    vec![Uuid::new_v4()],
+                )],
             ),
         )
         .await;
     assert!(etranger.is_err(), "cible d'un autre établissement acceptée");
 
     // Avant : un professeur ne voit ni la scolarité ni l'état civil, et on lui dit pourquoi.
-    let avant = ent.profil_champs(etab, user, base).await.unwrap().pour(harry);
+    let avant = ent
+        .profil_champs(etab, user, base)
+        .await
+        .unwrap()
+        .pour(harry);
     assert_eq!(
         avant.etat(GroupeChamps::EtatCivil),
         EtatGroupe::Masque(RaisonMasquage::DroitManquant)
@@ -485,7 +559,11 @@ async fn e1_roles_libres_groupes_portees_site_niveau() {
             dir.1,
             role_saisie(
                 "Secrétariat de site",
-                vec![droit(Action::ElevesEtatCivilLire, Portee::Designes, vec![site])],
+                vec![droit(
+                    Action::ElevesEtatCivilLire,
+                    Portee::Designes,
+                    vec![site],
+                )],
             ),
         )
         .await
@@ -497,7 +575,11 @@ async fn e1_roles_libres_groupes_portees_site_niveau() {
             dir.1,
             role_saisie(
                 "Référent de niveau",
-                vec![droit(Action::ElevesIdentifiantsLire, Portee::Designes, vec![niveau])],
+                vec![droit(
+                    Action::ElevesIdentifiantsLire,
+                    Portee::Designes,
+                    vec![niveau],
+                )],
             ),
         )
         .await
@@ -534,13 +616,23 @@ async fn e1_roles_libres_groupes_portees_site_niveau() {
         .unwrap();
     assert!(vue.eleve.date_naissance.is_none() && vue.eleve.ine.is_none());
     assert!(!vue.groupes.ouvert(GroupeChamps::Historique));
-    assert!(vue.groupes.masques().iter().any(|m| m.groupe == "etat_civil" && m.raison == "hors_portee"));
+    assert!(vue
+        .groupes
+        .masques()
+        .iter()
+        .any(|m| m.groupe == "etat_civil" && m.raison == "hors_portee"));
 
     // Retrait des rôles : retour immédiat au modèle du profil.
     for r in [&accueil, &site_role, &niveau_role] {
-        ent.retirer_role_for_actor(etab, dir.0, dir.1, r.id, user).await.unwrap();
+        ent.retirer_role_for_actor(etab, dir.0, dir.1, r.id, user)
+            .await
+            .unwrap();
     }
-    let apres = ent.profil_champs(etab, user, base).await.unwrap().pour(harry);
+    let apres = ent
+        .profil_champs(etab, user, base)
+        .await
+        .unwrap()
+        .pour(harry);
     assert!(!apres.ouvert(GroupeChamps::Scolarite) && !apres.ouvert(GroupeChamps::EtatCivil));
 
     sqlx::query("UPDATE ent_classe SET site_id = $2, niveau_id = $3 WHERE id = $1")
@@ -560,7 +652,11 @@ async fn e1_famille_g0_a_g3_jamais_g5_g6() {
         return;
     };
     let g = ent
-        .profil_champs(cast.etablissement_id, cast.parent_lea.user_id, Role::Parent.as_str())
+        .profil_champs(
+            cast.etablissement_id,
+            cast.parent_lea.user_id,
+            Role::Parent.as_str(),
+        )
         .await
         .unwrap()
         .pour(cast.eleve_lea_id);
@@ -573,6 +669,9 @@ async fn e1_famille_g0_a_g3_jamais_g5_g6() {
         assert!(g.ouvert(ouvert), "{ouvert:?}");
     }
     for ferme in [GroupeChamps::Historique, GroupeChamps::Sensible] {
-        assert_eq!(g.etat(ferme), EtatGroupe::Masque(RaisonMasquage::ReserveAuPersonnel));
+        assert_eq!(
+            g.etat(ferme),
+            EtatGroupe::Masque(RaisonMasquage::ReserveAuPersonnel)
+        );
     }
 }

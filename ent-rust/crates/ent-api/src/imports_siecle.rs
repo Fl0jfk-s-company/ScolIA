@@ -39,7 +39,8 @@ fn xml(ent: &ent_db::PgEnt, b64: &str, quoi: &str) -> Res<String> {
             format!("{quoi} : fichier trop volumineux (6 Mo au plus)"),
         ));
     }
-    ent.analyser_echange("siecle.xml", &octets).map_err(crate::routes::map_db)?;
+    ent.analyser_echange("siecle.xml", &octets)
+        .map_err(crate::routes::map_db)?;
     decoder_xml(&octets).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, format!("{quoi} : {e}")))
 }
 
@@ -62,10 +63,7 @@ pub async fn previsualiser(
     let ent = state.ent.clone();
     let lecture = tokio::task::spawn_blocking(move || {
         let eleves = xml(&ent, &eleves_b64, "fichier des élèves")?;
-        let responsables = match responsables_b64
-            .as_deref()
-            .filter(|r| !r.trim().is_empty())
-        {
+        let responsables = match responsables_b64.as_deref().filter(|r| !r.trim().is_empty()) {
             Some(r) => Some(xml(&ent, r, "fichier des responsables")?),
             None => None,
         };

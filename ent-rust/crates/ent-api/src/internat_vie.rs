@@ -84,9 +84,18 @@ pub fn routes() -> Router<AppState> {
             post(remplacer_encadrant),
         )
         .route("/internat/sorties-groupe/{id}/cloture", post(clore_groupe))
-        .route("/internat/sorties-groupe/{id}/relance", post(relancer_groupe))
-        .route("/internat/sorties-groupe-preparation", get(preparation_groupe))
-        .route("/internat/sorties-groupe-reglage", axum::routing::put(regler_groupes))
+        .route(
+            "/internat/sorties-groupe/{id}/relance",
+            post(relancer_groupe),
+        )
+        .route(
+            "/internat/sorties-groupe-preparation",
+            get(preparation_groupe),
+        )
+        .route(
+            "/internat/sorties-groupe-reglage",
+            axum::routing::put(regler_groupes),
+        )
         .route("/internat/eleves/{id}/sorties-groupe", get(groupes_eleve))
         .route("/internat/eleves/{id}/planning", get(planning_eleve))
         .route(
@@ -711,7 +720,12 @@ async fn regler_groupes(
     Json(b): Json<ReglageSortiesProfesseursDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .regler_sorties_professeurs_a(se.etablissement_id, se.user_id, &se.role, b.professeurs_peuvent_creer)
+        .regler_sorties_professeurs_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            b.professeurs_peuvent_creer,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -725,7 +739,14 @@ async fn relancer_groupe(
 ) -> Res<Json<ResultatRelanceDto>> {
     Ok(Json(
         s.ent
-            .relancer_sortie_groupe_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+            .relancer_sortie_groupe_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                id,
+                &b,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
