@@ -376,3 +376,41 @@ async fn un_eleve_non_monte_est_signale_une_fois() {
     assert!(etat.iter().any(|x| x.ligne_libelle == "Ligne 12" && x.nature == "greve"));
     assert!(c.ent.etat_transports_famille_for_actor(etab, dir).await.is_err());
 }
+
+#[tokio::test]
+async fn la_purge_demande_une_regle_validee_et_la_base_refuse_la_suppression_hors_purge() {
+    use ent_auth::{Action, Portee};
+    let Some(c) = Cadre::nouveau().await else { return };
+    let l = ligne(&c).await;
+    let e = eleve(&c.ent, c.etab).await;
+    let ab = AbonnerBody { eleve_id: e, arret_montee_id: l.arrets[0].id, arret_descente_id: l.arrets[2].id, jours: None, du: c.jour, au: None };
+    let a = c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &ab).await.unwrap();
+    c.ent.clore_abonnement_for_actor(c.etab, c.direction, "direction", a.id, c.jour).await.unwrap();
+    let admin = compte(&c.ent, c.etab, "admin").await;
+    let dpo = compte(&c.ent, c.etab, "personnel").await;
+    let droit = |action| crate::droits_repo::Droit { action, portee: Portee::Etablissement, cibles: vec![] };
+    let saisie = crate::droits_repo::RoleSaisie {
+        nom: "DPO périscolaire".into(),
+        description: None,
+        modele: None,
+        droits: vec![droit(Action::ConservationReglesValider), droit(Action::ConservationLotsValider)],
+    };
+    let role = c.ent.creer_role_for_actor(c.etab, admin, "admin", saisie).await.unwrap();
+    c.ent.attribuer_role_for_actor(c.etab, admin, "admin", role.id, dpo, None).await.unwrap();
+    let plus_tard = chrono::Utc::now() + Duration::days(365 * 10);
+    // Sans règle validée : rien à purger, et le geste est refusé.
+    let v = c.ent.periscolaire_purges_apercu_a(c.etab, dpo, "personnel", plus_tard).await.unwrap();
+    assert_eq!(v.len(), 3);
+    assert!(v.iter().all(|x| x.jusqu_au.is_none() && x.lignes == 0));
+    assert!(c.ent.periscolaire_purger_a(c.etab, dpo, "personnel", "transports", plus_tard).await.is_err());
+    c.ent.charger_catalogue_conservation(c.etab, c.direction, "direction").await.unwrap();
+    c.ent.valider_regle_conservation(c.etab, dpo, "personnel", "vie.pratique").await.unwrap();
+    // Hors purge, la base refuse toute suppression ; la direction n'a pas le droit de purger.
+    assert!(sqlx::query("DELETE FROM ent_transport_abonnement WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
+    assert!(c.ent.periscolaire_purger_a(c.etab, c.direction, "direction", "transports", plus_tard).await.is_err());
+    let fait = c.ent.periscolaire_purger_a(c.etab, dpo, "personnel", "transports", plus_tard).await.unwrap();
+    assert_eq!(fait.lignes, 1);
+    for categorie in ["presences", "covoiturage"] {
+        assert_eq!(c.ent.periscolaire_purger_a(c.etab, dpo, "personnel", categorie, plus_tard).await.unwrap().lignes, 0);
+    }
+}

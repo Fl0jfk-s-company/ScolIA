@@ -795,6 +795,7 @@ mod internat_cas;
 pub mod internat_astreinte;
 pub mod internat_encadrement;
 mod internat_conservation;
+mod periscolaire_conservation;
 mod internat_honorabilite;
 mod internat_hebergement;
 mod internat_nuit;

@@ -65,6 +65,25 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /periscolaire/purges` : ce qui est échu selon la conservation validée.
+    pub async fn periscolaire_purges(
+        &self,
+    ) -> Result<Vec<ent_types::internat_pilotage::PurgeInternatDto>, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/purges", None).await
+    }
+
+    pub async fn periscolaire_purger(
+        &self,
+        categorie: &str,
+    ) -> Result<ent_types::internat_pilotage::PurgeInternatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/purges/{categorie}"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /famille/transports/jour` : les avis de car du jour, pour toutes les familles.
     pub async fn famille_etat_transports(&self) -> Result<Vec<EtatTransportDto>, ApiError> {
         self.appel(Methode::Get, "/famille/transports/jour", None)

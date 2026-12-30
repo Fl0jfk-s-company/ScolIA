@@ -46,7 +46,7 @@ pub(crate) fn date_limite(categorie: &str, aujourd_hui: NaiveDate, mois: u32) ->
 }
 
 /// Condition « élève non gelé » (`$1` établissement).
-fn libre(colonne: &str) -> String {
+pub(crate) fn libre(colonne: &str) -> String {
     format!(
         "(NOT EXISTS (SELECT 1 FROM cons_gel g WHERE g.etablissement_id = $1 AND g.objet_type = 'eleve' AND g.objet_id = {colonne} AND g.leve_le IS NULL) \
           AND NOT COALESCE(public.ent_dis_eleve_gele($1, {colonne}), false))"
@@ -146,7 +146,7 @@ fn etapes(categorie: &str) -> Vec<(&'static str, String)> {
 
 impl PgEnt {
     /// La durée validée par l'établissement (mois), ou `None` : rien ne se purge.
-    async fn internat_duree_validee(&self, etab: Uuid, categorie_cons: &str) -> Result<Option<u32>, EntDbError> {
+    pub(crate) async fn internat_duree_validee(&self, etab: Uuid, categorie_cons: &str) -> Result<Option<u32>, EntDbError> {
         if !self.purge_autorisee(etab, categorie_cons).await? {
             return Ok(None);
         }

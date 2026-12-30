@@ -5,6 +5,7 @@ pub mod covoiturage;
 pub mod facturation;
 pub mod famille;
 pub mod modele;
+pub mod purges;
 pub mod regles;
 pub mod services;
 pub mod soir;
@@ -78,6 +79,7 @@ pub fn PageActivites() -> impl IntoView {
 
 #[component]
 fn Corps(gerer: bool) -> impl IntoView {
+    let moteur = use_droits_moteur();
     let liste = LocalResource::new(|| async { session::client().periscolaire_activites().await });
     let choisie = RwSignal::new(None::<Uuid>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
@@ -106,6 +108,7 @@ fn Corps(gerer: bool) -> impl IntoView {
         {move || choisie.get().map(|id| view! { <Detail id=id gerer=gerer/> })}
         {gerer.then(|| view! { <services::FilService gerer=true service="periscolaire"/> })}
         <services::IndicateursServices/>
+        {move || moteur.get().a("conservation.lots.valider").then(|| view! { <purges::Purges/> })}
     }
 }
 
