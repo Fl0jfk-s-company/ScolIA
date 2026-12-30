@@ -106,6 +106,8 @@ public enum Aide {
         "messagerie": "/web/messages",
         "profil": "/web/securite",
         "droitsDonnees": "/web/rgpd",
+        "consultationsDossier": "/web/mes-donnees/consultations",
+        "violationsOuvertes": "/web/rgpd/violations",
         "absences": "/web/absences",
         "notes": "/web/evaluations",
         "bulletins": "/web/evaluations",

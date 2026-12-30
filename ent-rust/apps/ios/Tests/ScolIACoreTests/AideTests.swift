@@ -14,7 +14,7 @@ final class AideTests: XCTestCase {
     }
 
     func testChaqueEcranRelieALAideExiste() {
-        XCTAssertEqual(RegistreModules.declarations.filter { Aide.ecranWeb($0.module.id) != nil }.count, 36, "un nom d'écran a changé")
+        XCTAssertEqual(RegistreModules.declarations.filter { Aide.ecranWeb($0.module.id) != nil }.count, 38, "un nom d'écran a changé")
         XCTAssertNil(Aide.ecranWeb("inconnu"))
     }
 

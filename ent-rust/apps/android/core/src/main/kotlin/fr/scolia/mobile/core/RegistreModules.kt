@@ -137,6 +137,8 @@ object RegistreModules {
         EngagementVoyageEcran.DECLARATION,
         EcrireEtablissement.DECLARATION,
         DroitsDonnees.DECLARATION,
+        ConsultationsDossier.DECLARATION,
+        ViolationsOuvertes.DECLARATION,
         PropositionsDossier.DECLARATION,
         EdtMobile.DECLARATION_DEMAIN,
         MesInvitations.DECLARATION,

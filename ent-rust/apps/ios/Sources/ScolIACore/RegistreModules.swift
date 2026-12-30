@@ -135,6 +135,8 @@ public enum RegistreModules {
             EngagementVoyageEcran.declaration,
             EcrireEtablissement.declaration,
             DroitsDonnees.declaration,
+            ConsultationsDossier.declaration,
+            ViolationsOuvertes.declaration,
             PropositionsDossier.declaration,
             EdtMobile.declarationDemain,
             MesInvitations.declaration,

@@ -18,7 +18,7 @@ class AideTest {
     @Test
     fun chaque_ecran_relie_a_l_aide_existe() {
         val connus = RegistreModules.declarations.map { it.module.name }.toSet()
-        assertEquals(36, connus.count { Aide.ecranWeb(it) != null }, "un nom d'écran a changé")
+        assertEquals(38, connus.count { Aide.ecranWeb(it) != null }, "un nom d'écran a changé")
         assertNull(Aide.ecranWeb("INCONNU"))
     }
 

@@ -21,7 +21,7 @@ final class NotificationsTests: XCTestCase {
             if m.role == "prof" {
                 XCTAssertEqual(Array(e.modules.suffix(4)), [.notifications, .monRepas, .signalementHarcelement, .profil])
             } else {
-                XCTAssertEqual(Array(e.modules.suffix(3)), [.notifications, .signalementHarcelement, .profil])
+                XCTAssertEqual(Array(e.modules.suffix(4)), [.notifications, .consultationsDossier, .signalementHarcelement, .profil])
             }
         }
         XCTAssertFalse(Capacites.espace(me: me("prof", portee: "enrolement"), droits: []).contient(.notifications))
