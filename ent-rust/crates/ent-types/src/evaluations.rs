@@ -657,6 +657,9 @@ pub struct GenererBulletinsBody {
     pub periode_id: Uuid,
     /// Obligatoire quand une version existe déjà (régénération après correction).
     pub motif: Option<String>,
+    /// R-B13 : un conseil prévu et pas encore tenu bloque la génération, sauf choix explicite.
+    #[serde(default)]
+    pub sans_conseil: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

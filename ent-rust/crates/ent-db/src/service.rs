@@ -570,7 +570,7 @@ enum GesteRepas {
 /// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
     core: PgEntCore,
-    facturation: PgFacRepo,
+    pub(crate) facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
 }
 
@@ -16999,15 +16999,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         user_id: Uuid,
         role: &str,
-    ) -> Result<(bool, bool), EntDbError> {
+    ) -> Result<(Option<bool>, bool), EntDbError> {
+        // La direction et l'administration ne lisent que les fils dont elles sont membres : le reste passe par la
+        // supervision motivée et journalisée (M10, R-M11). `None` ferme tout le pont des rôles réservés.
+        if matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            return Ok((None, false));
+        }
         let reserve = self
             .a_action_etablissement(etablissement_id, user_id, role, Action::MessagerieFilsReserves)
             .await?;
         let foyer = matches!(
             Role::parse(role),
-            Some(Role::Admin | Role::Direction | Role::Administratif | Role::Compta)
+            Some(Role::Administratif | Role::Compta)
         );
-        Ok((reserve, foyer))
+        Ok((Some(reserve), foyer))
     }
 
     /// Accès à un fil existant (socle 1, B2) : règle de l'élève du fil. Pour un
@@ -18194,8 +18199,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         limite: i64,
     ) -> Result<Vec<crate::msg_repo::FilNonTraite>, EntDbError> {
-        let (reserve_ok, _) = self
-            .lit_fils_reserves(etablissement_id, actor_user_id, role)
+        let reserve_ok = self
+            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::MessagerieFilsReserves)
             .await?;
         if !reserve_ok
             || !self
@@ -18208,10 +18213,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .eleves_autorises(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
             .await?
             .map(|s| s.into_iter().collect());
-        Ok(self
+        let mut file = self
             .messages
             .fils_non_traites(etablissement_id, perimetre.as_deref(), limite)
-            .await?)
+            .await?;
+        // La file ne montre à la direction que les fils qu'elle peut lire (les siens).
+        let (pont, foyer_ok) = self.lit_fils_reserves(etablissement_id, actor_user_id, role).await?;
+        if pont.is_none() {
+            let ids: Vec<Uuid> = file.iter().map(|f| f.fil.id).collect();
+            let lisibles =
+                self.messages.fils_lisibles_personnel(etablissement_id, actor_user_id, pont, foyer_ok, &ids).await?;
+            file.retain(|f| lisibles.contains(&f.fil.id));
+        }
+        Ok(file)
     }
 
     /// Messages sur lesquels `lecteur` peut poser un accusé de lecture (M0b, D15) : ceux écrits

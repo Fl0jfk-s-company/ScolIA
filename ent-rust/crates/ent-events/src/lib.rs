@@ -316,6 +316,9 @@ pub mod types {
     pub const FACTURATION_COMPTE_CREE: &str = "facturation.compte_cree";
     pub const FACTURATION_COMPTE_MODIFIE: &str = "facturation.compte_modifie";
     pub const FACTURATION_REPRISE_COMPTES: &str = "facturation.reprise_comptes";
+    pub const FACTURATION_EXPORT_COHABITATION: &str = "facturation.export_cohabitation";
+    pub const FACTURATION_DEPOT_EXTERNE: &str = "facturation.depot_externe";
+    pub const FACTURATION_ENGAGEMENT_MODIFIE: &str = "facturation.engagement_modifie";
     pub const FACTURATION_CONSEQUENCES_PROPOSEES: &str = "facturation.consequences_proposees";
     pub const FACTURATION_CHANGEMENT_PAYEUR_APPLIQUE: &str = "facturation.changement_payeur_applique";
     pub const FACTURATION_TACHE_PAYEUR: &str = "facturation.tache_payeur";
@@ -467,6 +470,7 @@ pub mod types {
     pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
     pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
     pub const CONSEILS_TENU: &str = "conseils.tenu";
+    pub const CONSEILS_ROUVERT: &str = "conseils.rouvert";
     /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
     pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
     pub const ORIENTATION_FICHES_GENEREES: &str = "orientation.fiches_generees";

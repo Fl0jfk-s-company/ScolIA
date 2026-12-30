@@ -59,6 +59,7 @@ fun EcranFactures(modele: AppModele) {
             espace.comptes.forEach { c ->
                 Titre(c.foyer)
                 Text(FacturesFamille.solde(c), Modifier.testTag("factures-solde"))
+                c.soldesComptabilite.forEach { s -> Text(FacturesFamille.soldeComptabilite(s), Modifier.testTag("factures-solde-comptabilite")) }
                 FacturesFamille.prochaines(c).forEach { e ->
                     Ligne(
                         "${e.factureNumero} · ${e.echeance.libelle}", FacturesFamille.detailEcheance(e),

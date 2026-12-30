@@ -89,6 +89,9 @@ pub struct GuichetCompteDto {
     pub echeances: Vec<GuichetEcheanceDto>,
     /// Absent pour l'accueil (vue sans documents).
     pub documents: Option<Vec<GuichetDocumentDto>>,
+    /// Année de cohabitation (F14) : solde lu dans la comptabilité, à la date indiquée.
+    #[serde(default)]
+    pub soldes_comptabilite: Vec<crate::finances::SoldeComptabiliteDto>,
 }
 
 // ---------------------------------------------------------------------------

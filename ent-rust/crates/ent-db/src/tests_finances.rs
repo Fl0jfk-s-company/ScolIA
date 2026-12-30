@@ -424,6 +424,7 @@ async fn prorata_fratrie_quotient_bourse() {
         c.direction.user_id,
         Role::Direction.as_str(),
         &ReductionBody {
+            montant_centimes: None,
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),
             libelle: "Fratrie".into(),

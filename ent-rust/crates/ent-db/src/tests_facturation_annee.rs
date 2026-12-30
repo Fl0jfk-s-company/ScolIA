@@ -426,8 +426,8 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
             facture_c,
             &AvoirBody {
                 motif: "réduction fratrie".into(),
-                montant_centimes: Some(12_000),
-            },
+                montant_centimes: Some(12_000), ..Default::default()
+},
         )
         .await
         .unwrap();

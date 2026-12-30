@@ -1252,6 +1252,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_pilotage::routes());
     // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
     let r = r.merge(crate::paiements_surendettement::routes());
+    let r = r.merge(crate::paiements_recours::routes());
     // Établissement public : régie, transmission à l'agent comptable, organismes payeurs (socle 25, lot P14 : `paiements_public.rs`).
     let r = r.merge(crate::paiements_public::routes());
     // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
@@ -12904,12 +12905,20 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
+    // Pièce émise : le document conservé, toujours le même (R-F16). La pièce vient d'être autorisée ci-dessus.
+    if facture.emise_at.is_some() {
+        let bytes = state
+            .ent
+            .pdf_facture_original(&facture, &lignes)
+            .await
+            .map_err(map_db)?;
+        return pdf_response(bytes, &format!("facture-{}.pdf", facture.numero));
+    }
     let habillage = state
         .ent
         .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
     let mentions = state
         .ent
         .mentions_facture(session.etablissement_id, facture.id)

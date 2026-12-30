@@ -190,14 +190,15 @@ pub fn curseur_borne(apres: &PositionFlux, maintenant: DateTime<Utc>, xmin: u64,
 ///
 /// M1 (R-M1) : **lire = participer**. Le premier terme est la participation
 /// (`ent_msg_fil_lisible`, l'unique vue de lecture) ; elle couvre l'ouvreur et tout personnel qui a
-/// écrit. Les trois termes suivants sont le **pont des rôles réservés**, provisoire jusqu'à M3
+/// écrit. `$4` vaut NULL pour la direction et l'administration : elles ne lisent un fil sans en être
+/// membres que par la supervision motivée et journalisée (M10). Les trois termes suivants sont le **pont des rôles réservés**, provisoire jusqu'à M3
 /// (boîtes de service) : un personnel qui détient le droit lit encore, sans être participant, les
 /// fils de vie scolaire, les relances (`foyer_ok`) et les fils réservés (`reserve_ok`). Dès qu'il y
 /// écrit, il devient participant. M3 : **jamais** un fil de boîte (`nature = 'boite'`) ni un fil C3 par ce
 /// pont : un fil de boîte n'est lu que par ses membres (R-M1, R-M11), la supervision motivée est M10.
 const PREDICAT_LISIBLE_PERSONNEL: &str = "(
        f.id IN (SELECT l.fil_id FROM ent_msg_fil_lisible($1, $3) l)
-    OR (f.nature <> 'boite' AND f.sensibilite <> 'C3' AND (
+    OR ($4::boolean IS NOT NULL AND f.nature <> 'boite' AND f.sensibilite <> 'C3' AND (
            (f.foyer_id IS NULL AND f.vie_scolaire)
         OR (f.foyer_id IS NOT NULL AND $5)
         OR (f.foyer_id IS NULL AND NOT f.vie_scolaire AND $4))))";
@@ -485,7 +486,7 @@ impl PgMsgRepo {
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
-        reserve_ok: bool,
+        reserve_ok: Option<bool>,
         foyer_ok: bool,
         fil_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, DomainError> {
@@ -516,7 +517,7 @@ impl PgMsgRepo {
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
-        reserve_ok: bool,
+        reserve_ok: Option<bool>,
         foyer_ok: bool,
         filtre: &FiltreFils<'_>,
     ) -> Result<Vec<MsgFil>, DomainError> {

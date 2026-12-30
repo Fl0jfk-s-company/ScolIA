@@ -856,7 +856,7 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
         .unwrap();
 
     // Bulletin : impossible tant que la période n'est pas fermée.
-    let gen_body = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };
+    let gen_body = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false };
     let dir = cast.direction.user_id;
     assert!(matches!(
         ent.generer_bulletins_for_actor(etab, dir, "direction", &gen_body).await,
@@ -1242,13 +1242,13 @@ async fn isolation_entre_etablissements() {
     assert!(nf(ent.publier_devoir_for_actor(b, dir_b, "direction", d.id).await.map(|_| ())));
     assert!(nf(ent.changer_statut_periode_for_actor(b, dir_b, "direction", m.periode, "fermee", None).await.map(|_| ())));
     assert!(nf(ent.vue_classe_for_actor(b, dir_b, "direction", m.classe, m.periode).await.map(|_| ())));
-    assert!(nf(ent.generer_bulletins_for_actor(b, dir_b, "direction", &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None }).await.map(|_| ())));
+    assert!(nf(ent.generer_bulletins_for_actor(b, dir_b, "direction", &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false }).await.map(|_| ())));
     // Le service de A n'apparaît pas dans B ; B ne crée rien sur un service de A.
     assert!(ent.services_evaluables_for_actor(b, dir_b, "direction").await.unwrap().iter().all(|s| s.service_id != m.s_maths));
     assert!(nf(ent.creer_devoir_grille_for_actor(b, dir_b, "direction", &devoir(m.s_maths, m.periode, "X", 1.0, 20.0)).await.map(|_| ())));
     // Bulletin de A introuvable depuis B (même avec son identifiant).
     statut(&ent, &cast, &m, "fermee").await;
-    let v = ent.generer_bulletins_for_actor(m.etab, cast.direction.user_id, "direction", &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None }).await.unwrap();
+    let v = ent.generer_bulletins_for_actor(m.etab, cast.direction.user_id, "direction", &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false }).await.unwrap();
     let id = v.bulletins[0].id;
     assert!(nf(ent.bulletin_detail_for_actor(b, dir_b, "direction", id).await.map(|_| ())));
     assert!(nf(ent.bulletin_pdf_for_actor(b, dir_b, "direction", id).await.map(|_| ())));
@@ -1397,7 +1397,7 @@ async fn e2e_v3b_une_note_saisie_puis_publiee_est_lue_partout_avec_la_meme_moyen
     // Bulletin (document visible des familles) : période fermée, génération ; la moyenne est celle de la famille, la
     // note non publiée n'y entre pas.
     statut(&ent, &cast, &m, "fermee").await;
-    let gen_body = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };
+    let gen_body = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false };
     let v1 = ent.generer_bulletins_for_actor(etab, dir, "direction", &gen_body).await.unwrap();
     let bul = v1.bulletins.iter().find(|x| x.eleve_id == a).unwrap().id;
     assert_eq!(ent.bulletin_detail_for_actor(etab, dir, "direction", bul).await.unwrap().contenu.moyenne_generale, Some(11.5));

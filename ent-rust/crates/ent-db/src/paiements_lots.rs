@@ -521,6 +521,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, f).await? {
+                    if e.perdue {
+                        continue;
+                    }
                     let reste = e.montant_centimes - couvert;
                     if reste <= 0 || e.prelevement.is_some() {
                         continue;

@@ -389,8 +389,8 @@ impl PgEnt {
         .bind(user)
         .bind(actor)
         .bind(&motif)
-            .execute(&mut *tx)
-            .await?;
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.fermer_sessions_de(etab, user).await?;
         self.audit_acces(

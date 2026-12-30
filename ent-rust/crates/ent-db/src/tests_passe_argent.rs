@@ -260,6 +260,7 @@ async fn une_reduction_du_catalogue_au_dela_du_seuil_demande_la_direction() {
     const AN30: &str = "2030-2031";
     crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
     let corps = |code: &str, nature: &str, taux: i32| ReductionBody {
+        montant_centimes: None,
         annee_scolaire: AN30.into(),
         code: code.into(),
         libelle: format!("Réduction {code}"),
@@ -292,12 +293,12 @@ async fn une_reduction_du_catalogue_au_dela_du_seuil_demande_la_direction() {
     .await
     .unwrap();
     // 100 % de 1 000 € : refusé et rien n'est posé ; 1 % : sous les 150 € du seuil de départ.
-    let refus = ent.accorder_reduction_for_actor(etab, u, r, totale, e).await;
+    let refus = ent.accorder_reduction_for_actor(etab, u, r, totale, e, None, None).await;
     assert!(matches!(refus, Err(EntDbError::ConflitDossier(_))), "{refus:?}");
-    ent.accorder_reduction_for_actor(etab, u, r, petite, e).await.unwrap();
+    ent.accorder_reduction_for_actor(etab, u, r, petite, e, None, None).await.unwrap();
     let posees = |l: Vec<ReductionDto>| l.into_iter().filter(|x| x.eleves.contains(&e)).map(|x| x.id).collect::<Vec<_>>();
     assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()), vec![petite]);
-    ent.accorder_reduction_for_actor(etab, du, dr, totale, e).await.unwrap();
+    ent.accorder_reduction_for_actor(etab, du, dr, totale, e, None, None).await.unwrap();
     assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()).len(), 2);
 }
 

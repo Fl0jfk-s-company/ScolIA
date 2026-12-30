@@ -166,6 +166,16 @@ fn Gestes(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
             {(etat == "prepare" && seance).then(|| view! {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=ouvrir_seance>"Ouvrir la séance"</Bouton>
             })}
+            {(etat == "tenu" && f.peut_deleguer && !f.eleves.is_empty()).then(|| view! { <Reouvrir f=f.clone() ecriture=ecriture/> })}
+            {(etat == "reouvert").then(|| view! {
+                <p>{format!("Conseil rouvert jusqu'au {} : {} élève(s) concerné(s).", f.rouvert_jusqu_au.clone().unwrap_or_default(), f.rouvert_eleves.len())}</p>
+                {f.peut_deleguer.then(|| view! {
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().conseil_refermer(id).await?;
+                        Ok("Conseil refermé ; les bulletins déjà générés sont à refaire.".into())
+                    }))>"Refermer le conseil"</Bouton>
+                })}
+            })}
             {(etat == "en_seance" && f.preside).then(|| view! {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Clôturer le conseil"</Bouton>
                 <Confirmation
@@ -178,6 +188,53 @@ fn Gestes(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
                 />
             })}
         </div>
+    }
+}
+
+/// BUL-170 : rouvrir un conseil tenu pour quelques élèves, avec motif et délai.
+#[component]
+fn Reouvrir(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.conseil.id;
+    let motif = RwSignal::new(String::new());
+    let heures = RwSignal::new("48".to_string());
+    let choix: Vec<(Uuid, String, RwSignal<bool>)> = f
+        .eleves
+        .iter()
+        .map(|e| (e.eleve_id, e.nom.clone(), RwSignal::new(false)))
+        .collect();
+    let memoire = StoredValue::new(choix.clone());
+    let rouvrir = Callback::new(move |_| {
+        let body = ReouvertureDto {
+            motif: motif.get_untracked(),
+            heures: heures.get_untracked().trim().parse().ok(),
+            eleve_ids: memoire
+                .get_value()
+                .into_iter()
+                .filter(|c| c.2.get_untracked())
+                .map(|c| c.0)
+                .collect(),
+        };
+        ecriture.lancer(async move {
+            session::client().conseil_rouvrir(id, &body).await?;
+            Ok(
+                "Conseil rouvert : corrigez les examens des élèves choisis, puis refermez-le."
+                    .into(),
+            )
+        });
+    });
+    view! {
+        <details class="eva-details">
+            <summary>"Rouvrir le conseil"</summary>
+            <ChampTexte id="cc-reouv-motif" libelle="Motif" valeur=motif/>
+            <ChampTexte id="cc-reouv-heures" libelle="Délai en heures" genre="number" valeur=heures/>
+            <fieldset class="pile">
+                <legend>"Élèves concernés"</legend>
+                {choix.into_iter().map(|(_, nom, coche)| view! {
+                    <label><input type="checkbox" on:change=move |ev| coche.set(event_target_checked(&ev))/>" "{nom}</label>
+                }).collect_view()}
+            </fieldset>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=rouvrir>"Rouvrir"</Bouton>
+        </details>
     }
 }
 
@@ -404,7 +461,9 @@ fn Eleve(
     let prefixe = eleve_id.simple().to_string();
     let etat = f.conseil.etat.clone();
     let preparation = etat == "prepare" && f.peut_preparer;
-    let examinable = etat == "en_seance" && f.preside;
+    let examinable = (etat == "en_seance"
+        || (etat == "reouvert" && f.rouvert_eleves.contains(&eleve_id)))
+        && f.preside;
     let nom_auteur = {
         let participants = f.participants.clone();
         move |u: Uuid| {

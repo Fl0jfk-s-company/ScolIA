@@ -22,9 +22,6 @@ use crate::tenant_tx::TenantTx;
 /// Code du connecteur et famille des correspondances du tableur des élèves.
 const CONNECTEUR: &str = "tableur.eleves";
 const FAMILLE: &str = "scolia_eleves";
-/// Garde-fou de volume : au-delà de cette part des élèves actifs, et à partir de cet effectif.
-const SEUIL_VOLUME_PCT: i64 = 20;
-const EFFECTIF_MIN_GARDE_FOU: i64 = 20;
 
 /// Empreinte HMAC qui désigne une ligne sans INE : nom, prénom et date de naissance normalisés, jamais en clair.
 pub(crate) fn cle_source(l: &LigneValide) -> Result<String, EntDbError> {
@@ -186,7 +183,10 @@ pub(crate) async fn garde_fou_volume_tx(
     .bind(etab)
     .fetch_one(&mut *conn)
     .await?;
-    if actifs < EFFECTIF_MIN_GARDE_FOU {
+    // Les seuils sont réglables par l'établissement, dans les bornes du registre (ITP-41).
+    let effectif_min = crate::structure_etab::structure::entier(conn, etab, crate::echanges_suivi::REGLAGE_EFFECTIF_MIN).await?;
+    let seuil = crate::structure_etab::structure::entier(conn, etab, crate::echanges_suivi::REGLAGE_SEUIL_PCT).await?;
+    if actifs < effectif_min {
         return Ok(());
     }
     let mut touches = crate::echanges_memoire::eleves_differents_tx(conn, etab, lot_id).await?;
@@ -201,10 +201,10 @@ pub(crate) async fn garde_fou_volume_tx(
         .fetch_one(&mut *conn)
         .await?;
     }
-    if touches * 100 > actifs * SEUIL_VOLUME_PCT {
+    if touches * 100 > actifs * seuil {
         return Err(EntDbError::Refus(
             RefusMetier::Conflit,
-            "Garde-fou : ce fichier changerait l'état civil, ou ferait disparaître, plus d'un élève sur cinq. Vérifiez \
+            "Garde-fou : ce fichier changerait l'état civil, ou ferait disparaître, une part d'élèves supérieure au seuil réglé (20 % par défaut). Vérifiez \
              qu'il s'agit bien de votre établissement et de la bonne année. La direction peut lever ce blocage avec un motif.",
         ));
     }

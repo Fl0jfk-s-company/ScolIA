@@ -47,8 +47,21 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances.rs",
     "finances_auto.rs",
     "finances_ajustements.rs",
+    // Cohabitation avec la comptabilité externe (F14) : aucune écriture comptable, chaque geste est journalisé.
+    "finances_cohabitation.rs",
     // Clôture et réouverture des mois comptables (5408) : chaque geste est journalisé.
     "finances_periodes.rs",
+    "finances_documents.rs",
+    // Engagements (R-F29) et échantillon avant émission (F4) : chaque geste est journalisé.
+    "finances_engagements.rs",
+    // Contestations des familles (F7) : dépôt par le payeur, réponse par la comptabilité, journalisés.
+    "finances_contestations.rs",
+    // Suivi des dépôts aux organismes (F11) : une étape par ligne, journalisée.
+    "finances_depots.rs",
+    // Créances en perte (P6) : décision de la direction, journalisée.
+    "paiements_pertes.rs",
+    // Remises d'ordre (F6) : relecture, refus, périodes, seuil d'émission ; chaque geste est journalisé.
+    "finances_remises.rs",
     "finances_reactions.rs",
     "finances_repas.rs",
     "finances_sepa.rs",

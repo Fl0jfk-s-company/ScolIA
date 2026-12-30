@@ -1157,6 +1157,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        if let Err(e) = self.figer_documents_manquants(etab).await {
+            tracing::warn!(%etab, "documents des pièces émises : {e}");
+        }
+        if let Err(e) = self.alerter_integrite_comptable(etab, jour).await {
+            tracing::warn!(%etab, "contrôle d'intégrité comptable : {e}");
+        }
         // Hors de la passe : l'aperçu verrouille les foyers et s'annule lui-même.
         // La passe est déjà enregistrée : une annonce en échec se note sans la faire échouer.
         if let Err(e) = self.annoncer_lot_prelevement(etab, jour).await {

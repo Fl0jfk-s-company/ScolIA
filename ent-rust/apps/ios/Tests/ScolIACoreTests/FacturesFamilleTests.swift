@@ -28,6 +28,12 @@ final class FacturesFamilleTests: XCTestCase {
         XCTAssertEqual(FacturesFamille.date("2026-03-05"), "05/03/2026")
     }
 
+    func testSoldeLuDansLaComptabilite() {
+        XCTAssertEqual(
+            FacturesFamille.soldeComptabilite(SoldeComptabilite(payeur: "Marc Durand", au: "2026-11-30", montantCentimes: 1200)),
+            "Selon la comptabilité au 30/11/2026, Marc Durand : reste à payer 12,00 €.")
+    }
+
     func testLectureDuCompte() async throws {
         let s = FauxServeur(["GET /finances/famille": (200, espace)])
         let espaceLu = try await client(s).financesFamille()

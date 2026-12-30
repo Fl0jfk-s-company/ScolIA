@@ -38,6 +38,15 @@ class FacturesFamilleTest {
     }
 
     @Test
+    fun solde_lu_dans_la_comptabilite() {
+        assertEquals(
+            "Selon la comptabilité au 30/11/2026, Marc Durand : reste à payer 12,00 €.",
+            FacturesFamille.soldeComptabilite(fr.scolia.mobile.core.SoldeComptabilite("Marc Durand", "2026-11-30", 1200)),
+        )
+        assertTrue(FacturesFamille.soldeComptabilite(fr.scolia.mobile.core.SoldeComptabilite("A", "2026-11-30", -5)).endsWith("trop-perçu 0,05 €."))
+    }
+
+    @Test
     fun lecture_du_compte() = runTest {
         val s = FauxServeur(mapOf("GET /finances/famille" to ReponseHttp(200, espace)))
         val c = client(s).financesFamille().comptes.single()

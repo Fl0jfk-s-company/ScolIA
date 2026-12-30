@@ -25,6 +25,7 @@ pub fn PageFinancesFamille() -> impl IntoView {
         <Title text="Factures"/>
         <EnTetePage titre="Factures et paiements" sous_titre="Les comptes dont vous êtes payeur dans l'établissement".to_string()/>
         <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
+        <p><a href="/web/suivi/aides">"Une difficulté pour payer ? Demander une aide"</a></p>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
         <AccordCredit/>
         <p><a href="/web/mes-recus">"Mes reçus et quittances"</a></p>
@@ -35,12 +36,15 @@ pub fn PageFinancesFamille() -> impl IntoView {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(e)) if e.comptes.is_empty() => view! {
+            Some(Ok(e)) if e.comptes.is_empty() && e.releve_informatif.is_empty() => view! {
                 <EtatVide titre="Aucun compte" message="Vous n'êtes désigné comme payeur pour aucun élève de l'établissement."/>
             }.into_any(),
             Some(Ok(e)) => view! {
                 {e.paiement_en_ligne.map(|p| view! { <Alerte niveau=Niveau::Info titre=p.message/> })}
                 {e.comptes.into_iter().map(|c| view! { <Compte compte=c/> }).collect_view()}
+                <super::detail::Totaux titre="Par enfant" lignes=e.par_enfant/>
+                <super::detail::Totaux titre="Frais de vos enfants, pour information" lignes=e.releve_informatif/>
+                <super::detail::MesQuestions/>
             }.into_any(),
         }}
     }
@@ -90,6 +94,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                 {(compte.credit_centimes > 0).then(|| view! { <span>"Crédit en votre faveur : "<strong>{euros(compte.credit_centimes)}</strong></span> })}
                 <span>{libelle_mode(&compte.mode_paiement)}</span>
             </p>
+            {compte.soldes_comptabilite.iter().map(|s| view! { <p>{super::modele::phrase_solde_comptabilite(s)}</p> }).collect_view()}
             {(!compte.mandats.is_empty()).then(|| view! {
                 <ul aria-label="Mandats de prélèvement">
                     {compte.mandats.iter().map(|m| view! {
@@ -139,6 +144,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                     }).collect_view()}
                 </tbody>
             </table></div>
+            <super::detail::Pieces factures=compte.factures.clone()/>
         </section>
     }
 }

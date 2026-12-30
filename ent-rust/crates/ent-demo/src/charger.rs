@@ -3619,8 +3619,8 @@ pub async fn charger_facturation_familles(
                         piece,
                         &AvoirBody {
                             motif: motifs.join(", "),
-                            montant_centimes: Some(montant),
-                        },
+                            montant_centimes: Some(montant), ..Default::default()
+},
                     )
                     .await
                 {

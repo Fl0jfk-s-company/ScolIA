@@ -991,6 +991,7 @@ mod paie_depart_documents;
 mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
+mod conseils_reouverture;
 mod conseils_ecran;
 mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
@@ -1041,6 +1042,15 @@ pub mod echanges_memoire;
 pub mod echanges_moteur;
 pub mod echanges_ecrans;
 pub mod echanges_securite;
+pub mod echanges_suivi;
+mod finances_cohabitation;
+mod finances_documents;
+mod finances_contestations;
+mod finances_depots;
+mod finances_engagements;
+mod finances_explication;
+mod finances_famille_vue;
+mod finances_remises;
 pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;
@@ -1102,12 +1112,14 @@ pub mod acces;
 pub mod paiements_banque;
 pub mod paiements_pilotage;
 pub mod paiements_public;
+pub mod paiements_recours;
 pub mod paiements_surendettement;
 pub mod paiements_mandats;
 pub mod paiements_creancier;
 pub mod paiements_lots;
 pub mod paiements_pain008;
-pub mod paiements_plans;
+pub mod paiements_pertes;
+mod paiements_plans;
 pub mod paiements_recouvrement;
 pub mod paiements_virements;
 mod paiements_signature;
@@ -1869,6 +1881,8 @@ mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p13_recours;
+#[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire_suites;
@@ -1984,6 +1998,8 @@ mod tests_partenariats;
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_echanges_ecrans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_suivi;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_familles;
 #[cfg(all(test, feature = "labo"))]
