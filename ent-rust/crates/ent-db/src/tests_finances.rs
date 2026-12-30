@@ -68,7 +68,7 @@ async fn exec(ent: &PgEnt, sql: &str, ids: &[Uuid]) {
 /// Correction de date de **test** sur une pièce figée (F0 : les déclencheurs d'immutabilité
 /// la refuseraient) : on suspend les déclencheurs le temps de l'instruction, comme le
 /// ferait un administrateur de base lors d'une reprise. Jamais utilisé par le code produit.
-async fn exec_corrige(ent: &PgEnt, sql: &str, ids: &[Uuid]) {
+pub(crate) async fn exec_corrige(ent: &PgEnt, sql: &str, ids: &[Uuid]) {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -424,6 +424,7 @@ async fn prorata_fratrie_quotient_bourse() {
         c.direction.user_id,
         Role::Direction.as_str(),
         &ReductionBody {
+            montant_centimes: None,
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),
             libelle: "Fratrie".into(),

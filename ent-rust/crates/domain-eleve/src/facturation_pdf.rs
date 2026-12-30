@@ -34,6 +34,20 @@ pub struct MentionsFacture {
     pub iban: Option<String>,
     /// Compte prélevé (mandat utilisable) : ni chèque ni virement à envoyer, la facture serait payée deux fois.
     pub preleve: bool,
+    /// Document conservé d'une pièce émise : sans état de paiement, encaissé ni reste à payer (R-F16).
+    pub original: bool,
+    /// Débiteur qui n'est pas une famille (organisme, entreprise) : mentions obligatoires entre professionnels.
+    pub professionnel: Option<ClientProfessionnel>,
+}
+
+/// Ce que la facture d'un organisme doit porter (F11).
+#[derive(Debug, Clone, Default)]
+pub struct ClientProfessionnel {
+    pub siret: Option<String>,
+    /// Référence de commande ou d'engagement donnée par le client.
+    pub reference_commande: Option<String>,
+    /// Organisme public : intérêts moratoires de la commande publique, et non le code de commerce.
+    pub public: bool,
 }
 
 fn iban_par_quatre(iban: &str) -> String {
@@ -70,6 +84,14 @@ pub fn render_facture_pdf(
     if !mentions.destinataire.is_empty() {
         d.paragraphe(&format!("Destinataire : {}", mentions.destinataire));
     }
+    if let Some(p) = &mentions.professionnel {
+        if let Some(s) = &p.siret {
+            d.paragraphe(&format!("SIRET du client : {s}"));
+        }
+        if let Some(r) = &p.reference_commande {
+            d.paragraphe(&format!("Référence de commande : {r}"));
+        }
+    }
     if let Some(a) = &mentions.adresse {
         d.paragraphe(&format!("Adresse : {a}"));
     }
@@ -81,7 +103,9 @@ pub fn render_facture_pdf(
         FactureStatut::Soldee if mentions.avoir => "Déduit",
         FactureStatut::Soldee => "Réglée",
     };
-    d.paragraphe(&format!("État : {etat}"));
+    if !mentions.original {
+        d.paragraphe(&format!("État : {etat}"));
+    }
     if let Some(a) = &facture.annee_scolaire {
         d.paragraphe(&format!("Année : {a}"));
     }
@@ -104,20 +128,22 @@ pub fn render_facture_pdf(
     d.espace(6.0);
     d.ligne_droite("Total", &euros_centimes(facture.total_centimes), true);
     if !mentions.avoir {
-        d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
-        if mentions.avoirs_imputes_centimes != 0 {
+        let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
+        if !mentions.original {
+            d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
+            if mentions.avoirs_imputes_centimes != 0 {
+                d.ligne_droite(
+                    "Avoirs déduits",
+                    &euros_centimes(mentions.avoirs_imputes_centimes),
+                    false,
+                );
+            }
             d.ligne_droite(
-                "Avoirs déduits",
-                &euros_centimes(mentions.avoirs_imputes_centimes),
-                false,
+                "Reste à payer",
+                &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
+                true,
             );
         }
-        let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
-        d.ligne_droite(
-            "Reste à payer",
-            &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
-            true,
-        );
         let a_regler = facture.statut == FactureStatut::Emise
             && reste_a_payer(facture.total_centimes, regle) > 0;
         if a_regler && mentions.preleve {
@@ -132,6 +158,17 @@ pub fn render_facture_pdf(
                 d.paragraphe(&format!("Virement sur l'IBAN : {}", iban_par_quatre(i)));
                 d.paragraphe(&format!("Référence à rappeler : {}", facture.numero));
             }
+        }
+        if let Some(p) = &mentions.professionnel {
+            d.sous_titre("En cas de retard de paiement");
+            d.paragraphe(if p.public {
+                "Intérêts moratoires au taux de la commande publique et indemnité forfaitaire de 40 € pour frais de \
+                 recouvrement, dus de plein droit (code de la commande publique, art. L2192-13)."
+            } else {
+                "Pénalités au taux de trois fois le taux d'intérêt légal et indemnité forfaitaire de 40 € pour frais \
+                 de recouvrement, sans rappel préalable (code de commerce, art. L441-10 et D441-5). Pas d'escompte \
+                 pour paiement anticipé."
+            });
         }
         if !mentions.echeances.is_empty() {
             d.sous_titre("Échéances");
@@ -251,6 +288,38 @@ mod tests {
             ..Default::default()
         });
         assert!(t.contains("prélèvement") && !t.contains("OGEC Test") && !t.contains("FR76"), "{t}");
+    }
+
+    #[test]
+    fn facture_d_un_professionnel_porte_ses_mentions() {
+        use ent_pdf::releve::texte;
+        let f = Facture {
+            id: Uuid::new_v4(),
+            etablissement_id: Uuid::new_v4(),
+            foyer_id: Uuid::new_v4(),
+            numero: "F-P-1".into(),
+            libelle: "Prestation".into(),
+            statut: FactureStatut::Emise,
+            total_centimes: 9000,
+            nature: None,
+            annee_scolaire: None,
+            created_by_user_id: None,
+            created_at: Utc::now(),
+            emise_at: None,
+            soldee_at: None,
+        };
+        let m = MentionsFacture {
+            professionnel: Some(ClientProfessionnel {
+                siret: Some("73282932000074".into()),
+                reference_commande: Some("BC-2030-17".into()),
+                public: false,
+            }),
+            ..Default::default()
+        };
+        let t = texte(&render_facture_pdf(&Habillage::simple("Collège Test"), &f, &[], 0, &m));
+        for attendu in ["73282932000074", "BC-2030-17", "40", "L441-10"] {
+            assert!(t.contains(attendu), "{attendu} : {t}");
+        }
     }
 
     #[test]

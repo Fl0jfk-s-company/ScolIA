@@ -415,6 +415,12 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
                     <Route path=path!("comptabilite/reductions") view=modules::finances::reductions::PageReductions/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
+                    <Route path=path!("comptabilite/cohabitation") view=modules::finances_cohabitation::PageCohabitation/>
+                    <Route path=path!("comptabilite/engagements") view=modules::finances_engagements::PageEngagements/>
+                    <Route path=path!("comptabilite/pertes") view=modules::finances_pertes::PagePertes/>
+                    <Route path=path!("comptabilite/organismes") view=modules::finances_depots::PageDepots/>
+                    <Route path=path!("comptabilite/contestations") view=modules::finances_contestations::PageContestations/>
+                    <Route path=path!("comptabilite/remises") view=modules::finances_remises::PageRemises/>
                     <Route path=path!("comptabilite/consommations") view=modules::finances_consommations::PageConsommations/>
                     <Route path=path!("comptabilite/solde-sortie") view=modules::finances_sortie::PageSoldeSortie/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>

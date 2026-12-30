@@ -571,6 +571,7 @@ impl PgEnt {
                     if e.date_echeance <= b.date_execution
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
+                        && !e.perdue
                     {
                         // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
                         if crate::finances::echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
@@ -2226,6 +2227,43 @@ struct RelanceRow {
     decide_le: Option<DateTime<Utc>>,
 }
 
+/// Montant qu'une créance peut passer en perte : ce qui est réclamable aujourd'hui à la famille, prélèvement en cours
+/// ou non. Comme la relance, il exclut les échéances gelées, ce qu'un organisme doit régler, et toute la pièce tant
+/// qu'un report est demandé ou accepté et non échu.
+pub(crate) async fn retard_total(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<i64, EntDbError> {
+    let today = aujourd_hui();
+    let (reporte,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = $1 AND d.facture_id = $2
+                AND (d.statut = 'en_attente'
+                     OR (d.statut = 'acceptee' AND COALESCE(d.date_retenue, d.date_souhaitee) >= $3)))",
+    )
+    .bind(etab)
+    .bind(f.id)
+    .bind(today)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if reporte {
+        return Ok(0);
+    }
+    let du: i64 = echeances_couvertes(conn, etab, f)
+        .await?
+        .into_iter()
+        .filter(|(e, c)| e.date_echeance < today && *c < e.montant_centimes && !e.gelee)
+        .map(|(e, c)| e.montant_centimes - c)
+        .sum();
+    let (attendu,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+          WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+    )
+    .bind(etab)
+    .bind(f.id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok((du - attendu).max(0))
+}
+
 /// Montant en retard d'une facture (hors échéances en cours de prélèvement et sommes attendues d'un organisme) et plus grand retard en jours.
 pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
     let today = aujourd_hui();
@@ -2236,6 +2274,7 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
             && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
             // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
             && !e.gelee
+            && !e.perdue
         {
             retard_max = retard_max.max((today - e.date_echeance).num_days());
             du += e.montant_centimes - c;

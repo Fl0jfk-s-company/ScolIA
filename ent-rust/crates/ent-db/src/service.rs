@@ -570,7 +570,7 @@ enum GesteRepas {
 /// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
     core: PgEntCore,
-    facturation: PgFacRepo,
+    pub(crate) facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
     /// Lecteur de scans isolé (`ENT_OCR_COMMANDE`), absent par défaut : le scan se saisit alors à la main.
     lecteur_scans: Option<crate::comptabilite_ocr::LecteurScans>,

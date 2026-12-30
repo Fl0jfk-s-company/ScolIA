@@ -34,7 +34,7 @@ async fn publier_bulletin(ent: &PgEnt, cast: &LaboCast, m: &Monde) -> Uuid {
         m.etab,
         dir,
         "direction",
-        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None },
+        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false },
     )
     .await
     .unwrap();

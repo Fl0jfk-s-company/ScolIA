@@ -280,16 +280,22 @@ fn Echeancier(annee: RwSignal<String>, gerer: bool, ecriture: Ecriture) -> impl 
     }
 }
 
+fn date_saisie(s: RwSignal<String>) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(&s.get_untracked(), "%Y-%m-%d").ok()
+}
+
 #[component]
 fn CarteReduction(r: ReductionDto, accorder: bool, ecriture: Ecriture) -> impl IntoView {
     let id = r.id;
     let par_eleve = r.nature != "fratrie";
     let choix = RwSignal::new(None::<(Uuid, String)>);
+    let du = RwSignal::new(String::new());
+    let au = RwSignal::new(String::new());
     view! {
         <li class="fin-carte">
             <strong>{format!("{} · {}", r.code, r.libelle)}</strong>
             " "
-            <Badge libelle=phrase_taux(r.taux_bps) ton=TonEtat::Neutre/>
+            <Badge libelle=r.montant_centimes.map_or_else(|| phrase_taux(r.taux_bps), |m| format!("{} par an", super::modele::euros(m))) ton=TonEtat::Neutre/>
             <p class="texte-attenue">
                 {libelle_nature(&r.nature)}
                 {r.rang_min.map(|n| format!(" · à partir du rang {n}")).unwrap_or_default()}
@@ -303,16 +309,32 @@ fn CarteReduction(r: ReductionDto, accorder: bool, ecriture: Ecriture) -> impl I
                     action="Accorder à"
                     on_choisir=Callback::new(move |c| choix.set(Some(c)))
                 />
+                <label class="ui-champ__libelle" for=format!("red-du-{id}")>"À partir du (facultatif)"</label>
+                <input id=format!("red-du-{id}") class="ui-champ__controle" type="date" prop:value=move || du.get() on:input=move |e| du.set(event_target_value(&e))/>
+                <label class="ui-champ__libelle" for=format!("red-au-{id}")>"Jusqu'au (facultatif ; sert aussi de dernier jour au retrait)"</label>
+                <input id=format!("red-au-{id}") class="ui-champ__controle" type="date" prop:value=move || au.get() on:input=move |e| au.set(event_target_value(&e))/>
                 {move || choix.get().map(|(eid, nom)| view! {
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
                         libelle_accessible=format!("Accorder la réduction à {nom}")
                         on_click=Callback::new(move |_| {
                             ecriture.lancer(async move {
-                                session::client().accorder_reduction(id, eid).await?;
+                                session::client().accorder_reduction(id, eid, date_saisie(du), date_saisie(au)).await?;
                                 Ok("Réduction accordée ; elle s'applique à la prochaine facturation.".to_string())
                             });
                         })>
                         {format!("Accorder à {nom}")}
+                    </Bouton>
+                })}
+                {move || choix.get().map(|(eid, nom)| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        libelle_accessible=format!("Retirer la réduction à {nom}")
+                        on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().retirer_reduction(id, eid, date_saisie(au)).await?;
+                                Ok("Réduction retirée ; les brouillons sont corrigés, les pièces émises restent.".to_string())
+                            });
+                        })>
+                        {format!("Retirer à {nom}")}
                     </Bouton>
                 })}
             })}
@@ -327,6 +349,7 @@ fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl 
     let nature = RwSignal::new(if fratrie { "fratrie" } else { "personnel" }.to_string());
     let rang = RwSignal::new("2".to_string());
     let taux = RwSignal::new(String::new());
+    let montant = RwSignal::new(String::new());
     let categorie = RwSignal::new("scolarite".to_string());
     let choix_natures: Vec<(String, String)> = NATURES
         .iter()
@@ -345,7 +368,8 @@ fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl 
         {move || (nature.get() == "fratrie").then(|| view! {
             <ChampTexte id="red-rang" libelle="Rang minimal de l'enfant (2 à 20)" valeur=rang genre="number"/>
         })}
-        <ChampTexte id="red-taux" libelle="Taux en % (ex. 10 ou 7,5)" valeur=taux requis=true inputmode="decimal"/>
+        <ChampTexte id="red-taux" libelle="Taux en % (ex. 10 ou 7,5)" valeur=taux inputmode="decimal"/>
+        <ChampTexte id="red-montant" libelle="Ou montant par an, en euros (à la place du taux)" valeur=montant inputmode="decimal"/>
         <Selection id="red-cat" libelle="Catégorie concernée" valeur=categorie options=choix_categories/>
         <Bouton
             variante=Variante::Primaire
@@ -357,9 +381,17 @@ fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl 
                     ecriture.erreur.set(Some("Renseignez d'abord l'année scolaire (2026-2027).".into()));
                     return;
                 }
-                let bps = match bps_depuis_pourcentage(&taux.get_untracked()) {
-                    Ok(b) => b,
-                    Err(m) => { ecriture.erreur.set(Some(m)); return; }
+                let saisie = montant.get_untracked();
+                let (bps, centimes) = if saisie.trim().is_empty() {
+                    match bps_depuis_pourcentage(&taux.get_untracked()) {
+                        Ok(b) => (b, None),
+                        Err(m) => { ecriture.erreur.set(Some(m)); return; }
+                    }
+                } else {
+                    match saisie.trim().replace(',', ".").parse::<f64>() {
+                        Ok(v) if (0.01..=100_000.0).contains(&v) => (0, Some((v * 100.0).round() as i64)),
+                        _ => { ecriture.erreur.set(Some("Montant entre 0,01 et 100 000 €.".into())); return; }
+                    }
                 };
                 let n = nature.get_untracked();
                 let rang_min = if n == "fratrie" { rang.get_untracked().trim().parse::<i16>().ok() } else { None };
@@ -370,6 +402,7 @@ fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl 
                     nature: n,
                     rang_min,
                     taux_bps: bps,
+                    montant_centimes: centimes,
                     categories: categories_pour_serveur(&categorie.get_untracked()),
                 };
                 ecriture.lancer(async move {
