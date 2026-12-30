@@ -316,7 +316,9 @@ fn Liaison(
         if v != initiale {
             let destination = v.parse::<Uuid>().ok();
             ecriture.lancer(async move {
-                session::client().ori_aff_destination(formation, destination).await?;
+                session::client()
+                    .ori_aff_destination(formation, destination)
+                    .await?;
                 Ok("Correspondance enregistrée.".to_string())
             });
         }

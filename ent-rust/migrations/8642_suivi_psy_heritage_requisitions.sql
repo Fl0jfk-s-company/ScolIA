@@ -23,6 +23,10 @@ CREATE INDEX IF NOT EXISTS ent_sui_heritage_decision_idx ON public.ent_sui_herit
 CREATE OR REPLACE FUNCTION public.ent_trg_psy_dossier_instantane_ajout_seul() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+    -- Règle de 2720, conservée : la destruction du dossier lui-même (parent déjà supprimé, cascade) emporte ses instantanés.
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.ent_psy_dossier d WHERE d.id = OLD.dossier_id) THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP = 'UPDATE' AND COALESCE(current_setting('ent.sui_destruction', true), '') = 'on'
        AND COALESCE(to_jsonb(NEW) ->> 'note_confidentielle', '') = ''
        AND (to_jsonb(NEW) - 'note_confidentielle') = (to_jsonb(OLD) - 'note_confidentielle') THEN

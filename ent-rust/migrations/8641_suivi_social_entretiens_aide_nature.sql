@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS public.ent_sui_accompagnement (
     ouvert_par_user_id UUID NOT NULL,
     clos_le DATE,
     motif_cloture_code TEXT CHECK (motif_cloture_code IS NULL OR motif_cloture_code IN ('abouti', 'depart', 'refus', 'autre')),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_sui_accompagnement_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_sui_accompagnement_cloture_chk CHECK ((clos_le IS NULL) = (motif_cloture_code IS NULL)),
     CONSTRAINT ent_sui_accompagnement_eleve_fk FOREIGN KEY (etablissement_id, eleve_id)
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.ent_sui_accompagnement_demarche (
     code TEXT NOT NULL CHECK (code IN ('bourse', 'cantine', 'transport', 'sante', 'logement', 'aide_financiere', 'handicap', 'autre')),
     le DATE NOT NULL,
     par_user_id UUID NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_sui_accompagnement_demarche_fk FOREIGN KEY (etablissement_id, accompagnement_id)
         REFERENCES public.ent_sui_accompagnement (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -70,6 +72,7 @@ CREATE TABLE IF NOT EXISTS public.ent_fs_aide_nature_remise (
     quantite INTEGER NOT NULL CHECK (quantite BETWEEN 1 AND 200),
     le DATE NOT NULL,
     par_user_id UUID NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_fs_aide_nature_remise_fk FOREIGN KEY (etablissement_id, aide_id)
         REFERENCES public.ent_fs_aide_nature (etablissement_id, id) ON DELETE RESTRICT
 );

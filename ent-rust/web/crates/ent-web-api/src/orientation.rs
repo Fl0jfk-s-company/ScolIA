@@ -372,7 +372,8 @@ impl ApiClient {
 
     /// `GET /orientation/psy/faits` : les entretiens que la psychologue a elle-même partagés.
     pub async fn ori_faits_psy(&self) -> Result<Vec<FaitPsyOri>, ApiError> {
-        self.appel(Methode::Get, "/orientation/psy/faits", None).await
+        self.appel(Methode::Get, "/orientation/psy/faits", None)
+            .await
     }
 
     /// `POST /orientation/psy/faits` : partage un fait d'entretien, sans contenu.

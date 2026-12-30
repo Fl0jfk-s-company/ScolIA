@@ -111,11 +111,16 @@ pub struct ResponsableAccesDto {
 
 impl ApiClient {
     pub async fn suivi_responsables_majeur(&self) -> Result<Vec<ResponsableAccesDto>, ApiError> {
-        self.appel(Methode::Get, "/suivi/acces-majeur/responsables", None).await
+        self.appel(Methode::Get, "/suivi/acces-majeur/responsables", None)
+            .await
     }
 
     pub async fn suivi_acces_majeur_accorder(&self, titulaire: Uuid) -> Result<(), ApiError> {
-        self.suivi_poster("/suivi/acces-majeur", json!({ "titulaire_user_id": titulaire })).await
+        self.suivi_poster(
+            "/suivi/acces-majeur",
+            json!({ "titulaire_user_id": titulaire }),
+        )
+        .await
     }
 
     async fn suivi_poster(&self, chemin: &str, corps: serde_json::Value) -> Result<(), ApiError> {
@@ -123,36 +128,86 @@ impl ApiClient {
         Ok(())
     }
 
-    pub async fn protection_co_redacteur(&self, dossier: Uuid, user_id: Uuid) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/protection/dossiers/{dossier}/redacteurs"), json!({ "user_id": user_id })).await
+    pub async fn protection_co_redacteur(
+        &self,
+        dossier: Uuid,
+        user_id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/protection/dossiers/{dossier}/redacteurs"),
+            json!({ "user_id": user_id }),
+        )
+        .await
     }
 
     pub async fn protection_relances(&self) -> Result<Vec<Uuid>, ApiError> {
-        self.appel(Methode::Get, "/suivi/protection/relances", None).await
+        self.appel(Methode::Get, "/suivi/protection/relances", None)
+            .await
     }
 
-    pub async fn protection_piece_deposer(&self, dossier: Uuid, nom: &str, base64: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/protection/dossiers/{dossier}/pieces-fichier"), json!({ "nom": nom, "contenu_base64": base64 })).await
+    pub async fn protection_piece_deposer(
+        &self,
+        dossier: Uuid,
+        nom: &str,
+        base64: &str,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/protection/dossiers/{dossier}/pieces-fichier"),
+            json!({ "nom": nom, "contenu_base64": base64 }),
+        )
+        .await
     }
 
-    pub async fn protection_accuse_deposer(&self, transmission: Uuid, nom: &str, base64: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/protection/transmissions/{transmission}/accuse-fichier"), json!({ "nom": nom, "contenu_base64": base64 })).await
+    pub async fn protection_accuse_deposer(
+        &self,
+        transmission: Uuid,
+        nom: &str,
+        base64: &str,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/protection/transmissions/{transmission}/accuse-fichier"),
+            json!({ "nom": nom, "contenu_base64": base64 }),
+        )
+        .await
     }
 
     pub async fn protection_modele(&self, nature: &str) -> Result<Option<ModeleIpDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/protection/modeles/{nature}"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/protection/modeles/{nature}"),
+            None,
+        )
+        .await
     }
 
-    pub async fn protection_modele_charger(&self, nature: &str, libelle: &str, texte: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/protection/modeles/{nature}"), json!({ "libelle": libelle, "texte": texte })).await
+    pub async fn protection_modele_charger(
+        &self,
+        nature: &str,
+        libelle: &str,
+        texte: &str,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/protection/modeles/{nature}"),
+            json!({ "libelle": libelle, "texte": texte }),
+        )
+        .await
     }
 
     pub async fn protection_mesures(&self) -> Result<Vec<MesureConnueDto>, ApiError> {
-        self.appel(Methode::Get, "/suivi/protection/mesures", None).await
+        self.appel(Methode::Get, "/suivi/protection/mesures", None)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn protection_mesure_saisir(&self, eleve_id: Uuid, type_code: &str, nom: &str, telephone: &str, courriel: &str, depuis: NaiveDate) -> Result<(), ApiError> {
+    pub async fn protection_mesure_saisir(
+        &self,
+        eleve_id: Uuid,
+        type_code: &str,
+        nom: &str,
+        telephone: &str,
+        courriel: &str,
+        depuis: NaiveDate,
+    ) -> Result<(), ApiError> {
         self.suivi_poster(
             "/suivi/protection/mesures",
             json!({ "eleve_id": eleve_id, "type_code": type_code, "contact_nom": nom, "contact_telephone": telephone, "contact_courriel": courriel, "depuis": depuis }),
@@ -161,78 +216,158 @@ impl ApiClient {
     }
 
     pub async fn protection_mesure_clore(&self, id: Uuid) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/protection/mesures/{id}/fin"), json!({})).await
+        self.suivi_poster(&format!("/suivi/protection/mesures/{id}/fin"), json!({}))
+            .await
     }
 
     pub async fn suivi_contacts_ase(&self, eleve: Uuid) -> Result<Vec<ContactAseDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/contacts-ase/{eleve}"), None).await
+        self.appel(Methode::Get, &format!("/suivi/contacts-ase/{eleve}"), None)
+            .await
     }
 
     pub async fn preoccupation_captures(&self, id: Uuid) -> Result<Vec<Uuid>, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/preoccupations/{id}/captures"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/preoccupations/{id}/captures"),
+            None,
+        )
+        .await
     }
 
-    pub async fn preoccupation_capture_joindre(&self, id: Uuid, nom: &str, base64: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/preoccupations/{id}/captures"), json!({ "nom": nom, "contenu_base64": base64 })).await
+    pub async fn preoccupation_capture_joindre(
+        &self,
+        id: Uuid,
+        nom: &str,
+        base64: &str,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/preoccupations/{id}/captures"),
+            json!({ "nom": nom, "contenu_base64": base64 }),
+        )
+        .await
     }
 
     pub async fn suivi_rdv_billet(&self, rdv: Uuid) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/rdv/{rdv}/billet-sortie"), json!({})).await
+        self.suivi_poster(&format!("/suivi/rdv/{rdv}/billet-sortie"), json!({}))
+            .await
     }
 
     pub async fn suivi_heritage(&self) -> Result<Vec<NoteHeriteeDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/psy/heritage", None).await
     }
 
-    pub async fn suivi_heritage_decider(&self, source: &str, source_id: Uuid, detruire: bool) -> Result<(), ApiError> {
-        self.suivi_poster("/suivi/psy/heritage", json!({ "source": source, "source_id": source_id, "detruire": detruire })).await
+    pub async fn suivi_heritage_decider(
+        &self,
+        source: &str,
+        source_id: Uuid,
+        detruire: bool,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            "/suivi/psy/heritage",
+            json!({ "source": source, "source_id": source_id, "detruire": detruire }),
+        )
+        .await
     }
 
     pub async fn suivi_requisitions(&self) -> Result<Vec<RequisitionDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/requisitions", None).await
     }
 
-    pub async fn suivi_requisition_inscrire(&self, eleve_id: Uuid, reference: &str, autorite: &str, recue_le: NaiveDate) -> Result<(), ApiError> {
+    pub async fn suivi_requisition_inscrire(
+        &self,
+        eleve_id: Uuid,
+        reference: &str,
+        autorite: &str,
+        recue_le: NaiveDate,
+    ) -> Result<(), ApiError> {
         self.suivi_poster("/suivi/requisitions", json!({ "eleve_id": eleve_id, "reference": reference, "autorite": autorite, "recue_le": recue_le })).await
     }
 
     pub async fn suivi_requisition_repondre(&self, id: Uuid, moyen: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/requisitions/{id}/reponse"), json!({ "moyen": moyen })).await
+        self.suivi_poster(
+            &format!("/suivi/requisitions/{id}/reponse"),
+            json!({ "moyen": moyen }),
+        )
+        .await
     }
 
-    pub async fn suivi_fuite(&self, compte: Uuid, du: NaiveDate, au: NaiveDate) -> Result<PerimetreFuiteDto, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/fuite/{compte}?du={du}&au={au}"), None).await
+    pub async fn suivi_fuite(
+        &self,
+        compte: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<PerimetreFuiteDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/fuite/{compte}?du={du}&au={au}"),
+            None,
+        )
+        .await
     }
 
     pub async fn suivi_social(&self) -> Result<SuiviSocialDto, ApiError> {
         self.appel(Methode::Get, "/suivi/social", None).await
     }
 
-    pub async fn suivi_social_entretien(&self, eleve_id: Uuid, le: NaiveDate, duree_minutes: i32, nature_code: &str) -> Result<(), ApiError> {
+    pub async fn suivi_social_entretien(
+        &self,
+        eleve_id: Uuid,
+        le: NaiveDate,
+        duree_minutes: i32,
+        nature_code: &str,
+    ) -> Result<(), ApiError> {
         self.suivi_poster("/suivi/social/entretiens", json!({ "eleve_id": eleve_id, "le": le, "duree_minutes": duree_minutes, "nature_code": nature_code })).await
     }
 
     pub async fn suivi_social_ouvrir(&self, eleve_id: Uuid) -> Result<(), ApiError> {
-        self.suivi_poster("/suivi/social/accompagnements", json!({ "eleve_id": eleve_id })).await
+        self.suivi_poster(
+            "/suivi/social/accompagnements",
+            json!({ "eleve_id": eleve_id }),
+        )
+        .await
     }
 
     pub async fn suivi_social_demarche(&self, id: Uuid, code: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/social/accompagnements/{id}/demarches"), json!({ "code": code })).await
+        self.suivi_poster(
+            &format!("/suivi/social/accompagnements/{id}/demarches"),
+            json!({ "code": code }),
+        )
+        .await
     }
 
     pub async fn suivi_social_clore(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/social/accompagnements/{id}/cloture"), json!({ "code": motif })).await
+        self.suivi_poster(
+            &format!("/suivi/social/accompagnements/{id}/cloture"),
+            json!({ "code": motif }),
+        )
+        .await
     }
 
-    pub async fn suivi_aide_nature_accorder(&self, eleve_id: Uuid, nature_code: &str, quantite: i32, du: NaiveDate, au: NaiveDate) -> Result<(), ApiError> {
+    pub async fn suivi_aide_nature_accorder(
+        &self,
+        eleve_id: Uuid,
+        nature_code: &str,
+        quantite: i32,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<(), ApiError> {
         self.suivi_poster("/suivi/aides-nature", json!({ "eleve_id": eleve_id, "nature_code": nature_code, "quantite": quantite, "du": du, "au": au })).await
     }
 
     pub async fn suivi_aides_nature(&self) -> Result<Vec<AideNatureDto>, ApiError> {
-        self.appel(Methode::Get, "/suivi/aides-nature/a-servir", None).await
+        self.appel(Methode::Get, "/suivi/aides-nature/a-servir", None)
+            .await
     }
 
-    pub async fn suivi_aide_nature_remettre(&self, id: Uuid, quantite: i32) -> Result<(), ApiError> {
-        self.suivi_poster(&format!("/suivi/aides-nature/{id}/remise"), json!({ "quantite": quantite })).await
+    pub async fn suivi_aide_nature_remettre(
+        &self,
+        id: Uuid,
+        quantite: i32,
+    ) -> Result<(), ApiError> {
+        self.suivi_poster(
+            &format!("/suivi/aides-nature/{id}/remise"),
+            json!({ "quantite": quantite }),
+        )
+        .await
     }
 }

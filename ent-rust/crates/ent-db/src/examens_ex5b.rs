@@ -161,6 +161,12 @@ impl PgEnt {
     pub async fn examens_campagne_informer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Une campagne inconnue dans cet établissement ne « réussit » pas avec zéro élève.
+        let connue: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_campagne WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab).bind(campagne).fetch_one(&mut *tx).await.map_err(db)?;
+        if !connue {
+            return Err(introuvable());
+        }
         let eleves: Vec<Uuid> = sqlx::query_scalar(
             "SELECT eleve_id FROM ent_exa_campagne_eleve WHERE etablissement_id = $1 AND campagne_id = $2 AND informe_le IS NULL FOR UPDATE")
             .bind(etab).bind(campagne).fetch_all(&mut *tx).await.map_err(db)?;

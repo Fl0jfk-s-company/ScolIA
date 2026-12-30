@@ -11,8 +11,8 @@ mod famille;
 mod gestes;
 mod intervenants;
 mod lien;
-pub use lien::PageOrientationLien;
 pub use famille::PageMonOrientation;
+pub use lien::PageOrientationLien;
 pub mod modele;
 mod parametrage;
 mod parcoursup;
@@ -76,7 +76,16 @@ fn Sections() -> impl IntoView {
     // La psychologue ne voit que le partage de ses entretiens (le serveur juge chaque appel).
     let psy = crate::noyau::coquille::use_droits_moteur()
         .with_untracked(|m| m.a_etablissement("suivi.psy.saisir"));
-    let section = RwSignal::new(if gestion { "plan" } else if psy { "psy" } else { "suivi" }.to_string());
+    let section = RwSignal::new(
+        if gestion {
+            "plan"
+        } else if psy {
+            "psy"
+        } else {
+            "suivi"
+        }
+        .to_string(),
+    );
     let onglets = SECTIONS
         .iter()
         .filter(|(c, _)| {

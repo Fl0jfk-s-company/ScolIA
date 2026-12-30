@@ -35,7 +35,10 @@ fn libelle_demarches(codes: &str) -> String {
 }
 
 fn options(liste: &[(&str, &str)]) -> Vec<(String, String)> {
-    liste.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect()
+    liste
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect()
 }
 
 #[component]
@@ -56,7 +59,12 @@ fn ContenuSocial() -> impl IntoView {
         version.get();
         async {
             let s = session::client().suivi_social().await?;
-            let ids = s.entretiens.iter().map(|e| e.eleve_id).chain(s.accompagnements.iter().map(|a| a.eleve_id)).collect();
+            let ids = s
+                .entretiens
+                .iter()
+                .map(|e| e.eleve_id)
+                .chain(s.accompagnements.iter().map(|a| a.eleve_id))
+                .collect();
             Ok::<_, ent_web_api::ApiError>((s, libelles(ids).await))
         }
     });
@@ -70,7 +78,9 @@ fn ContenuSocial() -> impl IntoView {
     let choisi = move || {
         let c = eleve.get_untracked().map(|e| e.0);
         if c.is_none() {
-            ecriture.erreur.set(Some("Choisissez d'abord l'élève.".into()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez d'abord l'élève.".into()));
         }
         c
     };

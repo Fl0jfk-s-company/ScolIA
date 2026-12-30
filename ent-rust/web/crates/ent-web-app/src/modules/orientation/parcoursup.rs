@@ -173,7 +173,9 @@ fn Fiche(eleve: Uuid) -> impl IntoView {
 #[component]
 fn Sources(eleve: Uuid) -> impl IntoView {
     let sources =
-        LocalResource::new(move || async move { session::client().psup_fiche_sources(eleve).await });
+        LocalResource::new(
+            move || async move { session::client().psup_fiche_sources(eleve).await },
+        );
     view! {
         <details>
             <summary>"Appréciations de l'année à reprendre"</summary>
@@ -195,9 +197,10 @@ fn Sources(eleve: Uuid) -> impl IntoView {
 /// Demandes de correction de l'élève, avec réponse.
 #[component]
 fn Demandes(eleve: Uuid) -> impl IntoView {
-    let demandes = LocalResource::new(move || async move {
-        session::client().psup_corrections(Some(eleve)).await
-    });
+    let demandes =
+        LocalResource::new(
+            move || async move { session::client().psup_corrections(Some(eleve)).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>

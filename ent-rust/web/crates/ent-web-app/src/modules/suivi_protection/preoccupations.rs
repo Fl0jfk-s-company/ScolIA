@@ -114,7 +114,10 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
         if let Some(id) = eleve_venu {
             leptos::task::spawn_local(async move {
                 let noms = libelles(vec![id]).await;
-                let nom = noms.get(&id).cloned().unwrap_or_else(|| "Élève".to_string());
+                let nom = noms
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "Élève".to_string());
                 eleve.set(Some((id, nom)));
             });
         }

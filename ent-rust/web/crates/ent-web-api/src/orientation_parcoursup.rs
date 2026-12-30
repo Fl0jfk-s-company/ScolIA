@@ -276,13 +276,21 @@ impl ApiClient {
 
     /// Appréciations validées proposées à la reprise, avec leur origine.
     pub async fn psup_fiche_sources(&self, eleve: Uuid) -> Result<Vec<SourceFicheOri>, ApiError> {
-        self.appel(Methode::Get, &format!("/orientation/parcoursup/eleves/{eleve}/fiche/sources"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/sources"),
+            None,
+        )
+        .await
     }
 
     pub async fn psup_delegations(&self, eleve: Uuid) -> Result<Vec<DelegationFicheOri>, ApiError> {
-        self.appel(Methode::Get, &format!("/orientation/parcoursup/eleves/{eleve}/fiche/delegations"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/delegations"),
+            None,
+        )
+        .await
     }
 
     pub async fn psup_deleguer(&self, eleve: Uuid, delegue: Uuid) -> Result<(), ApiError> {
@@ -294,17 +302,27 @@ impl ApiClient {
     }
 
     pub async fn psup_delegation_retirer(&self, id: Uuid) -> Result<(), ApiError> {
-        self.psup_ordre(&format!("/orientation/parcoursup/delegations/{id}/retrait"), serde_json::json!({}))
-            .await
+        self.psup_ordre(
+            &format!("/orientation/parcoursup/delegations/{id}/retrait"),
+            serde_json::json!({}),
+        )
+        .await
     }
 
     pub async fn psup_lectures(&self, eleve: Uuid) -> Result<Vec<LectureFicheOri>, ApiError> {
-        self.appel(Methode::Get, &format!("/orientation/parcoursup/eleves/{eleve}/fiche/lectures"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/lectures"),
+            None,
+        )
+        .await
     }
 
     /// Demandes de correction : l'élève sans `eleve`, le rédacteur avec.
-    pub async fn psup_corrections(&self, eleve: Option<Uuid>) -> Result<Vec<DemandeCorrectionOri>, ApiError> {
+    pub async fn psup_corrections(
+        &self,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<DemandeCorrectionOri>, ApiError> {
         let chemin = match eleve {
             Some(e) => format!("/orientation/parcoursup/fiche/demandes?eleve_id={e}"),
             None => "/orientation/parcoursup/fiche/demandes".to_string(),
@@ -313,8 +331,11 @@ impl ApiClient {
     }
 
     pub async fn psup_correction_demander(&self, texte: &str) -> Result<(), ApiError> {
-        self.psup_ordre("/orientation/parcoursup/fiche/demandes", serde_json::json!({ "texte": texte }))
-            .await
+        self.psup_ordre(
+            "/orientation/parcoursup/fiche/demandes",
+            serde_json::json!({ "texte": texte }),
+        )
+        .await
     }
 
     pub async fn psup_correction_repondre(&self, id: Uuid, reponse: &str) -> Result<(), ApiError> {

@@ -189,12 +189,20 @@ impl ApiClient {
 
     /// `GET /orientation/affectation/correspondances`.
     pub async fn ori_aff_correspondances(&self) -> Result<CorrespondancesAffOri, ApiError> {
-        self.appel(Methode::Get, "/orientation/affectation/correspondances", None)
-            .await
+        self.appel(
+            Methode::Get,
+            "/orientation/affectation/correspondances",
+            None,
+        )
+        .await
     }
 
     /// `POST /orientation/affectation/formations/{id}/destination`.
-    pub async fn ori_aff_destination(&self, formation: Uuid, destination: Option<Uuid>) -> Result<(), ApiError> {
+    pub async fn ori_aff_destination(
+        &self,
+        formation: Uuid,
+        destination: Option<Uuid>,
+    ) -> Result<(), ApiError> {
         self.ori5_ordre(
             &format!("/orientation/affectation/formations/{formation}/destination"),
             serde_json::json!({ "destination_id": destination }),
@@ -204,8 +212,12 @@ impl ApiClient {
 
     /// `POST /orientation/affectation/preparation`.
     pub async fn ori_aff_preparer(&self) -> Result<PreparationAffOri, ApiError> {
-        self.appel(Methode::Post, "/orientation/affectation/preparation", Some(serde_json::json!({})))
-            .await
+        self.appel(
+            Methode::Post,
+            "/orientation/affectation/preparation",
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 
     /// `POST /orientation/affectation/relance` : nombre de familles relancées.
@@ -215,7 +227,11 @@ impl ApiClient {
             familles_relancees: i64,
         }
         let r: R = self
-            .appel(Methode::Post, "/orientation/affectation/relance", Some(serde_json::json!({})))
+            .appel(
+                Methode::Post,
+                "/orientation/affectation/relance",
+                Some(serde_json::json!({})),
+            )
             .await?;
         Ok(r.familles_relancees)
     }

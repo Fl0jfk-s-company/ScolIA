@@ -3,7 +3,10 @@
 //! des parents d'un élève majeur, réquisitions et périmètre de fuite. Le serveur décide de tout ; un refus s'affiche.
 
 use ent_web_api::SuitesIpDto;
-use ent_web_ui::{Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
+};
 use leptos::html::Input;
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -35,7 +38,10 @@ pub(super) fn ChoixFichier(
         leptos::task::spawn_local(async move {
             use base64::Engine;
             match lire_fichier_choisi(&input).await {
-                Lecture::Fichier(f) => on_fichier.run((f.nom, base64::engine::general_purpose::STANDARD.encode(&f.octets))),
+                Lecture::Fichier(f) => on_fichier.run((
+                    f.nom,
+                    base64::engine::general_purpose::STANDARD.encode(&f.octets),
+                )),
                 Lecture::Aucun => {}
                 Lecture::Refuse(m) => ecriture.erreur.set(Some(m)),
             }
@@ -52,7 +58,12 @@ pub(super) fn ChoixFichier(
 
 /// Sur le dossier ouvert : exemplaire, co-rédacteur, pièces, accusés.
 #[component]
-pub(super) fn ComplementsDossier(id: Uuid, close: bool, suites: Option<SuitesIpDto>, ecriture: Ecriture) -> impl IntoView {
+pub(super) fn ComplementsDossier(
+    id: Uuid,
+    close: bool,
+    suites: Option<SuitesIpDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let cellule = suites.is_some();
     view! {
         {(!close).then(|| view! {
@@ -228,7 +239,10 @@ pub(super) fn MesuresConnues(ecriture: Ecriture, version: RwSignal<u32>) -> impl
 #[component]
 pub(super) fn StatistiquesSuivi() -> impl IntoView {
     let stats = LocalResource::new(|| async { session::client().suivi_statistiques().await });
-    let n = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_else(|| "moins de 5".to_string());
+    let n = |v: Option<i64>| {
+        v.map(|v| v.to_string())
+            .unwrap_or_else(|| "moins de 5".to_string())
+    };
     view! {
         {move || stats.get().and_then(|r| r.ok()).map(|s| view! {
             <section aria-labelledby="suivi-stats-titre">
@@ -252,7 +266,8 @@ pub fn LienPreoccupation(
     #[prop(optional)] eleve_id: Option<Uuid>,
     #[prop(optional)] reference: Option<Uuid>,
     /// Version courte, pour une ligne de tableau.
-    #[prop(optional)] discret: bool,
+    #[prop(optional)]
+    discret: bool,
     #[prop(optional, into)] nom: String,
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -263,8 +278,16 @@ pub fn LienPreoccupation(
     if let Some(r) = reference {
         href.push_str(&format!("&ref={r}"));
     }
-    let classe = if discret { "appel-eleve__preoccupation" } else { "ui-btn ui-btn--secondaire" };
-    let libelle = if discret { "Signaler" } else { "Signaler une préoccupation" };
+    let classe = if discret {
+        "appel-eleve__preoccupation"
+    } else {
+        "ui-btn ui-btn--secondaire"
+    };
+    let libelle = if discret {
+        "Signaler"
+    } else {
+        "Signaler une préoccupation"
+    };
     view! {
         <Show when=move || moteur.get().a("suivi.preoccupation.signaler")>
             <a class=classe href=href.clone()>{libelle}{(!nom.is_empty()).then(|| view! { <span class="ui-sr">{format!(" une préoccupation sur {nom}")}</span> })}</a>
@@ -278,11 +301,26 @@ pub fn SuiviSurFiche(eleve_id: Uuid) -> impl IntoView {
     let moteur = use_droits_moteur();
     let pastille = LocalResource::new(move || {
         let ok = moteur.get().a("suivi.pastille.lire");
-        async move { if ok { session::client().suivi_pastille(eleve_id).await.ok() } else { None } }
+        async move {
+            if ok {
+                session::client().suivi_pastille(eleve_id).await.ok()
+            } else {
+                None
+            }
+        }
     });
     let contacts = LocalResource::new(move || {
         let ok = moteur.get().a("dossier.lire");
-        async move { if ok { session::client().suivi_contacts_ase(eleve_id).await.unwrap_or_default() } else { Vec::new() } }
+        async move {
+            if ok {
+                session::client()
+                    .suivi_contacts_ase(eleve_id)
+                    .await
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        }
     });
     view! {
         {move || pastille.get().flatten().and_then(|p| match p {
@@ -520,7 +558,10 @@ pub(super) fn JoindreCapture(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 /// Captures jointes, pour le destinataire.
 #[component]
 pub(super) fn CapturesJointes(id: Uuid) -> impl IntoView {
-    let captures = LocalResource::new(move || async move { session::client().preoccupation_captures(id).await });
+    let captures =
+        LocalResource::new(
+            move || async move { session::client().preoccupation_captures(id).await },
+        );
     view! {
         {move || match captures.get() {
             None => view! { <Squelette lignes=1 libelle="Chargement des captures…"/> }.into_any(),

@@ -9,8 +9,8 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::choix::{ChoixEleve, ChoixPersonnel};
-use super::intervenants::{Annuaire, Invitations};
 use super::gestes::{EquipeRetraits, ModifierActivite};
+use super::intervenants::{Annuaire, Invitations};
 use super::modele::{
     instant_depuis_saisie, libelle_etat_activite, libelle_mode_public, libelle_presence, plage_fr,
     ETATS_PRESENCE,

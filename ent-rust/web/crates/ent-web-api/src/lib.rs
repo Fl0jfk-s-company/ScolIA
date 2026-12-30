@@ -261,8 +261,8 @@ pub use ntf_natures::NatureAvis;
 mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
-mod orientation_fiches;
 mod orientation_externes;
+mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suite;
@@ -300,13 +300,12 @@ mod suivi;
 mod suivi_cercles;
 pub use orientation_suite::*;
 pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
-mod suivi_social;
 mod suivi_compl;
-pub use suivi_compl::*;
+mod suivi_social;
 pub use orientation::{
-    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri, FaitPsyOri,
-    LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
-    SaisieActiviteOri, TypeActiviteOri,
+    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
+    FaitPsyOri, LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri,
+    RencontreOri, SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
     BilanImportOri, CampagneAffOri, CorrespondanceAffOri, CorrespondancesAffOri, DestinationAffOri,
@@ -323,12 +322,13 @@ pub use orientation_param::{
     ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
 };
 pub use orientation_parcoursup::{
-    DelegationFicheOri, DemandeCorrectionOri, LectureFicheOri, SourceFicheOri,
-    AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
-    ValeurFicheOri, VoeuPsupOri,
+    AvancementFichesOri, AvisOri, DelegationFicheOri, DemandeCorrectionOri, FicheOri, FigeageOri,
+    LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri,
+    VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
+pub use suivi_compl::*;
 pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
