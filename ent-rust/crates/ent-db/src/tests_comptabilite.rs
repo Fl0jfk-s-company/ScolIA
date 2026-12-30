@@ -46,6 +46,15 @@ async fn vider(ent: &PgEnt, etab: Uuid) {
     ] {
         sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *c).await.unwrap();
     }
+    // La clôture exige que chaque pièce de l'exercice ait son écriture (CGA-227) : les pièces de facturation du jeu de labo,
+    // étrangères à la comptabilité de test, sortent de l'exercice.
+    for req in [
+        "UPDATE ent_fac_facture SET emise_at = emise_at - interval '20 years' WHERE etablissement_id = $1 AND emise_at > '2020-01-01'",
+        "UPDATE ent_fac_encaissement SET encaisse_at = encaisse_at - interval '20 years' WHERE etablissement_id = $1 AND encaisse_at > '2020-01-01'",
+        "UPDATE ent_fin_rejet SET traite_le = traite_le - interval '20 years' WHERE etablissement_id = $1 AND traite_le > '2020-01-01'",
+    ] {
+        sqlx::query(req).bind(etab).execute(&mut *c).await.unwrap();
+    }
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
 }
 
