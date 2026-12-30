@@ -129,6 +129,10 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     let evt = compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1
                               AND type = 'discipline.vigilance_alerte'", a.id).await;
     assert_eq!(evt, 1);
+    // Avis à l'adulte qui peut traiter l'alerte : un seul, sans nom ; jamais la famille.
+    let avis = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'discipline.vigilance_alerte'";
+    assert_eq!(compter(&ent, avis, cpe.0).await, 1);
+    assert_eq!(compter(&ent, avis, parent.0).await, 0);
 
     // Prise en charge et clôture par une suite fermée ; une alerte close ne se rouvre pas.
     ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id).await.unwrap();
@@ -172,6 +176,14 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     assert!(!json.contains("Bavardages"), "aucun motif");
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE objet_id = $1 AND action = 'synthese_conseil'",
                     lea).await >= 1);
+
+    // L'adulte qui suit l'élève est prévenu d'une punition de plus ; pas celui qui la donne.
+    let suite = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'discipline.suivi_fait'";
+    ent.discipline_suivre_eleve_for_actor(etab, dir.0, dir.1, lea, None).await.unwrap();
+    ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, None).await.unwrap();
+    punir(&ent, etab, cpe.0, carnet, lea).await;
+    assert_eq!(compter(&ent, suite, dir.0).await, 1);
+    assert_eq!(compter(&ent, suite, cpe.0).await, 0, "l'auteur");
 
     // Tableau de bord : tuiles réservées selon les droits.
     assert!(interdit(ent.discipline_tableau_de_bord_for_actor(etab, prof.0, prof.1).await));

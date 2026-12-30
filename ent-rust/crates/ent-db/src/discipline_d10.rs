@@ -20,6 +20,7 @@
 
 use crate::discipline_d0::exiger_profil_direction;
 use crate::discipline_d1::{annee_scolaire, journaliser, publier};
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::discipline_d5::{aujourdhui, refus};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -323,6 +324,36 @@ pub struct RappelFaitsEtablissement {
 
 /// Les faits d'un indicateur dans la fenêtre `[du, au]` (jour de l'établissement), hors faits déjà comptés par une
 /// alerte de la même règle : `(eleve_id, objet_type, objet_id, fait_le)`.
+/// Avis aux adultes qui suivent l'élève (DIS-239) : une punition ou un incident de plus. Ni nom ni motif : la liste
+/// « élèves suivis » relit les droits au moment de l'ouverture. L'auteur du fait n'est pas prévenu.
+pub(crate) async fn avertir_suiveurs(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fait: Uuid, acteur: Uuid)
+    -> Result<(), EntDbError> {
+    let suiveurs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT s.user_id FROM ent_dis_eleve_suivi_adulte s
+          WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.arrete_le IS NULL AND s.user_id <> $3
+            AND s.fin >= ent_aujourdhui_etab($1, now())
+            AND EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = s.user_id
+                         AND m.role NOT IN ('parent', 'eleve'))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(acteur)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    let avis = Avis {
+        etablissement_id: etab,
+        kind: "discipline.suivi_fait",
+        titre: "Du nouveau pour un élève que vous suivez",
+        corps: "Ouvrez la liste de vos élèves suivis dans la vie scolaire.",
+        eleve_id: None,
+        objet_id: fait,
+        cle: format!("discipline:suivi:{fait}:{eleve}"),
+    };
+    notifier_comptes(tx, &avis, &suiveurs).await?;
+    Ok(())
+}
+
 async fn faits_indicateur(conn: &mut PgConnection, etab: Uuid, regle: Uuid, indicateur: IndicateurVigilance,
                           du: NaiveDate, au: NaiveDate) -> Result<Vec<(Uuid, String, Uuid, NaiveDate)>, EntDbError> {
     let (objet, select) = match indicateur {
@@ -635,11 +666,74 @@ impl PgEnt {
                     actor_user_id: None,
                 })
                 .await?;
+                self.avertir_referents_vigilance(&mut tx, etab, id, eleve).await?;
                 creees += 1;
             }
         }
         tx.commit().await.map_err(db)?;
         Ok(creees)
+    }
+
+    /// Avis d'une nouvelle alerte (DIS-238) aux CPE référents de la classe de l'élève qui ont le droit de la lire ; à
+    /// défaut de référent, aux CPE ; à défaut, à tous ceux qui ont ce droit. Le texte ne nomme pas l'élève.
+    async fn avertir_referents_vigilance(&self, tx: &mut TenantTx<'_>, etab: Uuid, alerte: Uuid, eleve: Uuid)
+        -> Result<(), EntDbError> {
+        let lecteurs = self.porteurs_du_droit_conn(tx, etab, Action::DisciplineAlertesLire).await?;
+        let classe: Option<String> = sqlx::query_scalar("SELECT classe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db)?;
+        let referents: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT pe.user_id
+               FROM ent_mission m
+               JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'cpe_referent'
+               JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+               JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id
+               JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+               JOIN ent_classe c ON c.etablissement_id = m.etablissement_id
+                    AND ((p.nature = 'classe' AND p.cible_id = c.id) OR (p.nature = 'niveau' AND p.cible_id = c.niveau_id))
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                    AND y.date_debut <= ent_aujourdhui_etab($1, now()) AND y.date_fin >= ent_aujourdhui_etab($1, now())
+              WHERE m.etablissement_id = $1 AND pe.user_id IS NOT NULL AND m.annule_le IS NULL
+                AND m.du <= ent_aujourdhui_etab($1, now()) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1, now()))
+                AND $2 IN (c.code, c.libelle)",
+        )
+        .bind(etab)
+        .bind(&classe)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+        let mut dest: Vec<Uuid> = lecteurs.iter().copied().filter(|u| referents.contains(u)).collect();
+        if dest.is_empty() {
+            let cpe: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'cpe'",
+            )
+            .bind(etab)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(db)?;
+            dest = lecteurs.iter().copied().filter(|u| cpe.contains(u)).collect();
+        }
+        if dest.is_empty() {
+            dest = lecteurs;
+        }
+        let corps = match classe.filter(|c| !c.is_empty()) {
+            Some(c) => format!("Un élève de {c} atteint une règle de vigilance. Le détail est dans la vie scolaire."),
+            None => "Un élève atteint une règle de vigilance. Le détail est dans la vie scolaire.".to_string(),
+        };
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "discipline.vigilance_alerte",
+            titre: "Alerte de vigilance à examiner",
+            corps: &corps,
+            eleve_id: None,
+            objet_id: alerte,
+            cle: format!("discipline:alerte:{alerte}"),
+        };
+        notifier_comptes(tx, &avis, &dest).await?;
+        Ok(())
     }
 
     /// Lancement à la main par qui règle la vigilance.

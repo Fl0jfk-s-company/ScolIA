@@ -53,7 +53,7 @@ Une règle de vigilance est **déterministe et lisible** (« 3 punitions en 15 j
 
 ## Ce qui reste hors du lot
 
-1. Écrans Leptos (tuiles Bento), avis du socle 8 (alerte au référent, nouvelles punitions d'un élève suivi).
+1. Écrans Leptos (tuiles Bento). Les avis sont branchés depuis le 30/12 : une nouvelle alerte prévient les CPE référents de la classe (à défaut les CPE, à défaut ceux qui lisent les alertes), une punition ou un incident de plus prévient les adultes qui suivent l'élève (jamais l'auteur du fait) ; aucun nom d'élève ni motif dans le texte.
 2. Règles « absences répétées + punitions » (lecture du socle 12) et « baisse de moyenne » (retirée par §32 n° 7) ; barème de points (S-1314, non offert, Q-DS11).
 3. Export nominatif (DIS-263) : l'extraction pour le droit d'accès existe (D7), l'export « liste de punitions » non.
 4. Indicateurs par niveau ou classe, enquêtes officielles (SIVIS), interface avec le système « Faits établissement » du ministère (Q-DS12).

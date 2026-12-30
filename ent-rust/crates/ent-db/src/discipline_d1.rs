@@ -1238,6 +1238,9 @@ impl PgEnt {
             self.dis_inserer_implique(&mut tx, etab, id, p, acteur, cmd.origine)
                 .await?;
         }
+        for eleve in cmd.personnes.iter().filter_map(|p| p.eleve_id) {
+            crate::discipline_d10::avertir_suiveurs(&mut tx, etab, eleve, id, acteur).await?;
+        }
         if gravite == Gravite::Immediate {
             publier(
                 &mut tx,
