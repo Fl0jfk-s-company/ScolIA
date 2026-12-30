@@ -1,12 +1,14 @@
 //! « Mes absences » (ABP-148, ABP-112) : la liste des absences de l'agent connecté, à venir puis passées,
 //! avec un accès direct à la déclaration. La nature n'est celle que de l'agent lui-même (portée `moi`).
 
-use ent_web_ui::{Alerte, EtatVide, LienBouton, Niveau, Squelette};
+use ent_web_ui::{Alerte, Bouton, EtatVide, LienBouton, Niveau, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::commun::{CarteAbsence, GardePersonnel};
+use super::commun::{lancer_export, CarteAbsence, GardePersonnel};
 use super::modele::partager_mes_absences;
+use super::modele_conservation::csv_mes_absences;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -26,9 +28,28 @@ pub fn PageMesAbsences() -> impl IntoView {
 #[component]
 fn Contenu() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().absp_mes_absences().await });
+    // Mes propres données d'absence, à emporter (ABP-149) : uniquement ce que « mes absences » affiche déjà.
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {}));
+    let erreur = RwSignal::new(None::<String>);
+    let exporter = move |_| {
+        lancer_export(
+            async move {
+                session::client()
+                    .absp_mes_absences()
+                    .await
+                    .map(|v| csv_mes_absences(&v).into_bytes())
+            },
+            "mes-absences.csv",
+            erreur,
+            ecriture,
+        );
+    };
     view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || erreur.get().map(|e| view! { <p class="absp-erreur" role="alert">{e}</p> })}
         <p class="absp-barre">
             <LienBouton href="/web/personnel/absences/declarer">"Déclarer une absence"</LienBouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(exporter)>"Télécharger mes absences (CSV)"</Bouton>
         </p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos absences…"/> }.into_any(),
