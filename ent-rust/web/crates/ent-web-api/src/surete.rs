@@ -348,6 +348,29 @@ impl ApiClient {
             .await
     }
 
+    pub async fn qualifier_main_courante(
+        &self,
+        id: Uuid,
+        b: &McQualificationDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/qualification"),
+            corps(b)?,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn recapitulatif_faits(&self, id: Uuid) -> Result<McRecapitulatifDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/main-courante/{id}/faits-etablissement"),
+            None,
+        )
+        .await
+    }
+
     pub async fn main_courante_historique(
         &self,
         du: &str,

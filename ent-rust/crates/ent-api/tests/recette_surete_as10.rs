@@ -185,3 +185,29 @@ fn acces_refuse_alerte_sans_refuser_et_posture_reservee_a_la_direction() {
         assert_eq!(r.statut, StatusCode::UNPROCESSABLE_ENTITY, "période passée refusée : {}", r.texte);
     });
 }
+
+#[test]
+fn un_fait_se_qualifie_par_la_direction_sans_rien_creer_ailleurs() {
+    let m = monde_ou_skip!();
+    rt().block_on(async move {
+        let dir = Some(m.jeton(Direction));
+        let fait = json!({"categorie": "intrusion", "texte": "Portail forcé", "personnes": ["inconnu"], "transmis_a": "direction"});
+        let r = m.appel("POST", "/accueil/main-courante", dir, Some(&fait)).await;
+        assert!(r.statut.is_success(), "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+        let q = json!({"qualification": "faits_etablissement"});
+        let chemin = format!("/accueil/main-courante/{id}/qualification");
+        let r = m.appel("POST", &chemin, dir, Some(&q)).await;
+        assert_eq!(r.statut, StatusCode::UNPROCESSABLE_ENTITY, "gravité exigée : {}", r.texte);
+        let q = json!({"qualification": "faits_etablissement", "gravite": 2});
+        let r = m.appel("POST", &chemin, dir, Some(&q)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", &format!("/accueil/main-courante/{id}/faits-etablissement"), dir, None).await;
+        assert!(r.texte.contains("Portail forcé") && r.texte.contains("Gravité : 2"), "{}", r.texte);
+        let r = m.appel("POST", &chemin, Some(m.jeton(Prof)), Some(&q)).await;
+        assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
+        let jour = domain_eleve::horloge::jour_paris();
+        let r = m.appel("GET", &format!("/accueil/main-courante/csv?du={jour}&au={jour}"), dir, None).await;
+        assert!(r.texte.contains("faits_etablissement"), "{}", r.texte);
+    });
+}

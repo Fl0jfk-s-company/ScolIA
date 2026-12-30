@@ -51,6 +51,9 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
         .route("/accueil/main-courante/historique", get(mc_historique))
         .route("/accueil/main-courante/reglage", get(mc_reglage).put(mc_regler))
+        .route("/accueil/main-courante/csv", get(mc_csv))
+        .route("/accueil/main-courante/{id}/qualification", post(mc_qualifier))
+        .route("/accueil/main-courante/{id}/faits-etablissement", get(mc_recapitulatif))
         .route("/accueil/main-courante/{id}/correction", post(mc_corriger))
         .route("/accueil/main-courante/{id}/suite", post(mc_suivre))
 }
@@ -573,6 +576,49 @@ async fn mc_historique(
         .await
         .map_err(map_db)?;
     Ok(sans_cache(e))
+}
+
+async fn mc_csv(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<axum::response::Response> {
+    let csv = s
+        .ent
+        .main_courante_csv_a(se.etablissement_id, se.user_id, &se.role, p.du, p.au, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"main-courante.csv\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    )
+        .into_response())
+}
+
+async fn mc_qualifier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<McQualificationDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .qualifier_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mc_recapitulatif(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let r = s
+        .ent
+        .recapitulatif_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(r))
 }
 
 async fn mc_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<McReglageDto>> {

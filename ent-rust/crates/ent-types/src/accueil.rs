@@ -435,6 +435,36 @@ pub struct McEntreeDto {
     /// Versions remplacées, de la plus ancienne à la plus récente.
     pub versions: Vec<McTraceDto>,
     pub suites: Vec<McTraceDto>,
+    /// Dernière qualification posée par la direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualification: Option<McQualificationDto>,
+}
+
+/// Qualifications possibles d'un fait : des propositions, jamais des créations.
+pub const QUALIFICATIONS_MC: [(&str, &str); 4] = [
+    ("trace", "Simple trace"),
+    ("incident", "Proposer un incident (vie scolaire)"),
+    (
+        "information_preoccupante",
+        "Proposer une information préoccupante",
+    ),
+    (
+        "faits_etablissement",
+        "À déclarer dans « Faits établissement »",
+    ),
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McQualificationDto {
+    pub qualification: String,
+    /// 1 à 3, seulement pour « Faits établissement ».
+    #[serde(default)]
+    pub gravite: Option<i16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McRecapitulatifDto {
+    pub texte: String,
 }
 
 /// La main courante du jour, avec les catégories proposées par l'établissement.
