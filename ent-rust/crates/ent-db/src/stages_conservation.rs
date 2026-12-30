@@ -1,6 +1,6 @@
 //! Socle 39, ST12 (STG-304, 305) : purge des données de stage qui n'ont plus d'utilité (§21.3) et aperçu de ce qu'elle
 //! retirerait. Liens de tuteur échus depuis plus de 30 jours, coordonnées des contacts sans stage depuis la durée réglée
-//! par l'établissement (la fiche reste, anonymisée : les conventions figées la citent), offres échues depuis plus d'un an
+//! par l'établissement, ni sollicitation récente (la fiche reste, anonymisée : les conventions figées la citent), offres échues depuis plus d'un an
 //! et jamais utilisées pour un stage.
 
 use ent_auth::Action;
@@ -27,9 +27,14 @@ const CONTACTS: &str = "c.etablissement_id = $1 AND c.nom <> '(effacé)'
                (ent_aujourdhui_etab($1) - make_interval(years => COALESCE((SELECT p.conservation_contacts_annees
                   FROM ent_stage_parametre p WHERE p.etablissement_id = $1), 3)))::date))
     AND NOT EXISTS (SELECT 1 FROM ent_stage_avenant a WHERE a.etablissement_id = $1 AND a.nouveau_tuteur_contact_id = c.id
-          AND a.etat IN ('demande', 'a_signer'))";
+          AND a.etat IN ('demande', 'a_signer'))
+    AND NOT EXISTS (SELECT 1 FROM ent_stage_sollicitation q WHERE q.etablissement_id = $1 AND q.contact_id = c.id
+          AND GREATEST(q.envoyee_le, q.modifie_le::date) >= (ent_aujourdhui_etab($1) - make_interval(years =>
+               COALESCE((SELECT p.conservation_contacts_annees FROM ent_stage_parametre p WHERE p.etablissement_id = $1), 3)))::date)";
 
+/// Une offre sans dates reste ouverte tant que personne ne la ferme : elle ne périme pas toute seule.
 const OFFRES: &str = "o.etablissement_id = $1
+    AND (o.au IS NOT NULL OR o.etat IN ('pourvue', 'close', 'refusee'))
     AND GREATEST(o.modifie_le::date, o.au) < (ent_aujourdhui_etab($1) - interval '1 year')::date
     AND NOT EXISTS (SELECT 1 FROM ent_stage_candidature k WHERE k.etablissement_id = $1 AND k.offre_id = o.id
           AND (k.stage_id IS NOT NULL OR k.modifie_le > now() - interval '1 year'))";
