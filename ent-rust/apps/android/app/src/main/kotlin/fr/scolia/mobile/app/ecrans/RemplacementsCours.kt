@@ -79,9 +79,13 @@ private fun CarteRemplacement(
                 modele.sessionPerdue()
             } catch (e: ErreurApi.AppliTropAncienne) {
                 MiseAJour.exiger(e.message)
-            } catch (e: ErreurApi.Conflit) {
-                surMessage(RemplacementsCours.PLUS_OUVERTE)
-                recharger()
+            } catch (e: ErreurApi.Refus) {
+                if (e.statut == 409) {
+                    surMessage(RemplacementsCours.PLUS_OUVERTE)
+                    recharger()
+                } else {
+                    erreur = e.message ?: "L'envoi n'a pas abouti."
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
