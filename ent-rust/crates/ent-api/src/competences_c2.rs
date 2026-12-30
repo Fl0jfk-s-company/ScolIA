@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/competences/positionnements/{id}/correction", post(corriger))
         .route("/competences/positionnements/{id}/historique", get(historique))
         .route("/competences/eleves/{id}/positionnements", get(de_l_eleve))
+        .route("/competences/eleves/{id}/apercu-famille", get(apercu_famille))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -69,6 +70,10 @@ async fn corriger(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 
 async fn historique(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<VersionPositionnement>>> {
     json(st.ent.competences_positionnement_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn apercu_famille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<PositionnementVue>>> {
+    json(st.ent.competences_apercu_famille_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn de_l_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreElement>) -> Res<Json<Vec<PositionnementVue>>> {

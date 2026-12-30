@@ -354,6 +354,19 @@ impl PgEnt {
     /// l'élève lisent **seulement** ce qui est publié (bulletin de la période publié ou publication explicite), non annulé, avec
     /// le libellé famille, et avec le droit `voir_notes` du lien (R-C6, R-C7).
     pub async fn competences_positionnements_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid, element_id: Option<Uuid>) -> Result<Vec<PositionnementVue>, EntDbError> {
+        self.c2_positionnements_eleve(etab, acteur, role, eleve_id, element_id, false).await
+    }
+
+    /// CMP-149 : ce que la famille lira une fois tout publié (libellé famille, ni auteur, ni motif interne, ni annulé).
+    /// Réservé au personnel qui peut évaluer l'élève ; rien n'est publié par cette lecture.
+    pub async fn competences_apercu_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid) -> Result<Vec<PositionnementVue>, EntDbError> {
+        if !Role::parse(role).ok_or(EntDbError::Forbidden)?.is_staff() {
+            return Err(EntDbError::Forbidden);
+        }
+        self.c2_positionnements_eleve(etab, acteur, role, eleve_id, None, true).await
+    }
+
+    async fn c2_positionnements_eleve(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid, element_id: Option<Uuid>, apercu: bool) -> Result<Vec<PositionnementVue>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let personnel = parsed.is_staff();
         let direction = matches!(parsed, Role::Admin | Role::Direction);
@@ -389,7 +402,10 @@ impl PgEnt {
                     continue;
                 }
             }
-            let mut v = c2_vue(&mut tx, etab, id, personnel).await?;
+            if apercu && annule_le.is_some() {
+                continue;
+            }
+            let mut v = c2_vue(&mut tx, etab, id, personnel && !apercu).await?;
             if !direction && v.auteur_user_id != Some(acteur) {
                 v.motif_non_evaluable = None;
             }

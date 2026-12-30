@@ -202,6 +202,7 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
             options=vec![
                 OptionSegment::new("positionnements", "Positionnements"),
                 OptionSegment::new("syntheses", "Synthèses de période"),
+                OptionSegment::new("apercu", "Aperçu famille"),
             ]
             valeur=section
         />
@@ -213,7 +214,42 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
                 // Chaque section a sa propre ressource : une section masquée ne charge rien.
                 match section.get().as_str() {
                     "syntheses" => view! { <SectionSyntheses eleve=eleve echelles=echelles/> }.into_any(),
+                    "apercu" => view! { <SectionApercu eleve=eleve/> }.into_any(),
                     _ => view! { <SectionPositionnements eleve=eleve echelles=echelles/> }.into_any(),
+                }
+            }
+        }}
+    }
+}
+
+/// CMP-149 : l'aperçu avant publication, marqué comme tel.
+#[component]
+fn SectionApercu(eleve: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().cmpsv_apercu_famille(eleve).await },
+        );
+    view! {
+        <Alerte
+            niveau=Niveau::Avertissement
+            titre="Aperçu : voici comment la famille lira ces observations une fois publiées. Rien n'est publié par cette page."
+        />
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement de l'aperçu…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let l = lignes_famille(l);
+                if l.is_empty() {
+                    view! { <EtatVide titre="Rien à montrer" message="Aucune observation n'est saisie pour cet élève."/> }.into_any()
+                } else {
+                    view! {
+                        <section class="cmpsv-section" aria-label="Aperçu de la vue famille">
+                            <Badge libelle="Aperçu, non publié" ton=TonEtat::Avertissement/>
+                            <ul class="cmpsv-liste">
+                                {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &[])}</li> }).collect_view()}
+                            </ul>
+                        </section>
+                    }.into_any()
                 }
             }
         }}

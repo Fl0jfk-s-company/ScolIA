@@ -228,6 +228,9 @@ pub struct EtatPreparationDto {
 pub struct EmargementDto {
     pub user_id: Uuid,
     pub presence: String,
+    /// BUL-464 : la confidentialité a été rappelée et acceptée (délégués).
+    #[serde(default)]
+    pub confidentialite: bool,
 }
 
 /// Arrêt de l'examen d'un élève (BUL-139 à BUL-145) : tout est proposition du conseil, jamais décision.
@@ -439,6 +442,8 @@ pub struct ParticipantNommeDto {
     pub nom: String,
     pub role: String,
     pub presence: String,
+    #[serde(default)]
+    pub confidentialite_acceptee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -453,6 +458,9 @@ pub struct EleveConseilDto {
     /// BUL-140 : mentions que les règles de l'établissement proposent ; jamais appliquées seules (R-V20).
     #[serde(default)]
     pub mentions_proposees: Vec<Uuid>,
+    /// BUL-463 : l'élève est un délégué du conseil ou l'enfant d'un parent délégué : « délégués sortis » est proposé.
+    #[serde(default)]
+    pub delegue_concerne: bool,
 }
 
 /// Une matière du dossier « en un clic » (BUL-120) : réservé au personnel du conseil, statistiques complètes.

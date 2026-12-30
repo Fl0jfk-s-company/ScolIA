@@ -331,8 +331,8 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let participants: Vec<(Uuid, String, String, String)> = sqlx::query_as(
-            "SELECT p.user_id, u.display_name, p.role, p.presence FROM cns_participant p \
+        let participants: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
+            "SELECT p.user_id, u.display_name, p.role, p.presence, p.confidentialite_le IS NOT NULL FROM cns_participant p \
                JOIN ent_user u ON u.id = p.user_id \
               WHERE p.etablissement_id = $1 AND p.conseil_id = $2 ORDER BY u.display_name, p.role",
         )
@@ -371,6 +371,22 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        // BUL-463 : élèves délégués, ou dont un parent est délégué à ce conseil.
+        let concernes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT c.eleve_id FROM cns_participant p \
+               JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.user_id = p.user_id \
+              WHERE p.etablissement_id = $1 AND p.conseil_id = $2 AND p.role = 'delegue_eleves' \
+             UNION SELECT l.eleve_id FROM cns_participant p \
+               JOIN ent_eleve_lien_famille l ON l.etablissement_id = p.etablissement_id \
+               LEFT JOIN ent_personne pe ON pe.etablissement_id = l.etablissement_id AND pe.id = l.personne_id \
+              WHERE p.etablissement_id = $1 AND p.conseil_id = $2 AND p.role = 'delegue_parents' \
+                AND (l.user_id = p.user_id OR pe.user_id = p.user_id)",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         drop(tx);
         let mut lignes = Vec::new();
         let mut plus_basses: std::collections::HashMap<Uuid, f64> = Default::default();
@@ -393,6 +409,7 @@ impl PgEnt {
                 }
                 lignes.push(EleveConseilDto {
                     mentions_proposees: Vec::new(),
+                    delegue_concerne: false,
                     eleve_id,
                     nom,
                     moyenne_generale: calc.generales.get(&eleve_id).map(|x| x.valeur()),
@@ -404,6 +421,7 @@ impl PgEnt {
         }
         lignes.extend(eleves.into_iter().map(|(eleve_id, nom)| EleveConseilDto {
             mentions_proposees: Vec::new(),
+            delegue_concerne: false,
             eleve_id,
             nom,
             moyenne_generale: None,
@@ -414,6 +432,7 @@ impl PgEnt {
         self.cns_assurer_mentions(etab, maintenant).await?;
         let mentions = self.cns_mentions(etab).await?;
         for l in &mut lignes {
+            l.delegue_concerne = concernes.contains(&l.eleve_id);
             l.mentions_proposees = mentions_proposees(
                 &mentions,
                 l.moyenne_generale,
@@ -437,7 +456,13 @@ impl PgEnt {
             secretaire,
             participants: participants
                 .into_iter()
-                .map(|(user_id, nom, role, presence)| ParticipantNommeDto { user_id, nom, role, presence })
+                .map(|(user_id, nom, role, presence, confidentialite_acceptee)| ParticipantNommeDto {
+                    user_id,
+                    nom,
+                    role,
+                    presence,
+                    confidentialite_acceptee,
+                })
                 .collect(),
             eleves: lignes,
             mentions,

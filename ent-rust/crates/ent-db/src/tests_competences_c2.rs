@@ -159,6 +159,13 @@ async fn la_famille_ne_lit_rien_de_non_publie_et_la_base_garde_l_historique() {
     assert!(lu.is_err() || lu.is_ok_and(|l| l.is_empty()));
     assert!(ent.competences_positionnement_historique_for_actor(etab, cast.parent_lea.user_id, "parent", p.id).await.is_err());
 
+    // CMP-149 : l'aperçu montre au professeur la vue famille avant publication, et reste fermé aux familles.
+    let apercu = ent.competences_apercu_famille_for_actor(etab, prof, "prof", eleve).await.unwrap();
+    assert_eq!(apercu.len(), 1);
+    assert!(apercu[0].element_libelle.starts_with("Famille "));
+    assert!(apercu[0].auteur_user_id.is_none() && !apercu[0].publie);
+    assert!(ent.competences_apercu_famille_for_actor(etab, cast.parent_lea.user_id, "parent", eleve).await.is_err());
+
     // La base refuse suppression et réécriture de l'identité, et la modification de l'historique.
     for sql in [
         "DELETE FROM cmp_positionnement WHERE etablissement_id = $1",
