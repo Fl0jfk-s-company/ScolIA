@@ -158,7 +158,11 @@ pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Documents à signer, parapheur et suivi des signatures (socle 7, D6).
 pub const SIGNATURES: &str = "/web/signatures";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
+/// Pièces demandées aux familles (socle 7, D5) : demander à une classe, contrôler.
+pub const PIECES_DEMANDEES: &str = "/web/documents/pieces";
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
+/// Ce qui attend et ce qui bloque dans les documents (socle 7, DCT-126).
+pub const SUIVI_DOCUMENTS: &str = "/web/documents/suivi";
 /// Classement de scans dans les dossiers d'élèves (socle 7, D11) : `documents.deposer`.
 pub const CLASSEMENT_SCANS: &str = "/web/documents/classement";
 pub const AUTOMATISMES: &str = "/web/automatismes";
@@ -1770,6 +1774,26 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Style des documents",
             IDENTITE_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a("documents.pieces.demander") || moteur.a("documents.pieces.controler"))
+    {
+        v.push(entree(
+            "Pièces demandées",
+            PIECES_DEMANDEES,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel
+        && crate::modules::documents_suivi::DROITS
+            .iter()
+            .any(|d| moteur.a(d))
+    {
+        v.push(entree(
+            "Suivi des documents",
+            SUIVI_DOCUMENTS,
             NomIcone::Messages,
         ));
     }

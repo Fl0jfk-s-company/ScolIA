@@ -74,6 +74,8 @@ pub fn consommateurs_standard() -> Vec<Arc<dyn Consommateur>> {
         Arc::new(crate::documents_coffre::ConsommateurCoffre),
         // Socle 16 M11 (MSG-288) : les fils d'un élève parti se closent.
         crate::msg_conservation::consommateur_cloture_sortie(),
+        // Socle 7 D5 : la famille est avertie d'une pièce demandée ou refusée.
+        Arc::new(crate::documents_pieces_familles::ConsommateurPieces),
         // Socle 8 N1 : brique de notifications (bascule progressive par établissement et par nature).
         Arc::new(crate::ntf::consommateur::ConsommateurAvis::nouveau()),
         // Socle 12 AS5 : avis d'absence par demi-journée, démenti, décision modifiée (via le moteur ci-dessus).

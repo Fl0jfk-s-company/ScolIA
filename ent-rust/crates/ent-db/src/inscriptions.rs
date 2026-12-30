@@ -2150,7 +2150,16 @@ impl PgEnt {
         }
         commit(tx).await?;
         // Envoi après validation : la relance reste tracée même si le mail échoue.
+        let relance_id = Uuid::new_v4();
         for to in destinataires {
+            let sujet = "Pièces manquantes de votre dossier d'inscription";
+            let corps_ent = format!(
+                "Le dossier d'inscription de {} {} attend encore des pièces. Ouvrez votre espace de préinscription.",
+                d.eleve_prenom, d.eleve_nom
+            );
+            if !self.courriel_voulu(etab, &to, "inscriptions.relance", None, sujet, &corps_ent, relance_id).await? {
+                continue;
+            }
             let res = self
                 .mailer()
                 .send(OutgoingMail {
@@ -4703,6 +4712,11 @@ impl PgEnt {
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n");
+            let sujet = "Pièces manquantes de vos dossiers d'inscription";
+            let corps_ent = "Des pièces manquent à vos dossiers d'inscription. Ouvrez votre espace de préinscription.";
+            if !self.courriel_voulu(etab, &f.email, "inscriptions.relance", None, sujet, corps_ent, Uuid::new_v4()).await? {
+                continue;
+            }
             let res = self
                 .mailer()
                 .send(OutgoingMail {

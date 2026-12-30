@@ -1,12 +1,14 @@
 //! `/web/signatures` (socle 7, lots D6 et D12) : mes documents à signer (clé d'accès ou code), le parapheur de la
 //! direction, et pour qui gère les signatures : lancer, suivre, annuler. Le serveur décide de tout.
 
+mod constat;
 pub mod modele;
 
 use ent_types::documents_coffre::FiltreRegistreDto;
 use ent_types::documents_signature::{
     LancerCircuitDto, LigneASignerDto, SignerCodeDto, SignerPasskeyDto,
 };
+use ent_web_api::ApiError;
 use ent_web_api::{lien_document_a_signer, lien_piece_circuit};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Selection,
@@ -282,6 +284,8 @@ fn Suivi() -> impl IntoView {
             <RetourEcriture ecriture=ecriture/>
             {move || match documents.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des documents…"/> }.into_any(),
+                // Qui gère des signatures sans lire le registre : pas de cadre « Accès refusé », rien.
+                Some(Err(ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| documents.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
                     let gestes = moteur.get().a("documents.emettre");
@@ -401,13 +405,19 @@ fn Gestes(
                     let (etat, ton) = libelle_etat_circuit(&c.etat);
                     let cid = c.id;
                     let ouvert = c.etat == "ouvert";
-                    let lignes: Vec<String> = c.signataires.iter().map(libelle_signataire).collect();
+                    let lignes = c.signataires.clone();
                     view! {
                         <div>
                             <Badge libelle=etat ton=ton/>" "<span class="texte-attenue">{avancement(&c)}</span>
-                            <ul>{lignes.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul>
+                            <ul>{lignes.into_iter().map(|s| view! {
+                                <li>
+                                    {libelle_signataire(&s)}
+                                    {ouvert.then(|| view! { <constat::Constat signataire=s ecriture=ecriture/> })}
+                                </li>
+                            }).collect_view()}</ul>
                             {c.pdf_signe.then(|| view! { <a class="ui-btn ui-btn--secondaire" href=lien_piece_circuit(cid, "signe")>"PDF signé"</a> })}
                             {c.preuve.then(|| view! { <a class="ui-btn ui-btn--secondaire" href=lien_piece_circuit(cid, "preuve")>"Dossier de preuve"</a> })}
+                            {ouvert.then(|| view! { <constat::Prolonger circuit=cid ecriture=ecriture/> })}
                             {ouvert.then(|| view! {
                                 <ChampTexte id=format!("sg-mc-{cid}") libelle="Motif de l'annulation de la demande" valeur=motif_demande/>
                                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

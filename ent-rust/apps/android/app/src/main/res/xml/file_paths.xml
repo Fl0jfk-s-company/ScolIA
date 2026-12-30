@@ -3,4 +3,5 @@
 <paths>
     <cache-path name="justificatifs" path="justificatifs/" />
     <cache-path name="factures" path="factures/" />
+    <cache-path name="pieces" path="pieces/" />
 </paths>

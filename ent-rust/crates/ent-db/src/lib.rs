@@ -215,7 +215,9 @@ pub mod competences_c5;
 pub mod competences_c8a;
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
+pub mod documents_bord;
 pub mod documents_pieces;
+pub mod documents_pieces_familles;
 pub mod documents_pieces_taches;
 /// Socle 7 : rendu PDF des attestations sur `ent-pdf`.
 pub mod documents_pdf;
@@ -696,6 +698,8 @@ mod tests_rgpd_g3b4;
 mod tests_rgpd_ecrans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_acces_massifs;
 #[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4b;
 #[cfg(all(test, feature = "labo"))]
@@ -1327,6 +1331,7 @@ pub mod droits_extrait;
 pub mod droits_extrait_masquage;
 pub mod droits_remise;
 pub mod acces_controle;
+pub mod acces_massifs;
 pub mod acces_traces;
 pub mod violations;
 pub mod violations_information;

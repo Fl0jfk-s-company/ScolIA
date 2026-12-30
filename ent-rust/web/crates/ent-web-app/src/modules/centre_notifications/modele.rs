@@ -3,6 +3,7 @@
 
 use chrono::NaiveDate;
 use ent_web_api::NotificationRecue;
+use ent_web_api::{AvisRecu, PourquoiAvis};
 
 use crate::noyau::temps::a_paris;
 
@@ -48,6 +49,69 @@ pub fn lien_eleve(n: &NotificationRecue, personnel: bool) -> Option<String> {
     n.eleve_id
         .filter(|_| personnel)
         .map(|e| format!("/web/eleves/{e}"))
+}
+
+/// Les avis à accuser d'abord, puis du plus récent au plus ancien.
+pub fn avis_a_accuser_dabord(mut l: Vec<AvisRecu>) -> Vec<AvisRecu> {
+    l.sort_by(|a, b| {
+        (b.accuse_attendu && !b.annule)
+            .cmp(&(a.accuse_attendu && !a.annule))
+            .then(b.remis_le.cmp(&a.remis_le))
+    });
+    l
+}
+
+pub fn etat_avis(a: &AvisRecu) -> &'static str {
+    if a.annule {
+        "Annulé par l'établissement"
+    } else if a.accuse_attendu {
+        "En attente de votre confirmation"
+    } else if a.statut == "accuse" || a.statut == "repondu" {
+        "Pris en compte"
+    } else if a.statut == "lu" || a.statut == "ouvert" || a.ouvert_le.is_some() {
+        "Lu"
+    } else {
+        "Non lu"
+    }
+}
+
+fn libelle_canal(c: &str) -> &str {
+    match c {
+        "inapp" => "dans l'ENT",
+        "push" => "notification du téléphone",
+        "email" => "e-mail",
+        "sms" => "SMS",
+        autre => autre,
+    }
+}
+
+/// La raison et les envois, sans code du serveur.
+pub fn phrase_pourquoi(p: &PourquoiAvis) -> String {
+    let raison = match p.raison.as_str() {
+        "responsable_lien_actif" | "responsable_sans_compte" => {
+            "Vous êtes déclaré responsable de l'élève concerné."
+        }
+        "eleve" => "Vous êtes l'élève concerné.",
+        _ => "Vous faites partie des personnes à prévenir pour cet avis.",
+    };
+    let envois: Vec<String> = p
+        .canaux
+        .iter()
+        .map(|c| {
+            let issue = match c.statut.as_str() {
+                "remise" | "transmise" => "envoyé",
+                "planifiee" | "reservee" => "prévu",
+                "ignoree" => "inutile, déjà lu",
+                _ => "non abouti",
+            };
+            format!("{} ({issue})", libelle_canal(&c.canal))
+        })
+        .collect();
+    if envois.is_empty() {
+        raison.to_string()
+    } else {
+        format!("{raison} Envois : {}.", envois.join(", "))
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +173,34 @@ mod tests {
         assert!(lien_eleve(&n, true).is_some());
         assert!(lien_eleve(&n, false).is_none());
         assert!(lien_eleve(&notif(8, 1, false, false), true).is_none());
+    }
+
+    #[test]
+    fn un_avis_a_confirmer_passe_en_tete_et_se_dit_en_mots() {
+        let avis = |statut: &str, attendu: bool| AvisRecu {
+            avis_id: uuid::Uuid::nil(),
+            libelle: "Absence".into(),
+            statut: statut.into(),
+            annule: false,
+            remis_le: None,
+            ouvert_le: None,
+            accuse_attendu: attendu,
+        };
+        let l = avis_a_accuser_dabord(vec![avis("lu", false), avis("remis", true)]);
+        assert!(l[0].accuse_attendu);
+        assert_eq!(etat_avis(&l[0]), "En attente de votre confirmation");
+        assert_eq!(etat_avis(&l[1]), "Lu");
+        let p = PourquoiAvis {
+            libelle: "Absence".into(),
+            raison: "eleve".into(),
+            canaux: vec![ent_web_api::CanalAvis {
+                canal: "email".into(),
+                statut: "transmise".into(),
+            }],
+        };
+        assert_eq!(
+            phrase_pourquoi(&p),
+            "Vous êtes l'élève concerné. Envois : e-mail (envoyé)."
+        );
     }
 }

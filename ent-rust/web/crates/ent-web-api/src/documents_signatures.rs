@@ -2,11 +2,12 @@
 //! publique d'un document (lot D3, sans session). Types d'`ent-types::documents_signature` ; le serveur décide de tout.
 
 use ent_types::documents_signature::{
-    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, DefiCodeDto,
-    DefiPasskeyDocumentDto, DemandeLibreServiceDto, DocumentDemandeDto, LancerCircuitDto,
+    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, ConstatFaitDto,
+    ConstatGuichetDto, ControlerPapierDto, DefiCodeDto, DefiPasskeyDocumentDto,
+    DemandeLibreServiceDto, DeposerPapierDto, DocumentDemandeDto, LancerCircuitDto,
     LigneASignerDto, MotifSignatureDto, NatureLibreServiceDto, OffreLibreServiceDto,
-    ReglageLibreServiceDto, RelanceDto, SignatureFaiteDto, SignerCodeDto, SignerPasskeyDto,
-    VerificationSignaturesDto,
+    ProlongerCircuitDto, ReglageLibreServiceDto, RelanceDto, RemplacerSignataireDto,
+    SignatureFaiteDto, SignerCodeDto, SignerPasskeyDto, VerificationSignaturesDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -21,6 +22,11 @@ pub fn lien_document_a_signer(signataire_id: Uuid) -> String {
 /// Adresse d'une pièce d'un circuit terminé (`signe` ou `preuve`).
 pub fn lien_piece_circuit(circuit_id: Uuid, piece: &str) -> String {
     format!("{PREFIXE_RELAIS}/signatures/circuits/{circuit_id}/pieces/{piece}")
+}
+
+/// Adresse du scan d'un papier signé, à contrôler.
+pub fn lien_papier_signataire(signataire_id: Uuid) -> String {
+    format!("{PREFIXE_RELAIS}/signatures/signataires/{signataire_id}/papier")
 }
 
 fn corps<T: serde::Serialize>(v: &T) -> Value {
@@ -184,6 +190,72 @@ impl ApiClient {
     ) -> Result<SignatureFaiteDto, ApiError> {
         self.appel(Methode::Post, "/signatures/passkey", Some(corps(s)))
             .await
+    }
+
+    pub async fn circuit_prolonger(
+        &self,
+        id: Uuid,
+        d: &ProlongerCircuitDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/circuits/{id}/prolongation"),
+            Some(corps(d)),
+        )
+        .await
+    }
+
+    pub async fn signataire_remplacer(
+        &self,
+        id: Uuid,
+        d: &RemplacerSignataireDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/signataires/{id}/remplacement"),
+            Some(corps(d)),
+        )
+        .await
+    }
+
+    pub async fn guichet_envoyer_code(&self, id: Uuid) -> Result<DefiCodeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/signataires/{id}/guichet/code"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn guichet_constater(
+        &self,
+        id: Uuid,
+        d: &ConstatGuichetDto,
+    ) -> Result<ConstatFaitDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/signataires/{id}/guichet"),
+            Some(corps(d)),
+        )
+        .await
+    }
+
+    pub async fn papier_deposer(&self, id: Uuid, d: &DeposerPapierDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/signataires/{id}/papier"),
+            Some(corps(d)),
+        )
+        .await
+    }
+
+    pub async fn papier_controler(&self, id: Uuid, d: &ControlerPapierDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/signatures/signataires/{id}/papier/controle"),
+            Some(corps(d)),
+        )
+        .await
     }
 
     pub async fn signature_envoyer_code(&self, id: Uuid) -> Result<DefiCodeDto, ApiError> {

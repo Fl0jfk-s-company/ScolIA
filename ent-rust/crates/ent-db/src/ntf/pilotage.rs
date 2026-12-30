@@ -511,6 +511,11 @@ impl PgEnt {
         Ok(destination)
     }
 
+    /// Désabonnement en un clic d'une personne sans compte : le jeton reçu par e-mail fait foi.
+    pub async fn ntf_desabonner(&self, etab: Uuid, jeton: &str) -> Result<bool, EntDbError> {
+        super::desabonnement::appliquer(self.pool(), etab, jeton, Utc::now()).await
+    }
+
     /// NTF-78 : registre des traitements des envois (pour le DPO, socle 27).
     pub async fn ntf_registre_for_actor(
         &self,

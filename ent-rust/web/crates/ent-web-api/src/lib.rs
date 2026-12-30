@@ -110,10 +110,12 @@ mod bilans_cycle;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_vs;
+mod documents_bord;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
 mod documents_lots;
+mod documents_pieces;
 mod documents_signatures;
 mod dossier;
 mod dossier_appel;
@@ -255,9 +257,11 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_avis;
 mod ntf_envois;
 mod ntf_natures;
 mod orientation;
+pub use ntf_avis::{AvisRecu, CanalAvis, PourquoiAvis};
 pub use ntf_envois::*;
 pub use ntf_natures::NatureAvis;
 mod obligations;
@@ -529,7 +533,10 @@ pub use dispenses_presence::{
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
 pub use documents_lots::{lien_document_acces, lien_impression_envoi};
-pub use documents_signatures::{lien_document_a_signer, lien_piece_circuit};
+pub use documents_pieces::lien_fichier_piece;
+pub use documents_signatures::{
+    lien_document_a_signer, lien_papier_signataire, lien_piece_circuit,
+};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
