@@ -46,6 +46,17 @@ pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
         "ent_cg_courriel_recu",
         "ent_cg_reception_expediteur",
         "ent_cg_reception_reglage",
+        "ent_cg_demande_contributeur",
+        "ent_cg_collision_levee",
+        "ent_cg_declaration_interet",
+        "ent_cg_suppleant",
+        "ent_cg_iban_attestation",
+        "ent_cg_paiement_reglage",
+        "ent_cg_avis_paiement",
+        "ent_cg_revue_mensuelle",
+        "ent_cg_montant_devise",
+        "ent_cg_regle_analytique",
+        "ent_cg_dossier_procedures",
         "ent_cg_lecture_validee",
         "ent_cg_lecture_controle",
         "ent_cg_lecture_champ",
@@ -504,7 +515,8 @@ async fn cg5_iban_circuit_complet() {
     );
     interdit(ent.cg_proposer_iban_a(c.etab, c.dir, DIR, f.id, &prop(IBAN_A), t(10, 10)).await);
     let p1 = ent.cg_proposer_iban_a(c.etab, c.sec, SEC, f.id, &prop(IBAN_A), t(10, 10)).await.unwrap();
-    assert!(p1.alertes.is_empty());
+    // IBAN_A est aussi celui de personnes du semis : seule la collision avec un salarié ou un payeur est signalée.
+    assert_eq!(p1.alertes, vec!["iban_connu_chez_un_salarie_ou_un_payeur".to_string()]);
     assert_eq!((p1.banque.etat.as_str(), p1.banque.iban_masque.as_str()), ("en_attente", "FR•• •••• •••• 0189"));
     // En base : rien en clair, ni l'IBAN, ni le BIC, ni le titulaire.
     let (iban_s, bic_s, tit_s, empreinte): (String, String, String, String) = sqlx::query_as(

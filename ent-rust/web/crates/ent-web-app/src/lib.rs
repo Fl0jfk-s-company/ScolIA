@@ -110,6 +110,8 @@ pub fn App() -> impl IntoView {
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
+                // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
+                <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 // Socle 17, AN12 : écran du hall, sans session (jeton d'appareil dans le fragment).
                 <Route path=path!("/web/ecran") view=modules::publications::ecran::PageEcranHall/>
@@ -182,6 +184,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/fonds-social") view=modules::suivi_protection::PageFondsSocial/>
                         <Route path=path!("suivi/aides") view=modules::suivi_protection::PageMesAides/>
                         <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
+                        <Route path=path!("suivi/social") view=modules::suivi_protection::PageSocial/>
                         <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                         <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
                         <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>
@@ -458,6 +461,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("comptabilite/contrats") view=modules::comptabilite_achats::PageContrats/>
                         <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
                         <Route path=path!("comptabilite/notes-frais") view=modules::comptabilite_notes_frais::PageNotesFrais/>
+                        <Route path=path!("comptabilite/complements") view=modules::comptabilite_complements::PageComplementsCompta/>
                         <Route path=path!("comptabilite/recurrences") view=modules::comptabilite_recurrences::PageRecurrences/>
                         <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                         <Route path=path!("comptabilite/pieces") view=modules::comptabilite_pieces::PagePieces/>
@@ -524,7 +528,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("eleve-introuvable") view=modules::surete::PageRecherche/>
                     <Route path=path!("sorties-exceptionnelles") view=modules::sorties_exceptionnelles::PageSortiesExceptionnelles/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
+                    <Route path=path!("messages/outils") view=modules::messagerie::PageOutilsMessages/>
+                    <Route path=path!("messages/telephone") view=modules::messagerie::PageMessageTelephonique/>
                     <Route path=path!("messages/brouillons") view=modules::messagerie::PageBrouillons/>
+                    <Route path=path!("messages/me-confier") view=modules::messagerie::PageMeConfier/>
                     <Route path=path!("messages/groupe") view=modules::messagerie::PageEnvoiGroupe/>
                     <Route path=path!("messages/protection") view=modules::messagerie::PageProtection/>
                     <Route path=path!("messages/a-signer") view=modules::messagerie::PageMotsASigner/>
@@ -603,6 +610,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
                         <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
                         <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
+                        <Route path=path!("paie/organismes") view=modules::paie_complements::PageOrganismesPaie/>
+                        <Route path=path!("paie/garanties") view=modules::paie_complements::PageGarantiesPaie/>
                         <Route path=path!("sante/accidents") view=modules::sante_accidents::PageAccidents/>
                         <Route path=path!("sante/module") view=modules::sante_module::PageModuleSante/>
                         <Route path=path!("sante/journal") view=modules::sante_journal::PageJournalSante/>

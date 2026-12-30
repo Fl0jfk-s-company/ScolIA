@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/plan", get(plan).post(plan_maj))
         .route("/orientation/plan/copie", post(plan_copier))
         .route("/orientation/niveaux/{id}/sans-activite", get(sans_activite))
+        .route("/orientation/mes-encadrements", get(mes_encadrements))
         .route("/orientation/activites", get(activites).post(activite_creer))
         .route("/orientation/activites/{id}/modification", post(activite_modifier))
         .route("/orientation/activites/{id}/equipe", get(equipe))
@@ -110,6 +111,10 @@ async fn sans_activite(State(st): State<AppState>, s: EntSession, Path(niveau): 
 
 async fn activites(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee>) -> Res<Json<Vec<ActiviteVue>>> {
     json(st.ent.orientation_activites_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee_id).await)
+}
+
+async fn mes_encadrements(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActiviteVue>>> {
+    json(st.ent.orientation_mes_encadrements_for_actor(s.etablissement_id, s.user_id).await)
 }
 
 async fn activite_creer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleActivite>) -> Res<(StatusCode, Json<Cree>)> {

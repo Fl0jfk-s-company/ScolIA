@@ -1140,6 +1140,9 @@ impl PgEnt {
     pub async fn cg_achats_tache(&self) -> Result<(usize, usize), EntDbError> {
         let (mut generes, mut relances) = (0, 0);
         for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("comptabilite_achats_recurrences")).await.map_err(db)? {
+            if let Err(e) = self.cg_solliciter_suppleants_systeme(etab, Utc::now()).await {
+                tracing::warn!(%etab, "suppléance des valideurs : {e}");
+            }
             match self.cg_achats_systeme(etab, Utc::now()).await {
                 Ok((g, r)) => {
                     generes += g;

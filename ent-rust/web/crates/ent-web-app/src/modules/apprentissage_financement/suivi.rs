@@ -1,7 +1,7 @@
 //! Récapitulatif à l'employeur, apprentis sans employeur, réclamations et exports.
 
-use ent_web_api::{ApiError, ReclamationCfaApi};
-use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Variante};
+use ent_web_api::{ApiError, ReclamationCfaApi, ReglageEmployeurApi};
+use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -65,6 +65,150 @@ pub fn Recaps(contrat: Uuid) -> impl IntoView {
                 }
             }).collect_view().into_any(),
         }}
+    }
+}
+
+/// PBA-176, 179, 181 : ce que le centre dit à l'employeur de ce contrat et ce qu'il en a reçu.
+#[component]
+pub fn SuiviEmployeur(contrat: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().cfa_suivi_employeur(contrat).await },
+        );
+    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let (du, au, motif) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
+    let (jour, minutes, preuve) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <h3>"Employeur : exclusions, attestations, heures à distance"</h3>
+        <RetourEcriture ecriture=ecr/>
+        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+        <ChampTexte id="em-du" libelle="Exclusion du" valeur=du aide="AAAA-MM-JJ"/>
+        <ChampTexte id="em-au" libelle="au" valeur=au aide="AAAA-MM-JJ"/>
+        <ChampTexte id="em-motif" libelle="Motif (transmis seulement si réglé)" valeur=motif/>
+        <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+            match (date_saisie(&du.get_untracked()), date_saisie(&au.get_untracked())) {
+                (Ok(d), Ok(a)) => {
+                    erreur.set(None);
+                    let m = motif.get_untracked();
+                    ecr.lancer(async move {
+                        session::client().cfa_exclusion(contrat, d, a, &m).await?;
+                        Ok("Absence pour exclusion portée à l'employeur.".to_string())
+                    });
+                }
+                (Err(e), _) | (_, Err(e)) => erreur.set(Some(e)),
+            }
+        })>"Signaler à l'employeur"</Bouton></div>
+        <ChampTexte id="em-jour" libelle="Formation à distance le" valeur=jour aide="AAAA-MM-JJ"/>
+        <ChampTexte id="em-min" libelle="Minutes" valeur=minutes/>
+        <ChampTexte id="em-preuve" libelle="Preuve de réalisation" valeur=preuve/>
+        <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+            match (date_saisie(&jour.get_untracked()), minutes.get_untracked().trim().parse::<i32>()) {
+                (Ok(j), Ok(n)) => {
+                    erreur.set(None);
+                    let p = preuve.get_untracked();
+                    ecr.lancer(async move {
+                        session::client().cfa_heures_distance(contrat, j, n, &p).await?;
+                        Ok("Heures à distance déclarées.".to_string())
+                    });
+                }
+                (Err(e), _) => erreur.set(Some(e)),
+                (_, Err(_)) => erreur.set(Some("Indiquez un nombre de minutes.".to_string())),
+            }
+        })>"Déclarer les heures"</Bouton></div>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => view! { <Alerte niveau=Niveau::Info titre="Réservé au suivi des contrats."/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(s)) => view! {
+                <ul>
+                    {s.attestations.into_iter().map(|a| {
+                        let id = a.id;
+                        view! {
+                            <li>
+                                {format!("Attestation de l'employeur, du {} au {} : {}", a.du.format("%d/%m/%Y"), a.au.format("%d/%m/%Y"), a.texte)}
+                                {(!a.vue).then(|| view! {
+                                    <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {
+                                        session::client().cfa_attestation_vue(id).await?;
+                                        Ok("Attestation notée.".to_string())
+                                    }))>"Vu"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                    {s.infos.into_iter().map(|i| view! {
+                        <li>{format!("{} du {} au {}{}", if i.nature == "fermeture" { "Fermeture du centre" } else { "Exclusion" },
+                            i.du.format("%d/%m/%Y"), i.au.format("%d/%m/%Y"), i.motif.map(|m| format!(" ({m})")).unwrap_or_default())}</li>
+                    }).collect_view()}
+                    {s.heures.into_iter().map(|h| view! {
+                        <li>{format!("À distance le {} : {} min ({})", h.jour.format("%d/%m/%Y"), h.minutes, h.preuve)}</li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+/// Réglages de ce qui part à l'employeur et fermeture exceptionnelle du centre (PBA-180, 182).
+#[component]
+pub fn CentreEmployeur() -> impl IntoView {
+    let titulaires = RwSignal::new(true);
+    let motif = RwSignal::new(false);
+    let distance = RwSignal::new(false);
+    let reglage = LocalResource::new(move || async move {
+        let r = session::client().cfa_reglage_employeur().await;
+        if let Ok(r) = &r {
+            titulaires.set(r.informer_titulaires);
+            motif.set(r.motif_exclusion);
+            distance.set(r.heures_distance);
+        }
+        r
+    });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| reglage.refetch()));
+    let (du, au) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section class="fgc-section" aria-labelledby="cfa-emp">
+            <h2 id="cfa-emp" class="vs-section-titre">"Informations à l'employeur"</h2>
+            <RetourEcriture ecriture=ecr/>
+            <Case id="em-tit" libelle="Envoyer le récapitulatif aux titulaires d'un apprenti mineur" coche=titulaires/>
+            <Case id="em-mot" libelle="Communiquer le motif d'une exclusion à l'employeur" coche=motif/>
+            <Case id="em-dis" libelle="Permettre la déclaration d'heures à distance" coche=distance/>
+            <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                let r = ReglageEmployeurApi {
+                    informer_titulaires: titulaires.get_untracked(),
+                    motif_exclusion: motif.get_untracked(),
+                    heures_distance: distance.get_untracked(),
+                };
+                ecr.lancer(async move {
+                    session::client().cfa_reglage_employeur_enregistrer(&r).await?;
+                    Ok("Réglage enregistré.".to_string())
+                });
+            })>"Enregistrer"</Bouton></div>
+            <ChampTexte id="em-f-du" libelle="Fermeture du centre du" valeur=du aide="AAAA-MM-JJ"/>
+            <ChampTexte id="em-f-au" libelle="au" valeur=au aide="AAAA-MM-JJ"/>
+            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+            <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                match (date_saisie(&du.get_untracked()), date_saisie(&au.get_untracked())) {
+                    (Ok(d), Ok(a)) => {
+                        erreur.set(None);
+                        ecr.lancer(async move {
+                            session::client().cfa_fermeture(d, a).await?;
+                            Ok("Fermeture portée aux employeurs ; les heures ne sont pas imputées aux apprentis.".to_string())
+                        });
+                    }
+                    (Err(e), _) | (_, Err(e)) => erreur.set(Some(e)),
+                }
+            })>"Signaler la fermeture"</Bouton></div>
+        </section>
     }
 }
 

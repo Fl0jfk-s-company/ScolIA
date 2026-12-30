@@ -301,6 +301,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/orientation/lien/{id}/consulter" => r("ORIENTATION_LIEN_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
         "/orientation/lien/{id}/code" => r("ORIENTATION_LIEN_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
         "/orientation/lien/{id}/fiche" => r("ORIENTATION_LIEN_FICHE", Some(Quota::new(40, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/consulter" => r("ORI_LIEN_EXT_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/intervenant" => r("ORI_LIEN_EXT_INTERVENANT", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/devenir" => r("ORI_LIEN_EXT_DEVENIR", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
         "/auth/oidc/{slug}/lier" => r("OIDC_LIER", Some(Quota::new(30, 300)), None, None),
         "/auth/oidc/lier/terminer" => r("OIDC_LIER_FIN", Some(Quota::new(60, 60)), None, None),
@@ -336,6 +339,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
         "/apprentissage/maitre/{jeton}" => r("MAITRE_ACCUEIL", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/assiduite" => r("MAITRE_ASSIDUITE", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/informations" => r("MAITRE_INFORMATIONS", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/attestations" => r("MAITRE_ATTESTATION", Some(Quota::new(10, 300)), None, None),
         "/apprentissage/maitre/{jeton}/livret" => r("MAITRE_LIVRET", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/visites" => r("MAITRE_VISITES", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),

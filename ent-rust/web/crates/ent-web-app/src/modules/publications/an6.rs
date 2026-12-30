@@ -172,6 +172,23 @@ pub fn Lettre(
     let public_vise = RwSignal::new("responsables".to_string());
     let classe = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    // Publications choisies une à une ; aucune cochée : toutes celles de tout l'établissement.
+    let choisies = RwSignal::new(Vec::<Uuid>::new());
+    let candidats = LocalResource::new(move || {
+        let dates = (
+            du.get().parse::<chrono::NaiveDate>(),
+            au.get().parse::<chrono::NaiveDate>(),
+        );
+        async move {
+            match dates {
+                (Ok(d), Ok(a)) => session::client()
+                    .candidats_lettre(d, a)
+                    .await
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            }
+        }
+    });
     let assembler = Callback::new(move |_| {
         let dates = (
             du.get_untracked().parse::<chrono::NaiveDate>(),
@@ -200,7 +217,7 @@ pub fn Lettre(
             editorial: (!e.trim().is_empty()).then_some(e),
             du: d,
             au: a,
-            publications: Vec::new(),
+            publications: choisies.get_untracked(),
             public_vise: public_vise.get_untracked(),
             criteres: vec![critere],
         };
@@ -215,11 +232,37 @@ pub fn Lettre(
     view! {
         <details class="ra-section">
             <summary>"Lettre d'information : assembler les publications d'une période"</summary>
-            <p class="texte-attenue">"Reprend les publications adressées à tout l'établissement pendant la période."</p>
+            <p class="texte-attenue">"Sans rien cocher, reprend les publications adressées à tout l'établissement pendant la période."</p>
             <ChampTexte id="pub-lettre-titre" libelle="Titre de la lettre" valeur=titre requis=true/>
             <ZoneTexte id="pub-lettre-edito" libelle="Éditorial (facultatif)" valeur=editorial/>
             <ChampTexte id="pub-lettre-du" libelle="Du" valeur=du genre="date"/>
             <ChampTexte id="pub-lettre-au" libelle="Au" valeur=au genre="date"/>
+            {move || candidats.get().filter(|l| !l.is_empty()).map(|l| view! {
+                <fieldset>
+                    <legend>"Choisir les publications (facultatif)"</legend>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <label class="ui-case">
+                                <input
+                                    type="checkbox"
+                                    prop:checked=move || choisies.get().contains(&id)
+                                    on:change=move |_| choisies.update(|v| {
+                                        match v.iter().position(|x| *x == id) {
+                                            Some(i) => {
+                                                v.remove(i);
+                                            }
+                                            None => v.push(id),
+                                        }
+                                    })
+                                />
+                                " "
+                                {c.titre}
+                            </label>
+                        }
+                    }).collect_view()}
+                </fieldset>
+            })}
             <Selection
                 id="pub-lettre-public"
                 libelle="Qui la reçoit"

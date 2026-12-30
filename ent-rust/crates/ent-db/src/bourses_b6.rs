@@ -637,6 +637,15 @@ impl PgEnt {
         if cur.get::<String, _>("statut") != "accordee" {
             return Err(refus(RefusMetier::Conflit, "cette prime est déjà annulée"));
         }
+        let versee: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_pay_credit WHERE etablissement_id = $1 AND source_prime_id = $2)")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if versee {
+            return Err(refus(RefusMetier::Conflit, "cette prime est déjà portée au crédit de la famille : elle ne s'annule plus"));
+        }
         sqlx::query("UPDATE brs_prime SET statut = 'annulee', motif_code = $3, annule_par = $4, annule_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)

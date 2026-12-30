@@ -28,7 +28,7 @@ use crate::messagerie_m0b::{
 };
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
-const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
+pub(crate) const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
 use crate::note_repo::{Note, SaisirNote};
 use crate::periode_repo::PgPeriodeRepo;
 use crate::iban_histo_repo::IbanHisto;
@@ -1887,7 +1887,6 @@ impl PgEnt {
     /// Enrôlement passkey (point d'entrée HTTP) : exige le mot de passe actuel,
     /// puis révoque les **autres** sessions du compte (la session courante est
     /// conservée).
-    #[allow(clippy::too_many_arguments)]
     ///
     /// Session « enrôlement » (obligation D-009) : elle vient d'être ouverte par
     /// une authentification complète (mot de passe ou SSO) et ne sert qu'à cela ;
@@ -17287,6 +17286,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         remise: Option<DateTime<Utc>>,
         auteur: Uuid,
     ) {
+        // R-M52 : silence pendant une intrusion ou un confinement.
+        if self.messagerie_en_crise(fil.etablissement_id).await.unwrap_or(false) {
+            return;
+        }
         let r = match remise {
             None => self
                 .notify_parents_push_fil(
@@ -17410,7 +17413,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Comptes famille à prévenir d'un message de l'établissement dans ce fil (hors auteur).
-    async fn responsables_a_prevenir(
+    pub(crate) async fn responsables_a_prevenir(
         &self,
         etablissement_id: Uuid,
         fil_id: Uuid,
@@ -17494,6 +17497,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         msg: &Message,
         maintenant: DateTime<Utc>,
     ) {
+        if self.messagerie_en_crise(fil.etablissement_id).await.unwrap_or(false) {
+            return;
+        }
         let r: Result<(), EntDbError> = async {
             // M3 : un fil de boîte prévient les membres de la boîte et personne d'autre (ni le pont des
             // rôles réservés, ni la direction) ; rien d'autre n'est dit de l'enfant ni de la boîte.

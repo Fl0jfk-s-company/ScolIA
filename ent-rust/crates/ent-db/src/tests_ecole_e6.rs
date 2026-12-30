@@ -31,6 +31,8 @@ async fn liste_communale_limitee_par_la_convention() {
         libelle: "Mairie".into(),
         avec_naissance,
         avec_regime,
+        avec_cantine: false,
+        avec_periscolaire: false,
         actif,
     };
 

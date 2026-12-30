@@ -1,6 +1,7 @@
 #if os(iOS)
 import ScolIACore
 import SwiftUI
+import UIKit
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -62,6 +63,9 @@ private struct OngletSignaler: View {
     @State private var origine = "direct"
     @State private var danger = false
     @State private var texte = ""
+    @State private var envoyee: String?
+    @State private var appareil = false
+    @State private var messagePhoto: String?
     @State private var tente = false
     @State private var envoi = false
     @State private var erreur: String?
@@ -72,6 +76,21 @@ private struct OngletSignaler: View {
         List {
             Section { Text(SuiviPersonnel.rappel) }
             if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
+            if let id = envoyee {
+                Section {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Joindre une photo") { appareil = true }.accessibilityIdentifier("suivi-capture")
+                    }
+                    if let m = messagePhoto { Text(m) }
+                }
+                .fullScreenCover(isPresented: $appareil) {
+                    AppareilPhotoJointe { image in
+                        appareil = false
+                        if let image { Task { await joindre(image, id) } }
+                    }
+                    .ignoresSafeArea()
+                }
+            }
             if let m = erreur { Section { MessageErreur(texte: m) } }
             Section("Élève concerné") {
                 if let choisi = eleve {
@@ -92,6 +111,7 @@ private struct OngletSignaler: View {
             }
             Section("Ce que j'ai vu ou entendu") {
                 TextField("Décris les faits", text: $texte, axis: .vertical).lineLimit(4...12)
+                    .onChange(of: texte) { _, t in modele.garderBrouillonPreoccupation(t) }
                 if tente, let e { Text(e).foregroundStyle(.red) }
                 Button("Transmettre") {
                     tente = true
@@ -100,6 +120,21 @@ private struct OngletSignaler: View {
                 .disabled(envoi)
             }
         }
+        .onAppear { if texte.isEmpty { texte = modele.brouillonPreoccupation() } }
+    }
+
+    /// La photo part aussitôt et n'est jamais écrite sur l'appareil ni dans la galerie (R-SOC34).
+    @MainActor
+    private func joindre(_ image: UIImage, _ id: String) async {
+        guard let octets = preparerImage(image) else { messagePhoto = "Image illisible."; return }
+        do {
+            let corps = CaptureBody(nom: "capture.jpg", contenuBase64: octets.base64EncodedString())
+            _ = try await modele.cles.executer("suivi-capture:\(id):\(octets.count)") { (k: String) async throws -> Bool in
+                try await modele.client!.joindreCapture(id, corps, cle: k)
+                return true
+            }
+            messagePhoto = "Photo jointe."
+        } catch { gerer(modele, error, &erreur) }
     }
 
     @MainActor
@@ -116,9 +151,12 @@ private struct OngletSignaler: View {
         erreur = nil
         defer { envoi = false }
         do {
-            _ = try await modele.cles.executer(SuiviPersonnel.intention(corps)) { (k: String) async throws -> CreeSuivi in
+            let cree = try await modele.cles.executer(SuiviPersonnel.intention(corps)) { (k: String) async throws -> CreeSuivi in
                 try await modele.client!.signalerPreoccupation(corps, cle: k)
             }
+            envoyee = cree.id
+            messagePhoto = nil
+            modele.garderBrouillonPreoccupation("")
             resultat = "C'est transmis. Seuls les destinataires choisis le liront."
             texte = ""; danger = false; eleve = nil; trouves = []; tente = false
         } catch { gerer(modele, error, &erreur) }
@@ -132,10 +170,16 @@ private struct OngletTraiter: View {
     @State private var ouvertePreoc: String?
     @State private var ouverteDemande: String?
     @State private var reponses: [String: String] = [:]
+    @State private var validateur = false
 
     var body: some View {
         List {
             if let m = erreur { Section { MessageErreur(texte: m) } }
+            if validateur {
+                ValidationsIp(modele: modele, version: version) { id in
+                    agir("suivi-ip-validation:\(id):\(version)") { k in try await modele.client!.validerIp(id, cle: k) }
+                }
+            }
             Section("Préoccupations") {
                 Chargeur(modele: modele, cle: "suivi-preoc#\(version)", charger: {
                     direct(SuiviPersonnel.ordonnerPreoccupations((try? await modele.client!.preoccupationsAtraiter()) ?? []))
@@ -153,6 +197,7 @@ private struct OngletTraiter: View {
                 }
             }
         }
+        .task { validateur = ((try? await modele.client!.mesDroits()) ?? []).contains { $0.action == SuiviPersonnel.droitValiderIp } }
     }
 
     private func preoccupation(_ p: LignePreoccupation) -> some View {
@@ -249,6 +294,7 @@ private struct OngletAgenda: View {
     let modele: AppModele
     @State private var version = 0
     @State private var erreur: String?
+    @State private var billets: Set<String> = []
 
     var body: some View {
         List {
@@ -262,6 +308,13 @@ private struct OngletAgenda: View {
                         VStack(alignment: .leading, spacing: 6) {
                             NomEleve(modele: modele, id: r.eleveId)
                             Text(SuiviPersonnel.libelleRdv(r))
+                            if SuiviPersonnel.billetPossible(r) {
+                                if billets.contains(r.id) {
+                                    Text("Billet émis : l'appel affiche « sortie autorisée ».")
+                                } else {
+                                    Button("Billet de sortie") { billet(r) }.buttonStyle(.bordered)
+                                }
+                            }
                             HStack {
                                 ForEach(SuiviPersonnel.etatsPossibles(r)) { e in
                                     Button(e.libelle) { changer(r, e.code) }
@@ -277,6 +330,20 @@ private struct OngletAgenda: View {
     }
 
     @MainActor
+    private func billet(_ r: RdvAgenda) {
+        Task {
+            erreur = nil
+            do {
+                _ = try await modele.cles.executer("suivi-rdv-billet:\(r.id)") { (k: String) async throws -> Bool in
+                    try await modele.client!.billetSortie(r.id, cle: k)
+                    return true
+                }
+                billets.insert(r.id)
+            } catch { gerer(modele, error, &erreur) }
+        }
+    }
+
+    @MainActor
     private func changer(_ r: RdvAgenda, _ etat: String) {
         Task {
             erreur = nil
@@ -288,6 +355,44 @@ private struct OngletAgenda: View {
                 version += 1
             } catch { gerer(modele, error, &erreur) }
         }
+    }
+}
+
+/// Validation d'une information préoccupante par le décideur de la cellule : lecture puis geste, sans copie sur l'appareil.
+private struct ValidationsIp: View {
+    let modele: AppModele
+    let version: Int
+    let valider: (String) -> Void
+    @State private var ouvert: String?
+
+    var body: some View {
+        Section("Informations préoccupantes à valider") {
+            Chargeur(modele: modele, cle: "suivi-ip#\(version)", charger: {
+                direct(SuiviPersonnel.aValider((try? await modele.client!.dossiersProtection()) ?? []))
+            }) { dossiers, _ in
+                if dossiers.isEmpty { Text("Rien à valider.") }
+                ForEach(dossiers) { d in ligne(d) }
+            }
+        }
+    }
+
+    private func ligne(_ d: DossierIp) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            NomEleve(modele: modele, id: d.eleveId)
+            Text(SuiviPersonnel.libelleNatureIp(d.nature))
+            if ouvert == d.id {
+                Chargeur(modele: modele, cle: "suivi-ip-version-\(d.id)#\(version)", charger: {
+                    direct(try await modele.client!.versionsIp(d.id))
+                }) { versions, _ in
+                    Text(versions.last?.texte ?? "")
+                }
+                Text(SuiviPersonnel.messageValidationPasskey).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
+                Button("Valider cette version") { valider(d.id) }.buttonStyle(.bordered)
+            } else {
+                Button("Lire") { ouvert = d.id }.buttonStyle(.bordered)
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

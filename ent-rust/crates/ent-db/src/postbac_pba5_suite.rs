@@ -109,6 +109,8 @@ pub struct MaDemande {
     pub repondue: bool,
     pub reponse_texte: Option<String>,
     pub issue: Option<String>,
+    /// Une pièce est déjà jointe.
+    pub piece: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -635,7 +637,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let demandes: Vec<MaDemande> = sqlx::query_as(
-            "SELECT id, echeance, repondu_le IS NOT NULL AS repondue, reponse_texte, issue FROM ent_postbac_justificatif_demande \
+            "SELECT id, echeance, repondu_le IS NOT NULL AS repondue, reponse_texte, issue, objet_id IS NOT NULL AS piece FROM ent_postbac_justificatif_demande \
               WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY (issue IS NULL) DESC, echeance DESC, id LIMIT 100",
         )
         .bind(etab)

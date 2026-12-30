@@ -90,4 +90,14 @@ final class SuiviPersonnelTests: XCTestCase {
         let j0 = try JSONSerialization.jsonObject(with: s.recues[0].corps!) as! [String: Any]
         XCTAssertEqual(j0["danger_immediat"] as? Bool, true)
     }
+
+    func testBilletEtValidationIp() {
+        let r = RdvAgenda(id: "r", eleveId: "e", debut: "2027-01-04T10:00:00Z", fin: "2027-01-04T10:30:00Z", etat: "confirme")
+        XCTAssertTrue(SuiviPersonnel.billetPossible(r))
+        XCTAssertFalse(SuiviPersonnel.billetPossible(RdvAgenda(id: "r", eleveId: "e", debut: r.debut, fin: r.fin, etat: "propose")))
+        let d = DossierIp(id: "d", eleveId: "e", nature: "ip", etat: "ouvert", versions: 1, derniereValidee: false)
+        let clos = DossierIp(id: "c", eleveId: "e", nature: "ip", etat: "close", versions: 1, derniereValidee: false)
+        let vu = DossierIp(id: "v", eleveId: "e", nature: "ip", etat: "ouvert", versions: 1, derniereValidee: true)
+        XCTAssertEqual(SuiviPersonnel.aValider([d, clos, vu]).map(\.id), ["d"])
+    }
 }

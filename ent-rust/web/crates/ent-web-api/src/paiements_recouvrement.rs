@@ -70,6 +70,30 @@ impl ApiClient {
             .await
     }
 
+    pub async fn bourses_a_verser(&self) -> Result<Vec<BourseAVerserDto>, ApiError> {
+        self.appel(Methode::Get, "/paiements/bourses-a-verser", None)
+            .await
+    }
+
+    pub async fn bourse_verser(&self, nature: &str, source: Uuid) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/paiements/bourses-a-verser",
+            Some(serde_json::json!({ "nature": nature, "source_id": source })),
+        )
+        .await
+    }
+
+    /// Second regard sur un crédit saisi à la main.
+    pub async fn credit_valider(&self, credit: Uuid) -> Result<CreditDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/credits/{credit}/validation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
     pub async fn remboursement_demander(
         &self,
         credit: Uuid,

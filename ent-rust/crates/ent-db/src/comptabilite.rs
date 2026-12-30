@@ -311,6 +311,28 @@ pub(crate) async fn date_et_exercice(
     Ok((jour.max(debut), exercice))
 }
 
+/// `jour`, ou le début de la première période ouverte d'un exercice non clos postérieur si `jour` tombe dans un exercice clos.
+async fn jour_hors_exercice_clos(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    jour: NaiveDate,
+) -> Result<NaiveDate, EntDbError> {
+    let reporte: Option<NaiveDate> = sqlx::query_scalar::<_, Option<NaiveDate>>(
+        "SELECT (SELECT min(p.debut) FROM ent_cg_periode p JOIN ent_cg_exercice x ON x.etablissement_id = p.etablissement_id AND x.id = p.exercice_id \
+                  WHERE x.etablissement_id = $1 AND x.entite_id = $2 AND x.du > c.au AND x.etat <> 'clos' AND p.etat = 'ouverte') \
+           FROM ent_cg_exercice c WHERE c.etablissement_id = $1 AND c.entite_id = $2 AND c.du <= $3 AND c.au >= $3 AND c.etat = 'clos'",
+    )
+    .bind(etab)
+    .bind(entite)
+    .bind(jour)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .flatten();
+    Ok(reporte.unwrap_or(jour))
+}
+
 async fn journal_par_code_ou_type(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -970,7 +992,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (schema_id, journal_type) = schema.ok_or_else(|| refus("aucun schéma comptable pour ce type de fait à cette date"))?;
-        let (date_ecriture, exercice) = date_et_exercice(conn, etab, entite, fait.date_fait).await?;
+        // Un fait daté d'un exercice clos entre dans la première période ouverte qui suit (sa date de pièce le garde).
+        let jour = jour_hors_exercice_clos(conn, etab, entite, fait.date_fait).await?;
+        let (date_ecriture, exercice) = date_et_exercice(conn, etab, entite, jour).await?;
         let (journal_id, _, _) = journal_par_code_ou_type(conn, etab, entite, fait.journal_code.as_deref(), &journal_type).await?;
 
         #[derive(sqlx::FromRow)]

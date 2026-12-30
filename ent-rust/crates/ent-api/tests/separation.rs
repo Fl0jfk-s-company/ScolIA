@@ -1625,6 +1625,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien/{id}/consulter"),
     ("POST", "/orientation/lien/{id}/code"),
     ("POST", "/orientation/lien/{id}/fiche"),
+    ("POST", "/orientation/lien-externe/{id}/consulter"),
+    ("POST", "/orientation/lien-externe/{id}/intervenant"),
+    ("POST", "/orientation/lien-externe/{id}/devenir"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
@@ -1651,6 +1654,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
     ("GET", "/apprentissage/maitre/{jeton}"),
     ("GET", "/apprentissage/maitre/{jeton}/assiduite"),
+    ("GET", "/apprentissage/maitre/{jeton}/informations"),
+    ("POST", "/apprentissage/maitre/{jeton}/attestations"),
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
     ("POST", "/apprentissage/maitre/{jeton}/livret"),
     ("GET", "/apprentissage/maitre/{jeton}/visites"),

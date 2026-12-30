@@ -735,6 +735,30 @@ impl PgEnt {
                     "Aucune publication en ligne.",
                 )
             }
+            "annonces.preparer_relance" => {
+                let pubs = self
+                    .pub_mes_publications_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = pubs
+                    .into_iter()
+                    .filter(|p| {
+                        p.statut == "publiee" && p.auteur_user_id == acteur && p.nb_lues < p.nb_destinataires
+                    })
+                    .map(|p| {
+                        let conseil = if p.nb_relances < 2 {
+                            "relance possible depuis le suivi"
+                        } else {
+                            "deux relances faites : papier, courrier ou appel"
+                        };
+                        format!("{} : {} personne(s) n'ont pas lu, {conseil}", p.titre, p.nb_destinataires - p.nb_lues)
+                    })
+                    .collect();
+                vue(
+                    "Publications à relancer :".into(),
+                    lignes,
+                    "Tout le monde a lu vos publications.",
+                )
+            }
             "annonces.relire" | "bulletins.appreciation_relire" => {
                 let eleves = self.ia_eleves_cites(etab, acteur, role, saisie).await?;
                 let lignes = relire(saisie, eleves);

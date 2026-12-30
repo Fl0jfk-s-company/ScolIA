@@ -209,6 +209,22 @@ metiers! {
         description: "Repère dans un brouillon les noms d'élèves, numéros, adresses électroniques et montants. Sans modèle.",
         cible: Aucune, sensibilite: C1, droits: [AnnoncesPublier], saisie: Some("Texte à vérifier"), consigne: None, filtree: true },
 
+    "annonces.traduire" => { socle: 17, domaine: "Annonces", libelle: "Traduire une annonce",
+        description: "Traduction proposée d'un texte. Une personne la relit avant que les familles la lisent.",
+        cible: Aucune, sensibilite: C0, droits: [AnnoncesPublier], saisie: Some("Langue voulue, puis le texte (sans nom d'élève)"),
+        consigne: Some("Traduis ce texte scolaire dans la langue demandée à la première ligne. Mêmes faits, mêmes dates, mêmes montants ; recopie tels quels les repères comme ELEVE_1. N'ajoute rien."), filtree: true },
+    "annonces.texte_alternatif" => { socle: 17, domaine: "Annonces", libelle: "Proposer le texte d'une image",
+        description: "Texte alternatif à partir de la description du décor et de l'action. Jamais de nom.",
+        cible: Aucune, sensibilite: C0, droits: [AnnoncesPublier], saisie: Some("Ce que montre l'image (sans aucun nom)"),
+        consigne: Some("Rédige en une phrase (150 caractères au plus) le texte alternatif d'une image à partir de cette description. Ne nomme ni n'identifie personne."), filtree: true },
+    "annonces.lettre_brouillon" => { socle: 17, domaine: "Annonces", libelle: "Assembler une lettre d'information",
+        description: "Brouillon de lettre à partir de vos éléments collés. Rien n'est publié.",
+        cible: Aucune, sensibilite: C0, droits: [AnnoncesPublier], saisie: Some("Les informations à reprendre"),
+        consigne: Some("Assemble une courte lettre d'information scolaire à partir des seuls éléments fournis : un titre, puis une rubrique par sujet, les dates à venir d'abord. N'invente rien."), filtree: true },
+    "annonces.preparer_relance" => { socle: 17, domaine: "Annonces", libelle: "Qui relancer",
+        description: "Vos publications non lues par tous : combien il en manque et le moyen conseillé. Aucun nom, rien n'est envoyé.",
+        cible: Aucune, sensibilite: C0, droits: [AnnoncesPublier], saisie: None, consigne: None, filtree: true },
+
     // ───── Socle 18 : formulaires et autorisations ─────
     "autorisations.suivi_campagne" => { socle: 18, domaine: "Formulaires et autorisations", libelle: "Renouvellement des autorisations",
         description: "Campagne en cours : choix à renouveler et renouvelés par objet. Des comptes seulement.",
@@ -268,6 +284,14 @@ metiers! {
         description: "Brouillon de message aux familles sur une échéance ou une rencontre.",
         cible: Aucune, sensibilite: C0, droits: [OrientationSuivre], saisie: Some("Échéance, démarche, lieu"),
         consigne: Some("Rédige un message aux familles sur une démarche d'orientation à partir des seuls faits fournis. Ne donne aucun conseil de filière et n'invente aucune date."), filtree: true },
+    "orientation.compte_rendu" => { socle: 37, domaine: "Orientation", libelle: "Mettre au propre un compte rendu d'entretien",
+        description: "Brouillon de compte rendu d'entretien d'orientation à partir de vos notes.",
+        cible: Aucune, sensibilite: C2, droits: [OrientationSuivre], saisie: Some("Vos notes d'entretien"),
+        consigne: Some("Mets au propre ces notes d'entretien d'orientation à partir des seuls faits fournis, avec les suites convenues. N'ajoute aucun jugement, aucun conseil de filière et aucune information de santé."), filtree: true },
+    "orientation.formation_expliquer" => { socle: 37, domaine: "Orientation", libelle: "Expliquer une formation aux familles",
+        description: "Explication simple d'une formation à partir des informations que vous fournissez.",
+        cible: Aucune, sensibilite: C0, droits: [OrientationSuivre], saisie: Some("Informations sur la formation (source officielle)"),
+        consigne: Some("Explique cette formation en mots simples à partir des seuls faits fournis. Ne recommande rien à un élève, ne prédis aucune admission et n'invente ni durée, ni condition, ni débouché."), filtree: true },
 
     // ───── Socle 45 : CDI ─────
     "cdi.mes_listes" => { socle: 45, domaine: "CDI", libelle: "Mes listes de lecture",

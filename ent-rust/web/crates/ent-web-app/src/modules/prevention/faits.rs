@@ -2,6 +2,7 @@
 //! avec la trace de l'envoi. L'ENT ne transmet rien lui-même : il rappelle ce qui reste à envoyer.
 
 use ent_types::prevention::{FaitGraveDto, NouveauFaitGraveBody, TransmissionFaitBody};
+use ent_web_api::SourceFaitApi;
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
@@ -58,7 +59,96 @@ pub(super) fn FaitsGraves() -> impl IntoView {
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Noter le fait"</Bouton>
             </form>
             <RetourEcriture ecriture=ecriture/>
+            <Sources version=version/>
+            <TypesAVerifier version=version/>
         </section>
+    }
+}
+
+/// Incidents et situations récents sans fait noté : rappel, avec création en un geste.
+#[component]
+fn Sources(version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        version.get();
+        async { session::client().prevention_sources_faits().await }
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <h3>"À vérifier : incidents et situations récents"</h3>
+                <p class="texte-attenue">"Notez le fait s'il est grave ; le résumé ne contient pas de nom d'élève."</p>
+                {l.into_iter().map(|s| view! { <UneSource source=s version=version/> }).collect_view()}
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn UneSource(source: SourceFaitApi, version: RwSignal<u32>) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let categorie = RwSignal::new(
+        if source.source_type == "situation" {
+            "harcelement"
+        } else {
+            "violence_physique"
+        }
+        .to_string(),
+    );
+    let resume = RwSignal::new(String::new());
+    let id = source.source_id;
+    let titre = format!("{} : {}", date_fr(source.date_faits), source.libelle);
+    let envoi = StoredValue::new(source);
+    view! {
+        <form class="pile" on:submit=move |ev| {
+            ev.prevent_default();
+            let (s, c, r) = (envoi.get_value(), categorie.get_untracked(), resume.get_untracked());
+            ecriture.lancer(async move {
+                session::client().prevention_noter_depuis_source(&s, &c, &r).await?;
+                Ok("Fait noté : il reste à le transmettre.".to_string())
+            });
+        }>
+            <h4>{titre}</h4>
+            <Selection id=format!("pv-src-c-{id}") libelle="Nature du fait" valeur=categorie options=options(&CATEGORIES)/>
+            <ZoneTexte id=format!("pv-src-r-{id}") libelle="Résumé factuel" valeur=resume/>
+            <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Noter ce fait"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
+        </form>
+    }
+}
+
+/// Réglage : quels types d'incident sont proposés à la vérification.
+#[component]
+fn TypesAVerifier(version: RwSignal<u32>) -> impl IntoView {
+    let liste =
+        LocalResource::new(|| async { session::client().prevention_types_incident().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        liste.refetch();
+        version.update(|v| *v += 1);
+    }));
+    view! {
+        <details>
+            <summary>"Types d'incident à vérifier"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                Some(Ok(l)) => l.into_iter().map(|t| {
+                    let id = t.id;
+                    let nouveau = !t.a_verifier;
+                    view! {
+                        <p>
+                            {t.libelle}" : "{if t.a_verifier { "proposé " } else { "ignoré " }}
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    session::client().prevention_regler_type_incident(id, nouveau).await?;
+                                    Ok("Réglage enregistré.".to_string())
+                                });
+                            })>{if t.a_verifier { "Ne plus proposer" } else { "Proposer" }}</Bouton>
+                        </p>
+                    }
+                }).collect_view().into_any(),
+                _ => ().into_any(),
+            }}
+        </details>
     }
 }
 

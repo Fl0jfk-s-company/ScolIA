@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/publications/{id}/images", get(lister).post(ajouter).layer(limite))
         .route("/publications/{id}/images/{image}", get(octets).delete(supprimer))
         .route("/publications/{id}/images/{image}/signaler", post(signaler))
+        .route("/publications/{id}/images/{image}/auteurs", post(declarer_auteurs))
         .route("/publications/signalements", get(signalements))
         .route("/publications/signalements/{id}/traiter", post(traiter))
 }
@@ -36,6 +37,24 @@ struct AjoutBody {
     aucune_personne: bool,
     #[serde(default)]
     eleves: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct AuteursBody {
+    eleves: Vec<Uuid>,
+}
+
+async fn declarer_auteurs(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, image)): Path<(Uuid, Uuid)>,
+    Json(b): Json<AuteursBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .pub_image_declarer_auteurs_for_actor(se.etablissement_id, se.user_id, &se.role, id, image, b.eleves)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
 #[derive(Deserialize)]

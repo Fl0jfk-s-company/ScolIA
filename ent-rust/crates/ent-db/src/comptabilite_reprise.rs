@@ -79,6 +79,19 @@ impl PgEnt {
         if existantes > 0 {
             return Err(conflit("exercice non vierge : la reprise se fait avant toute écriture (ou déjà faite)"));
         }
+        let tenu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e JOIN ent_cg_exercice x ON x.etablissement_id = e.etablissement_id AND x.id = e.exercice_id
+                             WHERE e.etablissement_id = $1 AND x.entite_id = $2 AND x.du < $3 AND x.etat <> 'clos' AND e.etat = 'validee')",
+        )
+        .bind(etab)
+        .bind(entite)
+        .bind(du)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if tenu {
+            return Err(conflit("un exercice antérieur est tenu ici : sa clôture reportera les soldes, pas de reprise de balance"));
+        }
         let journal: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_cg_journal WHERE etablissement_id = $1 AND entite_id = $2 AND type = 'a_nouveaux' ORDER BY code LIMIT 1",
         )

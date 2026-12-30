@@ -33,7 +33,7 @@ async fn gestionnaire_validant(ent: &PgEnt, c: &LaboCast) -> (Uuid, &'static str
 }
 
 async fn credit_manuel(ent: &PgEnt, c: &LaboCast, f: &Famille, p: (Uuid, &'static str)) -> Uuid {
-    ent.creer_credit_for_actor(
+    let id = ent.creer_credit_for_actor(
         c.etablissement_id,
         p.0,
         p.1,
@@ -46,7 +46,9 @@ async fn credit_manuel(ent: &PgEnt, c: &LaboCast, f: &Famille, p: (Uuid, &'stati
     )
     .await
     .unwrap()
-    .id
+    .id;
+    crate::tests_paiements_securite_643::valider_credit_manuel(ent, c, id, p.0).await;
+    id
 }
 
 /// Second payeur du même foyer (parents séparés).

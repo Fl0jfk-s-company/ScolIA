@@ -903,3 +903,11 @@
 .jvs-tableau { border-collapse: collapse; text-align: left; }
 .jvs-tableau th, .jvs-tableau td { padding: 0.25rem 0.75rem 0.25rem 0; }
 @media (max-width: 480px) { .jvs-tableau { display: block; max-width: 100%; overflow-x: auto; } }
+
+/* Socle 17, AN4 : coupons papier d'une campagne (seuls les coupons s'impriment). */
+@media print {
+  body:has(.impression) * { visibility: hidden; }
+  .impression, .impression * { visibility: visible; }
+  .impression { position: absolute; left: 0; top: 0; width: 100%; }
+  .coupon { break-inside: avoid; border-bottom: 1px dashed; padding: 0.8rem 0; }
+}

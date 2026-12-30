@@ -39,6 +39,9 @@ pub fn routes() -> Router<AppState> {
         .route("/prevention/famille/campagnes/{id}/retrait", post(famille_retirer))
         .route("/prevention/faits-graves", get(faits).post(noter_fait))
         .route("/prevention/faits-graves/{id}/transmission", post(transmettre))
+        .route("/prevention/faits-graves/sources", get(sources).post(noter_depuis_source))
+        .route("/prevention/faits-graves/types", get(types_incident))
+        .route("/prevention/faits-graves/types/{id}", post(regler_type))
 }
 
 fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
@@ -166,4 +169,58 @@ async fn noter_fait(State(st): State<AppState>, s: EntSession, Json(e): Json<Nou
 async fn transmettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
                      Json(e): Json<TransmissionFaitBody>) -> Res<StatusCode> {
     vide(st.ent.prev_transmettre_fait_grave_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e).await)
+}
+
+async fn sources(State(st): State<AppState>, s: EntSession) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let v = st.ent.prev_faits_sources(s.etablissement_id, s.user_id, &s.role).await.map_err(crate::routes::map_db)?;
+    Ok(Json(serde_json::json!(v
+        .iter()
+        .map(|x| serde_json::json!({"source_type": x.source_type, "source_id": x.source_id, "date_faits": x.date_faits, "libelle": x.libelle}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(serde::Deserialize)]
+struct SourceBody {
+    source_type: String,
+    source_id: Uuid,
+    categorie: String,
+    resume: String,
+}
+
+async fn noter_depuis_source(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<SourceBody>,
+) -> Result<axum::http::StatusCode, (axum::http::StatusCode, String)> {
+    st.ent
+        .prev_noter_fait_depuis_source(s.etablissement_id, s.user_id, &s.role, &b.source_type, b.source_id, &b.categorie, &b.resume)
+        .await
+        .map_err(crate::routes::map_db)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+async fn types_incident(State(st): State<AppState>, s: EntSession) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, String)> {
+    let v = st.ent.prev_types_incident(s.etablissement_id, s.user_id, &s.role).await.map_err(crate::routes::map_db)?;
+    Ok(Json(serde_json::json!(v
+        .iter()
+        .map(|x| serde_json::json!({"id": x.id, "libelle": x.libelle, "a_verifier": x.a_verifier}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(serde::Deserialize)]
+struct ReglerTypeBody {
+    a_verifier: bool,
+}
+
+async fn regler_type(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReglerTypeBody>,
+) -> Result<axum::http::StatusCode, (axum::http::StatusCode, String)> {
+    st.ent
+        .prev_type_incident_regler(s.etablissement_id, s.user_id, &s.role, id, b.a_verifier)
+        .await
+        .map_err(crate::routes::map_db)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }

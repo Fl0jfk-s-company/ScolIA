@@ -128,6 +128,11 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "IBAN masqué d'un fournisseur (comptabilité)",
     ),
     (
+        "ent_cg_collision_levee",
+        "iban_empreinte",
+        "empreinte HMAC d'un IBAN de fournisseur dont la collision est levée (comptabilité)",
+    ),
+    (
         "ent_cg_compte_bancaire",
         "iban_empreinte",
         "empreinte de l'IBAN d'un compte bancaire de l'établissement (comptabilité, trésorerie)",

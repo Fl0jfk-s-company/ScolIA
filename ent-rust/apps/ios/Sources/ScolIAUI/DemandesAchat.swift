@@ -138,6 +138,65 @@ private struct NouvelleDemandeAchat: View {
     }
 }
 
+/// Ajouter un article à un brouillon, le sien ou la demande partagée d'un collègue : le serveur juge qui le peut.
+private struct AjouterArticleAchat: View {
+    let modele: AppModele
+    let demande: String
+    let onAjoute: () -> Void
+    @State private var ouvert = false
+    @State private var designation = ""
+    @State private var quantite = "1"
+    @State private var prix = ""
+    @State private var categorie: String?
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    private var corps: AjouterLigneAchatBody? {
+        DemandesAchat.ligne(designation: designation, quantite: quantite, prixHt: prix, categorie: categorie)
+    }
+
+    var body: some View {
+        if !ouvert {
+            Button("Ajouter un article") { ouvert = true }
+        } else {
+            TextField("Article", text: $designation)
+            TextField("Quantité", text: $quantite).keyboardType(.numberPad)
+            TextField("Prix HT unitaire (€)", text: $prix).keyboardType(.decimalPad)
+            Chargeur(modele: modele, cle: "achats-categories-ligne", charger: { direct(DemandesAchat.categoriesChoisissables(try await modele.client!.categoriesAchat())) }) { cats, _ in
+                ForEach(cats) { c in
+                    Button { categorie = c.code } label: { Ligne(titre: (categorie == c.code ? "● " : "○ ") + c.libelle, detail: c.code) }.buttonStyle(.plain)
+                }
+            }
+            if let e = erreur { MessageErreur(texte: e) }
+            Button("Ajouter") { if let b = corps { Task { await ajouter(b) } } }.disabled(corps == nil || envoi)
+        }
+    }
+
+    @MainActor
+    private func ajouter(_ b: AjouterLigneAchatBody) async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            let intention = DemandesAchat.intention("ligne", demande, motif: "\(b.ligne.designation)/\(b.ligne.quantite)/\(b.ligne.puHtCentimes)")
+            let _: Bool = try await modele.cles.executer(intention) { (k: String) in
+                try await modele.client!.ajouterLigneAchat(demande, b, cle: k)
+                return true
+            }
+            ouvert = false
+            onAjoute()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = DemandesAchat.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+
 private struct DetailAchat: View {
     let modele: AppModele
     let demande: DemandeAchat
@@ -164,6 +223,9 @@ private struct DetailAchat: View {
                 Text("Lignes").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 ForEach(Array(det.lignes.enumerated()), id: \.offset) { _, l in
                     Ligne(titre: l.designation, detail: "\(l.quantite) × \(DemandesAchat.euros(l.puHtCentimes)) HT", droite: DemandesAchat.euros(l.totalHtCentimes))
+                }
+                if !aValider && DemandesAchat.soumettable(x) {
+                    AjouterArticleAchat(modele: modele, demande: x.id) { version += 1 }
                 }
                 let alertes = DemandesAchat.alertes(det.controles)
                 if !alertes.isEmpty {

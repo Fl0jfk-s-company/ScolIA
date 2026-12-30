@@ -102,6 +102,7 @@ fn Suivi(a: AccueilMaitreApi, jeton: StoredValue<String>) -> impl IntoView {
         <p>{a.etablissement}</p>
         <p>{format!("{}, en contrat du {} au {}.", a.apprenti, date_avec_annee(a.debut), date_avec_annee(a.fin))}</p>
         <Assiduite jeton=jeton/>
+        <InformationsCentre jeton=jeton/>
         <Visites jeton=jeton/>
         <Entretiens jeton=jeton/>
         <Livret jeton=jeton/>
@@ -154,6 +155,62 @@ fn Assiduite(jeton: StoredValue<String>) -> impl IntoView {
                 }
                 Some(Ok(_)) => view! { <p>"Aucune semaine n'a encore été validée par le centre."</p> }.into_any(),
             }}
+        </section>
+    }
+}
+
+/// PBA-176, 181, 182 : exclusions et fermetures du centre ; attestation d'une absence à la demande de l'employeur.
+#[component]
+fn InformationsCentre(jeton: StoredValue<String>) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client_public()
+            .maitre_informations(&jeton.get_value())
+            .await
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let (du, au, texte) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section class="stg-groupe" aria-labelledby="ma-t-centre">
+            <h2 id="ma-t-centre">"Informations du centre"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(v)) if v.is_empty() => view! { <p>"Aucune information."</p> }.into_any(),
+                Some(Ok(v)) => view! {
+                    <ul class="stg-liste">
+                        {v.into_iter().map(|i| view! {
+                            <li>{format!("{} du {} au {}{}",
+                                if i.nature == "fermeture" { "Fermeture du centre (heures non imputées à l'apprenti)" } else { "Absence du centre (exclusion temporaire)" },
+                                date_avec_annee(i.du), date_avec_annee(i.au),
+                                i.motif.map(|m| format!(" : {m}")).unwrap_or_default())}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <h3>"Attester une absence à votre demande"</h3>
+            <RetourEcriture ecriture=ecriture/>
+            <ChampTexte id="ma-att-du" libelle="Du" valeur=du aide="AAAA-MM-JJ"/>
+            <ChampTexte id="ma-att-au" libelle="Au" valeur=au aide="AAAA-MM-JJ"/>
+            <ZoneTexte id="ma-att-txt" libelle="Objet (sans donnée de santé)" valeur=texte/>
+            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match (date_saisie(&du.get_untracked()), date_saisie(&au.get_untracked())) {
+                    (Ok(d), Ok(a)) => {
+                        erreur.set(None);
+                        let t = texte.get_untracked();
+                        ecriture.lancer(async move {
+                            session::client_public().maitre_attester(&jeton.get_value(), d, a, &t).await?;
+                            Ok("Attestation transmise au centre.".to_string())
+                        });
+                    }
+                    (Err(e), _) | (_, Err(e)) => erreur.set(Some(e)),
+                }
+            })>"Envoyer l'attestation"</Bouton>
         </section>
     }
 }

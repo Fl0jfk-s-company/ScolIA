@@ -297,6 +297,7 @@ fn LigneImplique(p: ImpliqueDto, ouvert: bool, reduite: bool, ecriture: Ecriture
                 })}
             </p>
             {suite_texte.map(|t| view! { <p>{t}</p> })}
+            {p.eleve_id.map(|e| view! { <crate::modules::suivi_protection::LienPreoccupation origine="discipline" eleve_id=e reference=p.id discret=true/> })}
             {move || (traite() && ouvert && decidable).then(|| {
                 let options_suite = options_suite.clone();
                 view! {

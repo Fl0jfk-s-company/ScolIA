@@ -61,6 +61,7 @@ fn ContenuPsychologue() -> impl IntoView {
     };
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <super::complements::NotesHeritees ecriture=ecriture version=version/>
         <section aria-labelledby="psy-entretien-titre">
             <h2 id="psy-entretien-titre">"Enregistrer un entretien"</h2>
             <form novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {

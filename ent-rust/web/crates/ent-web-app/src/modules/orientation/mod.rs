@@ -9,11 +9,15 @@ mod devenir;
 mod entretiens;
 mod famille;
 mod gestes;
+mod intervenants;
+mod lien;
 pub use famille::PageMonOrientation;
+pub use lien::PageOrientationLien;
 pub mod modele;
 mod parametrage;
 mod parcoursup;
 mod plan;
+mod psy;
 mod rencontres;
 mod sans_solution;
 mod suivi;
@@ -28,7 +32,8 @@ use crate::noyau::session;
 
 pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
 
-const SECTIONS: [(&str, &str); 12] = [
+const SECTIONS: [(&str, &str); 13] = [
+    ("psy", "Entretiens de la psychologue"),
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
     ("rencontres", "Rencontres obligatoires"),
@@ -68,15 +73,34 @@ fn Sections() -> impl IntoView {
     // Sans le droit de gérer, on est le professeur principal : le suivi et le parcours de ses élèves.
     let gestion = crate::noyau::coquille::use_droits_moteur()
         .with_untracked(|m| m.a_etablissement("orientation.gerer"));
-    let section = RwSignal::new(if gestion { "plan" } else { "suivi" }.to_string());
+    // La psychologue ne voit que le partage de ses entretiens (le serveur juge chaque appel).
+    let psy = crate::noyau::coquille::use_droits_moteur()
+        .with_untracked(|m| m.a_etablissement("suivi.psy.saisir"));
+    let section = RwSignal::new(
+        if gestion {
+            "plan"
+        } else if psy {
+            "psy"
+        } else {
+            "suivi"
+        }
+        .to_string(),
+    );
     let onglets = SECTIONS
         .iter()
-        .filter(|(c, _)| gestion || matches!(*c, "suivi" | "parcours" | "entretiens"))
+        .filter(|(c, _)| {
+            if *c == "psy" {
+                psy
+            } else {
+                gestion || (!psy && matches!(*c, "suivi" | "parcours" | "entretiens"))
+            }
+        })
         .map(|(c, l)| OptionSegment::new(*c, *l))
         .collect::<Vec<_>>();
     view! {
         <Segmente nom="ori-section" legende="Section" options=onglets valeur=section/>
         {move || match section.get().as_str() {
+            "psy" => view! { <psy::FaitsPsy/> }.into_any(),
             "activites" => view! { <activites::Activites/> }.into_any(),
             "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),

@@ -83,6 +83,7 @@ pub mod competences_c8a;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
+mod comptabilite_complements;
 mod comptabilite_notes_frais;
 mod comptabilite_pieces;
 mod comptabilite_recurrences;
@@ -234,6 +235,9 @@ pub use accords_reglages::*;
 mod activation_lettre;
 mod messagerie_actions;
 mod messagerie_boites;
+mod messagerie_complements;
+mod messagerie_suite_a;
+pub use messagerie_suite_a::*;
 mod reglages_domaines;
 mod support_aide;
 mod surete;
@@ -257,6 +261,7 @@ pub use ntf_natures::NatureAvis;
 mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
+mod orientation_externes;
 mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
@@ -287,6 +292,7 @@ mod postbac_bts;
 mod postbac_cpge;
 mod postbac_crous;
 mod prevention;
+pub use prevention::{SourceFaitApi, TypeIncidentFaitApi};
 mod reglages;
 mod structure_l4;
 mod structure_lieux;
@@ -295,25 +301,35 @@ mod suivi;
 mod suivi_cercles;
 pub use orientation_suite::*;
 pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
+mod suivi_compl;
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
-    LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
-    SaisieActiviteOri, TypeActiviteOri,
+    FaitPsyOri, LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri,
+    RencontreOri, SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
-    CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+    BilanImportOri, CampagneAffOri, CorrespondanceAffOri, CorrespondancesAffOri, DestinationAffOri,
+    FormationOri, LigneSaisieOri, NonInscritOri, PreparationAffOri, RejetImportOri, ResultatAffOri,
+    VoeuAffOri,
 };
 pub use orientation_devenir::{
     AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
 };
-pub use orientation_param::{ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ParametresOri};
+pub use orientation_externes::{
+    EnvoiQuestionnaireOri, IntervenantOri, InvitationIntervenantOri, LienExterneOri,
+};
+pub use orientation_param::{
+    ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
+};
 pub use orientation_parcoursup::{
-    AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
-    ValeurFicheOri, VoeuPsupOri,
+    AvancementFichesOri, AvisOri, DelegationFicheOri, DemandeCorrectionOri, FicheOri, FigeageOri,
+    LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri,
+    VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
+pub use suivi_compl::*;
 pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
@@ -345,6 +361,7 @@ mod internat_vigilances;
 pub mod menus_cantine;
 mod mise_en_service;
 mod mot_classe;
+mod paie_complements;
 mod paie_contrats;
 mod paie_dossier;
 mod paie_dsn;
@@ -383,6 +400,8 @@ mod portail;
 mod publications;
 mod publications_an6;
 mod publications_an8;
+mod publications_attentes;
+mod publications_jour;
 mod publications_medias;
 mod referentiel;
 mod referentiel_admin;
@@ -515,7 +534,7 @@ pub use dossier_annuel::{
     TYPES_EVENEMENT_DOSSIER,
 };
 pub use droits_moteur::DroitEffectif;
-pub use ecole::{lien_livret_ecole_pdf, lien_livret_famille_pdf};
+pub use ecole::{lien_cahier_journal_pdf, lien_livret_ecole_pdf, lien_livret_famille_pdf};
 pub use ecole_photos::lien_photo_classe;
 pub use edt_publication::bloquants_de;
 pub use edt_s2::RapportImportEdtApi;
@@ -588,6 +607,10 @@ pub use messagerie_actions::{
     DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
     MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
 };
+pub use messagerie_complements::{
+    AnalyseFilVue, BilanDestructionVue, BoiteDiscrete, CarteDocumentVue, Charte, FilOuvertDiscret,
+    ResumeBoiteVue,
+};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;
 pub use paie_rh16::{
@@ -601,6 +624,14 @@ pub use parcours::{
 };
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use publications::lien_preuve_diffusion;
+pub use publications_attentes::{
+    lien_export_attentes, AttenteDto, ChoixAttentesDto, ChoixDto, ClasseAttenteDto,
+    CouponAttenteDto, CouponDto, LigneAttenteDto, MonAttenteDto, SuiviAttentesDto,
+};
+pub use publications_jour::{
+    adresse_affiche_publication, ApparitionDto, AuteurBudgetDto, CiblePersonnelsDto,
+    InformationsDuJourDto, NiveauBudgetDto, TableauBudgetDto,
+};
 pub use publications_medias::{
     adresse_image_publication, lien_courriers_publication, ImagePublicationDto,
     SignalementImageDto, TraductionDto,
@@ -676,11 +707,12 @@ pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_financement::{
     AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
     FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
-    ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+    ReclamationCfaApi, ReglageEmployeurApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+    SuiviEmployeurApi,
 };
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_maitre::{
-    AccueilMaitreApi, EntretienMaitreApi, LigneLivretMaitreApi, LigneSemaineApi,
+    AccueilMaitreApi, EntretienMaitreApi, InfoEmployeurApi, LigneLivretMaitreApi, LigneSemaineApi,
     SaisieLivretMaitre, SemaineMaitreApi, VisiteMaitreApi,
 };
 pub use apprentissage_mineurs::{
@@ -688,15 +720,17 @@ pub use apprentissage_mineurs::{
     PersonneInterneApi,
 };
 pub use apprentissage_qualite::{
-    BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
-    ReunionPerfectionnementApi, VersementTaxeApi,
+    lien_campagne_entreprises, lien_remerciement_taxe, BilanTaxeApi, ConvocationInstanceApi,
+    HabilitationTaxeApi, ParticipantPerfectionnementApi, ReunionPerfectionnementApi,
+    VersementTaxeApi,
 };
 pub use apprentissage_suivi::{
-    AlerteApprentissage, AnneeOptionApi, CalendrierOptionApi, ContactEmployeurApi, ContratSuiviApi,
-    DerogationTravaux, DesignationMaitre, EchangeCfa, EcheanceDerogation,
-    EmployeurApprentissageApi, EssaiApprentissage, ExportCfa, GroupeOptionApi, IndicateurPublieApi,
-    IndicateursCalcules, LienOuvert, MaitreApprentissageApi, OptionsAlternanceApi,
-    ReferentApprentissage, StatutEffectif, TauxCentreApi,
+    AccompagnementApi, AlerteApprentissage, AnneeOptionApi, CalendrierOptionApi,
+    ContactEmployeurApi, ContratASignerApi, ContratSuiviApi, DerogationTravaux, DesignationMaitre,
+    EchangeCfa, EcheanceDerogation, EmployeurApprentissageApi, EssaiApprentissage, ExportCfa,
+    GroupeOptionApi, IndicateurPublieApi, IndicateursCalcules, LienOuvert, MaitreApprentissageApi,
+    OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi, StatutEffectif,
+    TauxCentreApi,
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
@@ -745,16 +779,17 @@ pub use ent_types::dossier_droits_parents::{
 };
 pub use ent_types::echanges_ecrans as types_echanges;
 pub use ent_types::ecole::{
-    AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
-    ConventionCommuneDto as ConventionCommuneApi, EcoleProfilDto as EcoleProfilApi,
+    AppelEcoleDto as AppelEcoleApi, AppelFamilleDto as AppelFamilleApi,
+    ClasseNiveauDto as ClasseNiveauApi, ConventionCommuneDto as ConventionCommuneApi,
+    DepartEcoleDto as DepartEcoleApi, EcoleProfilDto as EcoleProfilApi,
     EcoleProfilSaisiDto as EcoleProfilSaisiApi, EntreeCahierJournalDto as EntreeCahierJournalApi,
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
     JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
     LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
     LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi,
     MembreEquipeClasseDto as MembreEquipeClasseApi, MembreEquipeSaisiDto as MembreEquipeSaisiApi,
-    PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
-    TableauEcolesDto as TableauEcolesApi,
+    NiveauEleveDto as NiveauEleveApi, PageCahierJournalDto as PageCahierJournalApi,
+    PositionLivretDto as PositionLivretApi, TableauEcolesDto as TableauEcolesApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 pub use ent_types::evenements_invitations as types_evenements_invitations;
@@ -832,12 +867,12 @@ pub use postbac_bts::{
 pub use postbac_cpge::{
     adresse_attestation_cpge, adresse_liste_universite, adresse_mon_planning_colleur,
     adresse_mon_planning_cpge, adresse_planning_colloscope, ApercuMasseApi, AttestationCpgeApi,
-    ConcoursApi, LigneMasseApi, LigneUniversiteApi, ListeUniversiteApi, MaColleApi,
-    MonColloscopeApi, SaisieMasse, TransmissionApi,
+    ConcoursApi, EvaluationLiableApi, LigneMasseApi, LigneUniversiteApi, ListeUniversiteApi,
+    MaColleApi, MatiereCollesApi, MonColloscopeApi, SaisieMasse, TransmissionApi,
 };
 pub use postbac_crous::{
-    BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi, MonInformationBourseApi,
-    PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
+    lien_justificatif_crous, BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi,
+    MonInformationBourseApi, PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
 };
 pub use reglages_domaines::{ParametreSuiviDto, ReglagesVisioDto};
 pub use suivi::{

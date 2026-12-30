@@ -1936,17 +1936,34 @@ pub(crate) async fn lignes_annuelles(
         {
             *plafond.entry(l.foyer_id).or_insert(0) += l.unitaire * i64::from(l.quantite);
         }
-        // Parts de la bourse : celles de la restauration, à défaut de l'internat, à défaut de `toutes`.
-        let parts_bourse: Vec<(Uuid, i64)> = ["restauration", "internat", "toutes"]
+        // Parts de la bourse : celles de la restauration, à défaut de l'internat, à défaut de `toutes`. Un **organisme**
+        // payeur n'en profite jamais : la bourse revient à la famille (au premier rang qui compte un foyer familial).
+        let parts_cat = ["restauration", "internat", "toutes"]
             .iter()
-            .find_map(|c| parts_par_cat.get(*c).filter(|v| !v.is_empty()))
+            .find_map(|c| parts_par_cat.get(*c).filter(|v| !v.is_empty()));
+        let rang_famille = parts_cat.and_then(|v| v.iter().filter(|p| p.type_debiteur != "organisme").map(|p| p.rang).min());
+        let parts_bourse: Vec<(Uuid, i64)> = parts_cat
             .map(|v| {
                 v.iter()
-                    .filter(|p| p.rang == 1)
+                    .filter(|p| p.type_debiteur != "organisme" && Some(p.rang) == rang_famille)
                     .map(|p| (p.foyer_id, p.part_bps))
                     .collect()
             })
             .unwrap_or_default();
+        if parts_bourse.is_empty() && parts_cat.is_some() && !bourses.is_empty() {
+            crate::facturation_payeurs::ouvrir_tache(
+                conn,
+                etab,
+                "part_non_couverte",
+                Some(eleve_id),
+                None,
+                Some("bourse"),
+                cal.premier_jour(),
+                "bourse non déduite : seul un organisme paie la restauration ou l'internat, à reverser à la famille",
+                None,
+            )
+            .await?;
+        }
         // Socle 26, BA0 (BD-04, règle provisoire) : avec **plus d'un foyer payeur** sur la restauration ou l'internat, la
         // bourse n'est jamais répartie entre eux (l'autre parent en profiterait, ou la moitié disparaîtrait) : aucune
         // déduction automatique, une tâche à la comptabilité (« bénéficiaire à désigner », lot BA3).
@@ -1964,7 +1981,8 @@ pub(crate) async fn lignes_annuelles(
             )
             .await?;
         }
-        let bourses: Vec<(Uuid, String, i64)> = if parts_bourse.len() > 1 {
+        let ambigue = parts_bourse.len() > 1;
+        let bourses: Vec<(Uuid, String, i64)> = if ambigue {
             Vec::new()
         } else {
             bourses
@@ -1974,9 +1992,14 @@ pub(crate) async fn lignes_annuelles(
         let actuelles: Vec<Uuid> = bourses.iter().map(|b| b.0).collect();
         let mut deja_pose =
             bourses_remplacees_deduites(conn, etab, prefixe, eleve_id, &actuelles).await?;
+        // Ce qui était déjà déduit avant ce calcul, et ce que les bourses en vigueur ouvrent au plus, foyer par foyer.
+        let deja_avant = deja_pose.clone();
+        let mut droits: HashMap<Uuid, i64> = HashMap::new();
+        let bourse_en_vigueur = !bourses.is_empty();
         for (bourse_id, libelle, annuel) in bourses {
             let du = calcul::prorata(annuel, mois_dus, cal.nb_mois);
             for (foyer, part) in calcul::repartir(du, &parts_bourse) {
+                *droits.entry(foyer).or_insert(0) += part;
                 let reste = plafond.entry(foyer).or_insert(0);
                 let part = part.min((*reste).max(0));
                 if part == 0 {
@@ -2001,6 +2024,28 @@ pub(crate) async fn lignes_annuelles(
                     source_cle: format!("{prefixe}:{eleve_id}:bourse:{bourse_id}:{foyer}"),
                     periode: Some(periode_gen),
                 });
+            }
+        }
+        // Nouvelle bourse **inférieure** à celle déjà déduite : le trop-déduit est repris (calcul annuel complet seulement,
+        // jamais sur une entrée en cours d'année, une génération partielle ou une bourse simplement retirée).
+        if bourse_en_vigueur && categories.is_none() && depuis.is_none() {
+            let mut deja: Vec<(Uuid, i64)> = deja_avant.into_iter().collect();
+            deja.sort_unstable();
+            for (foyer, deduit) in deja {
+                let trop = deduit - droits.get(&foyer).copied().unwrap_or(0);
+                if trop > 0 && droits.contains_key(&foyer) {
+                    lignes.push(LigneAFacturer {
+                        foyer_id: foyer,
+                        eleve_id: Some(eleve_id),
+                        article_id: None,
+                        categorie: "bourse".into(),
+                        libelle: format!("Reprise de bourse trop déduite — {nom}"),
+                        quantite: 1,
+                        unitaire: trop,
+                        source_cle: format!("{prefixe}:{eleve_id}:bourse:reprise:{foyer}:{deduit}"),
+                        periode: Some(periode_gen),
+                    });
+                }
             }
         }
     }
@@ -4633,6 +4678,8 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions)
             .await?;
+        // Pas de réduction accordée à un élève de sa propre famille (ou en conflit d'intérêts).
+        self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let direction = self
             .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
             .await?;

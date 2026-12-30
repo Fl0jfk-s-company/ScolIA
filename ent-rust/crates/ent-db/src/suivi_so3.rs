@@ -97,7 +97,7 @@ pub struct DetailPreoccupation {
 
 /// Accès de l'acteur à une préoccupation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Voie {
+pub(crate) enum Voie {
     Emetteur,
     Destinataire { cellule: bool },
 }
@@ -131,7 +131,7 @@ impl PgEnt {
     }
 
     /// Détermine la voie d'accès : émetteur, ou destinataire (cellule membre, ou professionnel désigné). Sinon « introuvable ».
-    async fn pre_voie(
+    pub(crate) async fn pre_voie(
         &self,
         conn: &mut sqlx::PgConnection,
         etab: Uuid,

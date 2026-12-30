@@ -79,6 +79,21 @@ impl ApiClient {
         .await
     }
 
+    /// Élèves auteurs d'une production montrée par l'image (accord « publication des productions »).
+    pub async fn declarer_auteurs_image(
+        &self,
+        id: Uuid,
+        image: Uuid,
+        eleves: &[Uuid],
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/publications/{id}/images/{image}/auteurs"),
+            Some(json!({ "eleves": eleves })),
+        )
+        .await
+    }
+
     pub async fn supprimer_image_publication(&self, id: Uuid, image: Uuid) -> Result<(), ApiError> {
         self.appel(
             Methode::Delete,

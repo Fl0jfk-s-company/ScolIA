@@ -48,6 +48,9 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
+import fr.scolia.mobile.core.InformationsDuJour
+import fr.scolia.mobile.core.filAnnonces
+import fr.scolia.mobile.core.informationsDuJour
 import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +73,6 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Module
 import fr.scolia.mobile.core.Portail
 import fr.scolia.mobile.core.Profil
-import fr.scolia.mobile.core.Annonce
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -148,21 +150,29 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
                 cr.sortedBy { it.heureDebut }.forEach { Ligne("${it.heureDebut.take(5)} · ${it.classe}", it.matiereLibelle, it.salle) }
             }
         }
-        Titre("Annonces")
-        // MB2 : `/annonces` est réservée au personnel ; l'élève et la famille lisent celles de l'élève.
+        // ANN-199 : la journée de l'enfant ou de l'élève.
         when (c.espace.profil) {
-            Profil.PERSONNEL -> Annonces(modele, "annonces") { modele.client!!.annonces() }
-            Profil.ELEVE -> c.me.eleveId?.let { id -> Annonces(modele, "annonces-$id") { modele.client!!.annoncesEleve(id) } }
-            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
+            Profil.ELEVE -> JourDe(modele, null)
+            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> JourDe(modele, e.id) }
+            Profil.PERSONNEL -> {}
+        }
+        Titre("Annonces")
+        // AN1 : une seule liste pour tous les profils (ce qui est adressé à la personne, anciennes annonces comprises).
+        Chargeur("annonces", modele::sessionPerdue, { direct(modele.client!!.filAnnonces()) }) { a, _ ->
+            if (a.isEmpty()) Text("Aucune annonce.")
+            fr.scolia.mobile.core.Annonces.ordonner(a).take(5).forEach { Ligne(it.titre, it.corps.take(140)) }
         }
     }
 }
 
 @Composable
-private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List<Annonce>) {
-    Chargeur(cle, modele::sessionPerdue, { direct(charger()) }) { a, _ ->
-        if (a.isEmpty()) Text("Aucune annonce.")
-        a.take(5).forEach { Ligne(it.titre, it.corps.take(140)) }
+private fun JourDe(modele: AppModele, eleveId: String?) {
+    // Une indisponibilité ne masque jamais le reste de l'accueil : la section reste alors absente.
+    Chargeur("jour-$eleveId", modele::sessionPerdue, {
+        direct(runCatching { modele.client!!.informationsDuJour(eleveId) }.getOrDefault(InformationsDuJour()))
+    }) { i, _ ->
+        i.coursAnnules.forEach { Text(it) }
+        if (i.menus.isNotEmpty()) Text("Au menu : ${i.menus.joinToString(" · ")}")
     }
 }
 

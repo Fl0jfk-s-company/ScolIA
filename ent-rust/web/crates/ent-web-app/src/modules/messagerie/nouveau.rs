@@ -196,6 +196,27 @@ fn Formulaire(mode: Mode) -> impl IntoView {
         }
     };
 
+    // Famille et élève : le service à qui l'on écrit (vide : l'équipe de l'établissement).
+    let service = RwSignal::new(String::new());
+    let services = LocalResource::new(move || {
+        let id = eleve.get().map(|(id, _)| id);
+        async move {
+            match id {
+                Some(id) if mode != Mode::Personnel => session::client()
+                    .services_ecrivables(id)
+                    .await
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            }
+        }
+    });
+    let crise = LocalResource::new(|| async {
+        session::client()
+            .messagerie_en_crise()
+            .await
+            .unwrap_or(false)
+    });
+
     // Envoi après confirmation : le fil, puis la pièce jointe sur son premier message.
     let envoyer = {
         let navigate = navigate.clone();
@@ -220,9 +241,43 @@ fn Formulaire(mode: Mode) -> impl IntoView {
             en_envoi.set(true);
             erreur_envoi.set(None);
             let piece = fichier.get_untracked();
+            let vers_service = Uuid::parse_str(&service.get_untracked()).ok();
             let navigate = navigate.clone();
             spawn_local(async move {
                 let client = session::client();
+                // Vers un service : la boîte reçoit le fil, sa réponse automatique est affichée.
+                if let Some(boite) = vers_service {
+                    match client
+                        .ecrire_a_un_service(boite, eleve_id, &sujet_ok, &corps_ok)
+                        .await
+                    {
+                        Ok(f) => {
+                            if let Some(p) = piece {
+                                if let Err(e) = client
+                                    .joindre_piece(f.message_id, &p.nom, &p.mime, &p.octets)
+                                    .await
+                                {
+                                    notifications.info(traiter_echec(&e));
+                                }
+                            }
+                            notifications.succes(
+                                f.reponse_auto
+                                    .unwrap_or_else(|| "Message envoyé.".to_string()),
+                            );
+                            en_envoi.set(false);
+                            navigate(
+                                &format!("{}/{}", navigation::MESSAGES, f.fil_id),
+                                Default::default(),
+                            );
+                        }
+                        Err(e) => {
+                            erreur_envoi.set(Some(traiter_echec(&e)));
+                            en_envoi.set(false);
+                            focaliser("msg-erreur-envoi");
+                        }
+                    }
+                    return;
+                }
                 let cree = match &modele {
                     Some(m) => client.ouvrir_fil_depuis_modele(m.id, eleve_id).await,
                     None => {
@@ -283,6 +338,30 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 .into_any(),
         }}
 
+        {move || crise.get().unwrap_or(false).then(|| view! {
+            <Alerte niveau=Niveau::Erreur titre="Alerte en cours dans l'établissement : suivez les consignes. La messagerie n'envoie aucun avis pour le moment.".to_string()/>
+        })}
+        {move || {
+            let l = services.get().unwrap_or_default();
+            (!l.is_empty()).then(|| {
+                let bandeau = l[0].bandeau_urgence.clone();
+                let liste = StoredValue::new(l.clone());
+                view! {
+                    <Alerte niveau=Niveau::Info titre=bandeau/>
+                    <Selection id="msg-service" libelle="À qui voulez-vous écrire ?" valeur=service
+                        options={std::iter::once((String::new(), "L'équipe de l'établissement".to_string()))
+                            .chain(l.iter().map(|s| (s.boite_id.to_string(), s.libelle.clone())))
+                            .collect::<Vec<_>>()}/>
+                    {move || liste.with_value(|l| l.iter().find(|s| s.boite_id.to_string() == service.get()).cloned()).map(|s| view! {
+                        <p class="texte-attenue">
+                            {format!("Réponse sous {} jour(s) ouvré(s).", s.delai_vise_jours)}
+                            {(!s.ouverte_maintenant).then_some(" Le service est fermé en ce moment.")}
+                        </p>
+                        {s.message_accueil.map(|m| view! { <p>{m}</p> })}
+                    })}
+                }
+            })
+        }}
         <form class="msg-nouveau carte" on:submit=relire novalidate>
             {move || {
                 (mode == Mode::Personnel && !modeles.with(Vec::is_empty))
@@ -469,7 +548,7 @@ fn libelle_enfant(e: &EnfantFamille) -> String {
 
 /// Personnel : recherche d'un élève (`/eleves/search`), 50 résultats au plus côté serveur.
 #[component]
-fn ChoixEleveRecherche(
+pub(super) fn ChoixEleveRecherche(
     eleve: RwSignal<Option<(Uuid, String)>>,
     erreur: RwSignal<Option<String>>,
 ) -> impl IntoView {

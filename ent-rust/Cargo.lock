@@ -681,6 +681,7 @@ dependencies = [
  "ent-tls",
  "ent-types",
  "ent-visio",
+ "futures-util",
  "http-body-util",
  "ring",
  "serde",

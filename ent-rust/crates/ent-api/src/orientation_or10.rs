@@ -2,10 +2,11 @@
 //!
 //! L'autorité est `ent-db` (`orientation_or10.rs`) : lecture seule, **aucun contrôle de rôle codé en dur ici**, aucune réponse mise en cache.
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use ent_db::orientation_fait_psy::{FaitPsyVue, NouveauFaitPsy};
 use ent_db::orientation_or10::{EvenementFil, LigneNiveau, LigneTableau};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/tableau/eleves", get(tableau_pp))
         .route("/orientation/tableau/niveaux", get(tableau_direction))
         .route("/orientation/fil", get(fil))
+        .route("/orientation/psy/faits", get(faits_psy).post(fait_psy_partager))
+        .route("/orientation/psy/faits/{id}/retrait", post(fait_psy_retirer))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -55,4 +58,16 @@ async fn tableau_direction(State(st): State<AppState>, s: EntSession) -> Res<Jso
 
 async fn fil(State(st): State<AppState>, s: EntSession, Query(q): Query<Cible>) -> Res<Json<Vec<EvenementFil>>> {
     json(st.ent.orientation_fil_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id).await)
+}
+
+async fn faits_psy(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<FaitPsyVue>>> {
+    json(st.ent.orientation_faits_psy_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn fait_psy_partager(State(st): State<AppState>, s: EntSession, Json(n): Json<NouveauFaitPsy>) -> Res<StatusCode> {
+    st.ent.orientation_fait_psy_partager_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn fait_psy_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.orientation_fait_psy_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }

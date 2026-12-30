@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::choix::{ChoixEleve, ChoixPersonnel};
 use super::gestes::{EquipeRetraits, ModifierActivite};
+use super::intervenants::{Annuaire, Invitations};
 use super::modele::{
     instant_depuis_saisie, libelle_etat_activite, libelle_mode_public, libelle_presence, plage_fr,
     ETATS_PRESENCE,
@@ -40,6 +41,7 @@ pub fn Activites() -> impl IntoView {
                 <summary>"Nouvelle activité"</summary>
                 <Nouvelle ecriture=ecriture/>
             </details>
+            <Annuaire/>
         </section>
     }
 }
@@ -181,6 +183,7 @@ fn Fiche(a: ActiviteOri, ecriture: Ecriture) -> impl IntoView {
             {(brouillon || publiee).then(|| view! {
                 <ModifierActivite a=modifiable ecriture=ecriture/>
                 <EquipeRetraits id=id ecriture=ecriture/>
+                <Invitations activite=id/>
                 <Equipe id=id ecriture=ecriture volontaires=a.mode_public == "volontaires"/>
             })}
             {(!brouillon).then(|| view! { <Participants id=id/> })}

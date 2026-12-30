@@ -19,6 +19,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,14 @@ import fr.scolia.mobile.core.retirerMessage
 import fr.scolia.mobile.core.signalerConversation
 import fr.scolia.mobile.core.signalerMessage
 import fr.scolia.mobile.core.signerMot
+import fr.scolia.mobile.core.LectureFil
+import fr.scolia.mobile.core.SuiviFil
+import fr.scolia.mobile.core.cloreFil
+import fr.scolia.mobile.core.direFilRegle
+import fr.scolia.mobile.core.lectureFil
+import fr.scolia.mobile.core.phrasesSuivi
+import fr.scolia.mobile.core.relancerFil
+import fr.scolia.mobile.core.suiviFil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -246,6 +255,7 @@ fun EcranMotsASigner(modele: AppModele, profil: Profil, retour: () -> Unit) {
     var aConfirmer by remember { mutableStateOf<MotCarnet?>(null) }
     OutlinedButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour aux messages") }
     Titre("Mots à signer")
+    if (profil == Profil.FAMILLE) MotFamilleMobile(modele)
     Retour(g)
     Chargeur("mots-a-signer", modele::sessionPerdue, {
         val eleves = if (profil == Profil.FAMILLE) {
@@ -283,5 +293,73 @@ fun EcranMotsASigner(modele: AppModele, profil: Profil, retour: () -> Unit) {
                 dismissButton = { TextButton(onClick = { aConfirmer = null }) { Text("Annuler") } },
             )
         }
+    }
+}
+
+/** Sous la conversation : où en est-elle (lecture, prise en charge), relancer, clore, « c'est réglé ». */
+@Composable
+fun SuiviConversationMobile(modele: AppModele, filId: String, nbMessages: Int, recharger: () -> Unit) {
+    val client = modele.client!!
+    val g = rememberGesteMessagerie(modele)
+    var suivi by remember(filId) { mutableStateOf<SuiviFil?>(null) }
+    var lecture by remember(filId) { mutableStateOf(LectureFil()) }
+    var version by remember(filId) { mutableStateOf(0) }
+    var aConfirmer by remember(filId) { mutableStateOf<String?>(null) }
+    // Un échec de lecture laisse la conversation utilisable.
+    LaunchedEffect(filId, nbMessages, version) {
+        try {
+            suivi = client.suiviFil(filId)
+            lecture = client.lectureFil(filId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+    val s = suivi ?: return
+    phrasesSuivi(s, lecture).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    s.relanceeLe?.let { Text("Relance envoyée le ${dateFr(it)}.", style = MaterialTheme.typography.bodySmall) }
+    if (s.peutRelancer) {
+        OutlinedButton(onClick = { aConfirmer = "relance" }, enabled = !g.envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Relancer les non-lecteurs") }
+    }
+    if (s.peutDireRegle) {
+        OutlinedButton(onClick = { aConfirmer = "regle" }, enabled = !g.envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Merci, c'est réglé") }
+    }
+    if (s.peutClore) {
+        TextButton(onClick = { aConfirmer = "clore" }, enabled = !g.envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clore la conversation") }
+    }
+    Retour(g)
+    aConfirmer?.let { geste ->
+        val titre = when (geste) {
+            "relance" -> "Envoyer une seule relance aux personnes qui n'ont pas lu ?"
+            "regle" -> "Dire que c'est réglé et fermer la conversation ?"
+            else -> "Clore la conversation ?"
+        }
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { aConfirmer = null },
+            title = { Text(titre) },
+            confirmButton = {
+                TextButton(onClick = {
+                    aConfirmer = null
+                    g.lancer("$geste:$filId", { version += 1; recharger() }) { k ->
+                        when (geste) {
+                            "relance" -> {
+                                client.relancerFil(filId, k)
+                                "La relance est envoyée."
+                            }
+                            "regle" -> {
+                                client.direFilRegle(filId, k)
+                                "Merci, la conversation est fermée."
+                            }
+                            else -> {
+                                client.cloreFil(filId, k)
+                                "La conversation est close."
+                            }
+                        }
+                    }
+                }) { Text("Confirmer") }
+            },
+            dismissButton = { TextButton(onClick = { aConfirmer = null }) { Text("Annuler") } },
+        )
     }
 }

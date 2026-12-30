@@ -168,6 +168,7 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("licenciement_palier_annees", "nombre", false, false),
     ("retraite_depart_mois", "millioniemes", false, true),
     ("indemnite_rupture_exoneration_max", "centimes", false, false),
+    ("contribution_rupture_taux", "millioniemes", false, false),
 ];
 
 /// Paramètre de l'employeur connu : (code, unité).

@@ -5,8 +5,8 @@
 pub mod modele;
 
 use ent_web_api::{
-    ApiError, BilanTaxeApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
-    ReunionPerfectionnementApi, VersementTaxeApi,
+    lien_campagne_entreprises, lien_remerciement_taxe, ApiError, BilanTaxeApi, HabilitationTaxeApi,
+    ParticipantPerfectionnementApi, ReunionPerfectionnementApi, VersementTaxeApi,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -135,8 +135,35 @@ fn UneCampagne(habilitation: HabilitationTaxeApi, ecriture: Ecriture) -> impl In
                 "deposee" => view! { <FormDecision campagne=c ecriture=ecriture/> }.into_any(),
                 _ => ().into_any(),
             }}
-            {(!refusee).then(|| view! { <Versements campagne=c/> })}
+            {(!refusee).then(|| view! {
+                <p><a href=lien_campagne_entreprises(c) download="">"Publipostage aux entreprises partenaires (CSV, sans donnée d'apprenant)"</a></p>
+                <Rappel campagne=c ecriture=ecriture/>
+                <Versements campagne=c/>
+            })}
         </article>
+    }
+}
+
+/// PBA-256 : date à laquelle la direction est prévenue de la campagne SOLTéA (à défaut le 1er avril).
+#[component]
+fn Rappel(campagne: i16, ecriture: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <ChampTexte id=format!("ra-{campagne}") libelle="Rappel à la direction le" valeur=jour aide="AAAA-MM-JJ ; à défaut le 1er avril"/>
+        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+        <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            match date_saisie(&jour.get_untracked()) {
+                Ok(d) => {
+                    erreur.set(None);
+                    ecriture.lancer(async move {
+                        session::client().taxe_rappel(campagne, d).await?;
+                        Ok("Date de rappel enregistrée.".to_string())
+                    });
+                }
+                Err(e) => erreur.set(Some(e)),
+            }
+        })>"Régler le rappel"</Bouton></div>
     }
 }
 
@@ -313,6 +340,7 @@ fn UnVersement(versement: VersementTaxeApi, ecriture: Ecriture) -> impl IntoView
                 (Some(d), Some(m), Some(e)) => view! { <span>" — reçus le "{d.to_string()}" : "{centimes_en_texte(m)}" ("{texte_ecart(e)}")"</span> }.into_any(),
                 _ => view! { <Badge libelle="En attente" ton=TonEtat::Avertissement/> }.into_any(),
             }}
+            {recu.then(|| view! { " "<a href=lien_remerciement_taxe(id) download="">"Lettre de remerciement (PDF)"</a> })}
             {(!recu).then(|| view! {
                 <details>
                     <summary>"Enregistrer la réception"</summary>

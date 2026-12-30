@@ -83,6 +83,8 @@ pub struct DemandeSuivie {
     /// Échéance dépassée au jour de l'établissement.
     pub echue: bool,
     pub issue: Option<String>,
+    /// Une pièce est jointe (relue par le gestionnaire).
+    pub piece: bool,
 }
 
 pub(crate) fn introuvable() -> EntDbError {
@@ -183,6 +185,125 @@ async fn piece_crous_verifier(conn: &mut sqlx::PgConnection, etab: Uuid, objet: 
 }
 
 impl PgEnt {
+    /// Contrôle un fichier CROUS (type réel, taille) et l'écrit sous `{etablissement}/postbac-crous/`. Rend l'identifiant du
+    /// registre : tant que rien ne le désigne, le balayage quotidien le détruit après le délai de grâce.
+    async fn crous_stocker(&self, etab: Uuid, nom: &str, content_type: Option<&str>, octets: &[u8]) -> Result<Uuid, EntDbError> {
+        let valide = self
+            .politique_fichiers()
+            .valider(ent_object::upload::UsageFichier::Document, nom, content_type, octets)
+            .map_err(EntDbError::Fichier)?;
+        let cle = format!("{etab}/postbac-crous/{}.{}", Uuid::new_v4(), valide.extension);
+        self.stocker_objet(etab, &cle, Some(valide.mime), octets).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)
+    }
+
+    /// PBA-153, 158 : le gestionnaire dépose une pièce (à citer ensuite dans une dispense ou une transmission de liste).
+    pub async fn postbac_crous_piece_deposer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        nom: &str,
+        content_type: Option<&str>,
+        octets: &[u8],
+    ) -> Result<Uuid, EntDbError> {
+        self.crous_exiger(etab, acteur, role, false).await?;
+        self.crous_stocker(etab, nom, content_type, octets).await
+    }
+
+    /// PBA-154 : le gestionnaire joint à une demande la pièce reçue de l'étudiant.
+    pub async fn postbac_justificatif_piece_joindre(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        demande: Uuid,
+        nom: &str,
+        content_type: Option<&str>,
+        octets: &[u8],
+    ) -> Result<(), EntDbError> {
+        let objet = self.postbac_crous_piece_deposer(etab, acteur, role, nom, content_type, octets).await?;
+        self.postbac_justificatif_reponse(etab, acteur, role, demande, Some(objet)).await
+    }
+
+    /// PBA-154 : l'étudiant joint lui-même sa pièce à sa demande (une seule, tant que la procédure est ouverte).
+    pub async fn postbac_mon_justificatif_piece(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        demande: Uuid,
+        nom: &str,
+        content_type: Option<&str>,
+        octets: &[u8],
+    ) -> Result<(), EntDbError> {
+        const OUVERTE: &str = "d.etablissement_id = $1 AND d.id = $2 AND d.issue IS NULL AND d.objet_id IS NULL \
+             AND EXISTS (SELECT 1 FROM ent_eleve_compte c WHERE c.etablissement_id = $1 AND c.user_id = $3 AND c.eleve_id = d.eleve_id)";
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ouverte: bool =
+            sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ent_postbac_justificatif_demande d WHERE {OUVERTE})"))
+                .bind(etab)
+                .bind(demande)
+                .bind(user)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        drop(tx);
+        if !ouverte {
+            return Err(introuvable());
+        }
+        let objet = self.crous_stocker(etab, nom, content_type, octets).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(&format!(
+            "UPDATE ent_postbac_justificatif_demande d SET repondu_le = COALESCE(d.repondu_le, now()), objet_id = $4 WHERE {OUVERTE}"
+        ))
+        .bind(etab)
+        .bind(demande)
+        .bind(user)
+        .bind(objet)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(conflit("demande déjà close ou pièce déjà jointe"));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Relit la pièce d'une demande de justificatif (contenu, type) ; consultation journalisée.
+    pub async fn postbac_justificatif_piece_lire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        demande: Uuid,
+    ) -> Result<(Vec<u8>, String), EntDbError> {
+        self.crous_exiger(etab, acteur, role, false).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let piece: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT o.cle_objet, o.mime FROM ent_postbac_justificatif_demande d \
+               JOIN ent_objet o ON o.etablissement_id = d.etablissement_id AND o.id = d.objet_id AND o.supprime_le IS NULL \
+              WHERE d.etablissement_id = $1 AND d.id = $2",
+        )
+        .bind(etab)
+        .bind(demande)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        let (cle, mime) = piece.ok_or_else(introuvable)?;
+        let octets = self.lire_objet(etab, &cle).await?;
+        self.tracer_consultation(etab, acteur, role, None, "justificatifs_crous", "Lecture d'une pièce de justificatif CROUS", false).await?;
+        Ok((octets, mime.unwrap_or_else(|| "application/octet-stream".to_string())))
+    }
+
     pub(crate) async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
         let a = if signer { Action::PostbacCrousSigner } else { Action::PostbacCrous };
         if self.a_action_etablissement(etab, acteur, role, a).await? {
@@ -686,7 +807,7 @@ impl PgEnt {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = jour(&mut conn, etab).await?;
         let demandes: Vec<DemandeSuivie> = sqlx::query_as(
-            "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.echeance, d.repondu_le IS NOT NULL AS repondue, d.reponse_texte, d.echeance < $3 AS echue, d.issue \
+            "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.echeance, d.repondu_le IS NOT NULL AS repondue, d.reponse_texte, d.echeance < $3 AS echue, d.issue, d.objet_id IS NOT NULL AS piece \
                FROM ent_postbac_justificatif_demande d \
                JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
               WHERE d.etablissement_id = $1 AND (d.issue IS NULL OR EXISTS (SELECT 1 FROM ent_postbac_boursier b \

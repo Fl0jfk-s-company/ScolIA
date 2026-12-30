@@ -51,8 +51,8 @@ async fn cahier_journal_ecriture_visa_et_gel() {
     assert!(sqlx::query("DELETE FROM ent_ecole_cahier_entree WHERE journal_id = $1").bind(p.id).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_ecole_cahier_journal WHERE id = $1").bind(p.id).execute(ent.pool_verif()).await.is_err());
     // Seul un détenteur du visa vise ou rouvre.
-    assert!(matches!(ent.ecole_cahier_journal_rouvrir_for_actor(etab, "parent", p.id).await, Err(EntDbError::Forbidden)));
-    let r = ent.ecole_cahier_journal_rouvrir_for_actor(etab, "direction", p.id).await.unwrap();
+    assert!(matches!(ent.ecole_cahier_journal_rouvrir_for_actor(etab, "parent", user, p.id).await, Err(EntDbError::Forbidden)));
+    let r = ent.ecole_cahier_journal_rouvrir_for_actor(etab, "direction", user, p.id).await.unwrap();
     assert!(!r.visee);
     ent.ecole_cahier_journal_ecrire_for_actor(etab, "direction", user, c, hier, &[e("matin", "arts", "Après réouverture")]).await.unwrap();
 }

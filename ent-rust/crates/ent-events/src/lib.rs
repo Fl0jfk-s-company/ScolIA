@@ -227,6 +227,9 @@ pub mod types {
     pub const MESSAGERIE_FIL_GELE: &str = "messagerie.fil_gele";
     pub const MESSAGERIE_GEL_LEVE: &str = "messagerie.gel_leve";
     pub const MESSAGERIE_FILS_CLOS_SORTIE: &str = "messagerie.fils_clos_sortie";
+    pub const MESSAGERIE_FIL_CLOS: &str = "messagerie.fil_clos";
+    pub const MESSAGERIE_RELANCE: &str = "messagerie.relance";
+    pub const MESSAGERIE_SENSIBILITE_CHANGEE: &str = "messagerie.sensibilite_changee";
     pub const MESSAGERIE_LOT_ELIMINATION_VISE: &str = "messagerie.lot_elimination_vise";
     pub const ANNONCE_APERCU: &str = "annonce.apercu";
     pub const ANNONCE_RETIREE: &str = "annonce.retiree";

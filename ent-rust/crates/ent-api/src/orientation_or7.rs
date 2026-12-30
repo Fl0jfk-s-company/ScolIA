@@ -8,6 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::orientation_or7::{AvancementFiches, AvisVue, FicheVue, LotAvis, NouveauPsupVoeu, PsupVoeuVue, ResultatFigeage};
+use ent_db::orientation_fiche_suite::{DelegationVue, DemandeCorrectionVue, LectureVue, NouvelleDelegation, NouvelleDemandeCorrection, ReponseCorrection, SourceFiche};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -21,6 +22,12 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/orientation/parcoursup/voeux", get(voeux).post(voeu_declarer))
+        .route("/orientation/parcoursup/eleves/{id}/fiche/sources", get(sources))
+        .route("/orientation/parcoursup/eleves/{id}/fiche/delegations", get(delegations).post(deleguer))
+        .route("/orientation/parcoursup/delegations/{id}/retrait", post(delegation_retirer))
+        .route("/orientation/parcoursup/eleves/{id}/fiche/lectures", get(lectures))
+        .route("/orientation/parcoursup/fiche/demandes", get(corrections).post(correction_demander))
+        .route("/orientation/parcoursup/fiche/demandes/{id}/reponse", post(correction_repondre))
         .route("/orientation/parcoursup/voeux/{id}/retrait", post(voeu_retirer))
         .route("/orientation/parcoursup/fiche", get(fiche))
         .route("/orientation/parcoursup/fiches/avancement", get(avancement))
@@ -135,4 +142,36 @@ async fn avis_valider(State(st): State<AppState>, s: EntSession, Path(id): Path<
 
 async fn avis_lot(State(st): State<AppState>, s: EntSession) -> Res<Json<LotAvis>> {
     json(st.ent.orientation_avis_valider_lot_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn sources(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SourceFiche>>> {
+    json(st.ent.orientation_fiche_sources_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<DelegationVue>>> {
+    json(st.ent.orientation_fiche_delegations_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn deleguer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(n): Json<NouvelleDelegation>) -> Res<StatusCode> {
+    vide(st.ent.orientation_fiche_deleguer_for_actor(s.etablissement_id, s.user_id, &s.role, id, n).await)
+}
+
+async fn delegation_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    vide(st.ent.orientation_fiche_delegation_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn lectures(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LectureVue>>> {
+    json(st.ent.orientation_fiche_lectures_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn corrections(State(st): State<AppState>, s: EntSession, Query(q): Query<Cible>) -> Res<Json<Vec<DemandeCorrectionVue>>> {
+    json(st.ent.orientation_fiche_corrections_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id).await)
+}
+
+async fn correction_demander(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleDemandeCorrection>) -> Res<StatusCode> {
+    vide(st.ent.orientation_fiche_correction_demander_for_actor(s.etablissement_id, s.user_id, &s.role, n).await)
+}
+
+async fn correction_repondre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<ReponseCorrection>) -> Res<StatusCode> {
+    vide(st.ent.orientation_fiche_correction_repondre_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await)
 }

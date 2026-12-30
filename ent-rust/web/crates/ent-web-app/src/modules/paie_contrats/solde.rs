@@ -26,6 +26,8 @@ pub(super) fn Solde(
     let (j_prec, j_cours, j_acquis) = (champ(), champ(), champ());
     let (indemnite, reference, preavis) = (champ(), champ(), champ());
     let (hors, hors_cours, hors_prec) = (champ(), champ(), champ());
+    let (conventionnelle, remuneration) = (champ(), champ());
+    let pension = RwSignal::new(false);
     let options: Vec<(String, String)> = EXCLUSIONS_PRECARITE
         .iter()
         .map(|(c, l)| (c.to_string(), l.to_string()))
@@ -39,6 +41,9 @@ pub(super) fn Solde(
             jours_en_cours: j_cours.get_untracked(),
             jours_acquis: j_acquis.get_untracked(),
             indemnite: indemnite.get_untracked(),
+            conventionnelle: conventionnelle.get_untracked(),
+            remuneration_annuelle: remuneration.get_untracked(),
+            droit_pension: pension.get_untracked(),
             reference: reference.get_untracked(),
             preavis: preavis.get_untracked(),
             hors: hors.get_untracked(),
@@ -63,6 +68,9 @@ pub(super) fn Solde(
             <Case id="sol-faute" libelle="Faute grave ou lourde" coche=faute/>
             <Case id="sol-retraite" libelle="Mise à la retraite par l'employeur" coche=retraite/>
             <ChampTexte id="sol-indemnite" libelle="Indemnité de rupture en euros (vide : minimum légal)" valeur=indemnite/>
+            <ChampTexte id="sol-conventionnelle" libelle="Minimum prévu par la convention ou l'accord, en euros (facultatif)" valeur=conventionnelle/>
+            <ChampTexte id="sol-remuneration" libelle="Rémunération brute de l'année précédente, en euros (vide : lue aux bulletins)" valeur=remuneration/>
+            <Case id="sol-pension" libelle="Rupture conventionnelle : le salarié a droit à une pension de retraite" coche=pension/>
             <ChampTexte id="sol-reference" libelle="Salaire de référence plus favorable en euros (facultatif)" valeur=reference/>
             <ChampTexte id="sol-preavis" libelle="Préavis dispensé par l'employeur, en euros" valeur=preavis/>
             <ChampTexte id="sol-hors" libelle="Brut du contrat payé hors de ScolIA, en euros" valeur=hors/>

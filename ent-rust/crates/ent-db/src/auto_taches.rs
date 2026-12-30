@@ -330,6 +330,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "orientation.rappels",
+        37,
+        "Rappels d'activités, de rencontres, d'échéances Affelnet et Parcoursup, et des suivis sans solution",
+        3600,
+        true,
+    ),
+    t(
         "paiements.mandats_caducs",
         25,
         "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
@@ -462,6 +469,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         36,
         "Escalade des préoccupations non prises en charge",
         600,
+        false,
+    ),
+    t(
+        "suivi.lecture_massive",
+        36,
+        "Alerte à la cellule quand un compte ouvre beaucoup de dossiers en une heure",
+        3600,
         false,
     ),
     t(

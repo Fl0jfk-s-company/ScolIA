@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/cpge/colloscopes", get(colloscopes).post(colloscope_proposer))
         .route("/postbac/cpge/colloscopes/rotation", post(colloscope_rotation))
         .route("/postbac/cpge/colloscopes/{id}/publier", post(colloscope_publier))
+        .route("/postbac/cpge/colloscopes/{id}/evaluations", get(colle_evaluations).post(colle_evaluation_lier))
         .route("/postbac/cpge/mon-colloscope", get(mon_colloscope))
         .route("/postbac/cpge/colles", get(colles_du_jour))
         .route("/postbac/cpge/colles/{id}/notes", get(colle_notes).post(colle_noter))
@@ -661,6 +662,49 @@ async fn colle_noter(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 async fn colle_notes(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<NoteDto>>> {
     let v = st.ent.cpge_colle_notes(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     Ok(Json(v.into_iter().map(|n| NoteDto { eleve_id: n.eleve_id, version: n.version, absent: n.absent, note: n.note, appreciation: n.appreciation }).collect()))
+}
+
+#[derive(Serialize)]
+struct EvaluationLiableDto {
+    id: Uuid,
+    titre: String,
+    date_eval: NaiveDate,
+}
+
+#[derive(Serialize)]
+struct MatiereCollesDto {
+    matiere_id: Uuid,
+    matiere_libelle: String,
+    evaluation_id: Option<Uuid>,
+    liables: Vec<EvaluationLiableDto>,
+}
+
+async fn colle_evaluations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<MatiereCollesDto>>> {
+    let v = st.ent.cpge_colle_evaluations(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(
+        v.into_iter()
+            .map(|m| MatiereCollesDto {
+                matiere_id: m.matiere_id,
+                matiere_libelle: m.matiere_libelle,
+                evaluation_id: m.evaluation_id,
+                liables: m.liables.into_iter().map(|e| EvaluationLiableDto { id: e.id, titre: e.titre, date_eval: e.date_eval }).collect(),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct LierEvaluationBody {
+    matiere_id: Uuid,
+    evaluation_id: Option<Uuid>,
+}
+
+async fn colle_evaluation_lier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<LierEvaluationBody>) -> Res<StatusCode> {
+    st.ent
+        .cpge_colle_evaluation_lier(s.etablissement_id, s.user_id, &s.role, id, b.matiere_id, b.evaluation_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn colle_membres(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ChoixDto>>> {

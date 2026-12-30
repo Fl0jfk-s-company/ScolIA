@@ -9,7 +9,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::choix::ChoixEleve;
+use super::choix::{ChoixEleve, ChoixPersonnel};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -162,6 +162,131 @@ fn Fiche(eleve: Uuid) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
             Some(Ok(None)) => view! { <EtatVide titre="Pas de fiche" message="Aucune fiche Avenir n'est ouverte pour cet élève."/> }.into_any(),
             Some(Ok(Some(f))) => view! { <CorpsFiche f=f eleve=eleve ecriture=ecriture/> }.into_any(),
+        }}
+        <Sources eleve=eleve/>
+        <Demandes eleve=eleve/>
+        <Delegation eleve=eleve/>
+    }
+}
+
+/// Appréciations validées de l'année, à reprendre par le rédacteur ; chacune dit d'où elle vient.
+#[component]
+fn Sources(eleve: Uuid) -> impl IntoView {
+    let sources =
+        LocalResource::new(
+            move || async move { session::client().psup_fiche_sources(eleve).await },
+        );
+    view! {
+        <details>
+            <summary>"Appréciations de l'année à reprendre"</summary>
+            {move || match sources.get() {
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune appréciation validée."</p> }.into_any(),
+                Some(Ok(l)) => view! { <ul>{l.into_iter().map(|a| view! {
+                    <li>
+                        <strong>{a.periode}</strong> " — " {a.matiere.unwrap_or_else(|| "appréciation générale".to_string())}
+                        <p>{a.texte}</p>
+                        {(!a.alertes.is_empty()).then(|| view! { <Alerte niveau=Niveau::Avertissement titre=format!("À ne pas recopier tel quel : {}", a.alertes.join(", "))/> })}
+                    </li>
+                }).collect_view()}</ul> }.into_any(),
+                _ => ().into_any(),
+            }}
+        </details>
+    }
+}
+
+/// Demandes de correction de l'élève, avec réponse.
+#[component]
+fn Demandes(eleve: Uuid) -> impl IntoView {
+    let demandes =
+        LocalResource::new(
+            move || async move { session::client().psup_corrections(Some(eleve)).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match demandes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <h5>"Demandes de correction de l'élève"</h5>
+                {l.into_iter().map(|d| {
+                    let id = d.id;
+                    let reponse = RwSignal::new(String::new());
+                    match d.reponse {
+                        Some(r) => view! { <p>{d.texte} " — répondu : " {r}</p> }.into_any(),
+                        None => view! {
+                            <p>{d.texte}</p>
+                            <ZoneTexte id=format!("ori-psup-rep-{id}") libelle="Réponse" valeur=reponse/>
+                            <div class="fgc-actions">
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                    let r = reponse.get_untracked().trim().to_string();
+                                    if r.is_empty() {
+                                        return;
+                                    }
+                                    ecriture.lancer(async move {
+                                        session::client().psup_correction_repondre(id, &r).await?;
+                                        Ok("Réponse envoyée.".to_string())
+                                    });
+                                })>"Répondre"</Bouton>
+                            </div>
+                        }.into_any(),
+                    }
+                }).collect_view()}
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Direction : confier la rédaction à un autre agent, et voir qui a ouvert la fiche. Un refus du serveur reste silencieux.
+#[component]
+fn Delegation(eleve: Uuid) -> impl IntoView {
+    let delegations =
+        LocalResource::new(move || async move { session::client().psup_delegations(eleve).await });
+    let lectures =
+        LocalResource::new(move || async move { session::client().psup_lectures(eleve).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| delegations.refetch()));
+    let choisi = RwSignal::new(None::<(Uuid, String)>);
+    view! {
+        {move || match delegations.get() {
+            Some(Ok(l)) => view! {
+                <details>
+                    <summary>"Délégation et lectures de la fiche"</summary>
+                    <RetourEcriture ecriture=ecriture/>
+                    <ul>{l.into_iter().map(|d| {
+                        let id = d.id;
+                        view! {
+                            <li>
+                                "Confiée à " {d.delegue} " "
+                                <Bouton variante=Variante::Discret desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().psup_delegation_retirer(id).await?;
+                                    Ok("Délégation retirée.".to_string())
+                                }))>"Retirer"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                    <ChoixPersonnel id=format!("ori-psup-deleg-{eleve}") choisi=choisi/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let Some((u, _)) = choisi.get_untracked() else {
+                                ecriture.erreur.set(Some("Choisissez la personne.".to_string()));
+                                return;
+                            };
+                            ecriture.lancer(async move {
+                                session::client().psup_deleguer(eleve, u).await?;
+                                Ok("Rédaction confiée.".to_string())
+                            });
+                        })>"Confier la rédaction"</Bouton>
+                    </div>
+                    <h5>"Lectures"</h5>
+                    {move || match lectures.get() {
+                        Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Personne n'a encore ouvert la fiche."</p> }.into_any(),
+                        Some(Ok(l)) => view! { <ul>{l.into_iter().map(|x| view! {
+                            <li>{x.lecteur} " — " {x.dernier_le.format("%d/%m/%Y").to_string()} " (" {x.nombre} " fois ce jour-là)"</li>
+                        }).collect_view()}</ul> }.into_any(),
+                        _ => ().into_any(),
+                    }}
+                </details>
+            }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }

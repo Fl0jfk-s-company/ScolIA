@@ -183,8 +183,56 @@ fn coupe(s: &str, max: usize) -> Option<String> {
     (!t.is_empty()).then(|| t.chars().take(max).collect())
 }
 
+/// Refus : un personnel n'agit pas sur son propre compte de famille.
+pub(crate) const MSG_SON_PROPRE_FOYER: &str =
+    "Personne n'agit sur le compte de sa propre famille : un collègue habilité le fait.";
+
+/// Gestes financiers **manuels** sur un foyer : refusés à un personnel pour le sien. Les gestes de masse ou obligés
+/// (émission, préavis, attestation, retours bancaires) n'y sont pas.
+const GESTES_PAS_POUR_SOI: &[&str] = &[
+    "reglement.enregistrer", "reglement.annuler", "avoir.creer", "mode_paiement.modifier", "credits.accord",
+    "relances.pause", "relance.annuler", "prelevements.reporter", "rapprochement.lier",
+    "plan.proposer", "plan.retenir", "plan.refuser", "plan.revoquer", "plan.maintenir",
+    "dossier.preparer", "dossier.decider", "dossier.envoyer", "dossier.clore",
+    "porte_monnaie.ouvrir", "porte_monnaie.recharger", "porte_monnaie.annuler_recharge",
+    "transmission.proposer", "transmission.decider", "situation.ouvrir", "situation.clore",
+    "credit.creer", "credit.valider", "remboursement.demander", "remboursement.valider", "remboursement.remettre",
+    "remboursement.executer", "remboursement.rejeter", "remboursement.annuler",
+    "surendettement.declarer", "surendettement.bodacc", "surendettement.decider",
+    "rtransaction.enquete_conclure", "rtransaction.representer",
+];
+
+/// Refuse au personnel d'agir sur un foyer qui est le sien (8100). Sans effet pour une casquette de famille.
+pub(crate) async fn exiger_pas_son_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    foyer: Uuid,
+) -> Result<(), EntDbError> {
+    if !ent_auth::Role::parse(role).map(ent_auth::Role::is_staff).unwrap_or(false) {
+        return Ok(());
+    }
+    let sien: bool = sqlx::query_scalar("SELECT public.ent_fin_foyer_de_l_acteur($1, $2, $3)")
+        .bind(etab)
+        .bind(actor)
+        .bind(foyer)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    if sien {
+        return Err(EntDbError::ConflitDossier(MSG_SON_PROPRE_FOYER));
+    }
+    Ok(())
+}
+
 /// Écrit la ligne de journal **dans la transaction du geste** (ajout seul, migration 521).
 pub async fn journaliser_tx(conn: &mut PgConnection, a: &Acte) -> Result<Uuid, EntDbError> {
+    if let (Chemin::Finances, Some(acteur), Some(foyer)) = (&a.chemin, a.acteur, a.foyer_id) {
+        if GESTES_PAS_POUR_SOI.contains(&a.action.as_str()) {
+            exiger_pas_son_foyer(&mut *conn, a.etab, acteur, &a.casquette, foyer).await?;
+        }
+    }
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fin_journal (id, etablissement_id, acteur_user_id, casquette, chemin, action,

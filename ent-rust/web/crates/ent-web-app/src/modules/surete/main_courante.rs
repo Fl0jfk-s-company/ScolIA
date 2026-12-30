@@ -210,6 +210,7 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             .map(|d| format!("À suivre par : {}.", libelle(&DESTINATAIRES_MC, d)))
             .unwrap_or_default()
     );
+    let reference = e.id;
     let texte = e.texte.clone().unwrap_or_else(|| efface.clone());
     let versions = e.versions.clone();
     let suites = e.suites.clone();
@@ -226,6 +227,7 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             <p><strong>{entete}</strong></p>
             <p>{texte}</p>
             <p class="texte-attenue">{detail}</p>
+            <crate::modules::suivi_protection::LienPreoccupation origine="main_courante" reference=reference discret=true/>
             {versions.into_iter().map(|v| view! {
                 <p class="texte-attenue">{format!(
                     "Remplacé (saisi le {}) : {}",

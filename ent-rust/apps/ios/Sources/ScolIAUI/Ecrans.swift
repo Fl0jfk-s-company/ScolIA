@@ -27,6 +27,8 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 struct Chargeur<T, Contenu: View>: View {
     let modele: AppModele
     let cle: String
+    /// Avance pour relire sans effacer ce qui est affiché (flux de messagerie).
+    var releve: Int = 0
     let charger: () async throws -> Lecture<T>
     @ViewBuilder let contenu: (T, @escaping () -> Void) -> Contenu
     @State private var lecture: Lecture<T>?
@@ -52,8 +54,8 @@ struct Chargeur<T, Contenu: View>: View {
                 ProgressView().accessibilityLabel("Chargement")
             }
         }
-        .task(id: "\(cle)#\(essai)") { @MainActor in
-            let k = "\(cle)#\(essai)"
+        .task(id: "\(cle)#\(essai)#\(releve)") { @MainActor in
+            let k = "\(cle)#\(essai)#\(releve)"
             guard derniere != k else { return }
             derniere = k
             erreur = nil
@@ -189,15 +191,16 @@ struct Accueil: View {
                     }
                 }
             }
+            // ANN-199 : la journée de l'enfant ou de l'élève.
+            switch espace.profil {
+            case .eleve: Section("Aujourd'hui") { JourDe(modele: modele, eleveId: nil) }
+            case .famille:
+                Section("Aujourd'hui") { AvecEnfants(modele: modele, rubrique: "annonces") { e in JourDe(modele: modele, eleveId: e.id) } }
+            case .personnel: EmptyView()
+            }
             Section("Annonces") {
-                // MB2 : `/annonces` est réservée au personnel ; l'élève et la famille lisent celles de l'élève.
-                switch espace.profil {
-                case .personnel: Annonces(modele: modele, cle: "annonces") { try await modele.client!.annonces() }
-                case .eleve:
-                    if let id = me.eleveId { Annonces(modele: modele, cle: "annonces-\(id)") { try await modele.client!.annoncesEleve(id) } }
-                case .famille:
-                    AvecEnfants(modele: modele, rubrique: "annonces") { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
-                }
+                // AN1 : une seule liste pour tous les profils (ce qui est adressé à la personne, anciennes annonces comprises).
+                Annonces(modele: modele, cle: "annonces") { try await modele.client!.filAnnonces() }
             }
         }
         .task(id: versionAlertes) { @MainActor in
@@ -206,14 +209,29 @@ struct Accueil: View {
     }
 }
 
+struct JourDe: View {
+    let modele: AppModele
+    let eleveId: String?
+    var body: some View {
+        // Une indisponibilité ne masque jamais le reste de l'accueil : la section reste alors vide.
+        Chargeur(modele: modele, cle: "jour-\(eleveId ?? "moi")", charger: {
+            let v: InformationsDuJour? = try? await modele.client!.informationsDuJour(eleveId)
+            return direct(v)
+        }) { i, _ in
+            ForEach(i?.coursAnnules ?? [], id: \.self) { Text($0) }
+            if let menus = i?.menus, !menus.isEmpty { Text("Au menu : " + menus.joined(separator: " · ")) }
+        }
+    }
+}
+
 struct Annonces: View {
     let modele: AppModele
     let cle: String
-    let charger: () async throws -> [Annonce]
+    let charger: () async throws -> [PublicationFil]
     var body: some View {
         Chargeur(modele: modele, cle: cle, charger: { direct(try await charger()) }) { a, _ in
             if a.isEmpty { Text("Aucune annonce.") }
-            ForEach(a.prefix(5)) { Ligne(titre: $0.titre, detail: String($0.corps.prefix(140))) }
+            ForEach(ScolIACore.Annonces.ordonner(a).prefix(5)) { Ligne(titre: $0.titre ?? "", detail: String(($0.corps ?? "").prefix(140))) }
         }
     }
 }
@@ -764,8 +782,11 @@ struct EcranMessagerie: View {
     let eleveId: String?
     @State private var envoye: String?
     @State private var rechargement = 0
+    @State private var releve = 0
+    @State private var charte: CharteMessagerie?
     var body: some View {
         List {
+            SectionCharte(modele: modele, charte: $charte)
             if let m = envoye { Text(m) }
             if MessagerieFamille.peutEcrire(profil) {
                 NavigationLink("Nouveau message") {
@@ -775,7 +796,7 @@ struct EcranMessagerie: View {
             if profil != .personnel {
                 NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
             }
-            Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
+            Chargeur(modele: modele, cle: "fils#\(rechargement)", releve: releve, charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
                     NavigationLink(value: f.id) {
@@ -789,6 +810,8 @@ struct EcranMessagerie: View {
             }
         }
         .navigationDestination(for: String.self) { EcranFil(modele: modele, filId: $0) }
+        .modifier(SuivreFluxMessages(modele: modele, filId: nil, releve: $releve))
+        .task { @MainActor in charte = try? await modele.client!.charteMessagerie() }
     }
 }
 
@@ -806,10 +829,12 @@ struct EcranFil: View {
     @State private var demandees: Set<String> = []
 
     @State private var contexte: ContexteFil?
+    @State private var releve = 0
+    @State private var cartes: [CarteDocument] = []
 
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: "\(filId)#\(rechargement)", charger: { direct(try await modele.client!.fil(filId)) }) { d, _ in
+            Chargeur(modele: modele, cle: "\(filId)#\(rechargement)", releve: releve, charger: { direct(try await modele.client!.fil(filId)) }) { d, _ in
                 if let absents = contexte?.absents, !absents.isEmpty {
                     Section { ForEach(absents, id: \.nom) { a in Text(a.phrase).font(.footnote) } }
                 }
@@ -828,6 +853,13 @@ struct EcranFil: View {
                             ForEach(contexte?.cartes.filter { $0.messageId == m.id } ?? [], id: \.nature) { c in
                                 if let l = c.libelle { Label("À faire : \(l)", systemImage: "arrow.forward.circle").font(.footnote) }
                             }
+                            ForEach(cartes.filter { $0.messageId == m.id }) { c in
+                                if c.lisible {
+                                    NavigationLink("Ouvrir \(c.titre ?? "le document")") { DocumentJoint(modele: modele, carte: c) }
+                                } else {
+                                    Text("Document non disponible").font(.footnote)
+                                }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
@@ -838,10 +870,14 @@ struct EcranFil: View {
                 .task(id: d.messages.map(\.id)) {
                     contexte = try? await modele.client!.contexteConversation(filId)
                 }
+                .task(id: d.messages.map(\.id)) {
+                    cartes = (try? await modele.client!.cartesDocument(filId)) ?? []
+                }
                 // Traductions d'office, une seule fois par message.
                 .task(id: d.messages.map(\.id)) {
                     for id in Traductions.aDemander(d.messages, deja: demandees) { traduire(id) }
                 }
+                SectionSuiviConversation(modele: modele, filId: filId, nbMessages: d.messages.count) { rechargement += 1 }
                 SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
                 if d.peutRepondre == false {
                     Section { Text(MessagerieGestes.filFerme) }
@@ -849,6 +885,7 @@ struct EcranFil: View {
                     Section("Répondre") {
                         if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
                         TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        BoutonDictee(saisie: $reponse, max: 5000)
                         if let e = erreur { MessageErreur(texte: e) }
                         Button("Envoyer") { confirmer = true }
                             .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
@@ -878,6 +915,9 @@ struct EcranFil: View {
             Text(String(reponse.prefix(300)))
         }
         .navigationTitle("Message")
+        .modifier(SuivreFluxMessages(modele: modele, filId: filId, releve: $releve))
+        .onAppear { if reponse.isEmpty { reponse = modele.brouillonMessage(filId) } }
+        .onChange(of: reponse) { _, v in modele.garderBrouillonMessage(filId, v) }
     }
 
     private func traduire(_ id: String) {

@@ -885,6 +885,7 @@ dependencies = [
  "ent-tls",
  "ent-types",
  "ent-visio",
+ "futures-util",
  "ring",
  "serde",
  "serde_json",

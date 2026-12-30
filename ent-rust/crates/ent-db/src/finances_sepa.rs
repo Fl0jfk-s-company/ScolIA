@@ -1702,6 +1702,12 @@ impl PgEnt {
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
                   WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                    -- L'imputation d'un crédit (avoir, prélèvement en trop, crédit saisi à la main) ne fait entrer aucun argent ;
+                    -- seul le trop-perçu d'un règlement n'avait pas été exporté.
+                    AND NOT EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m
+                                      JOIN ent_pay_credit k ON k.etablissement_id = m.etablissement_id AND k.id = m.credit_id
+                                     WHERE m.etablissement_id = e.etablissement_id AND m.encaissement_id = e.id
+                                       AND m.type IN ('imputation', 'reprise') AND k.origine <> 'trop_percu')
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
                                     AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",

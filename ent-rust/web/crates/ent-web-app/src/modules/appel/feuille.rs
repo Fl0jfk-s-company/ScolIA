@@ -1039,6 +1039,7 @@ fn LigneEleve(
                         </span>
                     </Show>
                     <span class="ui-sr">{phrase}</span>
+                    <crate::modules::suivi_protection::LienPreoccupation origine="appel" eleve_id=eleve.eleve_id discret=true nom=nom.clone()/>
                 </span>
             </th>
             <td class="appel-ligne__statut">

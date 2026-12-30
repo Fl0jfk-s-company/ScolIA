@@ -71,6 +71,31 @@ pub struct MajParametres {
     pub version: Option<i32>,
 }
 
+/// Mode de l'année (ORI-399) : en « doublon », la campagne tourne à côté de l'outil actuel et rien ne part aux familles
+/// sans décision explicite (R-OR32).
+#[derive(Debug, Clone, Serialize)]
+pub struct ModeCampagneVue {
+    pub annee_id: Uuid,
+    pub mode: String,
+    pub avis_familles: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MajModeCampagne {
+    pub annee_id: Option<Uuid>,
+    pub mode: String,
+    #[serde(default)]
+    pub avis_familles: bool,
+}
+
+/// Vrai si l'année courante est en doublon sans accord d'envoi aux familles.
+pub(crate) async fn avis_familles_suspendus(conn: &mut PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_ori_campagne_mode m JOIN ent_annee_scolaire a ON a.etablissement_id = m.etablissement_id AND a.id = m.annee_id AND a.courante
+                         WHERE m.etablissement_id = $1 AND m.mode = 'doublon' AND NOT m.avis_familles)")
+        .bind(etab).fetch_one(conn).await.map_err(db)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DateVue {
     pub id: Uuid,
@@ -239,6 +264,36 @@ impl PgEnt {
 
     pub(crate) async fn ori_parametrage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         self.exiger_action_quelconque(etab, acteur, role, Action::OrientationParametrer).await
+    }
+
+    // ── Mode de l'année (ORI-399) ──
+
+    pub async fn orientation_mode_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<ModeCampagneVue, EntDbError> {
+        self.ori_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let annee = annee_ou_courante(&mut tx, etab, annee).await?;
+        let l: Option<(String, bool)> = sqlx::query_as("SELECT mode, avis_familles FROM ent_ori_campagne_mode WHERE etablissement_id = $1 AND annee_id = $2")
+            .bind(etab).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let (mode, avis_familles) = l.unwrap_or(("reel".to_string(), false));
+        Ok(ModeCampagneVue { annee_id: annee, mode, avis_familles })
+    }
+
+    /// Direction seule : bascule de l'année entre réel et doublon.
+    pub async fn orientation_mode_maj_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: MajModeCampagne) -> Result<(), EntDbError> {
+        self.ori_parametrage(etab, acteur, role).await?;
+        if m.mode != "reel" && m.mode != "doublon" {
+            return Err(refus(RefusMetier::Invalide, "Mode : réel ou doublon."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let annee = annee_ou_courante(&mut tx, etab, m.annee_id).await?;
+        sqlx::query("INSERT INTO ent_ori_campagne_mode (etablissement_id, annee_id, mode, avis_familles, decide_par) VALUES ($1, $2, $3, $4, $5)
+                     ON CONFLICT (etablissement_id, annee_id) DO UPDATE SET mode = EXCLUDED.mode, avis_familles = EXCLUDED.avis_familles, decide_par = EXCLUDED.decide_par, decide_le = now()")
+            .bind(etab).bind(annee).bind(&m.mode).bind(m.mode == "doublon" && m.avis_familles).bind(acteur)
+            .execute(&mut *tx).await.map_err(erreur_ecriture)?;
+        ori_evenement(&mut tx, etab, types::PARAMETRES_MAJ, annee, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     // ── Paramètres de l'année (ORI-100) ──

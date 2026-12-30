@@ -4,17 +4,79 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, ConventionCommuneApi, EcoleProfilApi,
-    EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi,
-    ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi,
-    MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi, TableauEcolesApi,
-    PREFIXE_RELAIS,
+    ApiClient, ApiError, AppelEcoleApi, AppelFamilleApi, ClasseNiveauApi, ConventionCommuneApi,
+    EcoleProfilApi, EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi,
+    JoursEcoleApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi,
+    MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, NiveauEleveApi, PageCahierJournalApi,
+    PositionLivretApi, TableauEcolesApi, PREFIXE_RELAIS,
 };
 
 impl ApiClient {
     /// `GET /ecoles` : profils des écoles de l'établissement.
     pub async fn ecoles(&self) -> Result<Vec<EcoleProfilApi>, ApiError> {
         self.appel(Methode::Get, "/ecoles", None).await
+    }
+
+    /// `GET /ecoles/famille/appels/{eleve}` : appels clôturés vus par la famille.
+    pub async fn appels_famille_ecole(
+        &self,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<AppelFamilleApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/famille/appels/{eleve}?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ecoles/{site}/rythmes` : jours de classe à partir d'une date.
+    pub async fn poser_rythme_ecole(
+        &self,
+        site: Uuid,
+        a_partir_du: NaiveDate,
+        jours: JoursEcoleApi,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "a_partir_du": a_partir_du, "jours": jours });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/ecoles/{site}/rythmes"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /ecoles/classes/{classe}/niveaux-eleves`.
+    pub async fn niveaux_eleves_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<NiveauEleveApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/classes/{classe}/niveaux-eleves"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT …/niveaux-eleves` : paires (élève, niveau).
+    pub async fn poser_niveaux_eleves_ecole(
+        &self,
+        classe: Uuid,
+        niveaux: &[(Uuid, Uuid)],
+    ) -> Result<(), ApiError> {
+        let corps: Vec<_> = niveaux
+            .iter()
+            .map(|(e, n)| serde_json::json!({ "eleve_id": e, "niveau_id": n }))
+            .collect();
+        self.appel::<()>(
+            Methode::Put,
+            &format!("/ecoles/classes/{classe}/niveaux-eleves"),
+            Some(serde_json::json!({ "niveaux": corps })),
+        )
+        .await
     }
 
     /// `GET /ecoles/tableau` : appels du jour et élèves au seuil.
@@ -347,4 +409,9 @@ pub fn lien_livret_famille_pdf(eleve: Uuid) -> String {
 /// Lien d'une période visée en PDF, pour l'équipe de l'école.
 pub fn lien_livret_ecole_pdf(annee: Uuid, eleve: Uuid, periode: &str) -> String {
     format!("{PREFIXE_RELAIS}/ecoles/livret/{annee}/{eleve}/{periode}/pdf")
+}
+
+/// Cahier journal d'une classe sur une période, en PDF (inspection).
+pub fn lien_cahier_journal_pdf(classe: Uuid, du: &str, au: &str) -> String {
+    format!("{PREFIXE_RELAIS}/ecoles/classes/{classe}/cahier-journal-pdf?du={du}&au={au}")
 }
