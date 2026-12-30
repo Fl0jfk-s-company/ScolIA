@@ -169,7 +169,7 @@ impl PgEnt {
             Some(Role::Eleve) => {
                 "SELECT c.eleve_id FROM ent_eleve_compte c JOIN ent_eleve e ON e.id = c.eleve_id \
                   WHERE c.etablissement_id = $1 AND c.user_id = $2 \
-                    AND e.date_naissance <= (ent_jour_etablissement($1) - interval '18 years')::date"
+                    AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1))"
             }
             _ => return Ok(Vec::new()),
         };

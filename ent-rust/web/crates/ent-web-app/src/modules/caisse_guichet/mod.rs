@@ -273,7 +273,8 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
     let reference = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
-    let recharges = LocalResource::new(|| async { session::client().gch_recharges_a_entrer().await });
+    let recharges =
+        LocalResource::new(|| async { session::client().gch_recharges_a_entrer().await });
     let natures = vec![
         (
             "encaissement".to_string(),
