@@ -162,7 +162,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    /// Je n'annule que ma réservation, tant que je ne suis pas arrivé.
+    /// Je n'annule que ma réservation, avant le début du créneau : ensuite, l'élève attendu et non arrivé doit rester
+    /// visible de la vie scolaire et du CDI.
     pub async fn cdi_place_annuler_for_actor(
         &self,
         a: &Acteur<'_>,
@@ -174,7 +175,8 @@ impl PgEnt {
             .map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_cdi_venue SET statut = 'annule'
-              WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3 AND source = 'reservation' AND statut = 'attendu'",
+              WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3 AND source = 'reservation' AND statut = 'attendu'
+                AND (jour + debut) > (now() AT TIME ZONE 'Europe/Paris')",
         )
         .bind(a.etablissement_id)
         .bind(id)
