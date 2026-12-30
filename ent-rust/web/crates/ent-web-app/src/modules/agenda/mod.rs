@@ -20,6 +20,7 @@ pub mod rdv_creation;
 mod rdv_fiche;
 pub mod reunions;
 mod reunions_complements;
+mod salle_libre;
 pub mod salles;
 pub mod salles_actions;
 pub mod salles_formulaire;
@@ -653,6 +654,7 @@ fn FormulaireEvenement(
     let lieu = RwSignal::new(String::new());
     let confidentialite = RwSignal::new("participants".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let choix = salle_libre::ChoixSalle::nouveau();
     let repeter = RwSignal::new(false);
     let jusquau = RwSignal::new(String::new());
     let toutes_les = RwSignal::new("1".to_string());
@@ -708,13 +710,24 @@ fn FormulaireEvenement(
                             }
                         }
                     }
-                    Ok(n) => {
+                    Ok(mut n) => {
                         erreur.set(None);
+                        // Un événement d'un seul jour peut réserver sa salle ; le nom de la salle devient le lieu.
+                        let creneau = salle_libre::creneau(&j, &hd, &hf).filter(|_| n.jour_fin.is_none_or(|f| f == n.jour));
+                        let reservation = choix.reservation(creneau, &n.titre, "evenement");
+                        if reservation.is_some() {
+                            n.lieu_texte = choix.libelle().or(n.lieu_texte);
+                        }
                         ecriture.lancer(async move {
                             let c = session::client().agenda_creer_evenement(&n).await?;
+                            let message = match reservation {
+                                Some(r) => salle_libre::reserver(r).await,
+                                None => "Brouillon créé : publiez-le depuis son détail.".to_string(),
+                            };
+                            choix.vider();
                             ouvert.set(false);
                             ouvrir.run(c.id);
-                            Ok("Brouillon créé : publiez-le depuis son détail.".to_string())
+                            Ok(message)
                         });
                     }
                 }
@@ -727,6 +740,14 @@ fn FormulaireEvenement(
             <ChampTexte id="agd-h-debut" libelle="Heure de début (vide : journée entière)" genre="time" valeur=h_debut/>
             <ChampTexte id="agd-h-fin" libelle="Heure de fin" genre="time" valeur=h_fin/>
             <ChampTexte id="agd-lieu" libelle="Lieu" valeur=lieu/>
+            {move || (!repeter.get()).then(|| view! {
+                <salle_libre::SallesLibres
+                    choix=choix
+                    ecriture=ecriture
+                    id="agd-salle"
+                    creneau=Callback::new(move |_| salle_libre::creneau(&jour.get_untracked(), &h_debut.get_untracked(), &h_fin.get_untracked()))
+                />
+            })}
             <Case id="agd-repeter" libelle="Répéter chaque semaine, le même jour" coche=repeter/>
             {move || repeter.get().then(|| view! {
                 <ChampTexte id="agd-jusquau" libelle="Jusqu'au" genre="date" valeur=jusquau/>

@@ -2,7 +2,6 @@
 //! paramétrage. Personnel seulement ; le serveur décide de tout.
 
 use chrono::{NaiveDate, NaiveTime};
-use ent_types::agenda::{NouvelleReservation, RechercheSalle, SalleDispo};
 use ent_types::agenda_programmes::*;
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, Taille,
@@ -12,6 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::salle_libre::{self, ChoixSalle, SallesLibres};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -142,9 +142,7 @@ struct Champs {
     debut: RwSignal<String>,
     fin: RwSignal<String>,
     lieu: RwSignal<String>,
-    /// Salle à réserver avec l'intervention (vide : aucune réservation).
-    salle: RwSignal<String>,
-    libres: RwSignal<Vec<SalleDispo>>,
+    choix: ChoixSalle,
 }
 
 impl Champs {
@@ -161,8 +159,7 @@ impl Champs {
             debut: s(),
             fin: s(),
             lieu: s(),
-            salle: s(),
-            libres: RwSignal::new(Vec::new()),
+            choix: ChoixSalle::nouveau(),
         }
     }
 
@@ -179,45 +176,10 @@ impl Champs {
             self.debut,
             self.fin,
             self.lieu,
-            self.salle,
         ] {
             champ.set(String::new());
         }
-        self.libres.set(Vec::new());
-    }
-
-    /// Le créneau saisi, pour chercher ou réserver une salle.
-    fn creneau(&self) -> Option<RechercheSalle> {
-        let s = self.saisie();
-        Some(RechercheSalle {
-            jour: s.jour?,
-            heure_debut: s.heure_debut?,
-            heure_fin: s.heure_fin.filter(|f| Some(*f) > s.heure_debut)?,
-            capacite_min: None,
-            type_salle: None,
-        })
-    }
-
-    /// La réservation de la salle choisie, avec le lieu repris de son nom.
-    fn reservation(&self) -> Option<NouvelleReservation> {
-        let salle_id = Uuid::parse_str(&self.salle.get_untracked()).ok()?;
-        let c = self.creneau()?;
-        Some(NouvelleReservation {
-            salle_id,
-            jour: c.jour,
-            heure_debut: c.heure_debut,
-            heure_fin: c.heure_fin,
-            intitule: "Intervention en classe".to_string(),
-            matiere: None,
-            classe: None,
-            motif_categorie: Some("enseignement".to_string()),
-            effectif: None,
-            mise_en_place: None,
-            commentaire: None,
-            pour_user_id: None,
-            serie: None,
-            confirmer_partiel: false,
-        })
+        self.choix.vider();
     }
 
     fn saisie(&self) -> SaisiePositionnement {
@@ -548,11 +510,10 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                         <form on:submit=move |ev| {
                             ev.prevent_default();
                             let mut saisie = champs.saisie();
-                            let reservation = champs.reservation();
-                            if let Some(r) = &reservation {
-                                if let Some(s) = champs.libres.get_untracked().iter().find(|s| s.salle_id == r.salle_id) {
-                                    saisie.lieu = Some(s.libelle.clone());
-                                }
+                            let creneau = salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked());
+                            let reservation = champs.choix.reservation(creneau, "Intervention en classe", "enseignement");
+                            if reservation.is_some() {
+                                saisie.lieu = champs.choix.libelle().or(saisie.lieu);
                             }
                             let revision = champs.revision.get_untracked();
                             let seance = Uuid::parse_str(&champs.seance.get_untracked()).ok();
@@ -567,14 +528,9 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                 }
                                 champs.vider();
                                 // L'intervention est enregistrée d'abord : un échec de réservation ne la perd pas.
-                                let Some(r) = reservation else { return Ok("Enregistré.".to_string()) };
-                                Ok(match client.agenda_reserver_lieu(&r).await {
-                                    Ok(x) if x.ecrit && x.occurrences.iter().all(|o| o.conflit.is_none()) => "Enregistré, salle réservée.".to_string(),
-                                    Ok(x) => format!(
-                                        "Enregistré, mais la salle n'est pas réservée : {}",
-                                        x.occurrences.iter().filter_map(|o| o.conflit.clone()).collect::<Vec<_>>().join(" ; ")
-                                    ),
-                                    Err(e) => format!("Enregistré, mais la salle n'est pas réservée : {e}"),
+                                Ok(match reservation {
+                                    Some(r) => salle_libre::reserver(r).await,
+                                    None => "Enregistré.".to_string(),
                                 })
                             });
                         }>
@@ -596,33 +552,12 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                             <ChampTexte id="prg-debut" libelle="Début" genre="time" valeur=champs.debut/>
                             <ChampTexte id="prg-fin" libelle="Fin" genre="time" valeur=champs.fin/>
                             <ChampTexte id="prg-lieu" libelle="Salle ou lieu" valeur=champs.lieu/>
-                            <Bouton
-                                variante=Variante::Discret
-                                taille=Taille::Compacte
-                                on_click=Callback::new(move |_| {
-                                    let Some(q) = champs.creneau() else {
-                                        champs.libres.set(Vec::new());
-                                        ecriture.lancer(async { Ok("Indiquez le jour, le début et la fin.".to_string()) });
-                                        return;
-                                    };
-                                    ecriture.lancer(async move {
-                                        let l = session::client().agenda_rechercher_salles(&q).await?;
-                                        let n = l.len();
-                                        champs.libres.set(l);
-                                        Ok(format!("{n} salle(s) libre(s) sur ce créneau."))
-                                    });
-                                })
-                            >
-                                "Voir les salles libres"
-                            </Bouton>
-                            {move || {
-                                let libres = champs.libres.get();
-                                (!libres.is_empty()).then(|| {
-                                    let mut o = vec![(String::new(), "Ne rien réserver".to_string())];
-                                    o.extend(libres.iter().map(|s| (s.salle_id.to_string(), s.libelle.clone())));
-                                    view! { <Selection id="prg-salle" libelle="Réserver une salle" valeur=champs.salle options=o/> }
-                                })
-                            }}
+                            <SallesLibres
+                                choix=champs.choix
+                                ecriture=ecriture
+                                id="prg-salle"
+                                creneau=Callback::new(move |_| salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked()))
+                            />
                             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                                 "Enregistrer"
                             </Bouton>
