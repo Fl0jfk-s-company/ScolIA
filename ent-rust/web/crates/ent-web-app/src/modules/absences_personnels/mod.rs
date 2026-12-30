@@ -16,6 +16,7 @@ pub mod modele_heures;
 pub mod modele_parametrage;
 pub mod modele_rattrapages;
 pub mod modele_rcd;
+pub mod modele_suppleance;
 
 mod ce_matin;
 mod commun;
@@ -35,6 +36,7 @@ mod rcd;
 mod rectorat;
 mod remplacements;
 mod signaler;
+mod suppleance;
 
 pub use ce_matin::PageCeMatin;
 pub use declarer::PageDeclarerAbsence;

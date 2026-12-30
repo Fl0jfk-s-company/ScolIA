@@ -8,10 +8,12 @@ use chrono::NaiveDate;
 use ent_types::absences_personnels::{
     AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, AvisFamillesApercu,
     ChangerFinBody, CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody,
-    DeclarationDto, DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche,
-    EnvoyerAvisFamillesBody, ImpactDto, JournalAbsenceDto, LecturePieceDto, LienPieceDto,
-    MaintenirEngagementBody, MessageAbsenceDto, NatureDto, PieceAbsenceDto, PosterMessageBody,
-    PresenceDto, ProchaineEtapeDto, PropositionDto, RefuserSollicitationBody, RequalifierBody,
+    DeclarationDto, DeclarerAbsenceBody, DemandeSuppleanceDto, DemanderSuppleanceBody,
+    DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche, EnvoyerAvisFamillesBody,
+    EtatRemplacementDto, ImpactDto, JournalAbsenceDto, LecturePieceDto, LienPieceDto,
+    MaintenirEngagementBody, MessageAbsenceDto, NatureDto, NominationSuppleantDto,
+    NommerSuppleantAbsenceBody, PieceAbsenceDto, PosterMessageBody, PresenceDto, ProchaineEtapeDto,
+    PropositionDto, RefuserSollicitationBody, ReponseSuppleanceBody, RequalifierBody,
     SignalerAbsenceBody, SollicitationDto, SolliciterBody, TableauJourDto,
 };
 use ent_types::personnels::AgentResumeDto;
@@ -87,6 +89,68 @@ impl ApiClient {
     /// `GET /personnels/absences/{id}/impact` : séances touchées, sans nature.
     pub async fn absp_impact(&self, id: Uuid) -> Result<Vec<ImpactDto>, ApiError> {
         self.appel(Methode::Get, &format!("{BASE}/{id}/impact"), None)
+            .await
+    }
+
+    // ───────────────────────── Suppléance (lot A5 : ABP-180, 181, 239) ─────────────────────────
+
+    /// `GET /personnels/absences/{id}/suppleance` : demandes faites à l'employeur.
+    pub async fn absp_demandes_suppleance(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<DemandeSuppleanceDto>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/suppleance"), None)
+            .await
+    }
+
+    /// `POST /personnels/absences/{id}/suppleance` : demander un suppléant.
+    pub async fn absp_demander_suppleance(
+        &self,
+        id: Uuid,
+        body: &DemanderSuppleanceBody,
+    ) -> Result<DemandeSuppleanceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/suppleance"),
+            corps(body)?,
+        )
+        .await
+    }
+
+    /// `POST /personnels/absences/demandes-suppleance/{id}/reponse` : la réponse de l'employeur.
+    pub async fn absp_repondre_suppleance(
+        &self,
+        demande_id: Uuid,
+        body: &ReponseSuppleanceBody,
+    ) -> Result<DemandeSuppleanceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/demandes-suppleance/{demande_id}/reponse"),
+            corps(body)?,
+        )
+        .await
+    }
+
+    /// `POST /personnels/absences/{id}/suppleant` : nommer le suppléant sur un service.
+    pub async fn absp_nommer_suppleant(
+        &self,
+        id: Uuid,
+        body: &NommerSuppleantAbsenceBody,
+    ) -> Result<NominationSuppleantDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/suppleant"),
+            corps(body)?,
+        )
+        .await
+    }
+
+    /// `GET /personnels/absences/{id}/remplacement` : où en est le remplacement.
+    pub async fn absp_etat_remplacement(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<EtatRemplacementDto>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/remplacement"), None)
             .await
     }
 
