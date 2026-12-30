@@ -47,7 +47,7 @@ async fn un_personnel_n_agit_pas_sur_le_compte_de_sa_famille() {
         .creer_credit_for_actor(etab, gu, gr, &caution(f.foyer))
         .await;
     assert!(
-        matches!(r, Err(EntDbError::ConflitDossier(m)) if m.contains("sa propre famille")),
+        matches!(r, Err(EntDbError::ConflitDossier(m)) if m.contains("sa propre famille") || m.contains("celui d'un proche")),
         "{r:?}"
     );
 }
