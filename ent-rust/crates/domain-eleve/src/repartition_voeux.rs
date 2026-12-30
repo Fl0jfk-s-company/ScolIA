@@ -73,25 +73,15 @@ pub fn repartir(graine: Uuid, libres: &BTreeMap<Uuid, i64>, demandes: &[Demande]
                 continue;
             }
             let Some(c) = d.choix.get(i) else { continue };
-            let Some(reste) = libres.get_mut(c) else {
-                continue;
-            };
+            let Some(reste) = libres.get_mut(c) else { continue };
             if d.places >= 1 && d.places <= *reste {
                 *reste -= d.places;
                 servis.insert(d.eleve);
-                r.affectations.push(Affectation {
-                    eleve: d.eleve,
-                    creneau: *c,
-                    rang: i + 1,
-                });
+                r.affectations.push(Affectation { eleve: d.eleve, creneau: *c, rang: i + 1 });
             }
         }
     }
-    r.sans_place = ordre
-        .iter()
-        .map(|d| d.eleve)
-        .filter(|e| !servis.contains(e))
-        .collect();
+    r.sans_place = ordre.iter().map(|d| d.eleve).filter(|e| !servis.contains(e)).collect();
     r
 }
 
@@ -104,31 +94,17 @@ mod tests {
     }
 
     fn demande(e: u128, choix: &[u128]) -> Demande {
-        Demande {
-            eleve: u(e),
-            places: 1,
-            choix: choix.iter().map(|c| u(*c)).collect(),
-        }
+        Demande { eleve: u(e), places: 1, choix: choix.iter().map(|c| u(*c)).collect() }
     }
 
     #[test]
     fn capacite_tenue_et_second_choix() {
         let libres = BTreeMap::from([(u(100), 1), (u(200), 1)]);
-        let d = [
-            demande(1, &[100, 200]),
-            demande(2, &[100, 200]),
-            demande(3, &[100]),
-        ];
+        let d = [demande(1, &[100, 200]), demande(2, &[100, 200]), demande(3, &[100])];
         let r = repartir(u(9), &libres, &d);
         assert_eq!(r.affectations.len(), 2);
         assert_eq!(r.sans_place.len(), 1);
-        assert_eq!(
-            r.affectations
-                .iter()
-                .filter(|a| a.creneau == u(100))
-                .count(),
-            1
-        );
+        assert_eq!(r.affectations.iter().filter(|a| a.creneau == u(100)).count(), 1);
     }
 
     #[test]
@@ -136,16 +112,9 @@ mod tests {
         // Le seul premier choix sur 200 n'est jamais pris par le second choix d'un autre.
         let libres = BTreeMap::from([(u(100), 1), (u(200), 1)]);
         for graine in 0..20 {
-            let d = [
-                demande(1, &[100, 200]),
-                demande(2, &[100, 200]),
-                demande(3, &[200]),
-            ];
+            let d = [demande(1, &[100, 200]), demande(2, &[100, 200]), demande(3, &[200])];
             let r = repartir(u(graine), &libres, &d);
-            assert!(r
-                .affectations
-                .iter()
-                .any(|a| a.eleve == u(3) && a.rang == 1));
+            assert!(r.affectations.iter().any(|a| a.eleve == u(3) && a.rang == 1));
         }
     }
 
@@ -154,12 +123,7 @@ mod tests {
         let libres = BTreeMap::from([(u(100), 2)]);
         let mut famille = demande(1, &[100, 300]);
         famille.places = 3;
-        let d = [
-            famille,
-            demande(2, &[100]),
-            demande(2, &[100]),
-            demande(3, &[]),
-        ];
+        let d = [famille, demande(2, &[100]), demande(2, &[100]), demande(3, &[])];
         let a = repartir(u(5), &libres, &d);
         let mut inverse = d.to_vec();
         inverse.reverse();

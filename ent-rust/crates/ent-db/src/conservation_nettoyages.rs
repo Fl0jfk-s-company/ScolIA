@@ -33,10 +33,7 @@ pub const TACHES: &[Tache] = &[
     t("purger_remplacements_echus", "ent_rsv_demande"),
     t("purger_echeances", "ent_absp_piece"),
     t("purger_listes_crous", "ent_postbac_liste_crous"),
-    t(
-        "visio_purger_tous_etablissements",
-        "ent_visio_participation",
-    ),
+    t("visio_purger_tous_etablissements", "ent_visio_participation"),
     t("purger_accueil_public", "ent_rdv_insc"),
     t("purger_accueil_public", "ent_po_visite"),
     t("purger_accueil_public", "ent_inv_evenement"),

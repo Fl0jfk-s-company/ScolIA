@@ -77,8 +77,7 @@ pub fn plan_upsert_inscription_suivi(
     if annee.is_empty() || annee.len() > 20 {
         return Err(DomainError::InscriptionSuiviInvalide);
     }
-    let etape =
-        InscriptionEtapeKind::parse(&cmd.etape).ok_or(DomainError::InscriptionSuiviInvalide)?;
+    let etape = InscriptionEtapeKind::parse(&cmd.etape).ok_or(DomainError::InscriptionSuiviInvalide)?;
     let motif = cmd
         .motif_code
         .map(|m| m.trim().to_ascii_lowercase())

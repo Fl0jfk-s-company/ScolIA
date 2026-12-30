@@ -56,12 +56,7 @@ pub fn capacite_de(intention: &crate::copilote::Intention) -> Option<&'static st
         I::Absents { .. } => Some(CAP_ABSENCES),
         I::ListeEleves { .. } => Some(CAP_CLASSE),
         I::Professeurs { .. } => Some(CAP_EQUIPE),
-        I::Coordonnees
-        | I::BesoinsParticuliers
-        | I::Sante
-        | I::CourrierFamilles
-        | I::Capacites
-        | I::Inconnu => None,
+        I::Coordonnees | I::BesoinsParticuliers | I::Sante | I::CourrierFamilles | I::Capacites | I::Inconnu => None,
     }
 }
 
@@ -145,17 +140,14 @@ impl PgEnt {
         jour: NaiveDate,
         capacite_id: &'static str,
     ) -> Result<(crate::copilote::ReponseCopilote, i64), EntDbError> {
-        let modele = ent_ia::tache(TACHE_QUESTION_FREQUENTE).ok_or(EntDbError::Domain(
-            domain_eleve::DomainError::Infrastructure,
-        ))?;
+        let modele = ent_ia::tache(TACHE_QUESTION_FREQUENTE)
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
         // La tâche, restreinte à la seule capacité demandée (sous-tranche statique de la liste du registre).
         let rang = modele
             .capacites
             .iter()
             .position(|c| *c == capacite_id)
-            .ok_or(EntDbError::Domain(
-                domain_eleve::DomainError::Infrastructure,
-            ))?;
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
         let restreinte = ent_ia::Tache {
             capacites: &modele.capacites[rang..=rang],
             ..*modele
@@ -192,9 +184,9 @@ impl PgEnt {
         if let Some(e) = exec.erreur.into_inner() {
             return Err(e);
         }
-        exec.reponse.into_inner().ok_or(EntDbError::Domain(
-            domain_eleve::DomainError::Infrastructure,
-        ))
+        exec.reponse
+            .into_inner()
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::Infrastructure))
     }
 
     /// CH4c : la personne détient-elle **tous** les droits que la capacité du registre déclare ? (`quelconque` : à n'importe quelle portée,
@@ -225,12 +217,7 @@ impl PgEnt {
 
     /// Exemples de questions que les droits de la personne permettent (à n'importe quelle portée) : on ne propose pas les
     /// factures à un professeur. Les familles n'en ont aucune, le copilote étant réservé au personnel.
-    pub(crate) async fn copilote_exemples(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<&'static str>, EntDbError> {
+    pub(crate) async fn copilote_exemples(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<&'static str>, EntDbError> {
         if !ent_auth::Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Ok(Vec::new());
         }
@@ -238,10 +225,7 @@ impl PgEnt {
         for ligne in crate::copilote::CAPACITES {
             let premiere = ligne.split('?').next().unwrap_or(ligne);
             let ok = match capacite_de(&crate::copilote::analyser(premiere)) {
-                Some(c) => {
-                    self.copilote_capacite_autorisee(etab, user, role, c, true)
-                        .await?
-                }
+                Some(c) => self.copilote_capacite_autorisee(etab, user, role, c, true).await?,
                 None => true,
             };
             if ok {
@@ -263,9 +247,7 @@ impl PgEnt {
         if cle.is_empty() {
             return Ok(ClasseResolue::Aucune);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT c.id, c.code, c.libelle
                FROM ent_classe c
@@ -305,9 +287,7 @@ impl PgEnt {
         if cle.is_empty() {
             return Ok(false);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1 FROM ent_groupe g

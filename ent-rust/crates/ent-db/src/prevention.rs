@@ -57,14 +57,8 @@ fn texte(valeur: &str, max: usize, refus: &'static str) -> Result<String, EntDbE
 
 /// Date jusqu'à laquelle une enveloppe se garde : fin de l'année scolaire de la campagne pour les copies sans situation
 /// de violence ; au plus `ans` années après le scellement pour celles qui en révèlent une.
-pub fn date_destruction(
-    nature_enveloppe: &str,
-    annee_campagne: i16,
-    scellee_le: NaiveDate,
-    ans: i16,
-) -> NaiveDate {
-    let fin_annee =
-        NaiveDate::from_ymd_opt(i32::from(annee_campagne) + 1, 8, 31).unwrap_or(scellee_le);
+pub fn date_destruction(nature_enveloppe: &str, annee_campagne: i16, scellee_le: NaiveDate, ans: i16) -> NaiveDate {
+    let fin_annee = NaiveDate::from_ymd_opt(i32::from(annee_campagne) + 1, 8, 31).unwrap_or(scellee_le);
     if nature_enveloppe != "violence" {
         return fin_annee;
     }
@@ -114,14 +108,8 @@ impl Acces {
     }
 }
 
-async fn journaliser(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    objet: &str,
-    id: Uuid,
-    action: &str,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn journaliser(conn: &mut PgConnection, etab: Uuid, objet: &str, id: Uuid, action: &str, acteur: Uuid)
+    -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_prev_journal (id, etablissement_id, objet_type, objet_id, action, acteur_user_id)
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -139,20 +127,12 @@ async fn journaliser(
 }
 
 /// Campagne verrouillée, pour un geste : une clôture concurrente attend, puis le geste la voit.
-async fn lire_campagne(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<CampagneDto, EntDbError> {
+async fn lire_campagne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CampagneDto, EntDbError> {
     lire_campagne_avec(conn, etab, id, " FOR UPDATE").await
 }
 
-async fn lire_campagne_avec(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    verrou: &str,
-) -> Result<CampagneDto, EntDbError> {
+async fn lire_campagne_avec(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: &str)
+    -> Result<CampagneDto, EntDbError> {
     let l: Option<LigneCampagne> = sqlx::query_as(&format!(
         "SELECT {COLONNES_CAMPAGNE} FROM ent_prev_campagne WHERE etablissement_id = $1 AND id = $2{verrou}"
     ))
@@ -172,11 +152,7 @@ fn ouverte(c: &CampagneDto) -> Result<(), EntDbError> {
     }
 }
 
-async fn exiger_personnel(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<(), EntDbError> {
+async fn exiger_personnel(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<(), EntDbError> {
     let roles: Vec<String> = sqlx::query_scalar(
         "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND etat = 'ouvert'",
     )
@@ -188,19 +164,13 @@ async fn exiger_personnel(
     if roles.iter().any(|r| personnel(r)) {
         Ok(())
     } else {
-        Err(invalide(
-            "Seul un personnel de l'établissement peut être désigné.",
-        ))
+        Err(invalide("Seul un personnel de l'établissement peut être désigné."))
     }
 }
 
 /// L'élève est-il, à la date donnée, dans une classe qui a une séance dans la campagne ?
-async fn exiger_eleve_concerne(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-    eleve: Uuid,
-) -> Result<(), EntDbError> {
+async fn exiger_eleve_concerne(conn: &mut PgConnection, etab: Uuid, campagne: Uuid, eleve: Uuid)
+    -> Result<(), EntDbError> {
     let ok: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM ent_prev_seance s
            JOIN ent_affectation a ON a.etablissement_id = s.etablissement_id AND a.classe_id = s.classe_id
@@ -217,10 +187,7 @@ async fn exiger_eleve_concerne(
     ok.map(|_| ()).ok_or_else(introuvable)
 }
 
-async fn reglages(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ReglagesPreventionDto, EntDbError> {
+async fn reglages(conn: &mut PgConnection, etab: Uuid) -> Result<ReglagesPreventionDto, EntDbError> {
     let l: Option<(bool, i16, i16)> = sqlx::query_as(
         "SELECT opposition_en_ligne, conservation_vss_ans, conservation_harcelement_ans
            FROM ent_prev_reglages WHERE etablissement_id = $1",
@@ -229,13 +196,8 @@ async fn reglages(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (opposition_en_ligne, conservation_vss_ans, conservation_harcelement_ans) =
-        l.unwrap_or((true, 5, 3));
-    Ok(ReglagesPreventionDto {
-        opposition_en_ligne,
-        conservation_vss_ans,
-        conservation_harcelement_ans,
-    })
+    let (opposition_en_ligne, conservation_vss_ans, conservation_harcelement_ans) = l.unwrap_or((true, 5, 3));
+    Ok(ReglagesPreventionDto { opposition_en_ligne, conservation_vss_ans, conservation_harcelement_ans })
 }
 
 const NOM_ELEVE: &str = "btrim(e.prenom || ' ' || e.nom)";
@@ -245,16 +207,10 @@ impl PgEnt {
         if !personnel(role) {
             return Ok(false);
         }
-        self.a_action_etablissement(etab, acteur, role, Action::PreventionGerer)
-            .await
+        self.a_action_etablissement(etab, acteur, role, Action::PreventionGerer).await
     }
 
-    pub(crate) async fn prev_exiger_gestion(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn prev_exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.prev_gere(etab, acteur, role).await? {
             Ok(())
         } else {
@@ -263,13 +219,7 @@ impl PgEnt {
     }
 
     /// Accès à une campagne : qui la dirige, ou une désignation active. Sinon la campagne est « introuvable ».
-    async fn prev_acces(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<Acces, EntDbError> {
+    async fn prev_acces(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<Acces, EntDbError> {
         if !personnel(role) {
             return Err(interdit());
         }
@@ -294,12 +244,8 @@ impl PgEnt {
 
     // ── Réglages ───────────────────────────────────────────────────────────────────────────────────────────
 
-    pub async fn prev_reglages_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ReglagesPreventionDto, EntDbError> {
+    pub async fn prev_reglages_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<ReglagesPreventionDto, EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = reglages(&mut tx, etab).await?;
@@ -307,20 +253,11 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn prev_regler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        r: &ReglagesPreventionDto,
-    ) -> Result<ReglagesPreventionDto, EntDbError> {
+    pub async fn prev_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, r: &ReglagesPreventionDto)
+        -> Result<ReglagesPreventionDto, EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
-        if !(1..=5).contains(&r.conservation_vss_ans)
-            || !(1..=3).contains(&r.conservation_harcelement_ans)
-        {
-            return Err(invalide(
-                "Conservation : 1 à 5 ans pour le questionnaire, 1 à 3 ans pour la grille.",
-            ));
+        if !(1..=5).contains(&r.conservation_vss_ans) || !(1..=3).contains(&r.conservation_harcelement_ans) {
+            return Err(invalide("Conservation : 1 à 5 ans pour le questionnaire, 1 à 3 ans pour la grille."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -348,12 +285,8 @@ impl PgEnt {
     // ── Campagnes ──────────────────────────────────────────────────────────────────────────────────────────
 
     /// Les campagnes que l'appelant dirige, ou sur lesquelles il est désigné.
-    pub async fn prev_campagnes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CampagneDto>, EntDbError> {
+    pub async fn prev_campagnes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<CampagneDto>, EntDbError> {
         if !personnel(role) {
             return Err(interdit());
         }
@@ -376,19 +309,10 @@ impl PgEnt {
         Ok(l.into_iter().map(Into::into).collect())
     }
 
-    pub async fn prev_creer_campagne_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        b: &NouvelleCampagneBody,
-    ) -> Result<CampagneDto, EntDbError> {
+    pub async fn prev_creer_campagne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, b: &NouvelleCampagneBody)
+        -> Result<CampagneDto, EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
-        parmi(
-            &b.nature,
-            &["vss", "harcelement"],
-            "Nature de campagne inconnue.",
-        )?;
+        parmi(&b.nature, &["vss", "harcelement"], "Nature de campagne inconnue.")?;
         if !(2020..=2100).contains(&b.annee) || b.passation_fin < b.passation_debut {
             return Err(invalide("Année ou période de passation invalide."));
         }
@@ -419,13 +343,8 @@ impl PgEnt {
         Ok(c)
     }
 
-    pub async fn prev_campagne_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<CampagneDetailDto, EntDbError> {
+    pub async fn prev_campagne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
+        -> Result<CampagneDetailDto, EntDbError> {
         let acces = self.prev_acces(etab, acteur, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let campagne = lire_campagne_avec(&mut tx, etab, id, "").await?;
@@ -441,19 +360,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        type LigneSeance = (
-            Uuid,
-            Uuid,
-            String,
-            NaiveDate,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<i32>,
-            Option<i32>,
-            Option<i32>,
-            bool,
-        );
+        type LigneSeance = (Uuid, Uuid, String, NaiveDate, Option<String>, Option<String>, String, Option<i32>,
+                            Option<i32>, Option<i32>, bool);
         let seances: Vec<LigneSeance> = sqlx::query_as(
             "SELECT s.id, s.classe_id, c.libelle, s.prevue_le, u1.display_name, u2.display_name, s.etat,
                     s.recueillis, s.nominatifs, s.preoccupants, s.familles_informees_le IS NOT NULL
@@ -498,16 +406,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        type LigneEntretien = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            NaiveDate,
-            Option<NaiveDate>,
-            Option<String>,
-            Option<bool>,
-        );
+        type LigneEntretien =
+            (Uuid, Uuid, String, String, NaiveDate, Option<NaiveDate>, Option<String>, Option<bool>);
         let entretiens: Vec<LigneEntretien> = if acces.voit_entretiens() {
             journaliser(&mut tx, etab, "campagne", id, "entretiens_lus", acteur).await?;
             sqlx::query_as(&format!(
@@ -525,17 +425,8 @@ impl PgEnt {
         } else {
             Vec::new()
         };
-        type LigneEnveloppe = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            i32,
-            String,
-            NaiveDate,
-            NaiveDate,
-            Option<NaiveDate>,
-        );
+        type LigneEnveloppe =
+            (Uuid, Uuid, String, String, i32, String, NaiveDate, NaiveDate, Option<NaiveDate>);
         let enveloppes: Vec<LigneEnveloppe> = sqlx::query_as(
             "SELECT v.id, v.seance_id, c.libelle, v.nature, v.nombre, v.lieu, v.scellee_le, v.detruire_apres,
                     v.detruite_le
@@ -560,18 +451,14 @@ impl PgEnt {
             voit_entretiens: acces.voit_entretiens(),
             designes: designes
                 .into_iter()
-                .map(|(id, user_id, nom, qualite)| DesigneDto {
-                    id,
-                    user_id,
-                    nom,
-                    qualite,
-                })
+                .map(|(id, user_id, nom, qualite)| DesigneDto { id, user_id, nom, qualite })
                 .collect(),
             seances: seances
                 .into_iter()
-                .map(
-                    |(
-                        sid,
+                .map(|(sid, classe_id, classe, prevue_le, enseignant, formee, etat, recueillis, nominatifs, preoccupants, familles_informees)| {
+                    SeanceDto {
+                        id: sid,
+                        campagne_id: id,
                         classe_id,
                         classe,
                         prevue_le,
@@ -582,132 +469,57 @@ impl PgEnt {
                         nominatifs,
                         preoccupants,
                         familles_informees,
-                    )| {
-                        SeanceDto {
-                            id: sid,
-                            campagne_id: id,
-                            classe_id,
-                            classe,
-                            prevue_le,
-                            enseignant,
-                            formee,
-                            etat,
-                            recueillis,
-                            nominatifs,
-                            preoccupants,
-                            familles_informees,
-                            opposes: opposes
-                                .iter()
-                                .filter(|(c, _)| *c == classe_id)
-                                .map(|(_, n)| n.clone())
-                                .collect(),
-                        }
-                    },
-                )
+                        opposes: opposes.iter().filter(|(c, _)| *c == classe_id).map(|(_, n)| n.clone()).collect(),
+                    }
+                })
                 .collect(),
             oppositions: oppositions
                 .into_iter()
-                .map(|(id, eleve_id, eleve, origine, recue_le)| OppositionDto {
+                .map(|(id, eleve_id, eleve, origine, recue_le)| OppositionDto { id, eleve_id, eleve, origine, recue_le })
+                .collect(),
+            entretiens: entretiens
+                .into_iter()
+                .map(|(id, eleve_id, eleve, origine, ouvert_le, fait_le, suite, parents_informes)| EntretienDto {
                     id,
                     eleve_id,
                     eleve,
                     origine,
-                    recue_le,
+                    ouvert_le,
+                    fait_le,
+                    suite,
+                    parents_informes,
                 })
-                .collect(),
-            entretiens: entretiens
-                .into_iter()
-                .map(
-                    |(
-                        id,
-                        eleve_id,
-                        eleve,
-                        origine,
-                        ouvert_le,
-                        fait_le,
-                        suite,
-                        parents_informes,
-                    )| EntretienDto {
-                        id,
-                        eleve_id,
-                        eleve,
-                        origine,
-                        ouvert_le,
-                        fait_le,
-                        suite,
-                        parents_informes,
-                    },
-                )
                 .collect(),
             enveloppes: enveloppes
                 .into_iter()
-                .map(
-                    |(
-                        id,
-                        seance_id,
-                        classe,
-                        nature,
-                        nombre,
-                        lieu,
-                        scellee_le,
-                        detruire_apres,
-                        detruite_le,
-                    )| {
-                        EnveloppeDto {
-                            id,
-                            seance_id,
-                            classe,
-                            nature,
-                            nombre,
-                            lieu,
-                            scellee_le,
-                            detruire_apres,
-                            detruite_le,
-                        }
-                    },
-                )
+                .map(|(id, seance_id, classe, nature, nombre, lieu, scellee_le, detruire_apres, detruite_le)| {
+                    EnveloppeDto { id, seance_id, classe, nature, nombre, lieu, scellee_le, detruire_apres, detruite_le }
+                })
                 .collect(),
         })
     }
 
-    pub async fn prev_clore_campagne_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_clore_campagne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
+        -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         ouverte(&lire_campagne(&mut tx, etab, id).await?)?;
-        sqlx::query(
-            "UPDATE ent_prev_campagne SET close_le = now() WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_prev_campagne SET close_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         journaliser(&mut tx, etab, "campagne", id, "close", acteur).await?;
         tx.commit().await.map_err(db)
     }
 
     // ── Désignations ───────────────────────────────────────────────────────────────────────────────────────
 
-    pub async fn prev_designer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        b: &DesignerBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_designer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid,
+                                         b: &DesignerBody) -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
-        parmi(
-            &b.qualite,
-            &["enseignant", "formee", "examinateur"],
-            "Qualité inconnue.",
-        )?;
+        parmi(&b.qualite, &["enseignant", "formee", "examinateur"], "Qualité inconnue.")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         ouverte(&lire_campagne(&mut tx, etab, campagne).await?)?;
         exiger_personnel(&mut tx, etab, b.user_id).await?;
@@ -728,13 +540,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn prev_retirer_designe_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_retirer_designe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
+        -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let campagne: Option<Uuid> = sqlx::query_scalar(
@@ -747,15 +554,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let campagne = campagne.ok_or_else(introuvable)?;
-        journaliser(
-            &mut tx,
-            etab,
-            "campagne",
-            campagne,
-            "retrait_designation",
-            acteur,
-        )
-        .await?;
+        journaliser(&mut tx, etab, "campagne", campagne, "retrait_designation", acteur).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -763,14 +562,8 @@ impl PgEnt {
 
     /// Prévoir une séance : la direction seule. Pour le questionnaire, les deux membres du binôme doivent être désignés
     /// (un enseignant et une personne formée) avant qu'elle puisse être déclarée faite.
-    pub async fn prev_prevoir_seance_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        b: &NouvelleSeanceBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_prevoir_seance_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid,
+                                               b: &NouvelleSeanceBody) -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         ouverte(&lire_campagne(&mut tx, etab, campagne).await?)?;
@@ -783,10 +576,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         classe.ok_or_else(introuvable)?;
-        for (user, qualite) in [
-            (b.enseignant_user_id, "enseignant"),
-            (b.formee_user_id, "formee"),
-        ] {
+        for (user, qualite) in [(b.enseignant_user_id, "enseignant"), (b.formee_user_id, "formee")] {
             let Some(user) = user else { continue };
             let ok: Option<i32> = sqlx::query_scalar(
                 "SELECT 1 FROM ent_prev_designe WHERE etablissement_id = $1 AND campagne_id = $2 AND user_id = $3
@@ -800,9 +590,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if ok.is_none() {
-                return Err(invalide(
-                    "Le binôme se choisit parmi les personnes désignées avec cette qualité.",
-                ));
+                return Err(invalide("Le binôme se choisit parmi les personnes désignées avec cette qualité."));
             }
         }
         if b.enseignant_user_id.is_some() && b.enseignant_user_id == b.formee_user_id {
@@ -844,32 +632,21 @@ impl PgEnt {
 
     async fn prev_campagne_de_seance(&self, etab: Uuid, seance: Uuid) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c: Option<Uuid> = sqlx::query_scalar(
-            "SELECT campagne_id FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(seance)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let c: Option<Uuid> =
+            sqlx::query_scalar("SELECT campagne_id FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(seance)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
         c.ok_or_else(introuvable)
     }
 
     /// Une séance se tient par qui voit toute la campagne, ou par le binôme de cette séance ; sinon elle est introuvable.
-    async fn prev_exiger_seance(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        seance: Uuid,
-    ) -> Result<(), EntDbError> {
-        if self
-            .prev_acces(etab, acteur, role, campagne)
-            .await?
-            .voit_entretiens()
-        {
+    async fn prev_exiger_seance(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, seance: Uuid)
+        -> Result<(), EntDbError> {
+        if self.prev_acces(etab, acteur, role, campagne).await?.voit_entretiens() {
             return Ok(());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -884,42 +661,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        if sienne {
-            Ok(())
-        } else {
-            Err(introuvable())
-        }
+        if sienne { Ok(()) } else { Err(introuvable()) }
     }
 
     /// Déclarer une séance faite (avec ses comptes, sans aucun nom), reportée ou annulée.
-    pub async fn prev_seance_etat_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        seance: Uuid,
-        b: &EtatSeanceBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_seance_etat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance: Uuid,
+                                            b: &EtatSeanceBody) -> Result<(), EntDbError> {
         let campagne = self.prev_campagne_de_seance(etab, seance).await?;
-        self.prev_exiger_seance(etab, acteur, role, campagne, seance)
-            .await?;
-        parmi(
-            &b.etat,
-            &["faite", "reportee", "annulee", "prevue"],
-            "État de séance inconnu.",
-        )?;
+        self.prev_exiger_seance(etab, acteur, role, campagne, seance).await?;
+        parmi(&b.etat, &["faite", "reportee", "annulee", "prevue"], "État de séance inconnu.")?;
         let comptes = if b.etat == "faite" {
             match (b.recueillis, b.nominatifs, b.preoccupants) {
-                (Some(r), Some(n), Some(p))
-                    if (0..=100).contains(&r) && (0..=r).contains(&n) && (0..=r).contains(&p) =>
-                {
+                (Some(r), Some(n), Some(p)) if (0..=100).contains(&r) && (0..=r).contains(&n) && (0..=r).contains(&p) => {
                     (Some(r), Some(n), Some(p))
                 }
-                _ => {
-                    return Err(invalide(
-                        "Indiquez les nombres de copies recueillies, nominatives et préoccupantes.",
-                    ))
-                }
+                _ => return Err(invalide("Indiquez les nombres de copies recueillies, nominatives et préoccupantes.")),
             }
         } else {
             (None, None, None)
@@ -946,9 +702,7 @@ impl PgEnt {
                 return Err(conflit("La séance n'a pas encore eu lieu."));
             }
             if !informees {
-                return Err(conflit(
-                    "Les familles de cette classe doivent être informées avant la passation.",
-                ));
+                return Err(conflit("Les familles de cette classe doivent être informées avant la passation."));
             }
         } else {
             let copies: bool = sqlx::query_scalar(
@@ -960,9 +714,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if copies {
-                return Err(conflit(
-                    "Une enveloppe est enregistrée pour cette séance : elle a eu lieu.",
-                ));
+                return Err(conflit("Une enveloppe est enregistrée pour cette séance : elle a eu lieu."));
             }
         }
         sqlx::query(
@@ -982,21 +734,11 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn prev_sceller_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        b: &NouvelleEnveloppeBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_sceller_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, b: &NouvelleEnveloppeBody)
+        -> Result<(), EntDbError> {
         let campagne = self.prev_campagne_de_seance(etab, b.seance_id).await?;
-        self.prev_exiger_seance(etab, acteur, role, campagne, b.seance_id)
-            .await?;
-        parmi(
-            &b.nature,
-            &["courante", "violence"],
-            "Nature d'enveloppe inconnue.",
-        )?;
+        self.prev_exiger_seance(etab, acteur, role, campagne, b.seance_id).await?;
+        parmi(&b.nature, &["courante", "violence"], "Nature d'enveloppe inconnue.")?;
         if !(1..=100).contains(&b.nombre) {
             return Err(invalide("Nombre de copies : 1 à 100."));
         }
@@ -1006,23 +748,18 @@ impl PgEnt {
         if b.scellee_le > aujourdhui(&mut tx, etab).await? {
             return Err(invalide("La date de scellement est future."));
         }
-        let faite: bool = sqlx::query_scalar(
-            "SELECT etat = 'faite' FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(b.seance_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let faite: bool =
+            sqlx::query_scalar("SELECT etat = 'faite' FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(b.seance_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         if !faite {
             return Err(conflit("Notez d'abord la séance comme faite."));
         }
         let r = reglages(&mut tx, etab).await?;
-        let ans = if c.nature == "vss" {
-            r.conservation_vss_ans
-        } else {
-            r.conservation_harcelement_ans
-        };
+        let ans = if c.nature == "vss" { r.conservation_vss_ans } else { r.conservation_harcelement_ans };
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_prev_enveloppe (id, etablissement_id, seance_id, nature, nombre, lieu, scellee_le,
@@ -1045,13 +782,8 @@ impl PgEnt {
     }
 
     /// Attester la destruction d'une enveloppe : la direction seule.
-    pub async fn prev_detruire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_detruire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
+        -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -1064,9 +796,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if apres.is_some_and(|d| jour <= d) {
-            return Err(conflit(
-                "La durée de conservation de cette enveloppe n'est pas écoulée.",
-            ));
+            return Err(conflit("La durée de conservation de cette enveloppe n'est pas écoulée."));
         }
         let n = sqlx::query(
             "UPDATE ent_prev_enveloppe SET detruite_le = $3, detruite_par = $4
@@ -1090,14 +820,8 @@ impl PgEnt {
     // ── Oppositions ────────────────────────────────────────────────────────────────────────────────────────
 
     /// Saisie d'une opposition reçue sur papier.
-    pub async fn prev_opposition_papier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_opposition_papier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid,
+                                                  eleve: Uuid) -> Result<(), EntDbError> {
         self.prev_acces(etab, acteur, role, campagne).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         ouverte(&lire_campagne(&mut tx, etab, campagne).await?)?;
@@ -1120,22 +844,15 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit(
-                "Une opposition sur papier est déjà enregistrée pour cet élève.",
-            ));
+            return Err(conflit("Une opposition sur papier est déjà enregistrée pour cet élève."));
         }
         journaliser(&mut tx, etab, "opposition", id, "saisie", acteur).await?;
         tx.commit().await.map_err(db)
     }
 
     /// Retrait, sur écrit du responsable, d'une opposition : la direction seule côté établissement.
-    pub async fn prev_retirer_opposition_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_retirer_opposition_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
+        -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -1160,23 +877,13 @@ impl PgEnt {
 
     // ── Entretiens ─────────────────────────────────────────────────────────────────────────────────────────
 
-    pub async fn prev_ouvrir_entretien_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        b: &NouvelEntretienBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_ouvrir_entretien_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid,
+                                                 b: &NouvelEntretienBody) -> Result<(), EntDbError> {
         let acces = self.prev_acces(etab, acteur, role, campagne).await?;
         if !acces.voit_entretiens() {
             return Err(interdit());
         }
-        parmi(
-            &b.origine,
-            &["questionnaire", "demande_eleve"],
-            "Origine inconnue.",
-        )?;
+        parmi(&b.origine, &["questionnaire", "demande_eleve"], "Origine inconnue.")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         lire_campagne(&mut tx, etab, campagne).await?;
         exiger_eleve_concerne(&mut tx, etab, campagne, b.eleve_id).await?;
@@ -1201,42 +908,23 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn prev_entretien_fait_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &EntretienFaitBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_entretien_fait_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid,
+                                               b: &EntretienFaitBody) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let campagne: Option<Uuid> = sqlx::query_scalar(
-            "SELECT campagne_id FROM ent_prev_entretien WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let campagne: Option<Uuid> =
+            sqlx::query_scalar("SELECT campagne_id FROM ent_prev_entretien WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let campagne = campagne.ok_or_else(introuvable)?;
-        if !self
-            .prev_acces(etab, acteur, role, campagne)
-            .await?
-            .voit_entretiens()
-        {
+        if !self.prev_acces(etab, acteur, role, campagne).await?.voit_entretiens() {
             return Err(interdit());
         }
-        parmi(
-            &b.suite,
-            &[
-                "aucune",
-                "accompagnement",
-                "information_preoccupante",
-                "signalement_procureur",
-            ],
-            "Suite inconnue.",
-        )?;
+        parmi(&b.suite, &["aucune", "accompagnement", "information_preoccupante", "signalement_procureur"],
+              "Suite inconnue.")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if b.fait_le > aujourdhui(&mut tx, etab).await? {
             return Err(invalide("La date de l'entretien est future."));
@@ -1266,13 +954,8 @@ impl PgEnt {
 
     /// Écrire aux responsables titulaires de l'autorité parentale des élèves des classes prévues : texte neutre, sans
     /// la date de passation. Rend le nombre de personnes prévenues.
-    pub async fn prev_informer_familles_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<usize, EntDbError> {
+    pub async fn prev_informer_familles_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid)
+        -> Result<usize, EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c = lire_campagne(&mut tx, etab, campagne).await?;
@@ -1301,9 +984,7 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if seances == 0 {
-            return Err(conflit(
-                "Prévoyez d'abord les séances : aucune classe à informer.",
-            ));
+            return Err(conflit("Prévoyez d'abord les séances : aucune classe à informer."));
         }
         let (titre, corps) = if c.nature == "vss" {
             ("Questionnaire annuel à l'école",
@@ -1337,26 +1018,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            "campagne",
-            campagne,
-            "familles_informees",
-            acteur,
-        )
-        .await?;
+        journaliser(&mut tx, etab, "campagne", campagne, "familles_informees", acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(comptes.len())
     }
 
     /// Ce qu'un responsable voit : les campagnes annoncées, pour chacun de ses enfants concernés.
-    pub async fn prev_famille_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CampagneFamilleDto>, EntDbError> {
+    pub async fn prev_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<CampagneFamilleDto>, EntDbError> {
         if Role::parse(role) != Some(Role::Parent) {
             return Err(interdit());
         }
@@ -1414,15 +1083,8 @@ impl PgEnt {
     }
 
     /// Le responsable écrit son opposition (`opposer`) ou retire la sienne, depuis l'application.
-    pub async fn prev_famille_opposition_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-        eleve: Uuid,
-        opposer: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_famille_opposition_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid,
+                                                   eleve: Uuid, opposer: bool) -> Result<(), EntDbError> {
         // La liste du responsable fait foi : campagne annoncée, enfant concerné, autorité parentale, écriture permise.
         let ligne = self
             .prev_famille_for_actor(etab, acteur, role)
@@ -1431,9 +1093,7 @@ impl PgEnt {
             .find(|l| l.campagne_id == campagne && l.eleve_id == eleve)
             .ok_or_else(introuvable)?;
         if !ligne.peut_ecrire {
-            return Err(conflit(
-                "L'opposition s'écrit auprès du chef d'établissement.",
-            ));
+            return Err(conflit("L'opposition s'écrit auprès du chef d'établissement."));
         }
         if opposer == ligne.opposee {
             return Ok(());
@@ -1471,37 +1131,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journaliser(
-                &mut tx,
-                etab,
-                "campagne",
-                campagne,
-                "opposition_retiree",
-                acteur,
-            )
-            .await?;
+            journaliser(&mut tx, etab, "campagne", campagne, "opposition_retiree", acteur).await?;
         }
         tx.commit().await.map_err(db)
     }
 
     // ── Faits graves ───────────────────────────────────────────────────────────────────────────────────────
 
-    pub async fn prev_faits_graves_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<FaitGraveDto>, EntDbError> {
+    pub async fn prev_faits_graves_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<FaitGraveDto>, EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type Ligne = (
-            Uuid,
-            String,
-            NaiveDate,
-            String,
-            Option<NaiveDate>,
-            Option<String>,
-        );
+        type Ligne = (Uuid, String, NaiveDate, String, Option<NaiveDate>, Option<String>);
         let l: Vec<Ligne> = sqlx::query_as(
             "SELECT id, categorie, date_faits, resume, transmis_le, reference FROM ent_prev_fait_grave
               WHERE etablissement_id = $1 ORDER BY transmis_le IS NOT NULL, date_faits DESC",
@@ -1513,45 +1154,25 @@ impl PgEnt {
         journaliser(&mut tx, etab, "faits_graves", etab, "lus", acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, categorie, date_faits, resume, transmis_le, reference)| FaitGraveDto {
-                    id,
-                    categorie,
-                    date_faits,
-                    resume,
-                    transmis_le,
-                    reference,
-                },
-            )
+            .map(|(id, categorie, date_faits, resume, transmis_le, reference)| FaitGraveDto {
+                id,
+                categorie,
+                date_faits,
+                resume,
+                transmis_le,
+                reference,
+            })
             .collect())
     }
 
-    pub async fn prev_noter_fait_grave_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        b: &NouveauFaitGraveBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_noter_fait_grave_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
+                                                 b: &NouveauFaitGraveBody) -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
-        parmi(
-            &b.categorie,
-            &[
-                "violence_physique",
-                "violence_sexuelle",
-                "harcelement",
-                "mise_en_danger",
-                "deces_suicide",
-                "securite_intrusion",
-                "autre",
-            ],
-            "Catégorie inconnue.",
-        )?;
-        let resume = texte(
-            &b.resume,
-            1000,
-            "Résumez les faits (1000 caractères au plus).",
-        )?;
+        parmi(&b.categorie,
+              &["violence_physique", "violence_sexuelle", "harcelement", "mise_en_danger", "deces_suicide",
+                "securite_intrusion", "autre"],
+              "Catégorie inconnue.")?;
+        let resume = texte(&b.resume, 1000, "Résumez les faits (1000 caractères au plus).")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if b.date_faits > aujourdhui(&mut tx, etab).await? {
             return Err(invalide("La date des faits est future."));
@@ -1575,21 +1196,10 @@ impl PgEnt {
     }
 
     /// Noter l'envoi fait dans « Faits établissement » (l'ENT n'envoie rien lui-même). La trace ne se modifie plus.
-    pub async fn prev_transmettre_fait_grave_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &TransmissionFaitBody,
-    ) -> Result<(), EntDbError> {
+    pub async fn prev_transmettre_fait_grave_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid,
+                                                       b: &TransmissionFaitBody) -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
-        let reference = match b
-            .reference
-            .as_deref()
-            .map(str::trim)
-            .filter(|r| !r.is_empty())
-        {
+        let reference = match b.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             Some(r) => Some(texte(r, 100, "Référence : 100 caractères au plus.")?),
             None => None,
         };
@@ -1628,21 +1238,12 @@ mod tests {
 
     #[test]
     fn une_enveloppe_sans_violence_se_garde_jusqu_a_la_fin_de_l_annee_scolaire() {
-        assert_eq!(
-            date_destruction("courante", 2026, d(2026, 11, 20), 5),
-            d(2027, 8, 31)
-        );
+        assert_eq!(date_destruction("courante", 2026, d(2026, 11, 20), 5), d(2027, 8, 31));
     }
 
     #[test]
     fn une_enveloppe_revelant_une_violence_suit_la_duree_reglee() {
-        assert_eq!(
-            date_destruction("violence", 2026, d(2026, 11, 20), 5),
-            d(2031, 11, 20)
-        );
-        assert_eq!(
-            date_destruction("violence", 2027, d(2028, 2, 29), 3),
-            d(2031, 2, 28)
-        );
+        assert_eq!(date_destruction("violence", 2026, d(2026, 11, 20), 5), d(2031, 11, 20));
+        assert_eq!(date_destruction("violence", 2027, d(2028, 2, 29), 3), d(2031, 2, 28));
     }
 }

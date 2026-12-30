@@ -320,12 +320,6 @@ async fn lire_classes(
     if lignes.is_empty() {
         return Ok(("Aucune classe dans votre périmètre.".to_owned(), 0));
     }
-    let detail: Vec<String> = lignes
-        .iter()
-        .map(|(c, n)| format!("{c} : {n} élève(s)"))
-        .collect();
-    Ok((
-        format!("Classes de votre périmètre : {}.", detail.join(" ; ")),
-        lignes.len() as u32,
-    ))
+    let detail: Vec<String> = lignes.iter().map(|(c, n)| format!("{c} : {n} élève(s)")).collect();
+    Ok((format!("Classes de votre périmètre : {}.", detail.join(" ; ")), lignes.len() as u32))
 }

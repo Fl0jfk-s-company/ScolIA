@@ -450,11 +450,7 @@ impl PgEnt {
                         .await
                         .map_err(db)?;
                 let (colonne, debut, fin) = if code == "effectifs.entrees" {
-                    (
-                        "s.date_entree",
-                        p.debut.max(a_debut + Duration::days(15)),
-                        p.fin,
-                    )
+                    ("s.date_entree", p.debut.max(a_debut + Duration::days(15)), p.fin)
                 } else {
                     let juin = NaiveDate::from_ymd_opt(a_fin.year(), 6, 30).unwrap_or(a_fin);
                     ("s.date_sortie", p.debut.max(a_debut), p.fin.min(juin))
@@ -599,10 +595,7 @@ impl PgEnt {
             if cellules.is_empty() {
                 return Ok(None);
             }
-            return self
-                .pilotage_ecrire_calcul(etab, code, periode, declencheur, &cellules)
-                .await
-                .map(Some);
+            return self.pilotage_ecrire_calcul(etab, code, periode, declencheur, &cellules).await.map(Some);
         }
         let brutes = if code.starts_with("assiduite.") {
             self.pilotage_port_assiduite(etab, code, &p).await?

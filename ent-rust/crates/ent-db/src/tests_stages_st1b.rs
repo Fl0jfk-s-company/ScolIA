@@ -88,12 +88,7 @@ pub(crate) fn semaine(plages: Vec<PlageStageDto>) -> Vec<JourTypeDto> {
 
 /// Dispositif activé, assurance (ou non), année, période publiée, organisme avec site et tuteur, référent,
 /// élève Léa née en 2012 (14 ans pendant le stage).
-pub(crate) async fn decor(
-    ent: &PgEnt,
-    cast: &LaboCast,
-    pool: &sqlx::PgPool,
-    assurance: bool,
-) -> Decor {
+pub(crate) async fn decor(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool, assurance: bool) -> Decor {
     let etab = cast.etablissement_id;
     let (dir, adm) = (cast.direction.user_id, cast.administratif.user_id);
     ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "observation_college", true)
@@ -843,14 +838,12 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
     ent.creer_dossier_stage_for_actor(etab, adm, "administratif", autre)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO ent_stage_parametre (etablissement_id, max_stagiaires_referent) VALUES ($1, 1)
-                 ON CONFLICT (etablissement_id) DO UPDATE SET max_stagiaires_referent = 1",
-    )
-    .bind(etab)
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO ent_stage_parametre (etablissement_id, max_stagiaires_referent) VALUES ($1, 1)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET max_stagiaires_referent = 1")
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
     let acteur = crate::ref_commun::Acteur {
         etablissement_id: etab,
         user_id: adm,
@@ -860,11 +853,7 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
         .stages_affecter_referent_for_actor(&acteur, periode, referent)
         .await
         .unwrap();
-    assert_eq!(
-        (r.affectes, r.restants),
-        (1, 1),
-        "maximum de stagiaires par référent"
-    );
+    assert_eq!((r.affectes, r.restants), (1, 1), "maximum de stagiaires par référent");
     let r = ent
         .stages_affecter_referent_for_actor(&acteur, periode, referent)
         .await
@@ -872,37 +861,19 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
     assert_eq!(r.affectes, 0, "un référent déjà désigné n'est pas remplacé");
 
     // STG-227 : annulé à tort, la direction le rétablit ; pas le secrétariat.
-    let version = ent
-        .dossier_stage_for_actor(etab, adm, "administratif", s.id)
-        .await
-        .unwrap()
-        .version;
+    let version = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap().version;
     let annule = ent
-        .transition_stage_for_actor(
-            etab,
-            adm,
-            "administratif",
-            s.id,
-            ent_types::stages::TransitionStageBody {
-                vers: "annule".into(),
-                motif: Some("erreur de saisie".into()),
-                version,
-            },
-        )
+        .transition_stage_for_actor(etab, adm, "administratif", s.id, ent_types::stages::TransitionStageBody {
+            vers: "annule".into(),
+            motif: Some("erreur de saisie".into()),
+            version,
+        })
         .await
         .unwrap();
-    let r = ent
-        .stages_retablir_for_actor(etab, adm, "administratif", s.id, annule.version)
-        .await;
+    let r = ent.stages_retablir_for_actor(etab, adm, "administratif", s.id, annule.version).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     let repris = ent
-        .stages_retablir_for_actor(
-            etab,
-            cast.direction.user_id,
-            "direction",
-            s.id,
-            annule.version,
-        )
+        .stages_retablir_for_actor(etab, cast.direction.user_id, "direction", s.id, annule.version)
         .await
         .unwrap();
     assert_eq!(repris.etat, "recherche");

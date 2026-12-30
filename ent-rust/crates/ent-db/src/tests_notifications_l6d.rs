@@ -165,10 +165,7 @@ async fn l6d_journal_preuve_durees_et_purge() {
         .ntf_gels_purge_for_actor(etab, dir, dir_role)
         .await
         .unwrap();
-    assert!(
-        !gels[0].libelle.is_empty(),
-        "un gel dit de quel avis il s'agit"
-    );
+    assert!(!gels[0].libelle.is_empty(), "un gel dit de quel avis il s'agit");
     ent.ntf_lever_gel_purge_for_actor(etab, dir, dir_role, gels[0].id)
         .await
         .unwrap();

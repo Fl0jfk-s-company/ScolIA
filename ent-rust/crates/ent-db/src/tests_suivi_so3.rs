@@ -266,9 +266,7 @@ async fn danger_immediat_previent_la_cellule_sans_detail() {
                   WHERE etablissement_id = $1 AND kind = 'suivi.urgent' AND source_event_id = $2",
             )
             .bind(etab)
-            .bind(crate::notif_modules::uuid_stable(&format!(
-                "suivi:urgent:{pre}"
-            )))
+            .bind(crate::notif_modules::uuid_stable(&format!("suivi:urgent:{pre}")))
             .fetch_all(&pool)
             .await
             .unwrap()
@@ -279,11 +277,7 @@ async fn danger_immediat_previent_la_cellule_sans_detail() {
     let urgent = signaler(true).await.unwrap();
     let recus = avis(urgent).await;
     let destinataires: Vec<Uuid> = recus.iter().map(|r| r.0).collect();
-    for u in [
-        cast.direction.user_id,
-        cast.administratif.user_id,
-        cast.cpe.user_id,
-    ] {
+    for u in [cast.direction.user_id, cast.administratif.user_id, cast.cpe.user_id] {
         assert!(destinataires.contains(&u), "membre de la cellule");
     }
     assert!(!destinataires.contains(&prof) && !destinataires.contains(&cast.parent_lea.user_id));
@@ -307,30 +301,14 @@ async fn un_parent_membre_de_la_cellule_ne_lit_pas_le_suivi_de_son_enfant() {
     preparer(&ent, &cast).await;
     let (prof, cpe, dir) = (cast.prof.user_id, cast.cpe.user_id, cast.direction.user_id);
     let pre = ent
-        .preoccupation_signaler(
-            etab,
-            prof,
-            "prof",
-            cast.eleve_lea_id,
-            "direct",
-            None,
-            "protection",
-            None,
-            false,
-            "Faits.",
-        )
+        .preoccupation_signaler(etab, prof, "prof", cast.eleve_lea_id, "direct", None, "protection", None, false, "Faits.")
         .await
         .unwrap();
-    let dossier = ent
-        .ip_ouvrir(etab, dir, "direction", cast.eleve_lea_id, "ip")
-        .await
-        .unwrap();
+    let dossier = ent.ip_ouvrir(etab, dir, "direction", cast.eleve_lea_id, "ip").await.unwrap();
     // Avant le lien de famille, la CPE (membre) lit.
     assert!(ent.preoccupation_lire(etab, cpe, "cpe", pre).await.is_ok());
     // La CPE et le parent de Léa sont la même personne sous deux comptes : aucun lien direct avec la CPE.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
     let pose = sqlx::query(
         "INSERT INTO ent_individu_lien (id, etablissement_id, personne_a, personne_b, origine, motif_code, pose_par_user_id)
          SELECT $1, $2, LEAST(a.id, b.id), GREATEST(a.id, b.id), 'declaration_direction', 'deux_comptes', $5
@@ -348,39 +326,14 @@ async fn un_parent_membre_de_la_cellule_ne_lit_pas_le_suivi_de_son_enfant() {
     assert_eq!(pose.rows_affected(), 1);
     tx.commit().await.unwrap();
     assert!(ent.preoccupation_lire(etab, cpe, "cpe", pre).await.is_err());
-    assert!(ent
-        .preoccupations_file(etab, cpe, "cpe", false)
-        .await
-        .unwrap()
-        .iter()
-        .all(|l| l.id != pre));
-    assert!(ent
-        .ip_dossier_lire(etab, cpe, "cpe", dossier)
-        .await
-        .is_err());
-    assert!(ent
-        .ip_versions_lire(etab, cpe, "cpe", dossier)
-        .await
-        .is_err());
-    assert!(ent
-        .ip_dossiers_lister(etab, cpe, "cpe", None)
-        .await
-        .unwrap()
-        .iter()
-        .all(|d| d.id != dossier));
-    assert!(ent
-        .ip_ouvrir(etab, cpe, "cpe", cast.eleve_lea_id, "ip")
-        .await
-        .is_err());
+    assert!(ent.preoccupations_file(etab, cpe, "cpe", false).await.unwrap().iter().all(|l| l.id != pre));
+    assert!(ent.ip_dossier_lire(etab, cpe, "cpe", dossier).await.is_err());
+    assert!(ent.ip_versions_lire(etab, cpe, "cpe", dossier).await.is_err());
+    assert!(ent.ip_dossiers_lister(etab, cpe, "cpe", None).await.unwrap().iter().all(|d| d.id != dossier));
+    assert!(ent.ip_ouvrir(etab, cpe, "cpe", cast.eleve_lea_id, "ip").await.is_err());
     // La direction, sans lien avec l'élève, garde l'accès.
-    assert!(ent
-        .preoccupation_lire(etab, dir, "direction", pre)
-        .await
-        .is_ok());
-    assert!(ent
-        .ip_dossier_lire(etab, dir, "direction", dossier)
-        .await
-        .is_ok());
+    assert!(ent.preoccupation_lire(etab, dir, "direction", pre).await.is_ok());
+    assert!(ent.ip_dossier_lire(etab, dir, "direction", dossier).await.is_ok());
 }
 
 /// L'avis va à ceux qui peuvent ouvrir (ici la psychologue, pas la cellule), jamais à un membre déclaré auteur
@@ -399,18 +352,7 @@ async fn avis_de_danger_selon_le_destinataire_les_exclus_et_le_reglage() {
         cast.administratif.user_id,
     );
     let signaler = |cercle: &'static str| {
-        ent.preoccupation_signaler(
-            etab,
-            prof,
-            "prof",
-            cast.eleve_lea_id,
-            "direct",
-            None,
-            cercle,
-            None,
-            true,
-            "Faits.",
-        )
+        ent.preoccupation_signaler(etab, prof, "prof", cast.eleve_lea_id, "direct", None, cercle, None, true, "Faits.")
     };
     let prevenus = |pre: Uuid| {
         let pool = ent.pool_verif().clone();
@@ -420,9 +362,7 @@ async fn avis_de_danger_selon_le_destinataire_les_exclus_et_le_reglage() {
                   WHERE etablissement_id = $1 AND source_event_id = $2",
             )
             .bind(etab)
-            .bind(crate::notif_modules::uuid_stable(&format!(
-                "suivi:urgent:{pre}"
-            )))
+            .bind(crate::notif_modules::uuid_stable(&format!("suivi:urgent:{pre}")))
             .fetch_all(&pool)
             .await
             .unwrap()
@@ -441,9 +381,7 @@ async fn avis_de_danger_selon_le_destinataire_les_exclus_et_le_reglage() {
         .await
         .unwrap();
     // Membre de la cellule proche de l'élève : écarté.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
     sqlx::query(
         "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id)
          SELECT $1, $2, $3, $4, p.id FROM ent_personne p WHERE p.etablissement_id = $2 AND p.user_id = $4",
@@ -464,17 +402,10 @@ async fn avis_de_danger_selon_le_destinataire_les_exclus_et_le_reglage() {
         user_id: dir,
         role: "direction",
     };
-    ent.structure_parametre_definir(
-        &a,
-        "suivi.avis_danger_immediat",
-        serde_json::json!(false),
-        None,
-    )
-    .await
-    .unwrap();
-    assert!(prevenus(signaler("protection").await.unwrap())
+    ent.structure_parametre_definir(&a, "suivi.avis_danger_immediat", serde_json::json!(false), None)
         .await
-        .is_empty());
+        .unwrap();
+    assert!(prevenus(signaler("protection").await.unwrap()).await.is_empty());
 }
 
 /// Un professionnel nommé proche de l'élève : la préoccupation va à son cercle (ou à la cellule si le cercle n'a
@@ -499,18 +430,7 @@ async fn un_destinataire_proche_de_l_eleve_est_contourne() {
         .unwrap();
     lier(&ent, etab, cast.eleve_lea_id, cpe).await;
     let signaler = |cercle: &'static str, nomme: Option<Uuid>| {
-        ent.preoccupation_signaler(
-            etab,
-            prof,
-            "prof",
-            cast.eleve_lea_id,
-            "direct",
-            None,
-            cercle,
-            nomme,
-            true,
-            "Faits.",
-        )
+        ent.preoccupation_signaler(etab, prof, "prof", cast.eleve_lea_id, "direct", None, cercle, nomme, true, "Faits.")
     };
     let adresse = |pre: Uuid| {
         let pool = ent.pool_verif().clone();
@@ -531,17 +451,12 @@ async fn un_destinataire_proche_de_l_eleve_est_contourne() {
     }
     let pre = signaler("protection", None).await.unwrap();
     for u in [cpe, adm, dir] {
-        assert!(ent
-            .preoccupation_lire(etab, u, "direction", pre)
-            .await
-            .is_err());
+        assert!(ent.preoccupation_lire(etab, u, "direction", pre).await.is_err());
     }
 }
 
 async fn lier(ent: &PgEnt, etab: Uuid, eleve: Uuid, user: Uuid) {
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
     sqlx::query(
         "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id)
          SELECT $1, $2, $3, $4, p.id FROM ent_personne p WHERE p.etablissement_id = $2 AND p.user_id = $4",
@@ -559,8 +474,7 @@ async fn lier(ent: &PgEnt, etab: Uuid, eleve: Uuid, user: Uuid) {
 /// Un professionnel visé déclaré auteur présumé est contourné ; quand personne ne peut être prévenu,
 /// l'émetteur le sait.
 #[tokio::test]
-async fn un_destinataire_auteur_presume_est_contourne_et_l_emetteur_sait_quand_personne_n_est_prevenu(
-) {
+async fn un_destinataire_auteur_presume_est_contourne_et_l_emetteur_sait_quand_personne_n_est_prevenu() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
@@ -569,16 +483,7 @@ async fn un_destinataire_auteur_presume_est_contourne_et_l_emetteur_sait_quand_p
     let prof = cast.prof.user_id;
     let signaler = || {
         ent.preoccupation_signaler_avec_accuse(
-            etab,
-            prof,
-            "prof",
-            cast.eleve_lea_id,
-            "direct",
-            None,
-            "protection",
-            None,
-            true,
-            "Faits.",
+            etab, prof, "prof", cast.eleve_lea_id, "direct", None, "protection", None, true, "Faits.",
         )
     };
     assert!(signaler().await.unwrap().1);

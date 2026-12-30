@@ -49,19 +49,11 @@ fn dates_attendues(periodicite: &str, premier: NaiveDate, au: NaiveDate) -> Vec<
 }
 
 fn en_retard(etat: &str, date_prevue: NaiveDate, jour: NaiveDate) -> bool {
-    etat == "attendu"
-        && date_prevue
-            .checked_add_days(Days::new(JOURS_DE_GRACE))
-            .is_some_and(|limite| limite < jour)
+    etat == "attendu" && date_prevue.checked_add_days(Days::new(JOURS_DE_GRACE)).is_some_and(|limite| limite < jour)
 }
 
 /// Nouvel état d'un numéro, ou pourquoi le geste est refusé.
-fn transition(
-    etat: &str,
-    action: &str,
-    date_prevue: NaiveDate,
-    jour: NaiveDate,
-) -> Result<&'static str, &'static str> {
+fn transition(etat: &str, action: &str, date_prevue: NaiveDate, jour: NaiveDate) -> Result<&'static str, &'static str> {
     match (etat, action) {
         ("attendu" | "manquant" | "reclame", "recu") => Ok("recu"),
         ("attendu", "manquant") if date_prevue <= jour => Ok("manquant"),
@@ -137,12 +129,7 @@ fn numero(r: &sqlx::postgres::PgRow, jour: NaiveDate) -> NumeroCdiDto {
     }
 }
 
-async fn numero_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    jour: NaiveDate,
-) -> Result<NumeroCdiDto, EntDbError> {
+async fn numero_tx(c: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate) -> Result<NumeroCdiDto, EntDbError> {
     let r = sqlx::query(&format!("{SELECT_NUMERO} AND u.id = $3"))
         .bind(etab)
         .bind(jour)
@@ -155,14 +142,7 @@ async fn numero_tx(
 }
 
 /// Pose les numéros attendus d'un abonnement ; un libellé déjà pris n'est pas doublé.
-async fn poser_numeros(
-    c: &mut PgConnection,
-    etab: Uuid,
-    abo: Uuid,
-    dates: &[NaiveDate],
-    premier_numero: Option<i32>,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn poser_numeros(c: &mut PgConnection, etab: Uuid, abo: Uuid, dates: &[NaiveDate], premier_numero: Option<i32>, acteur: Uuid) -> Result<(), EntDbError> {
     for (rang, d) in (0_i32..).zip(dates) {
         let libelle = match premier_numero {
             Some(n) => format!("n° {}", n.saturating_add(rang)),
@@ -185,13 +165,7 @@ async fn poser_numeros(
     Ok(())
 }
 
-async fn chevauche(
-    c: &mut PgConnection,
-    etab: Uuid,
-    notice: Uuid,
-    du: NaiveDate,
-    au: NaiveDate,
-) -> Result<bool, EntDbError> {
+async fn chevauche(c: &mut PgConnection, etab: Uuid, notice: Uuid, du: NaiveDate, au: NaiveDate) -> Result<bool, EntDbError> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cdi_abonnement WHERE etablissement_id = $1 AND notice_id = $2 AND du <= $4 AND au >= $3)")
         .bind(etab)
         .bind(notice)
@@ -203,62 +177,37 @@ async fn chevauche(
 }
 
 impl PgEnt {
-    pub async fn cdi_abonnements_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<AbonnementCdiDto>, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+    pub async fn cdi_abonnements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AbonnementCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let jour = jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l = sqlx::query(&format!(
-            "{SELECT_ABONNEMENT} ORDER BY n.titre, a.du DESC LIMIT 300"
-        ))
-        .bind(etab)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l = sqlx::query(&format!("{SELECT_ABONNEMENT} ORDER BY n.titre, a.du DESC LIMIT 300"))
+            .bind(etab)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.iter().map(|r| abonnement(r, jour)).collect())
     }
 
-    pub async fn cdi_abonnement_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        a: NouvelAbonnementCdi,
-    ) -> Result<AbonnementCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
-        let fournisseur = a
-            .fournisseur
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+    pub async fn cdi_abonnement_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a: NouvelAbonnementCdi) -> Result<AbonnementCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        let fournisseur = a.fournisseur.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if fournisseur.is_some_and(|f| !texte_ligne(f, 1, 200)) {
-            return Err(conflit(
-                "fournisseur : 200 caractères au plus sur une ligne",
-            ));
+            return Err(conflit("fournisseur : 200 caractères au plus sur une ligne"));
         }
         if !PERIODICITES.iter().any(|(c, _)| *c == a.periodicite) {
             return Err(conflit("périodicité inconnue"));
         }
         if a.au <= a.du || (a.au - a.du).num_days() > DUREE_MAX_JOURS {
-            return Err(conflit(
-                "période d'abonnement : la fin suit le début, trois ans au plus",
-            ));
+            return Err(conflit("période d'abonnement : la fin suit le début, trois ans au plus"));
         }
         let premier = a.premier_le.unwrap_or(a.du);
         if premier < a.du || premier > a.au {
             return Err(conflit("le premier numéro doit tomber dans la période"));
         }
-        if a.premier_numero
-            .is_some_and(|n| !(0..=1_000_000).contains(&n))
-        {
+        if a.premier_numero.is_some_and(|n| !(0..=1_000_000).contains(&n)) {
             return Err(conflit("numéro du premier fascicule invalide"));
         }
         if a.cout_centimes.is_some_and(|c| c < 0) {
@@ -277,9 +226,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if notice.get::<String, _>(0) != "periodique" || notice.get::<String, _>(1) != "active" {
-            return Err(conflit(
-                "un abonnement porte sur la notice active d'un périodique",
-            ));
+            return Err(conflit("un abonnement porte sur la notice active d'un périodique"));
         }
         if chevauche(&mut tx, etab, a.notice_id, a.du, a.au).await? {
             return Err(conflit("ce titre a déjà un abonnement sur cette période"));
@@ -302,23 +249,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        poser_numeros(
-            &mut tx,
-            etab,
-            id,
-            &dates_attendues(&a.periodicite, premier, a.au),
-            a.premier_numero,
-            acteur,
-        )
-        .await?;
+        poser_numeros(&mut tx, etab, id, &dates_attendues(&a.periodicite, premier, a.au), a.premier_numero, acteur).await?;
         let jour = jour_paris();
-        let r = sqlx::query(&format!("{SELECT_ABONNEMENT} AND a.id = $3"))
-            .bind(etab)
-            .bind(jour)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let r = sqlx::query(&format!("{SELECT_ABONNEMENT} AND a.id = $3")).bind(etab).bind(jour).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         let v = abonnement(&r, jour);
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -333,8 +266,7 @@ impl PgEnt {
         id: Uuid,
         d: DecisionAbonnementCdi,
     ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         if d.cout_centimes.is_some_and(|c| c < 0) {
             return Err(conflit("coût négatif"));
         }
@@ -356,16 +288,10 @@ impl PgEnt {
         if d.renouveler {
             let notice: Uuid = a.get(0);
             let periodicite: String = a.get(3);
-            let du = a
-                .get::<NaiveDate, _>(2)
-                .succ_opt()
-                .ok_or_else(|| conflit("date invalide"))?;
-            let au =
-                d.au.ok_or_else(|| conflit("indiquez la fin de la nouvelle période"))?;
+            let du = a.get::<NaiveDate, _>(2).succ_opt().ok_or_else(|| conflit("date invalide"))?;
+            let au = d.au.ok_or_else(|| conflit("indiquez la fin de la nouvelle période"))?;
             if au <= du || (au - du).num_days() > DUREE_MAX_JOURS {
-                return Err(conflit(
-                    "période d'abonnement : la fin suit le début, trois ans au plus",
-                ));
+                return Err(conflit("période d'abonnement : la fin suit le début, trois ans au plus"));
             }
             if chevauche(&mut tx, etab, notice, du, au).await? {
                 return Err(conflit("ce titre a déjà un abonnement sur cette période"));
@@ -388,15 +314,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            poser_numeros(
-                &mut tx,
-                etab,
-                neuf,
-                &dates_attendues(&periodicite, du, au),
-                None,
-                acteur,
-            )
-            .await?;
+            poser_numeros(&mut tx, etab, neuf, &dates_attendues(&periodicite, du, au), None, acteur).await?;
         }
         sqlx::query("UPDATE ent_cdi_abonnement SET decision = $3, decide_le = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -410,39 +328,24 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn cdi_numeros_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        abonnement_id: Uuid,
-    ) -> Result<Vec<NumeroCdiDto>, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+    pub async fn cdi_numeros_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, abonnement_id: Uuid) -> Result<Vec<NumeroCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let jour = jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l = sqlx::query(&format!(
-            "{SELECT_NUMERO} AND u.abonnement_id = $3 ORDER BY u.date_prevue, u.libelle LIMIT 500"
-        ))
-        .bind(etab)
-        .bind(jour)
-        .bind(abonnement_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l = sqlx::query(&format!("{SELECT_NUMERO} AND u.abonnement_id = $3 ORDER BY u.date_prevue, u.libelle LIMIT 500"))
+            .bind(etab)
+            .bind(jour)
+            .bind(abonnement_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.iter().map(|r| numero(r, jour)).collect())
     }
 
     /// À traiter : les numéros en retard de plus de dix jours, les manquants et les réclamés, tous titres confondus.
-    pub async fn cdi_numeros_a_traiter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<NumeroCdiDto>, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+    pub async fn cdi_numeros_a_traiter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<NumeroCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let jour = jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query(&format!(
@@ -467,13 +370,10 @@ impl PgEnt {
         abonnement_id: Uuid,
         n: AjoutNumeroCdi,
     ) -> Result<NumeroCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let libelle = n.libelle.trim();
         if !texte_ligne(libelle, 1, 120) {
-            return Err(conflit(
-                "désignation du numéro : 1 à 120 caractères sur une ligne",
-            ));
+            return Err(conflit("désignation du numéro : 1 à 120 caractères sur une ligne"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cdi_abonnement WHERE etablissement_id = $1 AND id = $2)")
@@ -516,13 +416,11 @@ impl PgEnt {
         id: Uuid,
         b: BulletinageCdi,
     ) -> Result<ResultatBulletinageCdi, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let rayon = b.localisation_id.filter(|_| b.action == "recu");
         if rayon.is_some() {
             // Vérifié avant d'écrire : la réception ne reste pas à moitié faite faute de droit.
-            self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-                .await?;
+            self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         }
         let jour = jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -543,9 +441,7 @@ impl PgEnt {
         let fiche: Option<Uuid> = u.get(2);
         let apres = transition(&avant, &b.action, u.get(1), jour).map_err(conflit)?;
         if apres == "attendu" && fiche.is_some() {
-            return Err(conflit(
-                "ce numéro est déjà au fonds : retirez son exemplaire depuis sa fiche",
-            ));
+            return Err(conflit("ce numéro est déjà au fonds : retirez son exemplaire depuis sa fiche"));
         }
         sqlx::query(
             "UPDATE ent_cdi_numero SET etat = $3,
@@ -569,25 +465,10 @@ impl PgEnt {
         if let (Some(localisation_id), None) = (rayon, fiche) {
             let titre = format!("{} — {}", u.get::<String, _>(5), u.get::<String, _>(3));
             let parent: Uuid = u.get(4);
-            if let Err(e) = self
-                .cdi_numero_mettre_au_fonds(
-                    etab,
-                    acteur,
-                    role,
-                    id,
-                    parent,
-                    titre,
-                    u.get(6),
-                    localisation_id,
-                    jour,
-                )
-                .await
-            {
+            if let Err(e) = self.cdi_numero_mettre_au_fonds(etab, acteur, role, id, parent, titre, u.get(6), localisation_id, jour).await {
                 match e {
                     EntDbError::Refus(..) | EntDbError::Domain(_) => {
-                        avertissement = Some(format!(
-                            "Numéro reçu, mais il n'a pas été mis au fonds : {e}"
-                        ));
+                        avertissement = Some(format!("Numéro reçu, mais il n'a pas été mis au fonds : {e}"));
                     }
                     autre => return Err(autre),
                 }
@@ -596,10 +477,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = numero_tx(&mut tx, etab, id, jour).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ResultatBulletinageCdi {
-            numero: v,
-            avertissement,
-        })
+        Ok(ResultatBulletinageCdi { numero: v, avertissement })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -643,9 +521,7 @@ impl PgEnt {
             confirmer_doublon: true,
             version: None,
         };
-        let notice = self
-            .cdi_notice_creer_for_actor(etab, acteur, role, saisie)
-            .await?;
+        let notice = self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_cdi_notice SET parent_notice_id = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -693,40 +569,22 @@ mod tests {
 
     #[test]
     fn le_calendrier_des_numeros() {
-        assert_eq!(
-            dates_attendues("mensuel", j(2026, 1, 31), j(2026, 3, 31)),
-            [j(2026, 1, 31), j(2026, 2, 28), j(2026, 3, 31)]
-        );
-        assert_eq!(
-            dates_attendues("hebdomadaire", j(2026, 9, 1), j(2026, 9, 15)).len(),
-            3
-        );
-        assert_eq!(
-            dates_attendues("bimensuel", j(2026, 9, 1), j(2026, 10, 1)),
-            [j(2026, 9, 1), j(2026, 9, 16), j(2026, 10, 1)]
-        );
+        assert_eq!(dates_attendues("mensuel", j(2026, 1, 31), j(2026, 3, 31)), [j(2026, 1, 31), j(2026, 2, 28), j(2026, 3, 31)]);
+        assert_eq!(dates_attendues("hebdomadaire", j(2026, 9, 1), j(2026, 9, 15)).len(), 3);
+        assert_eq!(dates_attendues("bimensuel", j(2026, 9, 1), j(2026, 10, 1)), [j(2026, 9, 1), j(2026, 9, 16), j(2026, 10, 1)]);
         assert!(dates_attendues("irregulier", j(2026, 9, 1), j(2027, 9, 1)).is_empty());
-        assert_eq!(
-            dates_attendues("hebdomadaire", j(2000, 1, 1), j(2100, 1, 1)).len(),
-            200
-        );
+        assert_eq!(dates_attendues("hebdomadaire", j(2000, 1, 1), j(2100, 1, 1)).len(), 200);
     }
 
     #[test]
     fn les_gestes_de_bulletinage() {
         let jour = j(2026, 10, 1);
-        assert_eq!(
-            transition("attendu", "recu", j(2026, 11, 1), jour),
-            Ok("recu")
-        );
+        assert_eq!(transition("attendu", "recu", j(2026, 11, 1), jour), Ok("recu"));
         assert!(transition("attendu", "reclame", j(2026, 11, 1), jour).is_err());
         assert!(transition("recu", "recu", jour, jour).is_err());
         assert!(transition("recu", "manquant", jour, jour).is_err());
         assert_eq!(transition("manquant", "reclame", jour, jour), Ok("reclame"));
-        assert!(
-            !en_retard("attendu", j(2026, 9, 21), jour),
-            "dix jours de grâce"
-        );
+        assert!(!en_retard("attendu", j(2026, 9, 21), jour), "dix jours de grâce");
         assert!(en_retard("attendu", j(2026, 9, 20), jour));
     }
 }

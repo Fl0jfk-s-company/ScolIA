@@ -23,37 +23,13 @@ pub const KIND_RENTREE: &str = "materiel.rentree";
 
 /// Tâches proposées : code, libellé, décalage en jours par rapport à la rentrée.
 pub const MODELES: [(&str, &str, i64); 7] = [
-    (
-        "commandes",
-        "Arrêter les besoins et passer les commandes de rentrée",
-        -90,
-    ),
-    (
-        "parc",
-        "Vérifier le parc et clore les réparations en cours",
-        -45,
-    ),
-    (
-        "cles",
-        "Préparer les clés et badges des personnels arrivants",
-        -30,
-    ),
+    ("commandes", "Arrêter les besoins et passer les commandes de rentrée", -90),
+    ("parc", "Vérifier le parc et clore les réparations en cours", -45),
+    ("cles", "Préparer les clés et badges des personnels arrivants", -30),
     ("casiers", "Préparer l'attribution des casiers", -21),
-    (
-        "salles",
-        "Préparer les salles (vidéoprojecteurs, ordinateurs, mobilier)",
-        -14,
-    ),
-    (
-        "securite",
-        "Vérifier les extincteurs, les affichages et le registre de sécurité",
-        -7,
-    ),
-    (
-        "exercice",
-        "Organiser le premier exercice d'évacuation de l'année",
-        30,
-    ),
+    ("salles", "Préparer les salles (vidéoprojecteurs, ordinateurs, mobilier)", -14),
+    ("securite", "Vérifier les extincteurs, les affichages et le registre de sécurité", -7),
+    ("exercice", "Organiser le premier exercice d'évacuation de l'année", 30),
 ];
 
 /// Règles pures.
@@ -72,10 +48,7 @@ pub mod regles {
     }
 }
 
-const REGLAGE_DEFAUT: RentreeReglageDto = RentreeReglageDto {
-    marge_pct: 5,
-    rappel_jours: 7,
-};
+const REGLAGE_DEFAUT: RentreeReglageDto = RentreeReglageDto { marge_pct: 5, rappel_jours: 7 };
 
 async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<RentreeReglageDto, EntDbError> {
     let r: Option<(i32, i32)> =
@@ -84,12 +57,7 @@ async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<RentreeReglageDt
             .fetch_optional(c)
             .await
             .map_err(db)?;
-    Ok(r.map_or(REGLAGE_DEFAUT, |(marge_pct, rappel_jours)| {
-        RentreeReglageDto {
-            marge_pct,
-            rappel_jours,
-        }
-    }))
+    Ok(r.map_or(REGLAGE_DEFAUT, |(marge_pct, rappel_jours)| RentreeReglageDto { marge_pct, rappel_jours }))
 }
 
 #[derive(FromRow)]
@@ -113,12 +81,7 @@ struct Effectif {
     classes: i64,
 }
 
-async fn effectifs(
-    c: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<Effectif>, EntDbError> {
+async fn effectifs(c: &mut PgConnection, etab: Uuid, annee: Uuid, jour: NaiveDate) -> Result<Vec<Effectif>, EntDbError> {
     sqlx::query_as::<_, Effectif>(
         "SELECT c.niveau, count(DISTINCT af.eleve_id) AS eleves, count(DISTINCT c.id) AS classes FROM ent_classe c \
            LEFT JOIN ent_affectation af ON af.etablissement_id = c.etablissement_id AND af.classe_id = c.id \
@@ -138,13 +101,7 @@ fn compter(e: &[Effectif], niveau: Option<&str>, base: &str) -> Option<i32> {
     let n: i64 = e
         .iter()
         .filter(|x| niveau.is_none() || x.niveau.as_deref() == niveau)
-        .map(|x| {
-            if base == "classe" {
-                x.classes
-            } else {
-                x.eleves
-            }
-        })
+        .map(|x| if base == "classe" { x.classes } else { x.eleves })
         .sum();
     (n > 0).then(|| i32::try_from(n).unwrap_or(i32::MAX))
 }
@@ -159,20 +116,14 @@ fn bornes(quantite: i32, effectif: Option<i32>, stock: Option<i32>) -> Result<()
     Ok(())
 }
 
-async fn annee_existe(
-    c: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(annee)
-    .fetch_optional(c)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)
+async fn annee_existe(c: &mut PgConnection, etab: Uuid, annee: Uuid) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(c)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 impl PgEnt {
@@ -195,10 +146,7 @@ impl PgEnt {
         let mut out = Vec::new();
         for (u, role) in membres {
             let droits = self.droits_effectifs_conn(&mut *c, etab, u, &role).await?;
-            if droits
-                .iter()
-                .any(|d| d.action == Action::AgendaLieuxGerer && d.portee == Portee::Etablissement)
-            {
+            if droits.iter().any(|d| d.action == Action::AgendaLieuxGerer && d.portee == Portee::Etablissement) {
                 out.push(u);
             }
         }
@@ -207,11 +155,7 @@ impl PgEnt {
 
     /// Tableau de rentrée d'une année (par défaut la prochaine, sinon l'année en cours).
     #[allow(clippy::type_complexity)]
-    pub async fn rentree_tableau(
-        &self,
-        a: &Acteur<'_>,
-        annee: Option<Uuid>,
-    ) -> Result<RentreeTableauDto, EntDbError> {
+    pub async fn rentree_tableau(&self, a: &Acteur<'_>, annee: Option<Uuid>) -> Result<RentreeTableauDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etablissement(etab).await?;
@@ -232,11 +176,7 @@ impl PgEnt {
             .or_else(|| lignes.last().map(|l| l.0));
         let annees = lignes
             .iter()
-            .map(|l| RentreeAnneeDto {
-                id: l.0,
-                libelle: l.1.clone(),
-                date_debut: l.2,
-            })
+            .map(|l| RentreeAnneeDto { id: l.0, libelle: l.1.clone(), date_debut: l.2 })
             .collect();
         let personnes: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT m.user_id, COALESCE(u.display_name, 'Compte sans nom') AS nom FROM ent_membership m \
@@ -293,9 +233,7 @@ impl PgEnt {
                     (0, "sans")
                 };
                 let total = regles::total(&b.base, b.quantite, effectif, reglage.marge_pct);
-                let stock = b
-                    .stock_saisi
-                    .unwrap_or_else(|| i32::try_from(b.stock_parc).unwrap_or(i32::MAX));
+                let stock = b.stock_saisi.unwrap_or_else(|| i32::try_from(b.stock_parc).unwrap_or(i32::MAX));
                 besoins.push(RentreeBesoinDto {
                     id: b.id,
                     libelle: b.libelle,
@@ -326,28 +264,18 @@ impl PgEnt {
             let limite = jour + Duration::days(i64::from(reglage.rappel_jours));
             taches = l
                 .into_iter()
-                .map(
-                    |(id, libelle, echeance, responsable_user_id, responsable_nom, fait_le)| {
-                        let etat = if fait_le.is_some() {
-                            "faite"
-                        } else if echeance < jour {
-                            "retard"
-                        } else if echeance <= limite {
-                            "proche"
-                        } else {
-                            "a_venir"
-                        };
-                        RentreeTacheDto {
-                            id,
-                            libelle,
-                            echeance,
-                            responsable_user_id,
-                            responsable_nom,
-                            fait_le,
-                            etat: etat.to_string(),
-                        }
-                    },
-                )
+                .map(|(id, libelle, echeance, responsable_user_id, responsable_nom, fait_le)| {
+                    let etat = if fait_le.is_some() {
+                        "faite"
+                    } else if echeance < jour {
+                        "retard"
+                    } else if echeance <= limite {
+                        "proche"
+                    } else {
+                        "a_venir"
+                    };
+                    RentreeTacheDto { id, libelle, echeance, responsable_user_id, responsable_nom, fait_le, etat: etat.to_string() }
+                })
                 .collect();
         }
         t.commit().await.map_err(db)?;
@@ -355,21 +283,14 @@ impl PgEnt {
             annee_id: choisie,
             annees,
             niveaux,
-            personnes: personnes
-                .into_iter()
-                .map(|(user_id, nom)| RentreePersonneDto { user_id, nom })
-                .collect(),
+            personnes: personnes.into_iter().map(|(user_id, nom)| RentreePersonneDto { user_id, nom }).collect(),
             reglage,
             besoins,
             taches,
         })
     }
 
-    pub async fn rentree_regler(
-        &self,
-        a: &Acteur<'_>,
-        s: RentreeReglageDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn rentree_regler(&self, a: &Acteur<'_>, s: RentreeReglageDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         if !(0..=50).contains(&s.marge_pct) || !(0..=60).contains(&s.rappel_jours) {
             return Err(invalide());
@@ -390,15 +311,9 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn rentree_besoin_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: RentreeBesoinSaisieDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn rentree_besoin_creer(&self, a: &Acteur<'_>, s: RentreeBesoinSaisieDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
-        if !CATEGORIES.contains(&s.categorie.as_str())
-            || !["eleve", "classe", "fixe"].contains(&s.base.as_str())
-        {
+        if !CATEGORIES.contains(&s.categorie.as_str()) || !["eleve", "classe", "fixe"].contains(&s.base.as_str()) {
             return Err(invalide());
         }
         bornes(s.quantite, s.effectif_prevu, s.stock_saisi)?;
@@ -428,12 +343,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn rentree_besoin_modifier(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        s: RentreeBesoinModifDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn rentree_besoin_modifier(&self, a: &Acteur<'_>, id: Uuid, s: RentreeBesoinModifDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         bornes(s.quantite, s.effectif_prevu, s.stock_saisi)?;
         let mut t = tx(self, a).await?;
@@ -486,11 +396,7 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub async fn rentree_tache_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: RentreeTacheSaisieDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn rentree_tache_creer(&self, a: &Acteur<'_>, s: RentreeTacheSaisieDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let libelle = texte(&s.libelle, 200)?;
         let mut t = tx(self, a).await?;
@@ -527,12 +433,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn rentree_tache_fait(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        fait: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn rentree_tache_fait(&self, a: &Acteur<'_>, id: Uuid, fait: bool) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let n = sqlx::query(
@@ -555,14 +456,8 @@ impl PgEnt {
     }
 
     /// Rappels d'un établissement au jour donné. Idempotent : un avis par tâche et par palier.
-    pub(crate) async fn rentree_rappels_a(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(db)?;
+    pub(crate) async fn rentree_rappels_a(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = reglage_tx(&mut t, etab).await?;
         let taches: Vec<(Uuid, String, NaiveDate, Option<Uuid>)> = sqlx::query_as(
             "SELECT id, libelle, echeance, responsable_user_id FROM ent_materiel_rentree_tache \
@@ -578,15 +473,8 @@ impl PgEnt {
         if !taches.is_empty() {
             let gestionnaires = self.materiel_gestionnaires(&mut t, etab, jour).await?;
             for (id, libelle, echeance, responsable) in &taches {
-                let palier = if *echeance < jour {
-                    "depasse"
-                } else {
-                    "proche"
-                };
-                let corps = format!(
-                    "Rentrée : « {libelle} », à faire pour le {}.",
-                    echeance.format("%d/%m/%Y")
-                );
+                let palier = if *echeance < jour { "depasse" } else { "proche" };
+                let corps = format!("Rentrée : « {libelle} », à faire pour le {}.", echeance.format("%d/%m/%Y"));
                 let comptes = responsable.map_or_else(|| gestionnaires.clone(), |u| vec![u]);
                 notifier_comptes(
                     &mut t,
@@ -625,9 +513,7 @@ impl PgEnt {
             let jour = self.jour_etablissement(etab).await?;
             match self.rentree_rappels_a(etab, jour).await {
                 Ok(n) => total += n,
-                Err(e) => {
-                    tracing::warn!(error = %e, "rappels de rentrée non exécutés pour un établissement")
-                }
+                Err(e) => tracing::warn!(error = %e, "rappels de rentrée non exécutés pour un établissement"),
             }
         }
         Ok(total)

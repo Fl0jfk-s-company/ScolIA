@@ -23,9 +23,9 @@ use crate::comptabilite_fournisseurs::normaliser_nom;
 use crate::documents_coffre::cellule_csv;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{db, introuvable, invalide, publier_finance};
-use crate::internat_nuit::conflit;
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
+use crate::internat_nuit::conflit;
 
 /// Montant écrit à la française (`1 234,50`, `-12.5`) en centimes.
 pub(crate) fn lire_centimes(saisie: &str) -> Option<i64> {
@@ -41,10 +41,7 @@ pub(crate) fn lire_centimes(saisie: &str) -> Option<i64> {
     if entier.is_empty()
         || entier.len() > 9
         || decimales.len() > 2
-        || !entier
-            .chars()
-            .chain(decimales.chars())
-            .all(|c| c.is_ascii_digit())
+        || !entier.chars().chain(decimales.chars()).all(|c| c.is_ascii_digit())
     {
         return None;
     }
@@ -89,9 +86,7 @@ async fn trouver_eleve(
     d: &EleveDesigne,
 ) -> Result<Option<Uuid>, EntDbError> {
     let cle = normaliser_nom(&format!("{}{}", d.nom, d.prenom));
-    let meme_nom = |nom: &str, prenom: &str| {
-        cle.is_empty() || normaliser_nom(&format!("{nom}{prenom}")) == cle
-    };
+    let meme_nom = |nom: &str, prenom: &str| cle.is_empty() || normaliser_nom(&format!("{nom}{prenom}")) == cle;
     if !d.numero.trim().is_empty() {
         let lus: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve
@@ -247,11 +242,7 @@ fn mois_demande(mois: Option<&str>) -> Result<(NaiveDate, NaiveDate), EntDbError
 }
 
 fn ligne_csv(cellules: &[&str]) -> String {
-    cellules
-        .iter()
-        .map(|c| cellule_csv(c))
-        .collect::<Vec<_>>()
-        .join(";")
+    cellules.iter().map(|c| cellule_csv(c)).collect::<Vec<_>>().join(";")
 }
 
 type EleveExporte = (Uuid, Option<String>, String, String, Option<String>);
@@ -266,8 +257,7 @@ impl PgEnt {
         role: &str,
         b: &ExportCohabitationBody,
     ) -> Result<ExportCohabitationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
         let mut tx = self.fin_tx(etab).await?;
         let jour = crate::finances_periodes::jour_etab_tx(&mut tx, etab).await?;
         let (entete, mut lignes, periode, nom_fichier) = match b.type_export.as_str() {
@@ -277,11 +267,7 @@ impl PgEnt {
                     "type;numero;nom;prenom;classe;du;au;detail",
                     self.faits_du_mois(&mut tx, etab, debut, fin).await?,
                     Some(debut),
-                    format!(
-                        "faits_facturables_{}-{:02}.csv",
-                        debut.year(),
-                        debut.month()
-                    ),
+                    format!("faits_facturables_{}-{:02}.csv", debut.year(), debut.month()),
                 )
             }
             "payeurs" => (
@@ -336,15 +322,8 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "cohabitation.exporter",
-                "export",
-            )
-            .detail(&format!("{} : {} lignes", b.type_export, lignes.len())),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "cohabitation.exporter", "export")
+                .detail(&format!("{} : {} lignes", b.type_export, lignes.len())),
         )
         .await?;
         publier_finance(
@@ -418,24 +397,20 @@ impl PgEnt {
 
         let par_id: HashMap<Uuid, _> = eleves.iter().map(|e| (e.0, e)).collect();
         let mut out = Vec::new();
-        let mut ajouter =
-            |genre: &str, id: Uuid, du: Option<NaiveDate>, au: Option<NaiveDate>, detail: &str| {
-                let Some(e) = par_id.get(&id) else { return };
-                let f = |d: Option<NaiveDate>| {
-                    d.map(|d| d.format("%d/%m/%Y").to_string())
-                        .unwrap_or_default()
-                };
-                out.push(ligne_csv(&[
-                    genre,
-                    e.1.as_deref().unwrap_or(""),
-                    &e.2,
-                    &e.3,
-                    e.4.as_deref().unwrap_or(""),
-                    &f(du),
-                    &f(au),
-                    detail,
-                ]));
-            };
+        let mut ajouter = |genre: &str, id: Uuid, du: Option<NaiveDate>, au: Option<NaiveDate>, detail: &str| {
+            let Some(e) = par_id.get(&id) else { return };
+            let f = |d: Option<NaiveDate>| d.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default();
+            out.push(ligne_csv(&[
+                genre,
+                e.1.as_deref().unwrap_or(""),
+                &e.2,
+                &e.3,
+                e.4.as_deref().unwrap_or(""),
+                &f(du),
+                &f(au),
+                detail,
+            ]));
+        };
         for e in &eleves {
             if e.6.is_some_and(|d| d >= debut && d <= fin) {
                 ajouter("arrivee", e.0, e.6, None, e.5.as_deref().unwrap_or(""));
@@ -443,11 +418,7 @@ impl PgEnt {
             if e.7.is_some_and(|d| d >= debut && d <= fin) {
                 ajouter("depart", e.0, e.7, None, "");
             }
-            if e.8 == "actif"
-                && e.5
-                    .as_deref()
-                    .is_some_and(|r| r.to_lowercase().contains("intern"))
-            {
+            if e.8 == "actif" && e.5.as_deref().is_some_and(|r| r.to_lowercase().contains("intern")) {
                 ajouter("internat", e.0, None, None, e.5.as_deref().unwrap_or(""));
             }
         }
@@ -498,9 +469,7 @@ impl PgEnt {
             }
             let personnes = personnes_payeuses(conn, etab, id, jour).await?;
             for categorie in categories {
-                let lus =
-                    crate::facturation_payeurs::payeurs_a(conn, etab, id, &categorie, jour, true)
-                        .await?;
+                let lus = crate::facturation_payeurs::payeurs_a(conn, etab, id, &categorie, jour, true).await?;
                 let mut ecrire = |payeur: &str, part: &str, adresse: &str| {
                     out.push(ligne_csv(&[
                         numero.as_deref().unwrap_or(""),
@@ -526,10 +495,7 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                     let gens: Vec<&Personne> = match type_debiteur.as_str() {
-                        "personne" => personnes
-                            .iter()
-                            .filter(|p| Some(p.id) == personne)
-                            .collect(),
+                        "personne" => personnes.iter().filter(|p| Some(p.id) == personne).collect(),
                         "foyer" => {
                             let du_foyer: Vec<Uuid> = sqlx::query_scalar(
                                 "SELECT personne_id FROM ent_fin_payeur_compte
@@ -541,31 +507,22 @@ impl PgEnt {
                             .fetch_all(&mut *conn)
                             .await
                             .map_err(db)?;
-                            personnes
-                                .iter()
-                                .filter(|p| du_foyer.contains(&p.id))
-                                .collect()
+                            personnes.iter().filter(|p| du_foyer.contains(&p.id)).collect()
                         }
                         _ => Vec::new(),
                     };
                     let qui = if gens.is_empty() {
                         part.libelle.clone()
                     } else {
-                        let mut noms: Vec<String> = gens
-                            .iter()
-                            .map(|p| format!("{} {}", p.nom, p.prenom))
-                            .collect();
+                        let mut noms: Vec<String> =
+                            gens.iter().map(|p| format!("{} {}", p.nom, p.prenom)).collect();
                         noms.sort();
                         noms.join(", ")
                     };
                     let adresses: BTreeSet<&str> =
                         gens.iter().filter_map(|p| p.adresse.as_deref()).collect();
                     let pourcent = format!("{}", part.part_bps as f64 / 100.0).replace('.', ",");
-                    ecrire(
-                        &qui,
-                        &pourcent,
-                        &adresses.into_iter().collect::<Vec<_>>().join(" / "),
-                    );
+                    ecrire(&qui, &pourcent, &adresses.into_iter().collect::<Vec<_>>().join(" / "));
                 }
             }
         }
@@ -581,8 +538,7 @@ impl PgEnt {
         b: &DepotFactureExterneBody,
         contenu: Vec<u8>,
     ) -> Result<DepotFactureExterneDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
         let valide = self
             .politique_fichiers()
             .valider(
@@ -597,9 +553,7 @@ impl PgEnt {
         }
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 200 {
-            return Err(invalide(
-                "le titre de la facture est obligatoire (200 caractères au plus)",
-            ));
+            return Err(invalide("le titre de la facture est obligatoire (200 caractères au plus)"));
         }
         if normaliser_nom(&b.payeur_nom).is_empty() {
             return Err(invalide("le nom du payeur visé est obligatoire"));
@@ -610,9 +564,7 @@ impl PgEnt {
             prenom: b.eleve_prenom.trim().into(),
             naissance: b.eleve_naissance,
         };
-        let payeur_fourni = format!("{} {}", b.payeur_nom.trim(), b.payeur_prenom.trim())
-            .trim()
-            .to_string();
+        let payeur_fourni = format!("{} {}", b.payeur_nom.trim(), b.payeur_prenom.trim()).trim().to_string();
         let empreinte = format!("{:x}", Sha256::digest(&contenu));
         let mut tx = self.fin_tx(etab).await?;
         let jour = crate::finances_periodes::jour_etab_tx(&mut tx, etab).await?;
@@ -623,27 +575,13 @@ impl PgEnt {
         };
         let choix = match eleve {
             None => Err("élève introuvable (numéro, ou nom, prénom et date de naissance)"),
-            Some(e) => {
-                choisir_payeur(&payeurs, &b.payeur_nom, &b.payeur_prenom).map(|p| (e, p.clone()))
-            }
+            Some(e) => choisir_payeur(&payeurs, &b.payeur_nom, &b.payeur_prenom).map(|p| (e, p.clone())),
         };
         let (eleve, payeur) = match choix {
             Ok(c) => c,
             Err(motif) => {
-                self.noter_ecart(
-                    &mut tx,
-                    etab,
-                    actor,
-                    role,
-                    eleve,
-                    &b.nom_fichier,
-                    &designe.libelle(),
-                    &payeur_fourni,
-                    motif,
-                    &empreinte,
-                    jour,
-                )
-                .await?;
+                self.noter_ecart(&mut tx, etab, actor, role, eleve, &b.nom_fichier, &designe.libelle(), &payeur_fourni, motif, &empreinte, jour)
+                    .await?;
                 tx.commit().await.map_err(db)?;
                 return Ok(DepotFactureExterneDto {
                     issue: "ecart".into(),
@@ -654,10 +592,7 @@ impl PgEnt {
         };
         // Deux envois du même fichier au même payeur ne font pas deux factures.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!(
-                "fin-depot-externe:{etab}:{}:{empreinte}",
-                payeur.id
-            ))
+            .bind(format!("fin-depot-externe:{etab}:{}:{empreinte}", payeur.id))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -694,8 +629,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let info = self.objet_put(&cle, &contenu).await?;
-            crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf"))
-                .await?;
+            crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf")).await?;
             sqlx::query(
                 "INSERT INTO ent_doc_version (id, etablissement_id, document_id, numero_version, cle_objet, empreinte_sha256, \
                         nb_pages, type_version, emise_par) \
@@ -752,16 +686,9 @@ impl PgEnt {
             .map_err(db)?;
             journaliser_tx(
                 &mut tx,
-                &Acte::new(
-                    etab,
-                    Some(actor),
-                    role,
-                    Chemin::Finances,
-                    "cohabitation.deposer",
-                    "document",
-                )
-                .eleve(eleve)
-                .detail("facture externe rangée au coffre du payeur"),
+                &Acte::new(etab, Some(actor), role, Chemin::Finances, "cohabitation.deposer", "document")
+                    .eleve(eleve)
+                    .detail("facture externe rangée au coffre du payeur"),
             )
             .await?;
             publier_finance(
@@ -835,15 +762,7 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             conn,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "cohabitation.ecart",
-                "ecart",
-            )
-            .detail(motif),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "cohabitation.ecart", "ecart").detail(motif),
         )
         .await?;
         let comptes = self
@@ -854,8 +773,7 @@ impl PgEnt {
                 etablissement_id: etab,
                 kind: "fin.ecart_payeur",
                 titre: "Factures non remises : payeur à vérifier",
-                corps:
-                    "Des factures de la comptabilité attendent : voyez Facturation, Cohabitation.",
+                corps: "Des factures de la comptabilité attendent : voyez Facturation, Cohabitation.",
                 eleve_id: None,
                 objet_id: etab,
                 cle: format!("fin.ecart_payeur:{etab}:{jour}"),
@@ -871,8 +789,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<EcartPayeurDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
         let mut tx = self.fin_tx(etab).await?;
         let lus: Vec<(Uuid, String, String, String, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
             "SELECT id, fichier_nom, eleve_fourni, payeur_fourni, motif, cree_le FROM ent_fin_ecart_payeur
@@ -885,16 +802,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(lus
             .into_iter()
-            .map(
-                |(id, fichier_nom, eleve, payeur_fourni, motif, cree_le)| EcartPayeurDto {
-                    id,
-                    fichier_nom,
-                    eleve,
-                    payeur_fourni,
-                    motif,
-                    cree_le,
-                },
-            )
+            .map(|(id, fichier_nom, eleve, payeur_fourni, motif, cree_le)| EcartPayeurDto {
+                id,
+                fichier_nom,
+                eleve,
+                payeur_fourni,
+                motif,
+                cree_le,
+            })
             .collect())
     }
 
@@ -907,13 +822,10 @@ impl PgEnt {
         id: Uuid,
         resolution: &str,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
         let resolution = resolution.trim();
         if resolution.chars().count() < 3 || resolution.chars().count() > 300 {
-            return Err(invalide(
-                "dites comment l'écart a été traité (3 à 300 caractères)",
-            ));
+            return Err(invalide("dites comment l'écart a été traité (3 à 300 caractères)"));
         }
         let mut tx = self.fin_tx(etab).await?;
         let r = sqlx::query(
@@ -936,23 +848,11 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            return Err(if existe {
-                conflit("cet écart est déjà levé")
-            } else {
-                introuvable()
-            });
+            return Err(if existe { conflit("cet écart est déjà levé") } else { introuvable() });
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "cohabitation.lever_ecart",
-                "ecart",
-            )
-            .detail(resolution),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "cohabitation.lever_ecart", "ecart").detail(resolution),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -967,13 +867,8 @@ impl PgEnt {
         role: &str,
         b: &ImportSoldesBody,
     ) -> Result<ImportSoldesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
-            .await?;
-        let lignes: Vec<&str> = b
-            .contenu_csv
-            .trim_start_matches('\u{feff}')
-            .lines()
-            .collect();
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
+        let lignes: Vec<&str> = b.contenu_csv.trim_start_matches('\u{feff}').lines().collect();
         if lignes.len() > 20_000 {
             return Err(invalide("fichier trop long (20 000 lignes au plus)"));
         }
@@ -990,8 +885,7 @@ impl PgEnt {
                 continue;
             }
             let n = i + 1;
-            let [numero, nom, prenom, naissance, payeur_nom, payeur_prenom, solde] = c.as_slice()
-            else {
+            let [numero, nom, prenom, naissance, payeur_nom, payeur_prenom, solde] = c.as_slice() else {
                 refus.push(format!("ligne {n} : sept colonnes attendues"));
                 continue;
             };
@@ -1033,19 +927,8 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "cohabitation.soldes",
-                "solde",
-            )
-            .detail(&format!(
-                "{importes} soldes au {}, {} lignes refusées",
-                b.au,
-                refus.len()
-            )),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "cohabitation.soldes", "solde")
+                .detail(&format!("{importes} soldes au {}, {} lignes refusées", b.au, refus.len())),
         )
         .await?;
         tx.commit().await.map_err(db)?;

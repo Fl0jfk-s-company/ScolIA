@@ -817,16 +817,7 @@ async fn un_repas_se_pointe_par_le_nom_avec_les_memes_controles_que_par_badge() 
     let midi = RepasActiviteKind::Midi;
 
     let prof = ent
-        .passage_repas_nominatif_for_actor(
-            etab,
-            Role::Prof.as_str(),
-            lea,
-            midi,
-            j,
-            cast.prof.user_id,
-            instant(j),
-            None,
-        )
+        .passage_repas_nominatif_for_actor(etab, Role::Prof.as_str(), lea, midi, j, cast.prof.user_id, instant(j), None)
         .await;
     assert!(matches!(prof, Err(EntDbError::Forbidden)), "{prof:?}");
 
@@ -840,8 +831,5 @@ async fn un_repas_se_pointe_par_le_nom_avec_les_memes_controles_que_par_badge() 
     let doublon = ent
         .scan_badge_repas_for_actor(etab, role, &badge, midi, j, cpe, instant(j), None)
         .await;
-    assert!(
-        doublon.is_err(),
-        "déjà passé : le badge ne compte pas un second repas"
-    );
+    assert!(doublon.is_err(), "déjà passé : le badge ne compte pas un second repas");
 }

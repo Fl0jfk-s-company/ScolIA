@@ -7,11 +7,11 @@
 //! d'exigence `stages.parametrer` (direction).
 
 use chrono::{Datelike, NaiveDate};
-use domain_eleve::stage_dossier::{age_au, etat, Horaires, DEROGATION_SEMAINE_MAX_MIN};
 use domain_eleve::stage_reglementaire::{
     annee_enseignement, echeance, indicateur_risque, minutes_presence, regles_au, AvisAptitude,
     FaitsReglementaires, FaitsRisque, Habilitation,
 };
+use domain_eleve::stage_dossier::{age_au, etat, Horaires, DEROGATION_SEMAINE_MAX_MIN};
 use domain_eleve::StageErreur;
 use ent_auth::Action;
 use ent_types::stages::VersionBody;
@@ -60,11 +60,7 @@ pub(crate) struct Reglement {
     pub nuit_autorisee_le: Option<NaiveDate>,
 }
 
-pub(crate) async fn lire_reglement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    stage: Uuid,
-) -> R<Reglement> {
+pub(crate) async fn lire_reglement(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<Reglement> {
     let r: Option<Reglement> = sqlx::query_as(
         "SELECT travaux_description, derogation_organisme_le, habilitation_requise, gratification_horaire_centimes,
                 derogation_duree_minutes, derogation_duree_reference, nuit_autorisee_le
@@ -98,11 +94,7 @@ async fn gratification_minimum(conn: &mut PgConnection, etab: Uuid, jour: NaiveD
 }
 
 /// Codes d'exigences non légales dérogées sur ce stage.
-pub(crate) async fn exigences_derogees(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    stage: Uuid,
-) -> R<Vec<String>> {
+pub(crate) async fn exigences_derogees(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<Vec<String>> {
     let l: Vec<(String,)> = sqlx::query_as(
         "SELECT code FROM ent_stage_exigence_derogation WHERE etablissement_id = $1 AND stage_id = $2",
     )
@@ -237,13 +229,11 @@ pub(crate) async fn relever_faits(
         habilitation_requise: reglement.habilitation_requise,
         habilitations: habilitations
             .into_iter()
-            .map(
-                |(delivree_le, valide_jusqu_au, carnet_formation)| Habilitation {
-                    delivree_le,
-                    valide_jusqu_au,
-                    carnet_formation,
-                },
-            )
+            .map(|(delivree_le, valide_jusqu_au, carnet_formation)| Habilitation {
+                delivree_le,
+                valide_jusqu_au,
+                carnet_formation,
+            })
             .collect(),
         gratification_horaire_centimes: reglement.gratification_horaire_centimes,
         gratification_min_debut,
@@ -277,18 +267,7 @@ type LigneAptitude = (
 );
 
 fn aptitude_dto(l: LigneAptitude) -> AptitudeStageDto {
-    let (
-        id,
-        stage_id,
-        eleve_id,
-        eleve_nom,
-        eleve_prenom,
-        travaux_description,
-        demandee_le,
-        avis,
-        rendu_le,
-        valide_jusqu_au,
-    ) = l;
+    let (id, stage_id, eleve_id, eleve_nom, eleve_prenom, travaux_description, demandee_le, avis, rendu_le, valide_jusqu_au) = l;
     AptitudeStageDto {
         id,
         stage_id,
@@ -304,7 +283,11 @@ fn aptitude_dto(l: LigneAptitude) -> AptitudeStageDto {
 }
 
 /// Mineur, travaux réglementés, organisme jamais accueilli, aucune visite prévue (STG-343).
-async fn risque(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<(String, Vec<String>)> {
+async fn risque(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    stage: Uuid,
+) -> R<(String, Vec<String>)> {
     let (naissance, du, travaux, organisme_nouveau, visite): (Option<NaiveDate>, Option<NaiveDate>, bool, bool, bool) =
         sqlx::query_as(
             "SELECT e.date_naissance, s.du, s.travaux_reglementes,
@@ -332,10 +315,7 @@ async fn risque(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<(String, 
         organisme_nouveau,
         visite_prevue: visite,
     });
-    Ok((
-        niveau.to_string(),
-        facteurs.into_iter().map(str::to_string).collect(),
-    ))
+    Ok((niveau.to_string(), facteurs.into_iter().map(str::to_string).collect()))
 }
 
 impl PgEnt {
@@ -355,10 +335,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<Vec<DerogationEtabDto>> {
-        if !self
-            .peut_lire_stages_etablissement(etab, acteur, role)
-            .await?
-        {
+        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -404,9 +381,7 @@ impl PgEnt {
         let reference = texte(b.reference.as_deref(), 120)?;
         let mut tx = tenant(self.pool(), etab).await?;
         if b.declaree_le > jour_etab(&mut tx, etab).await? {
-            return Err(invalide(
-                "la date de déclaration ne peut pas être dans le futur",
-            ));
+            return Err(invalide("la date de déclaration ne peut pas être dans le futur"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -444,10 +419,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<Vec<GratificationMinimumDto>> {
-        if !self
-            .peut_lire_stages_etablissement(etab, acteur, role)
-            .await?
-        {
+        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -467,15 +439,13 @@ impl PgEnt {
         let actuelle = l.iter().position(|x| x.0 <= jour);
         Ok(l.into_iter()
             .enumerate()
-            .map(
-                |(n, (depuis, version, horaire_min_centimes, source))| GratificationMinimumDto {
-                    depuis,
-                    version,
-                    horaire_min_centimes,
-                    source,
-                    en_vigueur: actuelle == Some(n),
-                },
-            )
+            .map(|(n, (depuis, version, horaire_min_centimes, source))| GratificationMinimumDto {
+                depuis,
+                version,
+                horaire_min_centimes,
+                source,
+                en_vigueur: actuelle == Some(n),
+            })
             .collect())
     }
 
@@ -487,16 +457,11 @@ impl PgEnt {
         role: &str,
         b: NouvelleGratificationBody,
     ) -> R<Vec<GratificationMinimumDto>> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::StagesParametrer)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Action::StagesParametrer).await? {
             return Err(EntDbError::Forbidden);
         }
         if !(1..=100_000).contains(&b.horaire_min_centimes) {
-            return Err(invalide(
-                "le montant horaire de la gratification est invalide",
-            ));
+            return Err(invalide("le montant horaire de la gratification est invalide"));
         }
         if !(2015..=2200).contains(&b.depuis.year()) {
             return Err(invalide("la date d'effet est invalide"));
@@ -529,8 +494,7 @@ impl PgEnt {
         )
         .await?;
         fin(tx).await?;
-        self.gratifications_minimales_stage_for_actor(etab, acteur, role)
-            .await
+        self.gratifications_minimales_stage_for_actor(etab, acteur, role).await
     }
 
     /// Compléments réglementaires, avis, habilitations et indicateur de risque d'un dossier.
@@ -545,17 +509,15 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        let (eleve, version): (Uuid, i32) = sqlx::query_as(
-            "SELECT eleve_id, version FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(ecriture)?
-        .ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (eleve, version): (Uuid, i32) =
+            sqlx::query_as("SELECT eleve_id, version FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(ecriture)?
+                .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let r = lire_reglement(&mut tx, etab, id).await?;
         let aptitudes: Vec<LigneAptitude> = sqlx::query_as(&format!(
             "{COLS_APTITUDE} WHERE a.etablissement_id = $1 AND a.eleve_id = $2 ORDER BY a.demandee_le DESC, a.cree_le DESC"
@@ -565,14 +527,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let habilitations: Vec<(
-            Uuid,
-            String,
-            NaiveDate,
-            Option<NaiveDate>,
-            bool,
-            Option<String>,
-        )> = sqlx::query_as(
+        let habilitations: Vec<(Uuid, String, NaiveDate, Option<NaiveDate>, bool, Option<String>)> = sqlx::query_as(
             "SELECT id, titre, delivree_le, valide_jusqu_au, carnet_formation, copie_reference
                FROM ent_stage_habilitation WHERE etablissement_id = $1 AND eleve_id = $2
               ORDER BY delivree_le DESC, id",
@@ -597,23 +552,14 @@ impl PgEnt {
             aptitudes: aptitudes.into_iter().map(aptitude_dto).collect(),
             habilitations: habilitations
                 .into_iter()
-                .map(
-                    |(
-                        id,
-                        titre,
-                        delivree_le,
-                        valide_jusqu_au,
-                        carnet_formation,
-                        copie_reference,
-                    )| HabilitationStageDto {
-                        id,
-                        titre,
-                        delivree_le,
-                        valide_jusqu_au,
-                        carnet_formation,
-                        copie_reference,
-                    },
-                )
+                .map(|(id, titre, delivree_le, valide_jusqu_au, carnet_formation, copie_reference)| HabilitationStageDto {
+                    id,
+                    titre,
+                    delivree_le,
+                    valide_jusqu_au,
+                    carnet_formation,
+                    copie_reference,
+                })
                 .collect(),
             risque_niveau,
             risque_facteurs,
@@ -629,48 +575,34 @@ impl PgEnt {
         id: Uuid,
         b: ModifierReglementBody,
     ) -> R<ReglementStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPreparer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
         let description = texte(b.travaux_description.as_deref(), 500)?;
         let reference = texte(b.derogation_duree_reference.as_deref(), 200)?;
         let max = DEROGATION_SEMAINE_MAX_MIN as i16;
         if !(0..=max).contains(&b.derogation_duree_minutes) {
-            return Err(invalide(
-                "la dérogation de durée ne dépasse pas 5 heures par semaine",
-            ));
+            return Err(invalide("la dérogation de durée ne dépasse pas 5 heures par semaine"));
         }
         if b.derogation_duree_minutes > 0 && reference.is_none() {
-            return Err(invalide(
-                "une dérogation de durée exige sa référence (inspection du travail)",
-            ));
+            return Err(invalide("une dérogation de durée exige sa référence (inspection du travail)"));
         }
-        if b.gratification_horaire_centimes
-            .is_some_and(|m| !(1..=100_000).contains(&m))
-        {
-            return Err(invalide(
-                "le montant horaire de la gratification est invalide",
-            ));
+        if b.gratification_horaire_centimes.is_some_and(|m| !(1..=100_000).contains(&m)) {
+            return Err(invalide("le montant horaire de la gratification est invalide"));
         }
         let mut tx = tenant(self.pool(), etab).await?;
         let courant = verrouiller(&mut tx, etab, id, b.version).await?;
         if !etat::modifiable(&courant) {
             return Err(refus_stage(StageErreur::StageNonModifiable));
         }
-        let (eleve,): (Uuid,) = sqlx::query_as(
-            "SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(ecriture)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (eleve,): (Uuid,) = sqlx::query_as("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         if b.derogation_organisme_le.is_some_and(|d| d > jour) {
-            return Err(invalide(
-                "la date de dérogation de l'organisme ne peut pas être dans le futur",
-            ));
+            return Err(invalide("la date de dérogation de l'organisme ne peut pas être dans le futur"));
         }
         sqlx::query(
             "INSERT INTO ent_stage_reglement (id, etablissement_id, stage_id, travaux_description, derogation_organisme_le,
@@ -699,26 +631,8 @@ impl PgEnt {
         .map_err(ecriture)?;
         incrementer(&mut tx, etab, id).await?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            id,
-            "reglement",
-            Some(&courant),
-            Some(&courant),
-            None,
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            "stages.reglement_modifie",
-            id,
-            acteur,
-            json!({ "stage_id": id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, id, "reglement", Some(&courant), Some(&courant), None, personne).await?;
+        evenement(&mut tx, etab, "stages.reglement_modifie", id, acteur, json!({ "stage_id": id })).await?;
         fin(tx).await?;
         self.reglement_stage_for_actor(etab, acteur, role, id).await
     }
@@ -731,8 +645,7 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> R<ReglementStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPreparer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let (eleve, travaux, courant): (Uuid, bool, String) = sqlx::query_as(
             "SELECT eleve_id, travaux_reglementes, etat FROM ent_stage
@@ -744,8 +657,7 @@ impl PgEnt {
         .await
         .map_err(ecriture)?
         .ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if !travaux || courant == etat::ANNULE {
             return Err(conflit("ce stage ne prévoit pas de travaux réglementés"));
         }
@@ -767,26 +679,9 @@ impl PgEnt {
         .map_err(ecriture)?;
         if n.rows_affected() == 1 {
             let personne = personne_de(&mut tx, etab, acteur).await?;
-            journaliser(
-                &mut tx,
-                etab,
-                id,
-                "aptitude_demandee",
-                Some(&courant),
-                Some(&courant),
-                None,
-                personne,
-            )
-            .await?;
-            evenement(
-                &mut tx,
-                etab,
-                "stages.aptitude_demandee",
-                id,
-                acteur,
-                json!({ "stage_id": id, "demande_id": demande }),
-            )
-            .await?;
+            journaliser(&mut tx, etab, id, "aptitude_demandee", Some(&courant), Some(&courant), None, personne).await?;
+            evenement(&mut tx, etab, "stages.aptitude_demandee", id, acteur, json!({ "stage_id": id, "demande_id": demande }))
+                .await?;
         }
         fin(tx).await?;
         self.reglement_stage_for_actor(etab, acteur, role, id).await
@@ -799,12 +694,8 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<Vec<AptitudeStageDto>> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::SanteSaisir)
-            .await?
-            && !self
-                .a_action_etablissement(etab, acteur, role, Action::StagesPreparer)
-                .await?
+        if !self.a_action_etablissement(etab, acteur, role, Action::SanteSaisir).await?
+            && !self.a_action_etablissement(etab, acteur, role, Action::StagesPreparer).await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -818,8 +709,7 @@ impl PgEnt {
         .map_err(ecriture)?;
         fin(tx).await?;
         let mut v: Vec<AptitudeStageDto> = l.into_iter().map(aptitude_dto).collect();
-        self.retirer_eleves_caches(etab, acteur, role, &mut v, |a| a.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |a| a.eleve_id).await?;
         Ok(v)
     }
 
@@ -832,10 +722,7 @@ impl PgEnt {
         demande: Uuid,
         b: RendreAptitudeBody,
     ) -> R<()> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::SanteSaisir)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Action::SanteSaisir).await? {
             return Err(EntDbError::Forbidden);
         }
         if !AVIS_APTITUDE.iter().any(|(c, _)| *c == b.avis) {
@@ -852,8 +739,7 @@ impl PgEnt {
         .await
         .map_err(ecriture)?
         .ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if avis.is_some() {
             return Err(conflit("cet avis est déjà rendu"));
         }
@@ -872,26 +758,9 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            stage,
-            "aptitude_rendue",
-            None,
-            None,
-            None,
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            "stages.aptitude_rendue",
-            stage,
-            acteur,
-            json!({ "stage_id": stage, "demande_id": demande }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, stage, "aptitude_rendue", None, None, None, personne).await?;
+        evenement(&mut tx, etab, "stages.aptitude_rendue", stage, acteur, json!({ "stage_id": stage, "demande_id": demande }))
+            .await?;
         fin(tx).await
     }
 
@@ -904,25 +773,22 @@ impl PgEnt {
         id: Uuid,
         b: AjouterHabilitationBody,
     ) -> R<ReglementStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPreparer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
         let titre = requis(&b.titre, 60)?;
         let copie = texte(b.copie_reference.as_deref(), 200)?;
         if b.valide_jusqu_au.is_some_and(|x| x < b.delivree_le) {
             return Err(invalide("la fin de validité précède la délivrance"));
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        let (eleve,): (Uuid,) = sqlx::query_as(
-            "SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(ecriture)?
-        .ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (eleve,): (Uuid,) =
+            sqlx::query_as("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(ecriture)?
+                .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let habilitation = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_stage_habilitation (id, etablissement_id, eleve_id, titre, delivree_le, valide_jusqu_au,
@@ -942,26 +808,8 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            id,
-            "habilitation",
-            None,
-            None,
-            None,
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            "stages.habilitation_ajoutee",
-            id,
-            acteur,
-            json!({ "stage_id": id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, id, "habilitation", None, None, None, personne).await?;
+        evenement(&mut tx, etab, "stages.habilitation_ajoutee", id, acteur, json!({ "stage_id": id })).await?;
         fin(tx).await?;
         self.reglement_stage_for_actor(etab, acteur, role, id).await
     }
@@ -976,8 +824,7 @@ impl PgEnt {
         id: Uuid,
         b: VersionBody,
     ) -> R<ReglementStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesParametrer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesParametrer).await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let courant = verrouiller(&mut tx, etab, id, b.version).await?;
         if courant == etat::ANNULE {
@@ -1001,26 +848,8 @@ impl PgEnt {
         .map_err(ecriture)?;
         incrementer(&mut tx, etab, id).await?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            id,
-            "nuit_autorisee",
-            Some(&courant),
-            Some(&courant),
-            None,
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            "stages.nuit_autorisee",
-            id,
-            acteur,
-            json!({ "stage_id": id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, id, "nuit_autorisee", Some(&courant), Some(&courant), None, personne).await?;
+        evenement(&mut tx, etab, "stages.nuit_autorisee", id, acteur, json!({ "stage_id": id })).await?;
         fin(tx).await?;
         self.reglement_stage_for_actor(etab, acteur, role, id).await
     }
@@ -1034,8 +863,7 @@ impl PgEnt {
         id: Uuid,
         b: DerogerExigenceBody,
     ) -> R<()> {
-        self.exiger_stage(etab, acteur, role, Action::StagesParametrer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesParametrer).await?;
         if !["periode", "activites"].contains(&b.code.as_str()) {
             return Err(invalide("une exigence légale ne se déroge jamais"));
         }
@@ -1063,26 +891,8 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            id,
-            "exigence_derogee",
-            None,
-            None,
-            Some(&motif),
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            "stages.derogation",
-            id,
-            acteur,
-            json!({ "stage_id": id, "code": b.code }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, id, "exigence_derogee", None, None, Some(&motif), personne).await?;
+        evenement(&mut tx, etab, "stages.derogation", id, acteur, json!({ "stage_id": id, "code": b.code })).await?;
         fin(tx).await
     }
 
@@ -1093,8 +903,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<Vec<ParapheurStageDto>> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPreparer)
-            .await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let l: Vec<(Uuid, Uuid, String, String, Option<String>, Option<NaiveDate>, String)> = sqlx::query_as(
             "SELECT s.id, s.eleve_id, e.nom, e.prenom, o.raison_sociale, s.du, s.etat
@@ -1125,8 +934,7 @@ impl PgEnt {
             });
         }
         fin(tx).await?;
-        self.retirer_eleves_caches(etab, acteur, role, &mut v, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |x| x.eleve_id).await?;
         Ok(v)
     }
 }

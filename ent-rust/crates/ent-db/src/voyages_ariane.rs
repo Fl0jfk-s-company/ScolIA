@@ -14,9 +14,7 @@ use uuid::Uuid;
 
 use crate::ref_commun::{db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, refus, texte, texte_opt, tx, Fait, SortieLigne,
-};
+use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, refus, texte, texte_opt, tx, Fait, SortieLigne};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ArianeSaisie {
@@ -49,11 +47,7 @@ pub struct ArianeEtat {
     pub historique: Vec<ArianeLigne>,
 }
 
-async fn historique(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<Vec<ArianeLigne>, EntDbError> {
+async fn historique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<ArianeLigne>, EntDbError> {
     sqlx::query_as::<_, ArianeLigne>(
         "SELECT id, action, declaree_le, reference, motif, cree_le FROM ent_sortie_ariane
           WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY cree_le DESC, id LIMIT 100",
@@ -70,11 +64,7 @@ fn declaree(h: &[ArianeLigne]) -> bool {
 }
 
 /// Garde R-SV10 : appelée là où une sortie à l'étranger deviendrait `prete`.
-pub(crate) async fn exiger_declaration(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    s: &SortieLigne,
-) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_declaration(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
     if s.destination != "etranger" {
         return Ok(());
     }
@@ -116,33 +106,18 @@ pub(crate) async fn retirer_pour_changement(
 
 impl PgEnt {
     /// VOY-125 : déclare la sortie sur Ariane (ou corrige la déclaration par une nouvelle ligne).
-    pub async fn voyage_ariane_declarer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        saisie: ArianeSaisie,
-    ) -> Result<ArianeEtat, EntDbError> {
+    pub async fn voyage_ariane_declarer(&self, a: &Acteur<'_>, id: Uuid, saisie: ArianeSaisie) -> Result<ArianeEtat, EntDbError> {
         let reference = texte_opt(saisie.reference.as_deref(), 80)?;
         if saisie.declaree_le > domain_eleve::horloge::jour_paris() {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La déclaration n'est pas datée dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La déclaration n'est pas datée dans le futur."));
         }
-        self.ariane_ecrire(a, id, "declaree", Some(saisie.declaree_le), reference, None)
-            .await
+        self.ariane_ecrire(a, id, "declaree", Some(saisie.declaree_le), reference, None).await
     }
 
     /// Retire la déclaration (motif obligatoire) : la sortie à l'étranger redevient non déclarée.
-    pub async fn voyage_ariane_retirer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        r: ArianeRetrait,
-    ) -> Result<ArianeEtat, EntDbError> {
+    pub async fn voyage_ariane_retirer(&self, a: &Acteur<'_>, id: Uuid, r: ArianeRetrait) -> Result<ArianeEtat, EntDbError> {
         let motif = texte(&r.motif, 500).map_err(|_| invalide())?;
-        self.ariane_ecrire(a, id, "retiree", None, None, Some(motif))
-            .await
+        self.ariane_ecrire(a, id, "retiree", None, None, Some(motif)).await
     }
 
     async fn ariane_ecrire(
@@ -160,19 +135,10 @@ impl PgEnt {
             return Err(interdit());
         }
         if s.destination != "etranger" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Ariane ne concerne que les sorties à l'étranger.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Ariane ne concerne que les sorties à l'étranger."));
         }
-        if matches!(
-            s.etat.as_str(),
-            "en_cours" | "rentree" | "close" | "refusee" | "annulee"
-        ) {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "La déclaration se gère avant le départ.",
-            ));
+        if matches!(s.etat.as_str(), "en_cours" | "rentree" | "close" | "refusee" | "annulee") {
+            return Err(refus(RefusMetier::Conflit, "La déclaration se gère avant le départ."));
         }
         if action == "retiree" && !declaree(&historique(&mut t, a.etablissement_id, id).await?) {
             return Err(refus(RefusMetier::Conflit, "Aucune déclaration à retirer."));
@@ -197,11 +163,7 @@ impl PgEnt {
             a,
             id,
             Fait {
-                action: if action == "declaree" {
-                    "ariane_declaree"
-                } else {
-                    "ariane_retiree"
-                },
+                action: if action == "declaree" { "ariane_declaree" } else { "ariane_retiree" },
                 etat_avant: None,
                 etat_apres: None,
                 champ: None,
@@ -213,27 +175,18 @@ impl PgEnt {
         .await?;
         let h = historique(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
-        Ok(ArianeEtat {
-            requise: true,
-            declaree: declaree(&h),
-            historique: h,
-        })
+        Ok(ArianeEtat { requise: true, declaree: declaree(&h), historique: h })
     }
 
     /// État de la déclaration Ariane d'une sortie (porteur, direction, validation).
     pub async fn voyage_ariane(&self, a: &Acteur<'_>, id: Uuid) -> Result<ArianeEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser))
-        {
+        if !(acces.porteur || acces.a(Action::VoyagesValider) || acces.a(Action::VoyagesAutoriser)) {
             return Err(interdit());
         }
         let h = historique(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
-        Ok(ArianeEtat {
-            requise: s.destination == "etranger",
-            declaree: declaree(&h),
-            historique: h,
-        })
+        Ok(ArianeEtat { requise: s.destination == "etranger", declaree: declaree(&h), historique: h })
     }
 }

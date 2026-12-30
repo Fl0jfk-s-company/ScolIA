@@ -96,10 +96,7 @@ async fn montee_triee_controle_et_reglages_repris() {
     .fetch_all(ent.pool())
     .await
     .unwrap();
-    assert_eq!(
-        reprises,
-        vec![("EXC".to_string(), 0), ("PERS".to_string(), 1)]
-    );
+    assert_eq!(reprises, vec![("EXC".to_string(), 0), ("PERS".to_string(), 1)]);
     let (_, encore) = ent
         .ref_preparer_annee_suivante(&dir, annee.id, false)
         .await
@@ -375,20 +372,11 @@ async fn depart_validation_groupee_et_relances() {
         .await
         .unwrap();
     // Reprise : un brouillon pour l'année suivante, une seule fois.
-    let copie = ent
-        .reprendre_campagne_for_actor(etab, d, dr, camp.id)
-        .await
-        .unwrap();
+    let copie = ent.reprendre_campagne_for_actor(etab, d, dr, camp.id).await.unwrap();
     assert_eq!(copie.statut, "brouillon");
     assert_ne!(copie.annee_cible, camp.annee_cible);
-    assert_eq!(
-        copie.regles.accord_responsables,
-        camp.regles.accord_responsables
-    );
-    assert!(ent
-        .reprendre_campagne_for_actor(etab, d, dr, camp.id)
-        .await
-        .is_err());
+    assert_eq!(copie.regles.accord_responsables, camp.regles.accord_responsables);
+    assert!(ent.reprendre_campagne_for_actor(etab, d, dr, camp.id).await.is_err());
     // Ouverture programmée de la copie : rien avant la date, puis ouverte et refermée à ses dates.
     let jour = domain_eleve::horloge::jour_paris();
     sqlx::query("UPDATE ent_inscription_campagne SET date_ouverture = $2, date_cloture = $2 + 10 WHERE id = $1")
@@ -403,53 +391,31 @@ async fn depart_validation_groupee_et_relances() {
     let statut = |id: Uuid| {
         let pool = ent.pool().clone();
         async move {
-            sqlx::query_scalar::<_, String>(
-                "SELECT statut FROM ent_inscription_campagne WHERE id = $1",
-            )
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap()
+            sqlx::query_scalar::<_, String>("SELECT statut FROM ent_inscription_campagne WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
         }
     };
     ent.campagnes_programmees_tache(jour).await.unwrap();
     assert_eq!(statut(copie.id).await, "planifiee");
-    ent.campagnes_programmees_tache(jour + chrono::Duration::days(1))
-        .await
-        .unwrap();
+    ent.campagnes_programmees_tache(jour + chrono::Duration::days(1)).await.unwrap();
     assert_eq!(statut(copie.id).await, "ouverte");
-    ent.campagnes_programmees_tache(jour + chrono::Duration::days(12))
-        .await
-        .unwrap();
+    ent.campagnes_programmees_tache(jour + chrono::Duration::days(12)).await.unwrap();
     assert_eq!(statut(copie.id).await, "fermee");
     let tom = (c.parent_tom.user_id, Role::Parent.as_str());
     let lea = (c.parent_lea.user_id, Role::Parent.as_str());
-    let de = |v: Vec<DossierDto>, eleve: Uuid| {
-        v.into_iter().find(|x| x.eleve_id == Some(eleve)).unwrap()
-    };
+    let de = |v: Vec<DossierDto>, eleve: Uuid| v.into_iter().find(|x| x.eleve_id == Some(eleve)).unwrap();
 
     // Départ annoncé, puis la famille revient dessus, puis l'annonce de nouveau.
-    let draco = de(
-        ent.reinscriptions_famille(etab, tom.0, tom.1)
-            .await
-            .unwrap(),
-        c.eleve_tom_id,
-    );
-    let annonce = DepartBody {
-        motif: "déménagement".into(),
-        date_depart: None,
-    };
-    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce)
-        .await
-        .unwrap();
+    let draco = de(ent.reinscriptions_famille(etab, tom.0, tom.1).await.unwrap(), c.eleve_tom_id);
+    let annonce = DepartBody { motif: "déménagement".into(), date_depart: None };
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
     assert_eq!(ent.departs_for_actor(etab, d, dr).await.unwrap().len(), 1);
-    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id)
-        .await
-        .unwrap();
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
     assert!(ent.departs_for_actor(etab, d, dr).await.unwrap().is_empty());
-    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce)
-        .await
-        .unwrap();
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
     let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
     assert_eq!(fiche.statut, "prepare");
     ent.confirmer_depart_for_actor(
@@ -473,22 +439,13 @@ async fn depart_validation_groupee_et_relances() {
         dr,
         fiche.id,
         "certificat",
-        &DepartLigneBody {
-            statut: "fait".into(),
-            motif: None,
-        },
+        &DepartLigneBody { statut: "fait".into(), motif: None },
     )
     .await
     .unwrap();
     let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
     assert_eq!(fiche.statut, "confirme");
-    assert!(
-        fiche
-            .lignes
-            .iter()
-            .any(|l| l.code == "certificat" && l.statut == "fait"),
-        "{fiche:?}"
-    );
+    assert!(fiche.lignes.iter().any(|l| l.code == "certificat" && l.statut == "fait"), "{fiche:?}");
 
     // Sortie saisie sur la fiche de l'élève (sans annonce) : la liste s'ouvre aussi, une seule fois.
     ent.sortir(domain_eleve::SortirEleve {
@@ -502,10 +459,7 @@ async fn depart_validation_groupee_et_relances() {
     .unwrap();
     for _ in 0..2 {
         let fiches = ent.departs_for_actor(etab, d, dr).await.unwrap();
-        let lea_fiches: Vec<_> = fiches
-            .iter()
-            .filter(|f| f.eleve_id == c.eleve_lea_id)
-            .collect();
+        let lea_fiches: Vec<_> = fiches.iter().filter(|f| f.eleve_id == c.eleve_lea_id).collect();
         assert_eq!(lea_fiches.len(), 1, "{fiches:?}");
         assert_eq!(lea_fiches[0].statut, "confirme");
         assert!(!lea_fiches[0].lignes.is_empty());
@@ -523,36 +477,14 @@ async fn depart_validation_groupee_et_relances() {
         .all(|f| f.eleve_id != c.eleve_lea_id));
 
     // Validation groupée de la réinscription confirmée par l'autre famille.
-    let harry = de(
-        ent.reinscriptions_famille(etab, lea.0, lea.1)
-            .await
-            .unwrap(),
-        c.eleve_lea_id,
-    );
-    ent.confirmer_reinscription_famille(
-        etab,
-        lea.0,
-        lea.1,
-        harry.id,
-        &ConfirmationReinscriptionBody::default(),
-    )
-    .await
-    .unwrap();
-    let prets = ent
-        .dossiers_prets_for_actor(etab, d, dr, camp.id)
+    let harry = de(ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap(), c.eleve_lea_id);
+    ent.confirmer_reinscription_famille(etab, lea.0, lea.1, harry.id, &ConfirmationReinscriptionBody::default())
         .await
         .unwrap();
+    let prets = ent.dossiers_prets_for_actor(etab, d, dr, camp.id).await.unwrap();
     assert!(prets.iter().any(|p| p.dossier_id == harry.id), "{prets:?}");
     let lot = ent
-        .valider_lot_dossiers_for_actor(
-            etab,
-            d,
-            dr,
-            camp.id,
-            &LotValidationBody {
-                dossiers: vec![harry.id],
-            },
-        )
+        .valider_lot_dossiers_for_actor(etab, d, dr, camp.id, &LotValidationBody { dossiers: vec![harry.id] })
         .await
         .unwrap();
     assert_eq!(lot.valides, 1, "{lot:?}");
@@ -579,9 +511,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .creer_campagne_for_actor(etab, d, dr, &campagne("reinscription", None))
         .await
         .unwrap();
-    ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id)
-        .await
-        .unwrap();
+    ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id).await.unwrap();
     let tom = (c.parent_tom.user_id, Role::Parent.as_str());
     let email = |u: Uuid| {
         let pool = ent.pool_verif().clone();
@@ -611,9 +541,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         ent.mailer()
             .dry_run_corps()
             .iter()
-            .filter(|m| {
-                m.0.eq_ignore_ascii_case(&mail_lea) && m.1 == "Réinscription de votre enfant"
-            })
+            .filter(|m| m.0.eq_ignore_ascii_case(&mail_lea) && m.1 == "Réinscription de votre enfant")
             .count()
     };
     let draco = ent
@@ -623,17 +551,10 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .into_iter()
         .find(|x| x.eleve_id == Some(c.eleve_tom_id))
         .unwrap();
-    let annonce = DepartBody {
-        motif: "déménagement".into(),
-        date_depart: None,
-    };
-    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce)
-        .await
-        .unwrap();
+    let annonce = DepartBody { motif: "déménagement".into(), date_depart: None };
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
     assert_eq!(recus(), 0, "payeur sans autorité");
-    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id)
-        .await
-        .unwrap();
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
 
     // Titulaire : prévenue.
     sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = true WHERE id = $1")
@@ -641,13 +562,9 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce)
-        .await
-        .unwrap();
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
     assert_eq!(recus(), 1);
-    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id)
-        .await
-        .unwrap();
+    ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
     let avant = recus();
 
     // Visée par une interdiction : plus rien, et la confirmation ne demande pas son accord.
@@ -664,15 +581,10 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce)
-        .await
-        .unwrap();
+    ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
     assert_eq!(recus(), avant, "parent interdit");
     let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
-    assert!(
-        fiche.responsable_ecarte && !fiche.autorite_partagee,
-        "{fiche:?}"
-    );
+    assert!(fiche.responsable_ecarte && !fiche.autorite_partagee, "{fiche:?}");
     ent.confirmer_depart_for_actor(
         etab,
         d,
@@ -747,38 +659,28 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
             .filter(|m| m.0.eq_ignore_ascii_case(&mail_lea) && m.1.starts_with("Place proposée"))
             .count()
     };
-    assert!(ent
-        .envoyer_rappel_place(etab, harry.id, limite)
-        .await
-        .is_err());
+    assert!(ent.envoyer_rappel_place(etab, harry.id, limite).await.is_err());
     assert_eq!(envois(), 0, "interdiction de communiquer");
-    sqlx::query(
-        "UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE eleve_id = $1",
-    )
-    .bind(c.eleve_lea_id)
-    .bind(d)
-    .execute(ent.pool_verif())
-    .await
-    .unwrap();
+    sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE eleve_id = $1")
+        .bind(c.eleve_lea_id)
+        .bind(d)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'essai' WHERE eleve_id = $1 AND user_id = $2")
         .bind(c.eleve_lea_id)
         .bind(lea.0)
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent
-        .envoyer_rappel_place(etab, harry.id, limite)
-        .await
-        .is_err());
+    assert!(ent.envoyer_rappel_place(etab, harry.id, limite).await.is_err());
     assert_eq!(envois(), 0, "lien suspendu");
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL WHERE eleve_id = $1")
         .bind(c.eleve_lea_id)
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    ent.envoyer_rappel_place(etab, harry.id, limite)
-        .await
-        .unwrap();
+    ent.envoyer_rappel_place(etab, harry.id, limite).await.unwrap();
     assert_eq!(envois(), 1);
 }
 
@@ -863,28 +765,20 @@ async fn demenagement_et_options_reconduites() {
         .unwrap();
     let e = demenager("2 rue Neuve", jour).await;
     assert_eq!(e.fiches_mises_a_jour, membres.len() as i64 - 1);
-    let adresses: Vec<String> =
-        sqlx::query_scalar("SELECT adresse FROM ent_personne WHERE id = ANY($1) ORDER BY id")
-            .bind(&membres)
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    let adresses: Vec<String> = sqlx::query_scalar("SELECT adresse FROM ent_personne WHERE id = ANY($1) ORDER BY id")
+        .bind(&membres)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
     assert_eq!(adresses[0], "Boîte postale 7");
-    assert!(
-        adresses[1..]
-            .iter()
-            .all(|a| a == "2 rue Neuve, 75001 Paris"),
-        "{adresses:?}"
-    );
+    assert!(adresses[1..].iter().all(|a| a == "2 rue Neuve, 75001 Paris"), "{adresses:?}");
 
     // Options : une offre reconduite sous le même code, une disparue, une du tronc commun.
-    let source: Uuid = sqlx::query_scalar(
-        "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
-    )
-    .bind(etab)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let source: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+        .bind(etab)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let cible = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante)
@@ -896,11 +790,7 @@ async fn demenagement_et_options_reconduites() {
     .await
     .unwrap();
     let eleve = c.eleve_lea_id;
-    for (code, modalite, suivie) in [
-        ("LATIN", "option_facultative", true),
-        ("GREC", "option_facultative", false),
-        ("MATHS", "commun", true),
-    ] {
+    for (code, modalite, suivie) in [("LATIN", "option_facultative", true), ("GREC", "option_facultative", false), ("MATHS", "commun", true)] {
         for (annee, existe) in [(source, true), (cible, suivie)] {
             if !existe {
                 continue;
@@ -932,19 +822,10 @@ async fn demenagement_et_options_reconduites() {
         .unwrap();
     }
     for attendu in [1, 0] {
-        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let n = crate::options_reconduites::reconduire_enseignements_tx(&mut tx, etab, eleve, cible, None, Some(d))
             .await
             .unwrap();
-        let n = crate::options_reconduites::reconduire_enseignements_tx(
-            &mut tx,
-            etab,
-            eleve,
-            cible,
-            None,
-            Some(d),
-        )
-        .await
-        .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(n, attendu);
     }

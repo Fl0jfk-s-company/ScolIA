@@ -104,9 +104,7 @@ pub struct TrancherConflit {
 pub fn libelle_raison(code: &str) -> &'static str {
     match code {
         "deja_a_jour" => "La ligne était déjà dans cet état",
-        "constat_adulte_gagne" => {
-            "Un adulte a constaté la présence ou la localisation : il l'emporte sur « absent »"
-        }
+        "constat_adulte_gagne" => "Un adulte a constaté la présence ou la localisation : il l'emporte sur « absent »",
         "ligne_modifiee" => "La ligne a changé depuis le téléchargement de l'appel",
         "appel_deja_valide" => "L'appel avait déjà été validé par un autre intervenant",
         "trop_ancienne" => "Opération sur un appel de plus d'un jour",
@@ -122,27 +120,12 @@ pub enum Decision {
     Conflit(&'static str),
 }
 
-const ETATS_ADULTE: [&str; 5] = [
-    "present",
-    "retard",
-    "localise",
-    "attendu_ailleurs",
-    "present_dispense",
-];
+const ETATS_ADULTE: [&str; 5] = ["present", "retard", "localise", "attendu_ailleurs", "present_dispense"];
 
 /// Règle pure (R-AS10) : que faire d'une opération face à la ligne actuelle du serveur ?
 /// `modifiee` : la ligne a changé depuis la version de base de l'appareil.
-pub fn decider(
-    appel_ouvert: bool,
-    ligne_etat: &str,
-    ligne_minutes: Option<i32>,
-    modifiee: bool,
-    op_etat: &str,
-    op_minutes: Option<i32>,
-) -> Decision {
-    if ligne_etat == op_etat
-        && (op_etat != "retard" || ligne_minutes == op_minutes || op_minutes.is_none())
-    {
+pub fn decider(appel_ouvert: bool, ligne_etat: &str, ligne_minutes: Option<i32>, modifiee: bool, op_etat: &str, op_minutes: Option<i32>) -> Decision {
+    if ligne_etat == op_etat && (op_etat != "retard" || ligne_minutes == op_minutes || op_minutes.is_none()) {
         return Decision::Compatible("deja_a_jour");
     }
     if !appel_ouvert {
@@ -196,11 +179,7 @@ pub struct ElevePrepare {
 impl PgEnt {
     /// Tâche de fond : le journal des gestes hors ligne est gardé trois mois (conception §9.4), conflits compris.
     pub async fn purger_operations_appel_partout(&self) -> Result<u64, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("appel_operations_purge"),
-        )
-        .await?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("appel_operations_purge")).await?;
         let mut n = 0;
         for etab in etabs {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -218,20 +197,13 @@ impl PgEnt {
 
     /// Séances du jour de la personne (titulaire ou remplaçante) avec leur effectif, sans ouvrir aucun appel :
     /// l'appel ne s'ouvre qu'au retour du réseau, avec le lot.
-    pub async fn appels_a_preparer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<AppelPrepare>, EntDbError> {
+    pub async fn appels_a_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AppelPrepare>, EntDbError> {
         if !self.droits_appel(etab, acteur, role).await?.faire {
             return Err(EntDbError::Forbidden);
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut creneaux = self.list_mes_creneaux(etab, acteur, role, jour).await?;
-        creneaux = self
-            .filtrer_creneaux_semaine_ab(etab, jour, creneaux)
-            .await?;
+        creneaux = self.filtrer_creneaux_semaine_ab(etab, jour, creneaux).await?;
         creneaux.sort_by_key(|c| (c.heure_debut, c.id));
         let mut out = Vec::new();
         for c in creneaux {
@@ -252,10 +224,7 @@ impl PgEnt {
                 salle: c.salle,
                 eleves: ids
                     .into_iter()
-                    .map(|id| ElevePrepare {
-                        eleve_id: id,
-                        eleve_label: noms.get(&id).cloned().unwrap_or_default(),
-                    })
+                    .map(|id| ElevePrepare { eleve_id: id, eleve_label: noms.get(&id).cloned().unwrap_or_default() })
                     .collect(),
             });
         }
@@ -263,21 +232,10 @@ impl PgEnt {
     }
 
     /// Reçoit un lot d'opérations d'appel hors ligne. Droit : pointer cet appel (relu ici).
-    pub async fn appel_lot_hors_ligne_for_actor(
-        &self,
-        etab: Uuid,
-        appel_id: Uuid,
-        acteur: Uuid,
-        role: &str,
-        lot: LotHorsLigne,
-    ) -> Result<ReponseLot, EntDbError> {
+    pub async fn appel_lot_hors_ligne_for_actor(&self, etab: Uuid, appel_id: Uuid, acteur: Uuid, role: &str, lot: LotHorsLigne) -> Result<ReponseLot, EntDbError> {
         // « Appel fait » hors ligne sans aucun geste (tous présents) : le lot ne porte que la validation.
-        if (lot.operations.is_empty() && lot.valider.is_none())
-            || lot.operations.len() > MAX_OPERATIONS
-        {
-            return Err(EntDbError::SaisieInvalide(
-                "lot d'opérations vide ou trop grand",
-            ));
+        if (lot.operations.is_empty() && lot.valider.is_none()) || lot.operations.len() > MAX_OPERATIONS {
+            return Err(EntDbError::SaisieInvalide("lot d'opérations vide ou trop grand"));
         }
         // Droits relus à la réception : refus du lot entier (R-AS9).
         let mut appel: AppelV2 = self.appel_v2_lu(etab, appel_id, acteur, role).await?;
@@ -288,69 +246,27 @@ impl PgEnt {
         let mut propres: HashMap<Uuid, i32> = HashMap::new();
         let mut resultats = Vec::with_capacity(ops.len());
         for op in ops {
-            if let Some(deja) = self
-                .operation_connue(etab, op.operation_id, appel_id, op.eleve_id)
-                .await?
-            {
-                resultats.push(ResultatOperation {
-                    operation_id: op.operation_id,
-                    resultat: deja.0,
-                    raison_code: deja.1,
-                    rejouee: true,
-                });
+            if let Some(deja) = self.operation_connue(etab, op.operation_id, appel_id, op.eleve_id).await? {
+                resultats.push(ResultatOperation { operation_id: op.operation_id, resultat: deja.0, raison_code: deja.1, rejouee: true });
                 continue;
             }
             let ouvert = appel.etat == "en_cours";
             let (resultat, raison): (&str, Option<&str>) = if !acceptable {
                 ("refusee", Some("trop_ancienne"))
-            } else if !matches!(
-                op.etat.as_str(),
-                "present" | "absent" | "retard" | "localise" | "present_dispense"
-            ) {
+            } else if !matches!(op.etat.as_str(), "present" | "absent" | "retard" | "localise" | "present_dispense") {
                 ("refusee", Some("saisie_invalide"))
-            } else if let Some(ligne) = appel
-                .lignes
-                .iter()
-                .find(|l| l.eleve_id == op.eleve_id)
-                .cloned()
-            {
+            } else if let Some(ligne) = appel.lignes.iter().find(|l| l.eleve_id == op.eleve_id).cloned() {
                 let modifiee = match propres.get(&op.eleve_id) {
                     Some(v) if *v == ligne.version => false,
-                    _ => op
-                        .version_base
-                        .map_or(ligne.etat != "non_pointe", |b| ligne.version > b),
+                    _ => op.version_base.map_or(ligne.etat != "non_pointe", |b| ligne.version > b),
                 };
-                let d = decider(
-                    ouvert,
-                    &ligne.etat,
-                    ligne.minutes_retard,
-                    modifiee,
-                    &op.etat,
-                    op.minutes,
-                );
+                let d = decider(ouvert, &ligne.etat, ligne.minutes_retard, modifiee, &op.etat, op.minutes);
                 if d == Decision::Appliquer {
-                    let saisie = SaisieLigne {
-                        etat: op.etat.clone(),
-                        minutes: op.minutes,
-                        lieu_code: op.lieu_code.clone(),
-                    };
-                    match self
-                        .pointer_ligne_v2(
-                            etab,
-                            appel_id,
-                            op.eleve_id,
-                            acteur,
-                            role,
-                            saisie,
-                            "hors_ligne",
-                        )
-                        .await
-                    {
+                    let saisie = SaisieLigne { etat: op.etat.clone(), minutes: op.minutes, lieu_code: op.lieu_code.clone() };
+                    match self.pointer_ligne_v2(etab, appel_id, op.eleve_id, acteur, role, saisie, "hors_ligne").await {
                         Ok(l) => {
                             propres.insert(op.eleve_id, l.version);
-                            if let Some(x) =
-                                appel.lignes.iter_mut().find(|x| x.eleve_id == op.eleve_id)
-                            {
+                            if let Some(x) = appel.lignes.iter_mut().find(|x| x.eleve_id == op.eleve_id) {
                                 *x = l;
                             }
                             ("appliquee", None)
@@ -364,43 +280,21 @@ impl PgEnt {
             } else {
                 ("refusee", Some("ligne_inconnue"))
             };
-            self.operation_enregistrer(etab, appel_id, acteur, &op, resultat, raison)
-                .await?;
-            resultats.push(ResultatOperation {
-                operation_id: op.operation_id,
-                resultat: resultat.into(),
-                raison_code: raison.map(String::from),
-                rejouee: false,
-            });
+            self.operation_enregistrer(etab, appel_id, acteur, &op, resultat, raison).await?;
+            resultats.push(ResultatOperation { operation_id: op.operation_id, resultat: resultat.into(), raison_code: raison.map(String::from), rejouee: false });
         }
         let mut valide = false;
         if let Some(v) = lot.valider {
             let apres = self.appel_v2_lu(etab, appel_id, acteur, role).await?;
             if apres.etat == "en_cours" && acceptable {
-                self.valider_appel_v2(
-                    etab,
-                    appel_id,
-                    acteur,
-                    role,
-                    ValidationAppel {
-                        confirme_non_pointes: v.confirme_non_pointes,
-                        canal: Some("hors_ligne".into()),
-                    },
-                )
-                .await?;
+                self.valider_appel_v2(etab, appel_id, acteur, role, ValidationAppel { confirme_non_pointes: v.confirme_non_pointes, canal: Some("hors_ligne".into()) }).await?;
                 valide = true;
             }
         }
         Ok(ReponseLot { resultats, valide })
     }
 
-    async fn operation_connue(
-        &self,
-        etab: Uuid,
-        operation: Uuid,
-        appel: Uuid,
-        eleve: Uuid,
-    ) -> Result<Option<(String, Option<String>)>, EntDbError> {
+    async fn operation_connue(&self, etab: Uuid, operation: Uuid, appel: Uuid, eleve: Uuid) -> Result<Option<(String, Option<String>)>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query("SELECT resultat, raison_code, appel_id, eleve_id FROM ent_appel_operation WHERE etablissement_id = $1 AND operation_id = $2")
             .bind(etab)
@@ -414,39 +308,19 @@ impl PgEnt {
             Some(r) => {
                 // Un identifiant réutilisé pour un autre appel ou un autre élève est une erreur de l'appareil, pas un rejeu.
                 if r.get::<Uuid, _>("appel_id") != appel || r.get::<Uuid, _>("eleve_id") != eleve {
-                    return Err(EntDbError::SaisieInvalide(
-                        "identifiant d'opération déjà utilisé",
-                    ));
+                    return Err(EntDbError::SaisieInvalide("identifiant d'opération déjà utilisé"));
                 }
                 Ok(Some((r.get("resultat"), r.get("raison_code"))))
             }
         }
     }
 
-    async fn operation_enregistrer(
-        &self,
-        etab: Uuid,
-        appel: Uuid,
-        auteur: Uuid,
-        op: &OperationHorsLigne,
-        resultat: &str,
-        raison: Option<&str>,
-    ) -> Result<(), EntDbError> {
+    async fn operation_enregistrer(&self, etab: Uuid, appel: Uuid, auteur: Uuid, op: &OperationHorsLigne, resultat: &str, raison: Option<&str>) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Les états hors liste ne passent pas la contrainte de la table : ils sont notés « present » avec le refus.
-        let etat = if matches!(
-            op.etat.as_str(),
-            "present" | "absent" | "retard" | "localise" | "present_dispense"
-        ) {
-            op.etat.as_str()
-        } else {
-            "present"
-        };
+        let etat = if matches!(op.etat.as_str(), "present" | "absent" | "retard" | "localise" | "present_dispense") { op.etat.as_str() } else { "present" };
         let minutes = op.minutes.filter(|m| (1..=600).contains(m));
-        let lieu = op
-            .lieu_code
-            .as_deref()
-            .filter(|l| (1..=40).contains(&l.chars().count()));
+        let lieu = op.lieu_code.as_deref().filter(|l| (1..=40).contains(&l.chars().count()));
         sqlx::query(
             "INSERT INTO ent_appel_operation (etablissement_id, operation_id, appel_id, eleve_id, auteur_id, etat, minutes, lieu_code,
                     saisie_appareil_le, version_base, resultat, raison_code)
@@ -472,14 +346,8 @@ impl PgEnt {
     }
 
     /// Conflits non tranchés (vie scolaire, `appel.corriger`), plus anciens d'abord.
-    pub async fn appel_conflits_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<ConflitVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger)
-            .await?;
+    pub async fn appel_conflits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ConflitVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(
             "SELECT o.operation_id, o.appel_id, o.eleve_id, o.etat, o.minutes, o.lieu_code, o.raison_code, o.saisie_appareil_le, o.recue_le,
@@ -497,9 +365,7 @@ impl PgEnt {
         let mut conflits: Vec<ConflitVue> = rows
             .iter()
             .map(|r| {
-                let raison: String = r
-                    .get::<Option<String>, _>("raison_code")
-                    .unwrap_or_default();
+                let raison: String = r.get::<Option<String>, _>("raison_code").unwrap_or_default();
                 ConflitVue {
                     operation_id: r.get("operation_id"),
                     appel_id: r.get("appel_id"),
@@ -516,36 +382,20 @@ impl PgEnt {
                 }
             })
             .collect();
-        self.retirer_eleves_caches(etab, acteur, role, &mut conflits, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut conflits, |x| x.eleve_id).await?;
         Ok(conflits)
     }
 
     /// Tranche un conflit (AS-134). Droit `appel.corriger`. Une seule décision par conflit ; `appliquer` écrit la ligne
     /// comme une correction de la vie scolaire (motif obligatoire, historisé).
-    pub async fn appel_conflit_trancher_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        operation: Uuid,
-        t: TrancherConflit,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger)
-            .await?;
+    pub async fn appel_conflit_trancher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, operation: Uuid, t: TrancherConflit) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
         if t.decision != "appliquer" && t.decision != "ecarter" {
             return Err(EntDbError::SaisieInvalide("décision inconnue"));
         }
-        let motif = t
-            .motif
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .map(String::from);
+        let motif = t.motif.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
         if t.decision == "appliquer" && motif.is_none() {
-            return Err(EntDbError::SaisieInvalide(
-                "motif obligatoire pour appliquer l'opération",
-            ));
+            return Err(EntDbError::SaisieInvalide("motif obligatoire pour appliquer l'opération"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
@@ -558,8 +408,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
-        let (resultat, deja): (String, Option<String>) =
-            (r.get("resultat"), r.get("tranche_decision"));
+        let (resultat, deja): (String, Option<String>) = (r.get("resultat"), r.get("tranche_decision"));
         if resultat != "conflit" || deja.is_some() {
             tx.commit().await?;
             return Err(EntDbError::ConflitDossier("conflit absent ou déjà tranché"));
@@ -613,54 +462,21 @@ mod tests {
     fn regle_des_conflits() {
         use Decision::*;
         // Ligne inchangée : on applique. Même état : rien à écrire.
-        assert_eq!(
-            decider(true, "non_pointe", None, false, "absent", None),
-            Appliquer
-        );
-        assert_eq!(
-            decider(true, "present", None, false, "absent", None),
-            Appliquer
-        );
-        assert_eq!(
-            decider(true, "absent", None, true, "absent", None),
-            Compatible("deja_a_jour")
-        );
+        assert_eq!(decider(true, "non_pointe", None, false, "absent", None), Appliquer);
+        assert_eq!(decider(true, "present", None, false, "absent", None), Appliquer);
+        assert_eq!(decider(true, "absent", None, true, "absent", None), Compatible("deja_a_jour"));
         // R-AS10 : localisé ou présent constaté par un adulte l'emporte sur « absent » hors ligne.
-        assert_eq!(
-            decider(true, "localise", None, true, "absent", None),
-            Compatible("constat_adulte_gagne")
-        );
-        assert_eq!(
-            decider(true, "present", None, true, "absent", None),
-            Compatible("constat_adulte_gagne")
-        );
+        assert_eq!(decider(true, "localise", None, true, "absent", None), Compatible("constat_adulte_gagne"));
+        assert_eq!(decider(true, "present", None, true, "absent", None), Compatible("constat_adulte_gagne"));
         // Autre changement : conflit à trancher, jamais d'écrasement.
-        assert_eq!(
-            decider(true, "absent", None, true, "present", None),
-            Conflit("ligne_modifiee")
-        );
-        assert_eq!(
-            decider(true, "localise", None, true, "retard", Some(5)),
-            Conflit("ligne_modifiee")
-        );
+        assert_eq!(decider(true, "absent", None, true, "present", None), Conflit("ligne_modifiee"));
+        assert_eq!(decider(true, "localise", None, true, "retard", Some(5)), Conflit("ligne_modifiee"));
         // Un retard avec des minutes différentes n'est pas « déjà à jour ».
-        assert_eq!(
-            decider(true, "retard", Some(5), false, "retard", Some(12)),
-            Appliquer
-        );
+        assert_eq!(decider(true, "retard", Some(5), false, "retard", Some(12)), Appliquer);
         // Appel déjà validé par un autre : jamais d'écriture directe.
-        assert_eq!(
-            decider(false, "present", None, false, "present", None),
-            Compatible("deja_a_jour")
-        );
-        assert_eq!(
-            decider(false, "present", None, false, "absent", None),
-            Compatible("constat_adulte_gagne")
-        );
-        assert_eq!(
-            decider(false, "absent", None, false, "present", None),
-            Conflit("appel_deja_valide")
-        );
+        assert_eq!(decider(false, "present", None, false, "present", None), Compatible("deja_a_jour"));
+        assert_eq!(decider(false, "present", None, false, "absent", None), Compatible("constat_adulte_gagne"));
+        assert_eq!(decider(false, "absent", None, false, "present", None), Conflit("appel_deja_valide"));
     }
 
     #[test]
@@ -670,9 +486,6 @@ mod tests {
         assert!(jour_acceptable(j - Duration::days(1), j));
         assert!(!jour_acceptable(j - Duration::days(3), j));
         assert!(!jour_acceptable(j + Duration::days(1), j));
-        assert_eq!(
-            libelle_raison("trop_ancienne"),
-            "Opération sur un appel de plus d'un jour"
-        );
+        assert_eq!(libelle_raison("trop_ancienne"), "Opération sur un appel de plus d'un jour");
     }
 }

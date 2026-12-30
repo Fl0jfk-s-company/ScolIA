@@ -24,11 +24,7 @@ async fn ordre_d_appel_apercu_et_interdiction() {
                 r,
                 eleve,
                 &AjoutResponsable {
-                    nouvelle_personne: Some(saisie(
-                        nom,
-                        Some(&format!("{nom}-{u}@exemple.fr")),
-                        Some("06 12 34 56 78"),
-                    )),
+                    nouvelle_personne: Some(saisie(nom, Some(&format!("{nom}-{u}@exemple.fr")), Some("06 12 34 56 78"))),
                     lien: lien_saisie(None, None),
                 },
             )
@@ -57,47 +53,20 @@ async fn ordre_d_appel_apercu_et_interdiction() {
         .personne
         .id;
 
-    let j = ent
-        .joignables_for_actor(etab, d, r, eleve, "urgence")
-        .await
-        .unwrap();
+    let j = ent.joignables_for_actor(etab, d, r, eleve, "urgence").await.unwrap();
     let ids: Vec<Uuid> = j.contacts.iter().map(|c| c.personne_id).collect();
     assert_eq!(ids.len(), 3);
-    assert!(
-        responsables.iter().all(|p| ids[..2].contains(p)),
-        "les titulaires d'abord"
-    );
+    assert!(responsables.iter().all(|p| ids[..2].contains(p)), "les titulaires d'abord");
     assert_eq!(ids[2], contact);
     assert_eq!(j.contacts[2].groupe, "contact_urgence");
-    let absence = ent
-        .joignables_for_actor(etab, d, r, eleve, "absence")
-        .await
-        .unwrap();
-    assert_eq!(
-        absence.contacts.len(),
-        2,
-        "pas de contact d'urgence pour une absence"
-    );
+    let absence = ent.joignables_for_actor(etab, d, r, eleve, "absence").await.unwrap();
+    assert_eq!(absence.contacts.len(), 2, "pas de contact d'urgence pour une absence");
 
     // Les retenus de l'aperçu sont exactement ceux des envois.
-    let a = ent
-        .apercu_responsables_for_actor(etab, d, r, eleve, "information")
-        .await
-        .unwrap();
-    let mut vus: Vec<String> = a
-        .destinataires
-        .iter()
-        .filter(|x| x.retenu)
-        .filter_map(|x| x.email.clone())
-        .collect();
+    let a = ent.apercu_responsables_for_actor(etab, d, r, eleve, "information").await.unwrap();
+    let mut vus: Vec<String> = a.destinataires.iter().filter(|x| x.retenu).filter_map(|x| x.email.clone()).collect();
     vus.sort();
-    assert_eq!(
-        vus,
-        foyers(&ent)
-            .emails_parents_eleve(etab, eleve)
-            .await
-            .unwrap()
-    );
+    assert_eq!(vus, foyers(&ent).emails_parents_eleve(etab, eleve).await.unwrap());
 
     ent.poser_interdiction_for_actor(
         etab,
@@ -115,23 +84,11 @@ async fn ordre_d_appel_apercu_et_interdiction() {
     )
     .await
     .unwrap();
-    let j = ent
-        .joignables_for_actor(etab, d, r, eleve, "urgence")
-        .await
-        .unwrap();
-    assert!(
-        j.contacts.iter().all(|c| c.personne_id != responsables[1]),
-        "interdiction même en urgence"
-    );
+    let j = ent.joignables_for_actor(etab, d, r, eleve, "urgence").await.unwrap();
+    assert!(j.contacts.iter().all(|c| c.personne_id != responsables[1]), "interdiction même en urgence");
     assert_eq!(j.a_ne_pas_appeler.len(), 1);
-    let a = ent
-        .apercu_responsables_for_actor(etab, d, r, eleve, "information")
-        .await
-        .unwrap();
-    assert!(a
-        .destinataires
-        .iter()
-        .any(|x| x.personne_id == responsables[1] && !x.retenu && x.email.is_none()));
+    let a = ent.apercu_responsables_for_actor(etab, d, r, eleve, "information").await.unwrap();
+    assert!(a.destinataires.iter().any(|x| x.personne_id == responsables[1] && !x.retenu && x.email.is_none()));
 
     // Un responsable dont le lien est terminé ne revient pas par la porte du contact d'urgence.
     sqlx::query("UPDATE ent_eleve_lien SET date_fin = DATE '2020-01-01' WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3")
@@ -152,24 +109,12 @@ async fn ordre_d_appel_apercu_et_interdiction() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let j = ent
-        .joignables_for_actor(etab, d, r, eleve, "urgence")
-        .await
-        .unwrap();
-    assert_eq!(
-        j.contacts.iter().map(|c| c.personne_id).collect::<Vec<_>>(),
-        [contact]
-    );
+    let j = ent.joignables_for_actor(etab, d, r, eleve, "urgence").await.unwrap();
+    assert_eq!(j.contacts.iter().map(|c| c.personne_id).collect::<Vec<_>>(), [contact]);
 
     let parent = (cast.parent_lea.user_id, Role::Parent.as_str());
-    assert!(ent
-        .joignables_for_actor(etab, parent.0, parent.1, eleve, "urgence")
-        .await
-        .is_err());
-    assert!(ent
-        .apercu_responsables_for_actor(etab, parent.0, parent.1, eleve, "information")
-        .await
-        .is_err());
+    assert!(ent.joignables_for_actor(etab, parent.0, parent.1, eleve, "urgence").await.is_err());
+    assert!(ent.apercu_responsables_for_actor(etab, parent.0, parent.1, eleve, "information").await.is_err());
 }
 
 #[tokio::test]
@@ -192,10 +137,7 @@ async fn import_d_identifiants_sans_ecraser() {
          eleve;{eleve};SIECLE_ELEVE;E-{marque}\neleve;{};SIECLE_ELEVE;X-{marque}\n",
         Uuid::new_v4()
     );
-    let a = ent
-        .apercu_import_identifiants_for_actor(etab, d, r, &csv)
-        .await
-        .unwrap();
+    let a = ent.apercu_import_identifiants_for_actor(etab, d, r, &csv).await.unwrap();
     assert_eq!((a.a_ajouter, a.erreurs), (2, 1));
     assert!(ent
         .appliquer_import_identifiants_for_actor(etab, d, r, &csv, "perimee")
@@ -206,10 +148,7 @@ async fn import_d_identifiants_sans_ecraser() {
         .await
         .unwrap();
     assert_eq!((res.ajoutes, res.ignorees), (2, 1));
-    let a = ent
-        .apercu_import_identifiants_for_actor(etab, d, r, &csv)
-        .await
-        .unwrap();
+    let a = ent.apercu_import_identifiants_for_actor(etab, d, r, &csv).await.unwrap();
     assert_eq!((a.deja, a.a_ajouter), (2, 0));
 
     // Valeur confirmée d'un élève, identifiant d'une personne : jamais remplacés.
@@ -221,18 +160,10 @@ async fn import_d_identifiants_sans_ecraser() {
     let autre = format!(
         "type;id;systeme;valeur\nresponsable;{personne};siecle_personne;Q-{marque}\neleve;{eleve};SIECLE_ELEVE;F-{marque}\n"
     );
-    let a = ent
-        .apercu_import_identifiants_for_actor(etab, d, r, &autre)
-        .await
-        .unwrap();
+    let a = ent.apercu_import_identifiants_for_actor(etab, d, r, &autre).await.unwrap();
     assert_eq!((a.erreurs, a.a_ajouter, a.a_remplacer), (2, 0, 0));
     assert!(ent
-        .apercu_import_identifiants_for_actor(
-            etab,
-            cast.parent_lea.user_id,
-            Role::Parent.as_str(),
-            &autre
-        )
+        .apercu_import_identifiants_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), &autre)
         .await
         .is_err());
 }

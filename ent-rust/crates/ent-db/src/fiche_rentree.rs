@@ -245,23 +245,11 @@ pub(crate) async fn rejoindre_campagne_ouverte_tx(
         return Ok(0);
     };
     let fiches = inscrire_eleve_tx(conn, etab, campagne, eleve).await?;
-    synchroniser_taches_tx(
-        conn,
-        etab,
-        &fiches,
-        None,
-        MotifClotureAfaire::SansObjet,
-        maintenant,
-    )
-    .await?;
+    synchroniser_taches_tx(conn, etab, &fiches, None, MotifClotureAfaire::SansObjet, maintenant).await?;
     Ok(fiches.len())
 }
 
-async fn campagne_dto(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<CampagneFicheDto, EntDbError> {
+async fn campagne_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CampagneFicheDto, EntDbError> {
     let r = sqlx::query(
         "SELECT c.annee_scolaire, c.statut, c.message, c.cloture_prevue_le, c.ouverte_le, c.close_le,
                 (SELECT count(*) FROM ent_fiche_rentree f WHERE f.etablissement_id = c.etablissement_id
@@ -352,10 +340,7 @@ async fn fiche_dto(
     .await
     .map_err(db)?
     .into_iter()
-    .map(|r| EnfantFicheDto {
-        eleve_id: r.get(0),
-        prenom: r.get(1),
-    })
+    .map(|r| EnfantFicheDto { eleve_id: r.get(0), prenom: r.get(1) })
     .collect();
     let sections = sqlx::query(
         "SELECT section, etat, remarque, repondue_le FROM ent_fiche_rentree_section
@@ -367,12 +352,7 @@ async fn fiche_dto(
     .await
     .map_err(db)?
     .into_iter()
-    .map(|r| SectionFicheDto {
-        section: r.get(0),
-        etat: r.get(1),
-        remarque: r.get(2),
-        repondue_le: r.get(3),
-    })
+    .map(|r| SectionFicheDto { section: r.get(0), etat: r.get(1), remarque: r.get(2), repondue_le: r.get(3) })
     .collect();
     Ok(FicheRentreeDto {
         id: fiche,
@@ -448,8 +428,7 @@ impl PgEnt {
         b: &CampagneFicheSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<CampagneFicheDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await?;
         let annee = b.annee_scolaire.trim();
         // Même forme que l'année cible des inscriptions (INS-38 les compare) ; 9 caractères : ni signe ni zéro en tête.
         if annee.len() != 9 || !annee_cible_valide(annee) {
@@ -468,11 +447,7 @@ impl PgEnt {
                 return Err(refus("section en double"));
             }
         }
-        let message = b
-            .message
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty());
+        let message = b.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
         if message.is_some_and(|m| m.chars().count() > 1000) {
             return Err(refus("message trop long (1 000 caractères au plus)"));
         }
@@ -528,15 +503,7 @@ impl PgEnt {
                 }
             }
         }
-        synchroniser_taches_tx(
-            &mut tx,
-            etab,
-            &fiches,
-            Some(actor),
-            MotifClotureAfaire::SansObjet,
-            maintenant,
-        )
-        .await?;
+        synchroniser_taches_tx(&mut tx, etab, &fiches, Some(actor), MotifClotureAfaire::SansObjet, maintenant).await?;
         publier(
             &mut tx,
             etab,
@@ -561,8 +528,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<CampagneFicheDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_fiche_rentree_campagne WHERE etablissement_id = $1
@@ -589,8 +555,7 @@ impl PgEnt {
         campagne: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<CampagneFicheDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let statut: Option<String> = sqlx::query_scalar(
             "SELECT statut FROM ent_fiche_rentree_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -625,15 +590,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        synchroniser_taches_tx(
-            &mut tx,
-            etab,
-            &a_fermer,
-            Some(actor),
-            MotifClotureAfaire::Expiree,
-            maintenant,
-        )
-        .await?;
+        synchroniser_taches_tx(&mut tx, etab, &a_fermer, Some(actor), MotifClotureAfaire::Expiree, maintenant).await?;
         publier(
             &mut tx,
             etab,
@@ -723,12 +680,7 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         let dto = fiche_dto(&mut tx, etab, fiche, None).await?;
         tx.commit().await.map_err(db)?;
-        Ok(FicheSecretariatDto {
-            fiche: dto,
-            personne_id: personne,
-            nom,
-            prenom,
-        })
+        Ok(FicheSecretariatDto { fiche: dto, personne_id: personne, nom, prenom })
     }
 
     /// ADM-65 : le secrétariat a lu et saisi les corrections de la fiche envoyée.
@@ -792,8 +744,7 @@ impl PgEnt {
         fiche: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: Option<String> = sqlx::query_scalar(
             "SELECT etat FROM ent_fiche_rentree WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -814,34 +765,20 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        synchroniser_taches_tx(
-            &mut tx,
-            etab,
-            &[fiche],
-            Some(actor),
-            MotifClotureAfaire::Annulee,
-            maintenant,
-        )
-        .await?;
+        synchroniser_taches_tx(&mut tx, etab, &[fiche], Some(actor), MotifClotureAfaire::Annulee, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Le traitement des fiches suit le droit de traiter les propositions (ADM-65) ; la gestion de campagne l'inclut.
-    async fn exiger_traitement_fiche(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    async fn exiger_traitement_fiche(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, actor, role, Action::DossierAdminPropositionsTraiter)
             .await?
         {
             return Ok(());
         }
-        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer)
-            .await
+        self.fin_exiger(etab, actor, role, Action::FicheRentreeGerer).await
     }
 
     /// ADM-64 : les fiches du titulaire connecté (campagnes ouvertes ou récentes), tous ses enfants réunis.
@@ -887,21 +824,13 @@ impl PgEnt {
         b: &ReponseSectionDto,
         maintenant: DateTime<Utc>,
     ) -> Result<FicheRentreeDto, EntDbError> {
-        let remarque = b
-            .remarque
-            .as_deref()
-            .map(str::trim)
-            .filter(|r| !r.is_empty());
+        let remarque = b.remarque.as_deref().map(str::trim).filter(|r| !r.is_empty());
         match b.etat.as_str() {
-            "inchange" if remarque.is_some() => {
-                return Err(refus("« rien n'a changé » ne porte pas de remarque"))
-            }
+            "inchange" if remarque.is_some() => return Err(refus("« rien n'a changé » ne porte pas de remarque")),
             "inchange" => {}
             "modifie" => match remarque {
                 None => return Err(refus("décrivez ce qui a changé")),
-                Some(r) if r.chars().count() > 1000 => {
-                    return Err(refus("remarque trop longue (1 000 caractères au plus)"))
-                }
+                Some(r) if r.chars().count() > 1000 => return Err(refus("remarque trop longue (1 000 caractères au plus)")),
                 Some(_) => {}
             },
             _ => return Err(refus("réponse inconnue : « inchange » ou « modifie »")),
@@ -967,9 +896,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if restantes > 0 {
-            return Err(conflit(
-                "répondez à toutes les sections avant d'envoyer la fiche",
-            ));
+            return Err(conflit("répondez à toutes les sections avant d'envoyer la fiche"));
         }
         sqlx::query(
             "UPDATE ent_fiche_rentree SET etat = 'envoyee', envoyee_le = $3 WHERE etablissement_id = $1 AND id = $2",
@@ -980,15 +907,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        synchroniser_taches_tx(
-            &mut tx,
-            etab,
-            &[fiche],
-            Some(user),
-            MotifClotureAfaire::Faite,
-            maintenant,
-        )
-        .await?;
+        synchroniser_taches_tx(&mut tx, etab, &[fiche], Some(user), MotifClotureAfaire::Faite, maintenant).await?;
         publier(
             &mut tx,
             etab,

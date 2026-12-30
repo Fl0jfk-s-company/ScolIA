@@ -68,9 +68,7 @@ impl PgEnt {
         if libelle.is_empty() || libelle.chars().count() > 120 {
             return Err(invalide("libellé de la convention : 1 à 120 caractères"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let ecole: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM public.ent_ecole_profil WHERE etablissement_id = $1 AND site_id = $2",
         )
@@ -123,14 +121,10 @@ impl PgEnt {
         role: &str,
         site_id: Uuid,
     ) -> Result<Option<ConventionCommune>, EntDbError> {
-        if !(Self::peut_etablissement(role, Action::ReferentielLire)
-            || Self::peut_etablissement(role, Action::ReferentielGerer))
-        {
+        if !(Self::peut_etablissement(role, Action::ReferentielLire) || Self::peut_etablissement(role, Action::ReferentielGerer)) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let r = sqlx::query(
             "SELECT id, site_id, libelle, avec_naissance, avec_regime, actif, avec_cantine, avec_periscolaire
                FROM public.ent_ecole_commune_convention
@@ -165,9 +159,7 @@ impl PgEnt {
         if !Self::peut_etablissement(role, Action::ExportsOfficiels) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let conv = sqlx::query(
             "SELECT id, avec_naissance, avec_regime, actif, avec_cantine, avec_periscolaire
                FROM public.ent_ecole_commune_convention
@@ -178,22 +170,13 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?
-        .ok_or(invalide(
-            "aucune convention avec la commune pour cette école",
-        ))?;
+        .ok_or(invalide("aucune convention avec la commune pour cette école"))?;
         if !conv.get::<bool, _>("actif") {
-            return Err(EntDbError::Refus(
-                RefusMetier::Conflit,
-                "la convention avec la commune est inactive",
-            ));
+            return Err(EntDbError::Refus(RefusMetier::Conflit, "la convention avec la commune est inactive"));
         }
-        let (convention_id, avec_naissance, avec_regime): (Uuid, bool, bool) = (
-            conv.get("id"),
-            conv.get("avec_naissance"),
-            conv.get("avec_regime"),
-        );
-        let (avec_cantine, avec_periscolaire): (bool, bool) =
-            (conv.get("avec_cantine"), conv.get("avec_periscolaire"));
+        let (convention_id, avec_naissance, avec_regime): (Uuid, bool, bool) =
+            (conv.get("id"), conv.get("avec_naissance"), conv.get("avec_regime"));
+        let (avec_cantine, avec_periscolaire): (bool, bool) = (conv.get("avec_cantine"), conv.get("avec_periscolaire"));
         let sql = format!(
             "WITH sel AS ({SELECT_EFFECTIFS})
              SELECT e.nom, e.prenom, e.regime, c.libelle AS classe,
@@ -238,12 +221,8 @@ impl PgEnt {
                 nom: r.get("nom"),
                 prenom: r.get("prenom"),
                 classe: r.get("classe"),
-                niveaux: r
-                    .get::<Option<Vec<String>>, _>("niveaux")
-                    .unwrap_or_default(),
-                date_naissance: r
-                    .get::<Option<NaiveDate>, _>("date_naissance")
-                    .map(|d| d.to_string()),
+                niveaux: r.get::<Option<Vec<String>>, _>("niveaux").unwrap_or_default(),
+                date_naissance: r.get::<Option<NaiveDate>, _>("date_naissance").map(|d| d.to_string()),
                 regime: r.get("regime"),
                 cantine: r.get("cantine"),
                 periscolaire: r.get("periscolaire"),
@@ -273,13 +252,7 @@ impl PgEnt {
             version: VERSION_FORMAT_COMMUNE,
             au,
             nb_lignes: lignes.len(),
-            csv: rendre_csv_commune(
-                &lignes,
-                avec_naissance,
-                avec_regime,
-                avec_cantine,
-                avec_periscolaire,
-            ),
+            csv: rendre_csv_commune(&lignes, avec_naissance, avec_regime, avec_cantine, avec_periscolaire),
         })
     }
 }

@@ -25,16 +25,7 @@ pub mod types {
     pub const DEVENIR_SITUATION: &str = "devenir.situation";
 }
 
-const SITUATIONS: [&str; 8] = [
-    "etudes_superieures",
-    "lycee",
-    "apprentissage",
-    "emploi",
-    "service_civique",
-    "recherche",
-    "autre",
-    "inconnue",
-];
+const SITUATIONS: [&str; 8] = ["etudes_superieures", "lycee", "apprentissage", "emploi", "service_civique", "recherche", "autre", "inconnue"];
 const NATURES_CONSENTEMENT: [&str; 2] = ["recontact_intervention", "questionnaire_devenir"];
 const SEUIL_EFFECTIF: i64 = 5;
 
@@ -85,28 +76,10 @@ pub struct IndicateurDevenir {
 
 impl PgEnt {
     /// Déclare un devenir : l'ancien élève (le sien, source `declaration`) ou le secrétariat (`secretariat`, `eleve_id` obligatoire).
-    pub async fn orientation_devenir_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        d: DeclarationDevenir,
-    ) -> Result<(), EntDbError> {
-        let formation = d
-            .formation
-            .as_deref()
-            .map(str::trim)
-            .filter(|f| !f.is_empty());
+    pub async fn orientation_devenir_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DeclarationDevenir) -> Result<(), EntDbError> {
+        let formation = d.formation.as_deref().map(str::trim).filter(|f| !f.is_empty());
         let uai = d.uai.as_deref().map(str::trim).filter(|u| !u.is_empty());
-        if !SITUATIONS.contains(&d.situation.as_str())
-            || formation.is_some_and(|f| !texte_libre(f, 300))
-            || uai.is_some_and(|u| {
-                u.len() != 8
-                    || !u
-                        .chars()
-                        .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
-            })
-        {
+        if !SITUATIONS.contains(&d.situation.as_str()) || formation.is_some_and(|f| !texte_libre(f, 300)) || uai.is_some_and(|u| u.len() != 8 || !u.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())) {
             return Err(refus(RefusMetier::Invalide, "Situation codée ; formation de 300 caractères au plus ; UAI de 7 chiffres et une lettre."));
         }
         let eleve_role = Role::parse(role) == Some(Role::Eleve);
@@ -121,14 +94,7 @@ impl PgEnt {
         } else {
             (d.eleve_id.ok_or_else(introuvable)?, "secretariat")
         };
-        let existe: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -137,10 +103,7 @@ impl PgEnt {
             .bind(etab).bind(eleve).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
         if let Some((src, efface)) = &actuel {
             if efface.is_some() {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Cette situation a été effacée à la demande de l'ancien élève.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "Cette situation a été effacée à la demande de l'ancien élève."));
             }
             if src == "secretariat" && source == "declaration" {
                 return Err(refus(RefusMetier::Conflit, "Une saisie du secrétariat n'est pas remplacée par une déclaration : demandez-lui de la corriger."));
@@ -159,12 +122,7 @@ impl PgEnt {
 
     /// Déduit les devenirs des affectations (inscription confirmée → lycée) et des admissions acceptées (→ études supérieures) pour l'année
     /// courante ; rejouable ; ne touche jamais une situation existante, effacée comprise.
-    pub async fn orientation_devenir_deduire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<DeductionDevenir, EntDbError> {
+    pub async fn orientation_devenir_deduire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<DeductionDevenir, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -182,48 +140,23 @@ impl PgEnt {
              ON CONFLICT (etablissement_id, eleve_id, annee_id) DO NOTHING")
             .bind(etab).bind(annee).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as i64;
         tx.commit().await.map_err(db)?;
-        Ok(DeductionDevenir {
-            depuis_affectation: aff,
-            depuis_admission: adm,
-        })
+        Ok(DeductionDevenir { depuis_affectation: aff, depuis_admission: adm })
     }
 
     /// Le devenir d'un élève pour l'année courante : lui-même, l'équipe habilitée ou la famille d'un mineur.
-    pub async fn orientation_devenir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-    ) -> Result<Option<DevenirVue>, EntDbError> {
+    pub async fn orientation_devenir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Option<DevenirVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cible, _) = self
-            .psup_lecteur(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (cible, _) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let r: Option<(String, Option<String>, Option<String>, String, NaiveDate, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT situation, formation, uai, source, le, efface_le FROM ent_ori_devenir WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3")
             .bind(etab).bind(cible).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(r.map(
-            |(situation, formation, uai, source, le, efface)| DevenirVue {
-                situation,
-                formation,
-                uai,
-                source,
-                le,
-                efface: efface.is_some(),
-            },
-        ))
+        Ok(r.map(|(situation, formation, uai, source, le, efface)| DevenirVue { situation, formation, uai, source, le, efface: efface.is_some() }))
     }
 
     /// Efface sa situation (ORI-336) : l'ancien élève seul, définitivement.
-    pub async fn orientation_devenir_effacer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_devenir_effacer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -240,18 +173,9 @@ impl PgEnt {
     }
 
     /// Donne un consentement (ORI-334) : l'ancien élève seul ; sans effet s'il est déjà donné.
-    pub async fn orientation_consentement_donner_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        nature: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_consentement_donner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, nature: String) -> Result<(), EntDbError> {
         if !NATURES_CONSENTEMENT.contains(&nature.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Recontact pour intervenir ou questionnaire de devenir.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Recontact pour intervenir ou questionnaire de devenir."));
         }
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
@@ -264,13 +188,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn orientation_consentement_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        nature: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_consentement_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, nature: String) -> Result<(), EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -286,12 +204,7 @@ impl PgEnt {
     }
 
     /// Les consentements actifs de l'ancien élève.
-    pub async fn orientation_consentements_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<ConsentementVue>, EntDbError> {
+    pub async fn orientation_consentements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ConsentementVue>, EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -300,24 +213,13 @@ impl PgEnt {
         let l: Vec<(String, DateTime<Utc>)> = sqlx::query_as("SELECT nature, donne_le FROM ent_ori_consentement_ancien WHERE etablissement_id = $1 AND eleve_id = $2 AND retire_le IS NULL ORDER BY nature")
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(nature, donne_le)| ConsentementVue { nature, donne_le })
-            .collect())
+        Ok(l.into_iter().map(|(nature, donne_le)| ConsentementVue { nature, donne_le }).collect())
     }
 
     /// Les anciens qui ont consenti à une nature donnée (ORI-332) : gestionnaires seulement ; rien pour qui n'a pas consenti ou a retiré.
-    pub async fn orientation_anciens_consentants_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        nature: String,
-    ) -> Result<Vec<AncienConsentant>, EntDbError> {
+    pub async fn orientation_anciens_consentants_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, nature: String) -> Result<Vec<AncienConsentant>, EntDbError> {
         if !NATURES_CONSENTEMENT.contains(&nature.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Recontact pour intervenir ou questionnaire de devenir.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Recontact pour intervenir ou questionnaire de devenir."));
         }
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -326,33 +228,17 @@ impl PgEnt {
               WHERE c.etablissement_id = $1 AND c.nature = $2 AND c.retire_le IS NULL ORDER BY e.nom, e.prenom, e.id LIMIT 1000")
             .bind(etab).bind(&nature).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(eleve_id, nom, prenom)| AncienConsentant {
-                eleve_id,
-                nom,
-                prenom,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(eleve_id, nom, prenom)| AncienConsentant { eleve_id, nom, prenom }).collect())
     }
 
     /// Indicateurs de devenir de l'année courante (ORI-335) : agrégés par situation, effectifs inférieurs à 5 masqués (R-OR27) ; pas de total.
-    pub async fn orientation_devenir_indicateurs_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<IndicateurDevenir>, EntDbError> {
+    pub async fn orientation_devenir_indicateurs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<IndicateurDevenir>, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let l: Vec<(String, i64)> = sqlx::query_as("SELECT situation, count(*) FROM ent_ori_devenir WHERE etablissement_id = $1 AND annee_id = $2 AND efface_le IS NULL GROUP BY situation ORDER BY situation")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(situation, n)| IndicateurDevenir {
-                situation,
-                effectif: (n >= SEUIL_EFFECTIF).then_some(n),
-            })
-            .collect())
+        Ok(l.into_iter().map(|(situation, n)| IndicateurDevenir { situation, effectif: (n >= SEUIL_EFFECTIF).then_some(n) }).collect())
     }
 }

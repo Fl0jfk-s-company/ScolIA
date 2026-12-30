@@ -10,10 +10,10 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use axum::{Json, Router};
 use chrono::Utc;
-use ent_types::acces_traces::*;
 use uuid::Uuid;
+use axum::{Json, Router};
+use ent_types::acces_traces::*;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
@@ -255,13 +255,12 @@ async fn controle_ouvrir(
     session: EntSession,
     Json(b): Json<ControleOuvrirBody>,
 ) -> Res<Json<ControleDto>> {
-    let cred: ent_auth::PublicKeyCredential =
-        serde_json::from_value(b.credential).map_err(|_| {
-            (
-                StatusCode::BAD_REQUEST,
-                "assertion de passkey invalide".to_string(),
-            )
-        })?;
+    let cred: ent_auth::PublicKeyCredential = serde_json::from_value(b.credential).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "assertion de passkey invalide".to_string(),
+        )
+    })?;
     let d = b.demande;
     let c = s
         .ent

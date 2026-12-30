@@ -534,14 +534,7 @@ impl PgEnt {
         {
             return Err(refus("tranche, composition ou avis inconnu"));
         }
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2",
-            demande,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsInstruire)
             .await?;
@@ -684,17 +677,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "commission",
-            "retrait_declare",
-            Some(demande),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "commission", "retrait_declare", Some(demande), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -741,32 +724,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "pv_exporte",
-            Some(commission),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "pv_exporte", Some(commission), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(
-                    numero_anonyme,
-                    nature_code,
-                    montant_demande_centimes,
-                    montant_accorde_centimes,
-                )| LignePv {
-                    numero_anonyme,
-                    nature_code,
-                    montant_demande_centimes,
-                    montant_accorde_centimes,
-                },
-            )
+            .map(|(numero_anonyme, nature_code, montant_demande_centimes, montant_accorde_centimes)| LignePv {
+                numero_anonyme,
+                nature_code,
+                montant_demande_centimes,
+                montant_accorde_centimes,
+            })
             .collect())
     }
 
@@ -852,14 +818,7 @@ impl PgEnt {
         if !NATURES_AIDE.contains(&nature) || !(0..=MONTANT_MAX).contains(&montant_centimes) {
             return Err(refus("nature ou montant invalide"));
         }
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2",
-            demande,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
             .await?;
@@ -917,14 +876,7 @@ impl PgEnt {
         if !NATURES_AIDE.contains(&nature) || !(0..=MONTANT_MAX).contains(&montant_centimes) {
             return Err(refus("nature ou montant invalide"));
         }
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2",
-            demande,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
             .await?;
@@ -990,9 +942,7 @@ impl PgEnt {
         .map_err(db)?
         .flatten();
         if meme == Some(true) {
-            return Err(conflit(
-                "la ratification revient à une autre personne que celle qui a décidé",
-            ));
+            return Err(conflit("la ratification revient à une autre personne que celle qui a décidé"));
         }
         let demande: Option<Uuid> = sqlx::query_scalar(
             "SELECT demande_id FROM ent_fs_decision WHERE etablissement_id = $1 AND id = $2",
@@ -1063,15 +1013,7 @@ impl PgEnt {
         )
         .await?;
         let mut sortie = Vec::with_capacity(l.len());
-        for (
-            decision_id,
-            numero_anonyme,
-            eleve_id,
-            eleve_nom,
-            nature_code,
-            montant_accorde_centimes,
-        ) in l
-        {
+        for (decision_id, numero_anonyme, eleve_id, eleve_nom, nature_code, montant_accorde_centimes) in l {
             let factures = Self::so6_factures(&mut tx, etab, decision_id).await?;
             sortie.push(AAppliquer {
                 decision_id,
@@ -1140,14 +1082,12 @@ impl PgEnt {
         .map_err(db)?;
         Ok(l.into_iter()
             .filter(|(.., restant)| *restant > 0)
-            .map(
-                |(facture_id, numero, foyer, restant_centimes)| FactureAImputer {
-                    facture_id,
-                    numero,
-                    foyer,
-                    restant_centimes,
-                },
-            )
+            .map(|(facture_id, numero, foyer, restant_centimes)| FactureAImputer {
+                facture_id,
+                numero,
+                foyer,
+                restant_centimes,
+            })
             .collect())
     }
 

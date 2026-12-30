@@ -8,8 +8,8 @@
 //! * Date d'effet : aujourd'hui ou passée (les liens et les payeurs changent immédiatement, rien ne les programme).
 //! * Ni adresse, ni nom, ni e-mail dans le journal ou les événements.
 
-use super::super::payeurs::{ecrire_payeurs_tx, tracer_payeurs_tx};
 use super::*;
+use super::super::payeurs::{ecrire_payeurs_tx, tracer_payeurs_tx};
 use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx};
 use ent_types::dossier_separation::*;
 
@@ -31,11 +31,7 @@ struct PersonneFoyer {
 }
 
 /// Membres du foyer, et personnes qu'un lien y rattache sans qu'elles soient membres d'un autre.
-async fn personnes_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    foyer: Uuid,
-) -> Result<Vec<PersonneFoyer>, EntDbError> {
+async fn personnes_tx(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<Vec<PersonneFoyer>, EntDbError> {
     sqlx::query_as(
         "SELECT p.id, btrim(COALESCE(p.prenom || ' ', '') || p.nom) AS nom, p.eleve_id,
                 NULLIF(lower(btrim(p.email)), '') AS courriel,
@@ -99,11 +95,7 @@ async fn enfants_tx(
 type LigneLien = (Uuid, Uuid, String, bool, Option<i16>, bool, bool);
 
 /// Liens en cours d'un élève : (lien, personne, nom, payeur, part, paie seul, rattaché à un foyer).
-async fn liens_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<Vec<LigneLien>, EntDbError> {
+async fn liens_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<LigneLien>, EntDbError> {
     sqlx::query_as(
         "SELECT l.id, p.id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), l.est_payeur, l.part_paiement,
                 l.est_payeur AND EXISTS (SELECT 1 FROM ent_eleve_lien_finance f
@@ -124,11 +116,7 @@ async fn liens_tx(
 }
 
 /// Personnes qui paient sur le compte du foyer.
-async fn payeurs_du_compte_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    foyer: Uuid,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn payeurs_du_compte_tx(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT personne_id FROM ent_eleve_lien_finances
           WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur",
@@ -200,8 +188,7 @@ impl PgEnt {
         commit(tx).await?;
         for (eleve, _) in &enfants {
             let _ = self.dossier_exiger_eleve(etab, actor, role, *eleve).await?;
-            self.exiger_pas_de_conflit(etab, actor, role, *eleve)
-                .await?;
+            self.exiger_pas_de_conflit(etab, actor, role, *eleve).await?;
         }
         let ids: Vec<Uuid> = personnes.iter().map(|p| p.id).collect();
         for p in &ids {
@@ -234,14 +221,13 @@ impl PgEnt {
             .a_action_etablissement(etab, actor, role, Action::PayeursDefinir)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let libelle: Option<String> = sqlx::query_scalar(
-            "SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(foyer)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let libelle: Option<String> =
+            sqlx::query_scalar("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(foyer)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let personnes = personnes_tx(&mut tx, etab, foyer).await?;
         let mut enfants = Vec::new();
         for (eleve_id, nom) in enfants_tx(&mut tx, etab, foyer, &personnes).await? {
@@ -258,11 +244,7 @@ impl PgEnt {
                     peut_payer: l.6,
                 })
                 .collect();
-            enfants.push(SeparationEnfantDto {
-                eleve_id,
-                nom,
-                liens,
-            });
+            enfants.push(SeparationEnfantDto { eleve_id, nom, liens });
         }
         commit(tx).await?;
         Ok(SeparationPreparationDto {
@@ -308,9 +290,7 @@ impl PgEnt {
         foyer_ouvert_tx(&mut tx, etab, foyer, true).await?;
         let personnes = personnes_tx(&mut tx, etab, foyer).await?;
         let enfants = enfants_tx(&mut tx, etab, foyer, &personnes).await?;
-        if personnes.len() != controles.len()
-            || !personnes.iter().all(|p| controles.contains(&p.id))
-        {
+        if personnes.len() != controles.len() || !personnes.iter().all(|p| controles.contains(&p.id)) {
             return Err(conflit_msg("ce foyer vient de changer : recharger la page"));
         }
         let aujourdhui = super::super::ports::aujourdhui_tx(&mut tx, etab).await?;
@@ -327,9 +307,7 @@ impl PgEnt {
         let mut libelles = Vec::with_capacity(n);
         for g in &b.nouveaux {
             if g.personnes.is_empty() {
-                return Err(invalide(
-                    "chaque nouveau foyer reçoit au moins une personne",
-                ));
+                return Err(invalide("chaque nouveau foyer reçoit au moins une personne"));
             }
             for p in &g.personnes {
                 if !controles.contains(p) {
@@ -340,9 +318,7 @@ impl PgEnt {
                 }
                 partants.push(*p);
             }
-            let protegee = personnes
-                .iter()
-                .any(|p| p.protegee && g.personnes.contains(&p.id));
+            let protegee = personnes.iter().any(|p| p.protegee && g.personnes.contains(&p.id));
             let adresse = g.adresse.as_ref().map(adresse_nettoyer).transpose()?;
             if protegee && adresse.is_some() {
                 return Err(EntDbError::Refus(
@@ -356,48 +332,27 @@ impl PgEnt {
             adresses.push(adresse);
             libelles.push(nettoyer(&g.libelle, 120, "libellé")?);
         }
-        let restants: Vec<Uuid> = personnes
-            .iter()
-            .map(|p| p.id)
-            .filter(|p| !partants.contains(p))
-            .collect();
+        let restants: Vec<Uuid> = personnes.iter().map(|p| p.id).filter(|p| !partants.contains(p)).collect();
         if restants.is_empty() {
-            return Err(invalide(
-                "au moins une personne reste dans le foyer d'origine",
-            ));
+            return Err(invalide("au moins une personne reste dans le foyer d'origine"));
         }
-        let adresse_restants = b
-            .adresse_restants
-            .as_ref()
-            .map(adresse_nettoyer)
-            .transpose()?;
+        let adresse_restants = b.adresse_restants.as_ref().map(adresse_nettoyer).transpose()?;
 
         // ── Résidences et payeurs : contrôle de la saisie ───────────────────────────────────────────────────────
         let mut vus = std::collections::HashSet::new();
         for r in &b.residences {
             if !enfants.iter().any(|e| e.0 == r.eleve_id) || !vus.insert(r.eleve_id) {
-                return Err(invalide(
-                    "résidence : élève inconnu dans ce foyer ou cité deux fois",
-                ));
+                return Err(invalide("résidence : élève inconnu dans ce foyer ou cité deux fois"));
             }
             match r.mode.as_str() {
                 "inchangee" => continue,
                 "principale" => {}
                 "alternee" => {
-                    if r.rythme.is_none()
-                        || r.autre_foyer
-                            .is_none_or(|a| a == r.foyer || usize::from(a) > n)
-                    {
-                        return Err(invalide(
-                            "alternance : indiquer deux foyers différents et le rythme",
-                        ));
+                    if r.rythme.is_none() || r.autre_foyer.is_none_or(|a| a == r.foyer || usize::from(a) > n) {
+                        return Err(invalide("alternance : indiquer deux foyers différents et le rythme"));
                     }
                 }
-                _ => {
-                    return Err(invalide(
-                        "résidence : « principale », « alternee » ou « inchangee »",
-                    ))
-                }
+                _ => return Err(invalide("résidence : « principale », « alternee » ou « inchangee »")),
             }
             if usize::from(r.foyer) > n {
                 return Err(invalide("résidence : foyer inconnu"));
@@ -412,9 +367,7 @@ impl PgEnt {
         let mut vus = std::collections::HashSet::new();
         for p in &b.payeurs {
             if !enfants.iter().any(|e| e.0 == p.eleve_id) || !vus.insert(p.eleve_id) {
-                return Err(invalide(
-                    "payeurs : élève inconnu dans ce foyer ou cité deux fois",
-                ));
+                return Err(invalide("payeurs : élève inconnu dans ce foyer ou cité deux fois"));
             }
             if p.payeurs.is_empty() {
                 return Err(invalide("au moins un payeur est requis"));
@@ -502,14 +455,10 @@ impl PgEnt {
             )
             .await?;
             for pid in &g.personnes {
-                let Some(p) = personnes.iter().find(|p| p.id == *pid) else {
-                    continue;
-                };
+                let Some(p) = personnes.iter().find(|p| p.id == *pid) else { continue };
                 if let (Some(mid), Some(du)) = (p.membre_id, p.membre_du) {
                     if du > effet {
-                        return Err(invalide(
-                            "la date d'effet précède l'entrée d'une personne dans le foyer",
-                        ));
+                        return Err(invalide("la date d'effet précède l'entrée d'une personne dans le foyer"));
                     }
                     // Entrée le jour même : elle n'a jamais pris effet (même règle qu'un retrait du jour).
                     let sql = if du == effet {
@@ -517,11 +466,7 @@ impl PgEnt {
                     } else {
                         "UPDATE ent_foyer_membre SET au = $3 WHERE etablissement_id = $1 AND id = $2"
                     };
-                    let borne = if du == effet {
-                        du
-                    } else {
-                        effet.pred_opt().unwrap_or(effet)
-                    };
+                    let borne = if du == effet { du } else { effet.pred_opt().unwrap_or(effet) };
                     sqlx::query(sql)
                         .bind(etab)
                         .bind(mid)
@@ -585,11 +530,7 @@ impl PgEnt {
         // ── Résidences ──────────────────────────────────────────────────────────────────────────────────────────
         for r in b.residences.iter().filter(|r| r.mode != "inchangee") {
             let eleve = r.eleve_id;
-            let nom = enfants
-                .iter()
-                .find(|e| e.0 == eleve)
-                .map(|e| e.1.as_str())
-                .unwrap_or_default();
+            let nom = enfants.iter().find(|e| e.0 == eleve).map(|e| e.1.as_str()).unwrap_or_default();
             let mut homes = vec![usize::from(r.foyer)];
             if r.mode == "alternee" {
                 homes.extend(r.autre_foyer.map(usize::from));
@@ -644,36 +585,20 @@ impl PgEnt {
                 .await?;
             }
             let (mode, rythme) = if r.mode == "alternee" {
-                (
-                    ModeResidence::Alternee,
-                    r.rythme.as_ref().map(rythme_depuis_body).transpose()?,
-                )
+                (ModeResidence::Alternee, r.rythme.as_ref().map(rythme_depuis_body).transpose()?)
             } else {
                 (ModeResidence::Principale, None)
             };
-            let premiere = Residence {
-                foyer_id: foyers[homes[0]],
-                mode,
-                rythme,
-                du: effet,
-                au: None,
-            };
+            let premiere = Residence { foyer_id: foyers[homes[0]], mode, rythme, du: effet, au: None };
             verifier_residence(&premiere).map_err(invalide)?;
             let mut lignes = vec![premiere];
             if let Some(h) = homes.get(1) {
                 let second = lignes[0].rythme.as_ref().map(complement).transpose()?;
-                lignes.push(Residence {
-                    foyer_id: foyers[*h],
-                    mode,
-                    rythme: second,
-                    du: effet,
-                    au: None,
-                });
+                lignes.push(Residence { foyer_id: foyers[*h], mode, rythme: second, du: effet, au: None });
             }
             for ligne in &lignes {
                 verifier_residence(ligne).map_err(invalide)?;
-                residence_inserer_tx(&mut tx, etab, actor, eleve, ligne, &r.fondement, None)
-                    .await?;
+                residence_inserer_tx(&mut tx, etab, actor, eleve, ligne, &r.fondement, None).await?;
             }
         }
 
@@ -685,15 +610,7 @@ impl PgEnt {
                 Some(a) => {
                     adresse_ecrivable_tx(&mut tx, etab, *neuf).await?;
                     adresse_poser_tx(&mut tx, etab, actor, *neuf, "lieu_de_vie", a, effet).await?;
-                    reporter_sur_les_fiches_tx(
-                        &mut tx,
-                        etab,
-                        actor,
-                        *neuf,
-                        None,
-                        Some(&g.personnes),
-                    )
-                    .await?;
+                    reporter_sur_les_fiches_tx(&mut tx, etab, actor, *neuf, None, Some(&g.personnes)).await?;
                 }
                 None => {
                     // Sans adresse connue, la fiche ne garde pas celle du foyer quitté : le courrier irait chez l'autre.
@@ -720,8 +637,7 @@ impl PgEnt {
             let ancienne = adresse_courante_tx(&mut tx, etab, foyer).await?;
             let (nature, commune_changee) =
                 adresse_poser_tx(&mut tx, etab, actor, foyer, "lieu_de_vie", a, effet).await?;
-            reporter_sur_les_fiches_tx(&mut tx, etab, actor, foyer, ancienne.as_deref(), None)
-                .await?;
+            reporter_sur_les_fiches_tx(&mut tx, etab, actor, foyer, ancienne.as_deref(), None).await?;
             let effets = effet_tx(&mut tx, etab, foyer, commune_changee).await?;
             tracer_tx(
                 &mut tx,
@@ -758,14 +674,9 @@ impl PgEnt {
                 if !(1..=100).contains(&p.part) {
                     return Err(invalide("part de paiement entre 1 et 100 %"));
                 }
-                liste.push(PayeurSaisi {
-                    lien_id: p.lien_id,
-                    part: p.part,
-                    seul: p.seul,
-                });
+                liste.push(PayeurSaisi { lien_id: p.lien_id, part: p.part, seul: p.seul });
             }
-            let noms: Vec<(Uuid, Uuid, String)> =
-                liens.into_iter().map(|l| (l.0, l.1, l.2)).collect();
+            let noms: Vec<(Uuid, Uuid, String)> = liens.into_iter().map(|l| (l.0, l.1, l.2)).collect();
             ecrire_payeurs_tx(&mut tx, etab, actor, saisie.eleve_id, &liste, None, &noms).await?;
             redefinis.push((saisie.eleve_id, liste));
         }
@@ -780,10 +691,7 @@ impl PgEnt {
         // ── Ce qui reste à faire ────────────────────────────────────────────────────────────────────────────────
         let paient = payeurs_du_compte_tx(&mut tx, etab, foyer).await?;
         if !paient.is_empty() {
-            for p in personnes
-                .iter()
-                .filter(|p| payaient.contains(&p.id) && !paient.contains(&p.id))
-            {
+            for p in personnes.iter().filter(|p| payaient.contains(&p.id) && !paient.contains(&p.id)) {
                 avertissements.push(format!(
                     "{} ne verra plus les factures déjà émises au compte du foyer d'origine (elles y restent, inchangées).",
                     p.nom
@@ -796,11 +704,7 @@ impl PgEnt {
             );
         }
         avertissements.push("Le quotient familial des foyers est à revoir.".to_string());
-        let a_inviter: Vec<Uuid> = personnes
-            .iter()
-            .filter(|p| p.parent && p.sans_compte)
-            .map(|p| p.id)
-            .collect();
+        let a_inviter: Vec<Uuid> = personnes.iter().filter(|p| p.parent && p.sans_compte).map(|p| p.id).collect();
 
         let mut issus = Vec::with_capacity(foyers.len());
         for (i, id) in foyers.iter().enumerate() {
@@ -808,40 +712,29 @@ impl PgEnt {
                 None => &restants,
                 Some(j) => &b.nouveaux[j].personnes,
             };
-            let libelle: Option<String> = sqlx::query_scalar(
-                "SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let libelle: Option<String> =
+                sqlx::query_scalar("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
             issus.push(FoyerIssuDto {
                 foyer_id: *id,
                 origine: i == 0,
                 libelle,
-                personnes: personnes
-                    .iter()
-                    .filter(|p| ids.contains(&p.id))
-                    .map(|p| p.nom.clone())
-                    .collect(),
+                personnes: personnes.iter().filter(|p| ids.contains(&p.id)).map(|p| p.nom.clone()).collect(),
                 adresse_changee: changees.get(i).copied().unwrap_or(false),
             });
         }
         let mut resume = Vec::with_capacity(enfants.len());
         for (eleve, nom) in &enfants {
-            let Some(r) = b.residences.iter().find(|r| r.eleve_id == *eleve) else {
-                continue;
-            };
+            let Some(r) = b.residences.iter().find(|r| r.eleve_id == *eleve) else { continue };
             let payeurs = liens_tx(&mut tx, etab, *eleve)
                 .await?
                 .into_iter()
                 .filter(|l| l.3)
-                .map(|l| PayeurResumeDto {
-                    nom: l.2,
-                    part: l.4.unwrap_or(0),
-                    paie_seul: l.5,
-                })
+                .map(|l| PayeurResumeDto { nom: l.2, part: l.4.unwrap_or(0), paie_seul: l.5 })
                 .collect();
             resume.push(EnfantSepareDto {
                 eleve_id: *eleve,
@@ -870,17 +763,7 @@ impl PgEnt {
         )
         .await?;
         for eleve in &eleves {
-            journal_tx(
-                &mut tx,
-                etab,
-                Some(*eleve),
-                "foyer_separe",
-                "Foyer séparé",
-                charge.clone(),
-                false,
-                actor,
-            )
-            .await?;
+            journal_tx(&mut tx, etab, Some(*eleve), "foyer_separe", "Foyer séparé", charge.clone(), false, actor).await?;
         }
 
         // Aperçu : la transaction est abandonnée, rien n'est écrit.

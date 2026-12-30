@@ -9,8 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use domain_eleve::publication::{CreerPublication, CritereAudience};
 use ent_db::publications::{
-    ApercuPublication, ConfirmationPublication, ModifierPublication, PublicationFil,
-    PublicationVue, RubriqueVue,
+    ApercuPublication, ConfirmationPublication, ModifierPublication, PublicationFil, PublicationVue, RubriqueVue,
 };
 use ent_db::PgEnt;
 use serde::Deserialize;
@@ -26,10 +25,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/publications", get(mes_publications).post(creer))
         .route("/publications/fil", get(fil))
-        .route(
-            "/publications/rubriques",
-            get(rubriques).post(creer_rubrique),
-        )
+        .route("/publications/rubriques", get(rubriques).post(creer_rubrique))
         .route("/publications/{id}", get(lire_une).put(modifier))
         .route("/publications/{id}/apercu", post(apercu))
         .route("/publications/{id}/publier", post(publier))
@@ -75,11 +71,7 @@ struct RubriqueBody {
     ordre: i16,
 }
 
-async fn creer(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<CreerBody>,
-) -> Res<Json<PublicationVue>> {
+async fn creer(State(s): State<AppState>, se: EntSession, Json(b): Json<CreerBody>) -> Res<Json<PublicationVue>> {
     let cmd = CreerPublication {
         etablissement_id: se.etablissement_id,
         auteur_user_id: se.user_id,
@@ -93,11 +85,7 @@ async fn creer(
         justification_importance: b.justification_importance,
         criteres: b.criteres,
     };
-    ent(&s)
-        .pub_creer_for_actor(se.etablissement_id, se.user_id, &se.role, cmd)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    ent(&s).pub_creer_for_actor(se.etablissement_id, se.user_id, &se.role, cmd).await.map(Json).map_err(map_db)
 }
 
 async fn modifier(
@@ -106,46 +94,19 @@ async fn modifier(
     Path(id): Path<Uuid>,
     Json(b): Json<ModifierPublication>,
 ) -> Res<Json<PublicationVue>> {
-    ent(&s)
-        .pub_modifier_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    ent(&s).pub_modifier_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(Json).map_err(map_db)
 }
 
-async fn mes_publications(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<Vec<PublicationVue>>> {
-    ent(&s)
-        .pub_mes_publications_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn mes_publications(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PublicationVue>>> {
+    ent(&s).pub_mes_publications_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
-async fn lire_une(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<PublicationVue>> {
-    ent(&s)
-        .pub_lire_une_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn lire_une(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<PublicationVue>> {
+    ent(&s).pub_lire_une_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
-async fn apercu(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ApercuPublication>> {
-    ent(&s)
-        .pub_apercu_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn apercu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ApercuPublication>> {
+    ent(&s).pub_apercu_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn publier(
@@ -154,11 +115,7 @@ async fn publier(
     Path(id): Path<Uuid>,
     Json(b): Json<ConfirmationPublication>,
 ) -> Res<Json<PublicationVue>> {
-    ent(&s)
-        .pub_publier_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    ent(&s).pub_publier_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(Json).map_err(map_db)
 }
 
 async fn retirer(
@@ -175,11 +132,7 @@ async fn retirer(
 }
 
 async fn fil(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PublicationFil>>> {
-    ent(&s)
-        .pub_fil_complet_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    ent(&s).pub_fil_complet_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn marquer_lue(
@@ -195,11 +148,7 @@ async fn marquer_lue(
 }
 
 async fn rubriques(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RubriqueVue>>> {
-    ent(&s)
-        .pub_rubriques_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    ent(&s).pub_rubriques_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn creer_rubrique(
@@ -208,14 +157,7 @@ async fn creer_rubrique(
     Json(b): Json<RubriqueBody>,
 ) -> Res<Json<RubriqueVue>> {
     ent(&s)
-        .pub_rubrique_creer_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            &b.code,
-            &b.libelle,
-            b.ordre,
-        )
+        .pub_rubrique_creer_for_actor(se.etablissement_id, se.user_id, &se.role, &b.code, &b.libelle, b.ordre)
         .await
         .map(Json)
         .map_err(map_db)
@@ -259,8 +201,7 @@ mod tests {
             information_due: false,
             nb_relances: 0,
         };
-        let dto: PublicationDto =
-            serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+        let dto: PublicationDto = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
         assert_eq!(dto.id, v.id);
     }
 }

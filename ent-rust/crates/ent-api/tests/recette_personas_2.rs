@@ -79,7 +79,8 @@ impl Rep {
         matches!(
             self.statut,
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
-        ) || (self.statut == StatusCode::CONFLICT && self.texte.contains("\"motif_requis\""))
+        )
+            || (self.statut == StatusCode::CONFLICT && self.texte.contains("\"motif_requis\""))
     }
 }
 

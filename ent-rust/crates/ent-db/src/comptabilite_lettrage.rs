@@ -12,8 +12,8 @@
 //!
 //! Aucun nom de famille : un tiers se désigne par son numéro ; le nom d'un tiers famille n'est donné qu'avec `facturation.lire`.
 
-use crate::comptabilite::{compte_par_numero, compteur_suivant, entite_id};
 use crate::comptabilite_cloture::DATE_COMPTABLE;
+use crate::comptabilite::{compte_par_numero, compteur_suivant, entite_id};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;

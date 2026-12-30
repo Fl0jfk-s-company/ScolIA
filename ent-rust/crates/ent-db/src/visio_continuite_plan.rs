@@ -15,28 +15,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-pub const TYPES_SCENARIO: [&str; 4] = [
-    "hybride_demi_groupes",
-    "hybride_niveaux",
-    "distance_totale",
-    "classe_fermee",
-];
-pub const CODES_SECTION: [&str; 6] = [
-    "outils",
-    "communication",
-    "materiel",
-    "evaluation",
-    "bilan",
-    "autre",
-];
-pub const FONCTIONS_CELLULE: [&str; 6] = [
-    "chef",
-    "adjoint",
-    "cpe",
-    "referent_numerique",
-    "gestion",
-    "autre",
-];
+pub const TYPES_SCENARIO: [&str; 4] = ["hybride_demi_groupes", "hybride_niveaux", "distance_totale", "classe_fermee"];
+pub const CODES_SECTION: [&str; 6] = ["outils", "communication", "materiel", "evaluation", "bilan", "autre"];
+pub const FONCTIONS_CELLULE: [&str; 6] = ["chef", "adjoint", "cpe", "referent_numerique", "gestion", "autre"];
 
 /// Trame ScolIA (D-023) : sections pré-remplies d'un premier plan.
 const TRAME_SECTIONS: [(&str, &str); 3] = [
@@ -102,11 +83,7 @@ pub struct ControlesPreparation {
 const COLONNES_PLAN: &str =
     "id, annee_id, version, etat, valide_le, publie_personnels_le, resume_familles, publie_familles_le";
 
-pub(crate) async fn annee_en_cours(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Uuid, EntDbError> {
+pub(crate) async fn annee_en_cours(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Uuid, EntDbError> {
     let a: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2 \
           ORDER BY date_debut DESC LIMIT 1",
@@ -144,11 +121,7 @@ pub(crate) async fn journal_continuite(
     Ok(())
 }
 
-async fn plan_par_id(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<PlanContinuite, EntDbError> {
+async fn plan_par_id(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<PlanContinuite, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT {COLONNES_PLAN} FROM ent_continuite_plan WHERE etablissement_id = $1 AND id = $2"
     ))
@@ -173,17 +146,11 @@ async fn brouillon(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), Ent
     match etat.as_deref() {
         None => Err(EntDbError::Domain(DomainError::NotFound)),
         Some("brouillon") => Ok(()),
-        Some(_) => Err(conflit(
-            "ce plan est validé : préparez une nouvelle version",
-        )),
+        Some(_) => Err(conflit("ce plan est validé : préparez une nouvelle version")),
     }
 }
 
-async fn detail(
-    c: &mut PgConnection,
-    etab: Uuid,
-    plan: PlanContinuite,
-) -> Result<PlanDetail, EntDbError> {
+async fn detail(c: &mut PgConnection, etab: Uuid, plan: PlanContinuite) -> Result<PlanDetail, EntDbError> {
     let cellule = sqlx::query_as(
         "SELECT personne_id, fonction FROM ent_continuite_cellule WHERE etablissement_id = $1 AND plan_id = $2 ORDER BY fonction, personne_id",
     )
@@ -228,12 +195,7 @@ async fn detail(
     .fetch_all(&mut *c)
     .await
     .map_err(db)?;
-    Ok(PlanDetail {
-        plan,
-        cellule,
-        scenarios,
-        sections,
-    })
+    Ok(PlanDetail { plan, cellule, scenarios, sections })
 }
 
 async fn copier(c: &mut PgConnection, etab: Uuid, de: Uuid, vers: Uuid) -> Result<(), EntDbError> {
@@ -329,18 +291,15 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<PlanDetail, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_en_cours(&mut tx, etab, date_paris(maintenant)).await?;
         // Deux préparations simultanées : la seconde attend puis relit le brouillon de la première.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('continuite_plan:' || $1::text, 0))",
-        )
-        .bind(etab)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('continuite_plan:' || $1::text, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let existant: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_continuite_plan WHERE etablissement_id = $1 AND annee_id = $2 AND etat = 'brouillon'",
         )
@@ -397,9 +356,7 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Option<PlanDetail>, EntDbError> {
-        let gere = self
-            .a_action_etablissement(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        let gere = self.a_action_etablissement(etab, acteur, role, Action::ContinuiteGerer).await?;
         if !gere && !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -433,27 +390,18 @@ impl PgEnt {
         plan_id: Uuid,
         membres: &[MembreCellule],
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
-        if membres.len() > 30
-            || membres
-                .iter()
-                .any(|m| !FONCTIONS_CELLULE.contains(&m.fonction.as_str()))
-        {
-            return Err(EntDbError::SaisieInvalide(
-                "cellule : fonction inconnue ou liste trop longue",
-            ));
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
+        if membres.len() > 30 || membres.iter().any(|m| !FONCTIONS_CELLULE.contains(&m.fonction.as_str())) {
+            return Err(EntDbError::SaisieInvalide("cellule : fonction inconnue ou liste trop longue"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         brouillon(&mut tx, etab, plan_id).await?;
-        sqlx::query(
-            "DELETE FROM ent_continuite_cellule WHERE etablissement_id = $1 AND plan_id = $2",
-        )
-        .bind(etab)
-        .bind(plan_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("DELETE FROM ent_continuite_cellule WHERE etablissement_id = $1 AND plan_id = $2")
+            .bind(etab)
+            .bind(plan_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         for m in membres {
             let n = sqlx::query(
                 "INSERT INTO ent_continuite_cellule (etablissement_id, plan_id, personne_id, fonction) \
@@ -469,9 +417,7 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if n == 0 {
-                return Err(EntDbError::SaisieInvalide(
-                    "la cellule se compose de personnels de l'établissement, chacun une fois",
-                ));
+                return Err(EntDbError::SaisieInvalide("la cellule se compose de personnels de l'établissement, chacun une fois"));
             }
         }
         tx.commit().await.map_err(db)
@@ -486,16 +432,13 @@ impl PgEnt {
         plan_id: Uuid,
         s: &ScenarioContinuite,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         let pct = 0..=100;
         if !TYPES_SCENARIO.contains(&s.type_scenario.as_str())
             || !pct.contains(&s.part_synchrone_pct)
             || !(1..=7).contains(&s.contact_hebdo_min)
             || s.niveaux.iter().any(|(_, p)| !pct.contains(p))
-            || [&s.priorites_texte, &s.accueil_texte]
-                .iter()
-                .any(|t| t.as_ref().is_some_and(|t| t.chars().count() > 4000))
+            || [&s.priorites_texte, &s.accueil_texte].iter().any(|t| t.as_ref().is_some_and(|t| t.chars().count() > 4000))
         {
             return Err(EntDbError::SaisieInvalide("scénario : valeur hors bornes"));
         }
@@ -554,12 +497,9 @@ impl PgEnt {
         code: &str,
         texte: &str,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         if !CODES_SECTION.contains(&code) || texte.chars().count() > 8000 {
-            return Err(EntDbError::SaisieInvalide(
-                "section inconnue ou texte trop long",
-            ));
+            return Err(EntDbError::SaisieInvalide("section inconnue ou texte trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         brouillon(&mut tx, etab, plan_id).await?;
@@ -586,8 +526,7 @@ impl PgEnt {
         plan_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         if Role::parse(role) != Some(Role::Direction) {
             return Err(refus("seul le chef d'établissement valide le plan"));
         }
@@ -603,9 +542,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !(distance && hybride) {
-            return Err(conflit(
-                "le plan doit décrire au moins l'enseignement à distance et un scénario hybride",
-            ));
+            return Err(conflit("le plan doit décrire au moins l'enseignement à distance et un scénario hybride"));
         }
         sqlx::query(
             "UPDATE ent_continuite_plan SET etat = 'remplace', updated_at = $3 WHERE etablissement_id = $1 AND etat = 'valide' \
@@ -627,16 +564,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_continuite(
-            &mut tx,
-            etab,
-            Some(plan_id),
-            None,
-            acteur,
-            "plan_valide",
-            maintenant,
-        )
-        .await?;
+        journal_continuite(&mut tx, etab, Some(plan_id), None, acteur, "plan_valide", maintenant).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -650,8 +578,7 @@ impl PgEnt {
         resume_familles: Option<&str>,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         let resume = resume_familles.map(str::trim).filter(|r| !r.is_empty());
         if resume.is_some_and(|r| r.chars().count() > 4000) {
             return Err(EntDbError::SaisieInvalide("résumé trop long"));
@@ -674,16 +601,7 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("seul un plan validé se publie"));
         }
-        journal_continuite(
-            &mut tx,
-            etab,
-            Some(plan_id),
-            None,
-            acteur,
-            "plan_publie",
-            maintenant,
-        )
-        .await?;
+        journal_continuite(&mut tx, etab, Some(plan_id), None, acteur, "plan_publie", maintenant).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -695,16 +613,14 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<ControlesPreparation, EntDbError> {
-        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer)
-            .await?;
+        self.fin_exiger(etab, acteur, role, Action::ContinuiteGerer).await?;
         let jour = date_paris(maintenant);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_en_cours(&mut tx, etab, jour).await?;
-        let eleves: Vec<Uuid> =
-            crate::campagnes::eleves_de_audience(&mut tx, etab, "etablissement", &[], jour)
-                .await?
-                .into_iter()
-                .collect();
+        let eleves: Vec<Uuid> = crate::campagnes::eleves_de_audience(&mut tx, etab, "etablissement", &[], jour)
+            .await?
+            .into_iter()
+            .collect();
         let (plan_valide, sans_responsable, sans_equipement, sans_compte, sans_espace): (bool, i64, i64, i64, i64) =
             sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_continuite_plan WHERE etablissement_id = $1 AND annee_id = $2 AND etat = 'valide'), \

@@ -69,11 +69,7 @@ impl PgEnt {
         user: Uuid,
         pieces: &[(Uuid, Uuid)],
     ) -> Result<HashSet<Uuid>, EntDbError> {
-        let regles: HashSet<Uuid> = self
-            .foyer_ids_parent(etab, user)
-            .await?
-            .into_iter()
-            .collect();
+        let regles: HashSet<Uuid> = self.foyer_ids_parent(etab, user).await?.into_iter().collect();
         let mut lisibles: HashSet<Uuid> = HashSet::new();
         let mut a_verifier = Vec::new();
         for (facture, foyer) in pieces {
@@ -84,16 +80,8 @@ impl PgEnt {
             }
         }
         if !a_verifier.is_empty() {
-            let ouverts: HashSet<Uuid> = self
-                .foyer_ids_finances(etab, user)
-                .await?
-                .into_iter()
-                .collect();
-            a_verifier.retain(|f| {
-                pieces
-                    .iter()
-                    .any(|(x, foyer)| x == f && ouverts.contains(foyer))
-            });
+            let ouverts: HashSet<Uuid> = self.foyer_ids_finances(etab, user).await?.into_iter().collect();
+            a_verifier.retain(|f| pieces.iter().any(|(x, foyer)| x == f && ouverts.contains(foyer)));
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             lisibles.extend(ouvertes_en_partage_tx(&mut tx, etab, user, &a_verifier).await?);
             tx.commit().await.map_err(db)?;

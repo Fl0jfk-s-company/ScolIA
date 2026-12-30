@@ -42,10 +42,7 @@ fn saisie(annee: &str, sections: &[&str]) -> CampagneFicheSaisieDto {
 }
 
 fn reponse(etat: &str, remarque: Option<&str>) -> ReponseSectionDto {
-    ReponseSectionDto {
-        etat: etat.into(),
-        remarque: remarque.map(str::to_string),
-    }
+    ReponseSectionDto { etat: etat.into(), remarque: remarque.map(str::to_string) }
 }
 
 /// Les parents du cast ont un lien ; on leur donne explicitement l'autorité parentale (le seed ne la fixe pas partout).
@@ -84,47 +81,21 @@ async fn campagne_unique_et_fiches_par_titulaire() {
     let (etab, adm) = (cast.etablissement_id, cast.administratif.user_id);
     titulaires(&ent, &cast).await;
     let an = annee(0);
-    let c = ent
-        .ouvrir_campagne_fiche_a(
-            etab,
-            adm,
-            ADM,
-            &saisie(&an, &["coordonnees", "urgence"]),
-            t(),
-        )
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees", "urgence"]), t()).await.unwrap();
     assert_eq!(c.statut, "ouverte");
-    assert_eq!(
-        c.sections,
-        vec!["coordonnees".to_string(), "urgence".to_string()]
-    );
-    assert!(
-        c.nb_a_faire >= 2,
-        "au moins les titulaires de Harry et de Draco"
-    );
-    let deux = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["adresse"]), t())
-        .await;
-    assert!(
-        matches!(deux, Err(EntDbError::Refus(RefusMetier::Conflit, _))),
-        "une seule campagne ouverte par année"
-    );
+    assert_eq!(c.sections, vec!["coordonnees".to_string(), "urgence".to_string()]);
+    assert!(c.nb_a_faire >= 2, "au moins les titulaires de Harry et de Draco");
+    let deux = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["adresse"]), t()).await;
+    assert!(matches!(deux, Err(EntDbError::Refus(RefusMetier::Conflit, _))), "une seule campagne ouverte par année");
     let f = fiche_de(&ent, etab, cast.parent_lea.user_id, &an).await;
     assert_eq!(f.etat, "a_faire");
     assert!(f.enfants.iter().any(|e| e.eleve_id == cast.eleve_lea_id));
     assert_eq!(f.sections.len(), 2);
     assert!(f.sections.iter().all(|s| s.etat == "a_faire"));
-    let close = ent
-        .clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    let close = ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
     assert_eq!(close.statut, "close");
     let encore = ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await;
-    assert!(matches!(
-        encore,
-        Err(EntDbError::Refus(RefusMetier::Conflit, _))
-    ));
+    assert!(matches!(encore, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
 }
 
 #[tokio::test]
@@ -132,134 +103,37 @@ async fn parcours_de_la_famille() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, adm, par) = (
-        cast.etablissement_id,
-        cast.administratif.user_id,
-        cast.parent_lea.user_id,
-    );
+    let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
     let an = annee(1);
-    let c = ent
-        .ouvrir_campagne_fiche_a(
-            etab,
-            adm,
-            ADM,
-            &saisie(&an, &["coordonnees", "urgence"]),
-            t(),
-        )
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees", "urgence"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     // Envoi refusé tant qu'une section n'a pas de réponse.
     let r = ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
     // « Rien n'a changé » ne porte pas de remarque ; une correction en exige une.
-    let r = ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", Some("x")),
-            t(),
-        )
-        .await;
-    assert!(matches!(
-        r,
-        Err(EntDbError::Refus(RefusMetier::Invalide, _))
-    ));
-    let r = ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "urgence",
-            &reponse("modifie", None),
-            t(),
-        )
-        .await;
-    assert!(matches!(
-        r,
-        Err(EntDbError::Refus(RefusMetier::Invalide, _))
-    ));
-    let r = ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "urgence",
-            &reponse("peut-etre", None),
-            t(),
-        )
-        .await;
-    assert!(matches!(
-        r,
-        Err(EntDbError::Refus(RefusMetier::Invalide, _))
-    ));
+    let r = ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", Some("x")), t()).await;
+    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    let r = ent.repondre_section_fiche_a(etab, par, PAR, f.id, "urgence", &reponse("modifie", None), t()).await;
+    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    let r = ent.repondre_section_fiche_a(etab, par, PAR, f.id, "urgence", &reponse("peut-etre", None), t()).await;
+    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     // Une section qui n'est pas dans la campagne est introuvable.
-    assert!(ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "assurance",
-            &reponse("inchange", None),
-            t()
-        )
-        .await
-        .is_err());
-    let apres = ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", None),
-            t(),
-        )
-        .await
-        .unwrap();
+    assert!(ent.repondre_section_fiche_a(etab, par, PAR, f.id, "assurance", &reponse("inchange", None), t()).await.is_err());
+    let apres = ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.unwrap();
     assert_eq!(apres.etat, "en_cours");
-    ent.repondre_section_fiche_a(
-        etab,
-        par,
-        PAR,
-        f.id,
-        "urgence",
-        &reponse("modifie", Some("Nouveau numéro de ma sœur")),
-        t(),
-    )
-    .await
-    .unwrap();
-    let envoyee = ent
-        .envoyer_fiche_rentree_a(etab, par, PAR, f.id, t())
+    ent.repondre_section_fiche_a(etab, par, PAR, f.id, "urgence", &reponse("modifie", Some("Nouveau numéro de ma sœur")), t())
         .await
         .unwrap();
+    let envoyee = ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.unwrap();
     assert_eq!(envoyee.etat, "envoyee");
     assert!(envoyee.envoyee_le.is_some());
     // Une fiche envoyée ne se modifie plus et ne s'envoie pas deux fois.
-    let r = ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", None),
-            t(),
-        )
-        .await;
+    let r = ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
     let r = ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 }
 
 #[tokio::test]
@@ -267,82 +141,36 @@ async fn traitement_par_le_secretariat() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, adm, par) = (
-        cast.etablissement_id,
-        cast.administratif.user_id,
-        cast.parent_lea.user_id,
-    );
+    let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
     let an = annee(2);
-    let c = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     // Une fiche non envoyée ne se traite pas.
     let r = ent.traiter_fiche_rentree_a(etab, adm, ADM, f.id, t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
-    ent.repondre_section_fiche_a(
-        etab,
-        par,
-        PAR,
-        f.id,
-        "coordonnees",
-        &reponse("modifie", Some("Nouvelle adresse e-mail")),
-        t(),
-    )
-    .await
-    .unwrap();
-    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t())
+    ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("modifie", Some("Nouvelle adresse e-mail")), t())
         .await
         .unwrap();
-    let file = ent
-        .file_fiches_rentree_a(etab, adm, ADM, c.id, Some("envoyee"))
-        .await
-        .unwrap();
-    let ligne = file
-        .iter()
-        .find(|l| l.fiche_id == f.id)
-        .expect("la fiche envoyée est dans la file");
+    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.unwrap();
+    let file = ent.file_fiches_rentree_a(etab, adm, ADM, c.id, Some("envoyee")).await.unwrap();
+    let ligne = file.iter().find(|l| l.fiche_id == f.id).expect("la fiche envoyée est dans la file");
     assert_eq!(ligne.nb_sections_modifiees, 1);
     assert!(ligne.nb_enfants >= 1);
-    let d = ent
-        .fiche_rentree_secretariat_a(etab, adm, ADM, f.id)
-        .await
-        .unwrap();
-    assert_eq!(
-        d.fiche.sections[0].remarque.as_deref(),
-        Some("Nouvelle adresse e-mail")
-    );
-    ent.traiter_fiche_rentree_a(etab, adm, ADM, f.id, t())
-        .await
-        .unwrap();
+    let d = ent.fiche_rentree_secretariat_a(etab, adm, ADM, f.id).await.unwrap();
+    assert_eq!(d.fiche.sections[0].remarque.as_deref(), Some("Nouvelle adresse e-mail"));
+    ent.traiter_fiche_rentree_a(etab, adm, ADM, f.id, t()).await.unwrap();
     let encore = ent.traiter_fiche_rentree_a(etab, adm, ADM, f.id, t()).await;
-    assert!(
-        matches!(encore, Err(EntDbError::Refus(RefusMetier::Conflit, _))),
-        "traitée une seule fois"
-    );
+    assert!(matches!(encore, Err(EntDbError::Refus(RefusMetier::Conflit, _))), "traitée une seule fois");
     // Une fiche traitée ne se dispense pas ; une autre se dispense.
-    let r = ent
-        .dispenser_fiche_rentree_a(etab, adm, ADM, f.id, t())
-        .await;
+    let r = ent.dispenser_fiche_rentree_a(etab, adm, ADM, f.id, t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
-    let autre = ent
-        .file_fiches_rentree_a(etab, adm, ADM, c.id, Some("a_faire"))
-        .await
-        .unwrap();
+    let autre = ent.file_fiches_rentree_a(etab, adm, ADM, c.id, Some("a_faire")).await.unwrap();
     let a_dispenser = autre.first().expect("une autre fiche est à faire").fiche_id;
-    ent.dispenser_fiche_rentree_a(etab, adm, ADM, a_dispenser, t())
-        .await
-        .unwrap();
-    let encore = ent
-        .file_fiches_rentree_a(etab, adm, ADM, c.id, Some("dispensee"))
-        .await
-        .unwrap();
+    ent.dispenser_fiche_rentree_a(etab, adm, ADM, a_dispenser, t()).await.unwrap();
+    let encore = ent.file_fiches_rentree_a(etab, adm, ADM, c.id, Some("dispensee")).await.unwrap();
     assert!(encore.iter().any(|l| l.fiche_id == a_dispenser));
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 }
 
 #[tokio::test]
@@ -354,19 +182,9 @@ async fn cloisonnement_et_droits() {
     titulaires(&ent, &cast).await;
     let an = annee(3);
     // Un parent ne gère ni ne traite : refus avant tout effet.
-    let r = ent
-        .ouvrir_campagne_fiche_a(
-            etab,
-            cast.parent_lea.user_id,
-            PAR,
-            &saisie(&an, &["coordonnees"]),
-            t(),
-        )
-        .await;
+    let r = ent.ouvrir_campagne_fiche_a(etab, cast.parent_lea.user_id, PAR, &saisie(&an, &["coordonnees"]), t()).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
-    let r = ent
-        .campagnes_fiche_a(etab, cast.parent_lea.user_id, PAR)
-        .await;
+    let r = ent.campagnes_fiche_a(etab, cast.parent_lea.user_id, PAR).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
     // Formes refusées.
     for mauvaise in [
@@ -387,62 +205,21 @@ async fn cloisonnement_et_droits() {
             Err(EntDbError::Refus(RefusMetier::Invalide, _))
         ));
     }
-    let c = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, cast.parent_lea.user_id, &an).await;
     // Le parent d'un autre enfant ne voit ni ne touche cette fiche : introuvable, jamais « interdit ».
     let tom = cast.parent_tom.user_id;
-    assert!(ent
-        .mes_fiches_rentree_a(etab, tom, PAR)
-        .await
-        .unwrap()
-        .iter()
-        .all(|x| x.id != f.id));
-    assert!(ent
-        .repondre_section_fiche_a(
-            etab,
-            tom,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", None),
-            t()
-        )
-        .await
-        .is_err());
-    assert!(ent
-        .envoyer_fiche_rentree_a(etab, tom, PAR, f.id, t())
-        .await
-        .is_err());
+    assert!(ent.mes_fiches_rentree_a(etab, tom, PAR).await.unwrap().iter().all(|x| x.id != f.id));
+    assert!(ent.repondre_section_fiche_a(etab, tom, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.is_err());
+    assert!(ent.envoyer_fiche_rentree_a(etab, tom, PAR, f.id, t()).await.is_err());
     // Un compte qui n'est pas un parent n'a pas de fiche.
-    assert!(matches!(
-        ent.mes_fiches_rentree_a(etab, adm, ADM).await,
-        Err(EntDbError::Forbidden)
-    ));
+    assert!(matches!(ent.mes_fiches_rentree_a(etab, adm, ADM).await, Err(EntDbError::Forbidden)));
     // Campagne close : plus de réponse.
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
-    let r = ent
-        .repondre_section_fiche_a(
-            etab,
-            cast.parent_lea.user_id,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", None),
-            t(),
-        )
-        .await;
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
+    let r = ent.repondre_section_fiche_a(etab, cast.parent_lea.user_id, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await;
     assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
     // Une fiche ne se supprime pas.
-    assert!(sqlx::query("DELETE FROM ent_fiche_rentree WHERE id = $1")
-        .bind(f.id)
-        .execute(ent.pool_verif())
-        .await
-        .is_err());
+    assert!(sqlx::query("DELETE FROM ent_fiche_rentree WHERE id = $1").bind(f.id).execute(ent.pool_verif()).await.is_err());
 }
 
 #[tokio::test]
@@ -450,32 +227,13 @@ async fn un_nouvel_enfant_rejoint_la_campagne() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, adm, par) = (
-        cast.etablissement_id,
-        cast.administratif.user_id,
-        cast.parent_lea.user_id,
-    );
+    let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
     let an = annee(4);
-    let c = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
-    ent.repondre_section_fiche_a(
-        etab,
-        par,
-        PAR,
-        f.id,
-        "coordonnees",
-        &reponse("inchange", None),
-        t(),
-    )
-    .await
-    .unwrap();
-    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t())
-        .await
-        .unwrap();
+    ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.unwrap();
+    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.unwrap();
     // Un nouvel enfant du même titulaire (frère de Harry) est validé : la fiche s'étend et repart à faire.
     let frere = crate::tests_administratif_a0::eleve_neuf(&ent, etab, "Frere").await;
     sqlx::query(
@@ -490,49 +248,26 @@ async fn un_nouvel_enfant_rejoint_la_campagne() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
-    let n = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, frere, &an, t())
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let n = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, frere, &an, t()).await.unwrap();
     tx.commit().await.unwrap();
     assert!(n >= 1, "au moins la fiche du titulaire commun");
     let apres = fiche_de(&ent, etab, par, &an).await;
     assert_eq!(apres.id, f.id, "la même fiche, pas une seconde");
     assert!(apres.enfants.iter().any(|e| e.eleve_id == frere));
-    assert_eq!(
-        apres.etat, "a_faire",
-        "un enfant de plus : la famille reconfirme"
-    );
+    assert_eq!(apres.etat, "a_faire", "un enfant de plus : la famille reconfirme");
     assert!(apres.sections.iter().all(|s| s.etat == "a_faire"));
     // Rejouer l'événement ne change rien.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
-    let rejeu = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, frere, &an, t())
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let rejeu = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, frere, &an, t()).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(rejeu, 0);
     // Aucune campagne ouverte pour une autre année : rien à faire.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
-        .await
-        .unwrap();
-    let autre = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(
-        &mut tx,
-        etab,
-        frere,
-        "Z0000000000",
-        t(),
-    )
-    .await
-    .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let autre = crate::fiche_rentree::rejoindre_campagne_ouverte_tx(&mut tx, etab, frere, "Z0000000000", t()).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(autre, 0);
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 }
 
 /// Titulaire neuf (compte parent) avec un premier enfant : rien n'est partagé avec les autres tests. (personne, compte)
@@ -800,17 +535,10 @@ async fn tache_de_l_a_faire_ouverte_puis_fermee() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, adm, par) = (
-        cast.etablissement_id,
-        cast.administratif.user_id,
-        cast.parent_lea.user_id,
-    );
+    let (etab, adm, par) = (cast.etablissement_id, cast.administratif.user_id, cast.parent_lea.user_id);
     titulaires(&ent, &cast).await;
     let an = annee(5);
-    let c = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     let ouvertes = |nature: &'static str, objet: Uuid| {
         let pool = ent.pool_verif();
@@ -827,33 +555,11 @@ async fn tache_de_l_a_faire_ouverte_puis_fermee() {
             n
         }
     };
-    assert_eq!(
-        ouvertes(crate::fiche_rentree::NATURE_FICHE_RENTREE, f.id).await,
-        1,
-        "une tâche pour le titulaire"
-    );
-    ent.repondre_section_fiche_a(
-        etab,
-        par,
-        PAR,
-        f.id,
-        "coordonnees",
-        &reponse("inchange", None),
-        t(),
-    )
-    .await
-    .unwrap();
-    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t())
-        .await
-        .unwrap();
-    assert_eq!(
-        ouvertes(crate::fiche_rentree::NATURE_FICHE_RENTREE, f.id).await,
-        0,
-        "fermée à l'envoi"
-    );
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    assert_eq!(ouvertes(crate::fiche_rentree::NATURE_FICHE_RENTREE, f.id).await, 1, "une tâche pour le titulaire");
+    ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.unwrap();
+    ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.unwrap();
+    assert_eq!(ouvertes(crate::fiche_rentree::NATURE_FICHE_RENTREE, f.id).await, 0, "fermée à l'envoi");
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 }
 
 #[tokio::test]
@@ -878,10 +584,7 @@ async fn parent_interdit_sans_fiche() {
         .await
         .unwrap();
     let an = annee(8);
-    let c = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an, &["coordonnees"]), t()).await.unwrap();
     let f = fiche_de(&ent, etab, par, &an).await;
     assert!(f.enfants.iter().any(|x| x.eleve_id == e.id));
 
@@ -900,53 +603,17 @@ async fn parent_interdit_sans_fiche() {
         ..Default::default()
     };
     let interdiction = ent
-        .poser_interdiction_for_actor(
-            etab,
-            cast.direction.user_id,
-            "direction",
-            e.id,
-            &saisie_interdiction,
-        )
+        .poser_interdiction_for_actor(etab, cast.direction.user_id, "direction", e.id, &saisie_interdiction)
         .await
         .unwrap();
     let vues = ent.mes_fiches_rentree_a(etab, par, PAR).await.unwrap();
-    assert!(
-        vues.iter()
-            .all(|x| x.enfants.iter().all(|y| y.eleve_id != e.id)),
-        "l'enfant n'est plus visible"
-    );
-    assert!(
-        vues.iter().all(|x| x.id != f.id),
-        "fiche sans autre enfant : invisible"
-    );
-    assert!(ent
-        .repondre_section_fiche_a(
-            etab,
-            par,
-            PAR,
-            f.id,
-            "coordonnees",
-            &reponse("inchange", None),
-            t()
-        )
-        .await
-        .is_err());
-    assert!(ent
-        .envoyer_fiche_rentree_a(etab, par, PAR, f.id, t())
-        .await
-        .is_err());
+    assert!(vues.iter().all(|x| x.enfants.iter().all(|y| y.eleve_id != e.id)), "l'enfant n'est plus visible");
+    assert!(vues.iter().all(|x| x.id != f.id), "fiche sans autre enfant : invisible");
+    assert!(ent.repondre_section_fiche_a(etab, par, PAR, f.id, "coordonnees", &reponse("inchange", None), t()).await.is_err());
+    assert!(ent.envoyer_fiche_rentree_a(etab, par, PAR, f.id, t()).await.is_err());
     // Sa tâche se ferme à la relecture suivante : pas de relance pour une fiche qu'il ne voit plus.
     let mut cx = ent.pool_verif().acquire().await.unwrap();
-    crate::fiche_rentree::synchroniser_taches_tx(
-        &mut cx,
-        etab,
-        &[f.id],
-        None,
-        crate::afaire::MotifClotureAfaire::DroitPerdu,
-        t(),
-    )
-    .await
-    .unwrap();
+    crate::fiche_rentree::synchroniser_taches_tx(&mut cx, etab, &[f.id], None, crate::afaire::MotifClotureAfaire::DroitPerdu, t()).await.unwrap();
     drop(cx);
     let taches: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND nature_code = $2 AND objet_id = $3 AND etat = 'ouverte'")
         .bind(etab)
@@ -957,21 +624,13 @@ async fn parent_interdit_sans_fiche() {
         .unwrap();
     assert_eq!(taches, 0);
     // Le secrétariat, lui, lit toujours la fiche entière.
-    let sec = ent
-        .fiche_rentree_secretariat_a(etab, adm, ADM, f.id)
-        .await
-        .unwrap();
+    let sec = ent.fiche_rentree_secretariat_a(etab, adm, ADM, f.id).await.unwrap();
     assert!(format!("{sec:?}").contains(&e.id.to_string()));
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t())
-        .await
-        .unwrap();
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c.id, t()).await.unwrap();
 
     // Nouvelle campagne pendant l'interdiction : aucune fiche pour ce parent.
     let an2 = annee(8);
-    let c2 = ent
-        .ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an2, &["coordonnees"]), t())
-        .await
-        .unwrap();
+    let c2 = ent.ouvrir_campagne_fiche_a(etab, adm, ADM, &saisie(&an2, &["coordonnees"]), t()).await.unwrap();
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_fiche_rentree f
            JOIN ent_fiche_rentree_enfant x ON x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id
@@ -985,22 +644,7 @@ async fn parent_interdit_sans_fiche() {
     .await
     .unwrap();
     assert_eq!(n, 0);
-    ent.clore_campagne_fiche_a(etab, adm, ADM, c2.id, t())
-        .await
-        .unwrap();
-    ent.lever_interdiction_for_actor(
-        etab,
-        cast.direction.user_id,
-        "direction",
-        interdiction,
-        "fin du test",
-    )
-    .await
-    .unwrap();
-    assert!(ent
-        .mes_fiches_rentree_a(etab, par, PAR)
-        .await
-        .unwrap()
-        .iter()
-        .any(|x| x.id == f.id));
+    ent.clore_campagne_fiche_a(etab, adm, ADM, c2.id, t()).await.unwrap();
+    ent.lever_interdiction_for_actor(etab, cast.direction.user_id, "direction", interdiction, "fin du test").await.unwrap();
+    assert!(ent.mes_fiches_rentree_a(etab, par, PAR).await.unwrap().iter().any(|x| x.id == f.id));
 }

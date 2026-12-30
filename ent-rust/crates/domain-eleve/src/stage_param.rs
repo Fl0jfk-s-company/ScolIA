@@ -72,11 +72,7 @@ pub fn valider_parametres(mut p: ModifierParametres) -> Result<ModifierParametre
     if let Some(Some((reference, _))) = p.deliberation.as_mut() {
         *reference = borne(reference, 200).ok_or(StageErreur::ParametreInvalide)?;
     }
-    for q in [p.max_stagiaires_referent, p.max_stagiaires_organisme]
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for q in [p.max_stagiaires_referent, p.max_stagiaires_organisme].into_iter().flatten().flatten() {
         if !(1..=200).contains(&q) {
             return Err(StageErreur::ParametreInvalide);
         }
@@ -88,12 +84,8 @@ pub fn valider_parametres(mut p: ModifierParametres) -> Result<ModifierParametre
     {
         return Err(StageErreur::ParametreInvalide);
     }
-    if p.accord_titulaires
-        .as_deref()
-        .is_some_and(|v| !matches!(v, "un" | "tous"))
-        || p.stage_famille
-            .as_deref()
-            .is_some_and(|v| !matches!(v, "autorise_avec_alerte" | "interdit"))
+    if p.accord_titulaires.as_deref().is_some_and(|v| !matches!(v, "un" | "tous"))
+        || p.stage_famille.as_deref().is_some_and(|v| !matches!(v, "autorise_avec_alerte" | "interdit"))
     {
         return Err(StageErreur::ParametreInvalide);
     }
@@ -147,16 +139,12 @@ pub struct ModifierOrganisme {
 }
 
 pub fn valider_organisme(mut m: ModifierOrganisme) -> Result<ModifierOrganisme, StageErreur> {
-    if m.type_organisme
-        .as_deref()
-        .is_some_and(|t| !TYPES_ORGANISME.contains(&t))
-    {
+    if m.type_organisme.as_deref().is_some_and(|t| !TYPES_ORGANISME.contains(&t)) {
         return Err(StageErreur::ParametreInvalide);
     }
     let texte = |v: &mut Option<Option<String>>, max| -> Result<(), StageErreur> {
         if let Some(inner) = v {
-            *inner =
-                borne_opt(inner.as_deref(), max).map_err(|_| StageErreur::AdresseTropLongue)?;
+            *inner = borne_opt(inner.as_deref(), max).map_err(|_| StageErreur::AdresseTropLongue)?;
         }
         Ok(())
     };
@@ -192,19 +180,14 @@ pub struct SiteSaisie {
 
 pub fn valider_site(s: SiteSaisie) -> Result<SiteSaisie, StageErreur> {
     let pays = s.pays.trim().to_ascii_uppercase();
-    let pays = if pays.is_empty() {
-        "FR".to_string()
-    } else {
-        pays
-    };
+    let pays = if pays.is_empty() { "FR".to_string() } else { pays };
     if pays.len() != 2 || !pays.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(StageErreur::SiteInvalide);
     }
     Ok(SiteSaisie {
         libelle: borne(&s.libelle, 120).ok_or(StageErreur::SiteInvalide)?,
         adresse_ligne1: borne(&s.adresse_ligne1, 200).ok_or(StageErreur::SiteInvalide)?,
-        adresse_ligne2: borne_opt(s.adresse_ligne2.as_deref(), 200)
-            .map_err(|_| StageErreur::SiteInvalide)?,
+        adresse_ligne2: borne_opt(s.adresse_ligne2.as_deref(), 200).map_err(|_| StageErreur::SiteInvalide)?,
         code_postal: borne(&s.code_postal, 10).ok_or(StageErreur::SiteInvalide)?,
         commune: borne(&s.commune, 120).ok_or(StageErreur::SiteInvalide)?,
         pays,
@@ -229,10 +212,7 @@ fn courriel_plausible(e: &str) -> bool {
     let mut p = e.split('@');
     match (p.next(), p.next(), p.next()) {
         (Some(l), Some(d), None) => {
-            !l.is_empty()
-                && d.contains('.')
-                && !e.chars().any(char::is_whitespace)
-                && e.len() <= 254
+            !l.is_empty() && d.contains('.') && !e.chars().any(char::is_whitespace) && e.len() <= 254
         }
         _ => false,
     }
@@ -244,8 +224,7 @@ pub fn valider_contact(c: ContactSaisie) -> Result<ContactSaisie, StageErreur> {
     if email.as_deref().is_some_and(|e| !courriel_plausible(e)) {
         return Err(StageErreur::ContactInvalide);
     }
-    let telephone =
-        borne_opt(c.telephone.as_deref(), 30).map_err(|_| StageErreur::ContactInvalide)?;
+    let telephone = borne_opt(c.telephone.as_deref(), 30).map_err(|_| StageErreur::ContactInvalide)?;
     if telephone.as_deref().is_some_and(|t| t.chars().count() < 3) {
         return Err(StageErreur::ContactInvalide);
     }
@@ -255,8 +234,7 @@ pub fn valider_contact(c: ContactSaisie) -> Result<ContactSaisie, StageErreur> {
     Ok(ContactSaisie {
         nom: borne(&c.nom, 80).ok_or(StageErreur::ContactInvalide)?,
         prenom: borne(&c.prenom, 80).ok_or(StageErreur::ContactInvalide)?,
-        fonction: borne_opt(c.fonction.as_deref(), 120)
-            .map_err(|_| StageErreur::ContactInvalide)?,
+        fonction: borne_opt(c.fonction.as_deref(), 120).map_err(|_| StageErreur::ContactInvalide)?,
         email,
         telephone,
         ..c
@@ -272,10 +250,7 @@ pub mod periode {
     pub const CLOSE: &str = "close";
 
     pub fn transition_permise(de: &str, vers: &str) -> bool {
-        matches!(
-            (de, vers),
-            (PREVUE, PUBLIEE) | (PREVUE, CLOSE) | (PUBLIEE, CLOSE)
-        )
+        matches!((de, vers), (PREVUE, PUBLIEE) | (PREVUE, CLOSE) | (PUBLIEE, CLOSE))
     }
 }
 
@@ -299,11 +274,7 @@ pub fn valider_periode(p: PeriodeSaisie) -> Result<PeriodeSaisie, StageErreur> {
     if p.individuelle && motif.is_none() {
         return Err(StageErreur::PeriodeMotifRequis);
     }
-    Ok(PeriodeSaisie {
-        libelle,
-        motif,
-        ..p
-    })
+    Ok(PeriodeSaisie { libelle, motif, ..p })
 }
 
 /// Cible d'une période : exactement une classe, un groupe ou un élève.
@@ -355,35 +326,14 @@ mod tests {
         };
         assert!(valider_parametres(ok).is_ok());
         for mauvais in [
-            ModifierParametres {
-                relance_ouverture_j: Some(10),
-                ..Default::default()
-            },
-            ModifierParametres {
-                relance_ouverture_j: Some(91),
-                ..Default::default()
-            },
-            ModifierParametres {
-                conservation_contacts_annees: Some(6),
-                ..Default::default()
-            },
-            ModifierParametres {
-                max_stagiaires_organisme: Some(Some(0)),
-                ..Default::default()
-            },
-            ModifierParametres {
-                accord_titulaires: Some("aucun".into()),
-                ..Default::default()
-            },
-            ModifierParametres {
-                stage_famille: Some("oui".into()),
-                ..Default::default()
-            },
+            ModifierParametres { relance_ouverture_j: Some(10), ..Default::default() },
+            ModifierParametres { relance_ouverture_j: Some(91), ..Default::default() },
+            ModifierParametres { conservation_contacts_annees: Some(6), ..Default::default() },
+            ModifierParametres { max_stagiaires_organisme: Some(Some(0)), ..Default::default() },
+            ModifierParametres { accord_titulaires: Some("aucun".into()), ..Default::default() },
+            ModifierParametres { stage_famille: Some("oui".into()), ..Default::default() },
         ] {
-            assert_eq!(
-                valider_parametres(mauvais),
-                Err(StageErreur::ParametreInvalide)
-            );
+            assert_eq!(valider_parametres(mauvais), Err(StageErreur::ParametreInvalide));
         }
     }
 
@@ -395,19 +345,9 @@ mod tests {
             ..Default::default()
         };
         assert!(valider_parametres(p("MAIF", "123-45")).is_ok());
-        assert_eq!(
-            valider_parametres(p("MAIF", " ")),
-            Err(StageErreur::AssuranceIncomplete)
-        );
-        assert_eq!(
-            valider_parametres(p("", "123")),
-            Err(StageErreur::AssuranceIncomplete)
-        );
-        assert!(valider_parametres(ModifierParametres {
-            assurance: Some(None),
-            ..Default::default()
-        })
-        .is_ok());
+        assert_eq!(valider_parametres(p("MAIF", " ")), Err(StageErreur::AssuranceIncomplete));
+        assert_eq!(valider_parametres(p("", "123")), Err(StageErreur::AssuranceIncomplete));
+        assert!(valider_parametres(ModifierParametres { assurance: Some(None), ..Default::default() }).is_ok());
     }
 
     #[test]
@@ -420,18 +360,13 @@ mod tests {
             valider_etat_organisme("deconseille", Some("pas_un_motif"), None, false),
             Err(StageErreur::MotifEtatRequis)
         );
-        assert!(
-            valider_etat_organisme("deconseille", Some("securite"), Some(" court "), false).is_ok()
-        );
+        assert!(valider_etat_organisme("deconseille", Some("securite"), Some(" court "), false).is_ok());
         assert_eq!(
             valider_etat_organisme("interdit", Some("securite"), None, false),
             Err(StageErreur::InterditReserveDirection)
         );
         assert!(valider_etat_organisme("interdit", Some("securite"), None, true).is_ok());
-        assert_eq!(
-            valider_etat_organisme("inconnu", None, None, true),
-            Err(StageErreur::EtatOrganismeInvalide)
-        );
+        assert_eq!(valider_etat_organisme("inconnu", None, None, true), Err(StageErreur::EtatOrganismeInvalide));
         // Texte libre trop long refusé ; un organisme réactivé perd son motif.
         let long = "x".repeat(301);
         assert!(valider_etat_organisme("ferme", None, Some(&long), true).is_err());
@@ -452,16 +387,8 @@ mod tests {
         .unwrap();
         assert_eq!(m.pays.as_deref(), Some("FR"));
         assert_eq!(m.commune, Some(Some("Poudlard".into())));
-        assert!(valider_organisme(ModifierOrganisme {
-            type_organisme: Some("x".into()),
-            ..Default::default()
-        })
-        .is_err());
-        assert!(valider_organisme(ModifierOrganisme {
-            pays: Some("FRA".into()),
-            ..Default::default()
-        })
-        .is_err());
+        assert!(valider_organisme(ModifierOrganisme { type_organisme: Some("x".into()), ..Default::default() }).is_err());
+        assert!(valider_organisme(ModifierOrganisme { pays: Some("FRA".into()), ..Default::default() }).is_err());
     }
 
     #[test]
@@ -476,13 +403,7 @@ mod tests {
         };
         let v = valider_site(s.clone()).unwrap();
         assert_eq!((v.libelle.as_str(), v.pays.as_str()), ("Atelier", "FR"));
-        assert_eq!(
-            valider_site(SiteSaisie {
-                commune: " ".into(),
-                ..s
-            }),
-            Err(StageErreur::SiteInvalide)
-        );
+        assert_eq!(valider_site(SiteSaisie { commune: " ".into(), ..s }), Err(StageErreur::SiteInvalide));
     }
 
     #[test]
@@ -497,71 +418,25 @@ mod tests {
             est_signataire: true,
             est_rh: false,
         };
-        assert_eq!(
-            valider_contact(c.clone()),
-            Err(StageErreur::SignataireSansCourriel)
-        );
-        let ok = ContactSaisie {
-            email: Some("fred@wwws.example".into()),
-            ..c.clone()
-        };
+        assert_eq!(valider_contact(c.clone()), Err(StageErreur::SignataireSansCourriel));
+        let ok = ContactSaisie { email: Some("fred@wwws.example".into()), ..c.clone() };
         assert!(valider_contact(ok).is_ok());
         for mauvais in ["fred", "fred@", "@x.fr", "a b@x.fr", "a@b"] {
-            let r = valider_contact(ContactSaisie {
-                email: Some(mauvais.into()),
-                est_signataire: false,
-                ..c.clone()
-            });
+            let r = valider_contact(ContactSaisie { email: Some(mauvais.into()), est_signataire: false, ..c.clone() });
             assert_eq!(r, Err(StageErreur::ContactInvalide), "{mauvais}");
         }
-        assert_eq!(
-            valider_contact(ContactSaisie {
-                nom: " ".into(),
-                est_signataire: false,
-                ..c
-            }),
-            Err(StageErreur::ContactInvalide)
-        );
+        assert_eq!(valider_contact(ContactSaisie { nom: " ".into(), est_signataire: false, ..c }), Err(StageErreur::ContactInvalide));
     }
 
     #[test]
     fn periodes_regles() {
-        let base = PeriodeSaisie {
-            libelle: "Stage 3e".into(),
-            du: d(12, 7),
-            au: d(12, 11),
-            individuelle: false,
-            motif: None,
-        };
+        let base = PeriodeSaisie { libelle: "Stage 3e".into(), du: d(12, 7), au: d(12, 11), individuelle: false, motif: None };
         assert!(valider_periode(base.clone()).is_ok());
-        assert_eq!(
-            valider_periode(PeriodeSaisie {
-                au: d(12, 1),
-                ..base.clone()
-            }),
-            Err(StageErreur::PeriodeInvalide)
-        );
-        assert_eq!(
-            valider_periode(PeriodeSaisie {
-                libelle: " ".into(),
-                ..base.clone()
-            }),
-            Err(StageErreur::PeriodeInvalide)
-        );
+        assert_eq!(valider_periode(PeriodeSaisie { au: d(12, 1), ..base.clone() }), Err(StageErreur::PeriodeInvalide));
+        assert_eq!(valider_periode(PeriodeSaisie { libelle: " ".into(), ..base.clone() }), Err(StageErreur::PeriodeInvalide));
         // STG-123 : période individuelle = motif obligatoire.
-        assert_eq!(
-            valider_periode(PeriodeSaisie {
-                individuelle: true,
-                ..base.clone()
-            }),
-            Err(StageErreur::PeriodeMotifRequis)
-        );
-        assert!(valider_periode(PeriodeSaisie {
-            individuelle: true,
-            motif: Some("maladie".into()),
-            ..base
-        })
-        .is_ok());
+        assert_eq!(valider_periode(PeriodeSaisie { individuelle: true, ..base.clone() }), Err(StageErreur::PeriodeMotifRequis));
+        assert!(valider_periode(PeriodeSaisie { individuelle: true, motif: Some("maladie".into()), ..base }).is_ok());
         assert!(periode::transition_permise("prevue", "publiee"));
         assert!(periode::transition_permise("publiee", "close"));
         assert!(!periode::transition_permise("close", "publiee"));
@@ -571,15 +446,7 @@ mod tests {
     #[test]
     fn publics_de_periode() {
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
-        let v = valider_publics(
-            false,
-            &[
-                PublicPeriode::Classe(a),
-                PublicPeriode::Classe(a),
-                PublicPeriode::Eleve(b),
-            ],
-        )
-        .unwrap();
+        let v = valider_publics(false, &[PublicPeriode::Classe(a), PublicPeriode::Classe(a), PublicPeriode::Eleve(b)]).unwrap();
         assert_eq!(v.len(), 2);
         assert!(valider_publics(true, &[PublicPeriode::Classe(a)]).is_err());
         assert!(valider_publics(true, &[PublicPeriode::Eleve(b)]).is_ok());

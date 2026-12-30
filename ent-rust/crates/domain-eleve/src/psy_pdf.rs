@@ -56,10 +56,7 @@ pub fn plan_courrier_orientation_psy(
 }
 
 /// PDF courrier orientation — axes visibles famille uniquement.
-pub fn render_courrier_orientation_pdf(
-    habillage: &ent_pdf::Habillage,
-    c: &CourrierOrientationPsy,
-) -> Vec<u8> {
+pub fn render_courrier_orientation_pdf(habillage: &ent_pdf::Habillage, c: &CourrierOrientationPsy) -> Vec<u8> {
     let mut lines = vec![
         "Courrier orientation (psychologie scolaire)".into(),
         String::new(),
@@ -81,12 +78,7 @@ pub fn render_courrier_orientation_pdf(
     }
     lines.push(String::new());
     lines.push("Document informatif — contenu partageable famille uniquement.".into());
-    crate::pdf_commun::rendre_habille(
-        "Courrier d'orientation",
-        Some(c.date_courrier),
-        habillage,
-        &lines,
-    )
+    crate::pdf_commun::rendre_habille("Courrier d'orientation", Some(c.date_courrier), habillage, &lines)
 }
 
 fn wrap_axes(s: &str, width: usize) -> Vec<String> {

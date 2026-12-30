@@ -36,14 +36,7 @@ pub mod types {
 
 const ETATS_ADMISSION: [&str; 4] = ["accepte", "en_attente", "sans_proposition", "demission"];
 const NATURES_ACTION: [&str; 5] = ["appel", "rendez_vous", "commission", "cio", "autre"];
-const MOTIFS_CLOTURE: [&str; 6] = [
-    "inscrit_lycee",
-    "apprentissage",
-    "emploi",
-    "depart_hors_academie",
-    "injoignable_signale",
-    "autre_solution",
-];
+const MOTIFS_CLOTURE: [&str; 6] = ["inscrit_lycee", "apprentissage", "emploi", "depart_hors_academie", "injoignable_signale", "autre_solution"];
 
 /// Élèves dont le professeur principal est l'acteur (affectation et mission du jour) : fragment commun aux listes limitées au PP.
 pub(crate) const EST_PP_DE: &str = "EXISTS (
@@ -144,10 +137,7 @@ pub struct ReorientationVue {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "L'état actuel ne permet plus cette action.",
-            );
+            return refus(RefusMetier::Conflit, "L'état actuel ne permet plus cette action.");
         }
         if d.is_unique_violation() {
             return refus(RefusMetier::Conflit, "Déjà présent.");
@@ -161,13 +151,7 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 
 impl PgEnt {
     /// L'élève du compte, ou refus : les déclarations d'admission sont celles de l'élève seul.
-    async fn or8_eleve_seul(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Uuid, EntDbError> {
+    async fn or8_eleve_seul(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Uuid, EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -176,18 +160,9 @@ impl PgEnt {
 
     // ── Admission (ORI-257, 258, 262) ──
 
-    pub async fn orientation_admission_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        etat: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_admission_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, etat: String) -> Result<(), EntDbError> {
         if !ETATS_ADMISSION.contains(&etat.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Accepté, en attente, sans proposition ou démission.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Accepté, en attente, sans proposition ou démission."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = self.or8_eleve_seul(&mut tx, etab, acteur, role).await?;
@@ -201,13 +176,7 @@ impl PgEnt {
     }
 
     /// « Vœux confirmés » (ORI-262) : l'élève coche qu'il a confirmé ses vœux dans Parcoursup (date du jour si omise).
-    pub async fn orientation_admission_voeux_confirmes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        le: Option<NaiveDate>,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_admission_voeux_confirmes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, le: Option<NaiveDate>) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = self.or8_eleve_seul(&mut tx, etab, acteur, role).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -219,34 +188,18 @@ impl PgEnt {
     }
 
     /// L'admission d'un élève : lui-même, l'équipe habilitée, ou la famille d'un mineur.
-    pub async fn orientation_admission_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-    ) -> Result<Option<AdmissionVue>, EntDbError> {
+    pub async fn orientation_admission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Option<AdmissionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cible, _) = self
-            .psup_lecteur(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (cible, _) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let r: Option<(Option<String>, Option<NaiveDate>)> = sqlx::query_as("SELECT etat, voeux_confirmes_le FROM ent_ori_admission WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3")
             .bind(etab).bind(cible).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(r.map(|(etat, voeux_confirmes_le)| AdmissionVue {
-            etat,
-            voeux_confirmes_le,
-        }))
+        Ok(r.map(|(etat, voeux_confirmes_le)| AdmissionVue { etat, voeux_confirmes_le }))
     }
 
     /// Les admissions déclarées : toutes pour un gestionnaire (la direction voit les « sans proposition »), celles de ses classes pour un professeur principal.
-    pub async fn orientation_admissions_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<LigneAdmission>, EntDbError> {
+    pub async fn orientation_admissions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneAdmission>, EntDbError> {
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -262,29 +215,14 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(eleve_id, nom, prenom, etat, voeux_confirmes_le)| LigneAdmission {
-                    eleve_id,
-                    nom,
-                    prenom,
-                    etat,
-                    voeux_confirmes_le,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(eleve_id, nom, prenom, etat, voeux_confirmes_le)| LigneAdmission { eleve_id, nom, prenom, etat, voeux_confirmes_le }).collect())
     }
 
     // ── Élèves sans solution (ORI-300 à 303) ──
 
     /// Calcule les élèves sans solution à la **date de contrôle** paramétrée (R-OR26) et ouvre un suivi pour chacun ; rejouable ; un suivi
     /// déjà ouvert ou clos pour la même origine n'est jamais rouvert.
-    pub async fn orientation_sans_solution_calculer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<CalculSansSolution, EntDbError> {
+    pub async fn orientation_sans_solution_calculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<CalculSansSolution, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -312,24 +250,12 @@ impl PgEnt {
             ori_evenement(&mut tx, etab, types::SANS_SOLUTION, annee, acteur).await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(CalculSansSolution {
-            ouverts_affelnet: affelnet,
-            ouverts_parcoursup: parcoursup,
-        })
+        Ok(CalculSansSolution { ouverts_affelnet: affelnet, ouverts_parcoursup: parcoursup })
     }
 
     /// Les suivis : tous pour un gestionnaire ; seulement les siens pour un responsable désigné ; `etat` filtre (`ouvert` ou `clos`).
-    pub async fn orientation_suivis_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        etat: Option<String>,
-    ) -> Result<Vec<SuiviVue>, EntDbError> {
-        if etat
-            .as_deref()
-            .is_some_and(|e| e != "ouvert" && e != "clos")
-        {
+    pub async fn orientation_suivis_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, etat: Option<String>) -> Result<Vec<SuiviVue>, EntDbError> {
+        if etat.as_deref().is_some_and(|e| e != "ouvert" && e != "clos") {
             return Err(refus(RefusMetier::Invalide, "État : ouvert ou clos."));
         }
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
@@ -340,19 +266,7 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
-        type L = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            String,
-            String,
-            Option<Uuid>,
-            DateTime<Utc>,
-            Option<DateTime<Utc>>,
-            Option<String>,
-            Option<String>,
-        );
+        type L = (Uuid, Uuid, String, String, String, String, Option<Uuid>, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>, Option<String>);
         let l: Vec<L> = sqlx::query_as(
             "SELECT s.id, s.eleve_id, e.nom, e.prenom, s.origine, s.etat, s.responsable_user_id, s.ouvert_le, s.clos_le, s.clos_motif, s.clos_precision
                FROM ent_ori_suivi s JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
@@ -360,46 +274,12 @@ impl PgEnt {
               ORDER BY (s.etat = 'ouvert') DESC, s.ouvert_le, s.id LIMIT 1000")
             .bind(etab).bind(gestion).bind(acteur).bind(etat).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    eleve_id,
-                    nom,
-                    prenom,
-                    origine,
-                    etat,
-                    responsable_user_id,
-                    ouvert_le,
-                    clos_le,
-                    clos_motif,
-                    clos_precision,
-                )| SuiviVue {
-                    id,
-                    eleve_id,
-                    nom,
-                    prenom,
-                    origine,
-                    etat,
-                    responsable_user_id,
-                    ouvert_le,
-                    clos_le,
-                    clos_motif,
-                    clos_precision,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, eleve_id, nom, prenom, origine, etat, responsable_user_id, ouvert_le, clos_le, clos_motif, clos_precision)|
+            SuiviVue { id, eleve_id, nom, prenom, origine, etat, responsable_user_id, ouvert_le, clos_le, clos_motif, clos_precision }).collect())
     }
 
     /// Désigne le responsable du suivi (ORI-301) : la direction ; un personnel de l'établissement (PP, référent, CPE, psychologue…).
-    pub async fn orientation_suivi_responsable_designer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        suivi: Uuid,
-        user: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_suivi_responsable_designer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, suivi: Uuid, user: Uuid) -> Result<(), EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))").bind(etab).bind(user).fetch_one(&mut *tx).await.map_err(db)?;
@@ -415,14 +295,7 @@ impl PgEnt {
     }
 
     /// Droit sur un suivi : un gestionnaire, ou son responsable désigné. Rend (état, élève).
-    async fn suivi_autorise(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        suivi: Uuid,
-    ) -> Result<(String, Uuid), EntDbError> {
+    async fn suivi_autorise(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, suivi: Uuid) -> Result<(String, Uuid), EntDbError> {
         let (etat, eleve, responsable): (String, Uuid, Option<Uuid>) = sqlx::query_as("SELECT etat, eleve_id, responsable_user_id FROM ent_ori_suivi WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(suivi).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
         if responsable != Some(acteur) && self.ori_gestion(etab, acteur, role).await.is_err() {
@@ -432,26 +305,12 @@ impl PgEnt {
     }
 
     /// Enregistre une action de suivi (ORI-302) : appel, rendez-vous, commission, CIO ; datée, en ajout seul.
-    pub async fn orientation_suivi_action_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        suivi: Uuid,
-        a: ActionSuivi,
-    ) -> Result<Uuid, EntDbError> {
-        if !NATURES_ACTION.contains(&a.nature.as_str())
-            || a.note.as_deref().is_some_and(|n| !texte_libre(n, 500))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Nature d'action inconnue ou note de 500 caractères au plus.",
-            ));
+    pub async fn orientation_suivi_action_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, suivi: Uuid, a: ActionSuivi) -> Result<Uuid, EntDbError> {
+        if !NATURES_ACTION.contains(&a.nature.as_str()) || a.note.as_deref().is_some_and(|n| !texte_libre(n, 500)) {
+            return Err(refus(RefusMetier::Invalide, "Nature d'action inconnue ou note de 500 caractères au plus."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (etat, _) = self
-            .suivi_autorise(&mut tx, etab, acteur, role, suivi)
-            .await?;
+        let (etat, _) = self.suivi_autorise(&mut tx, etab, acteur, role, suivi).await?;
         if etat != "ouvert" {
             return Err(refus(RefusMetier::Conflit, "Ce suivi est clos."));
         }
@@ -462,56 +321,25 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn orientation_suivi_actions_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        suivi: Uuid,
-    ) -> Result<Vec<ActionVue>, EntDbError> {
+    pub async fn orientation_suivi_actions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, suivi: Uuid) -> Result<Vec<ActionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.suivi_autorise(&mut tx, etab, acteur, role, suivi)
-            .await?;
+        self.suivi_autorise(&mut tx, etab, acteur, role, suivi).await?;
         let l: Vec<(Uuid, String, NaiveDate, Option<String>, Uuid)> = sqlx::query_as("SELECT id, nature, le, note, par FROM ent_ori_suivi_action WHERE etablissement_id = $1 AND suivi_id = $2 ORDER BY le, cree_le, id LIMIT 500")
             .bind(etab).bind(suivi).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(id, nature, le, note, par)| ActionVue {
-                id,
-                nature,
-                le,
-                note,
-                par,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(id, nature, le, note, par)| ActionVue { id, nature, le, note, par }).collect())
     }
 
     /// Clôt le suivi (ORI-303) : le responsable ou un gestionnaire, avec un **motif codé** (R-OR26) ; « injoignable signalé » et « autre solution »
     /// demandent une précision.
-    pub async fn orientation_suivi_clore_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        suivi: Uuid,
-        c: ClotureSuivi,
-    ) -> Result<(), EntDbError> {
-        let precision = c
-            .precision
-            .as_deref()
-            .map(str::trim)
-            .filter(|p| !p.is_empty());
-        if !MOTIFS_CLOTURE.contains(&c.motif.as_str())
-            || precision.is_some_and(|p| !texte_libre(p, 500))
-            || (["injoignable_signale", "autre_solution"].contains(&c.motif.as_str())
-                && precision.is_none())
-        {
+    pub async fn orientation_suivi_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, suivi: Uuid, c: ClotureSuivi) -> Result<(), EntDbError> {
+        let precision = c.precision.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        if !MOTIFS_CLOTURE.contains(&c.motif.as_str()) || precision.is_some_and(|p| !texte_libre(p, 500))
+            || (["injoignable_signale", "autre_solution"].contains(&c.motif.as_str()) && precision.is_none()) {
             return Err(refus(RefusMetier::Invalide, "Motif de clôture codé ; une précision est obligatoire pour « injoignable signalé » et « autre solution »."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (etat, _) = self
-            .suivi_autorise(&mut tx, etab, acteur, role, suivi)
-            .await?;
+        let (etat, _) = self.suivi_autorise(&mut tx, etab, acteur, role, suivi).await?;
         if etat != "ouvert" {
             return Err(refus(RefusMetier::Conflit, "Ce suivi est déjà clos."));
         }
@@ -525,31 +353,17 @@ impl PgEnt {
     // ── Réorientation (ORI-320 à 322) ──
 
     /// Demande une réorientation : l'élève (la sienne), sa famille (mineur) ou un personnel habilité (`eleve_id` obligatoire hors élève).
-    pub async fn orientation_reorientation_demander_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        d: DemandeReorientation,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_reorientation_demander_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DemandeReorientation) -> Result<Uuid, EntDbError> {
         if !texte_libre(&d.motif, 500) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le motif est obligatoire (500 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le motif est obligatoire (500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, lecteur) = self
-            .psup_lecteur(&mut tx, etab, acteur, role, d.eleve_id)
-            .await?;
+        let (eleve, lecteur) = self.psup_lecteur(&mut tx, etab, acteur, role, d.eleve_id).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let en_cours: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_reorientation WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 AND etat IN ('demandee', 'instruite'))")
             .bind(etab).bind(eleve).bind(annee).fetch_one(&mut *tx).await.map_err(db)?;
         if en_cours {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Une demande de réorientation est déjà en cours pour cet élève.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Une demande de réorientation est déjà en cours pour cet élève."));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_ori_reorientation (id, etablissement_id, eleve_id, annee_id, demande_par, demande_origine, motif) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -560,25 +374,14 @@ impl PgEnt {
     }
 
     /// Instruit la demande (ORI-321) : avis de l'équipe (professeur principal ou gestionnaire), interne.
-    pub async fn orientation_reorientation_instruire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        avis: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_reorientation_instruire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, avis: String) -> Result<(), EntDbError> {
         if !texte_libre(&avis, 1500) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "L'avis de l'équipe est obligatoire (1500 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "L'avis de l'équipe est obligatoire (1500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat): (Uuid, String) = sqlx::query_as("SELECT eleve_id, etat FROM ent_ori_reorientation WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(id)
             .fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        self.psup_redacteur(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        self.psup_redacteur(&mut tx, etab, acteur, role, eleve).await?;
         if etat != "demandee" && etat != "instruite" {
             return Err(refus(RefusMetier::Conflit, "Cette demande est décidée."));
         }
@@ -589,33 +392,17 @@ impl PgEnt {
     }
 
     /// Décision de la direction (ORI-322) : procédure ouverte (le socle 23 en décide), refus motivé ou abandon ; seule une demande instruite se décide.
-    pub async fn orientation_reorientation_decider_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        d: DecisionReorientation,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_reorientation_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, d: DecisionReorientation) -> Result<(), EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let motif = d.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
-        if !["procedure_ouverte", "refusee", "abandonnee"].contains(&d.issue.as_str())
-            || motif.is_some_and(|m| !texte_libre(m, 500))
-            || (d.issue == "refusee" && motif.is_none())
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Issue inconnue ; un refus est motivé (500 caractères au plus).",
-            ));
+        if !["procedure_ouverte", "refusee", "abandonnee"].contains(&d.issue.as_str()) || motif.is_some_and(|m| !texte_libre(m, 500)) || (d.issue == "refusee" && motif.is_none()) {
+            return Err(refus(RefusMetier::Invalide, "Issue inconnue ; un refus est motivé (500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: String = sqlx::query_scalar("SELECT etat FROM ent_ori_reorientation WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(id)
             .fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if etat != "instruite" && !(etat == "demandee" && d.issue == "abandonnee") {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "La demande doit être instruite par l'équipe avant la décision.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "La demande doit être instruite par l'équipe avant la décision."));
         }
         sqlx::query("UPDATE ent_ori_reorientation SET etat = $3, decide_par = $4, decide_le = now(), decision_motif = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(&d.issue).bind(acteur).bind(motif).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -625,25 +412,12 @@ impl PgEnt {
     }
 
     /// La famille ou l'élève retire sa demande tant qu'elle n'est pas décidée.
-    pub async fn orientation_reorientation_abandonner_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_reorientation_abandonner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (demandeur, etat): (Uuid, String) = sqlx::query_as("SELECT demande_par, etat FROM ent_ori_reorientation WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(id)
             .fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if demandeur != acteur {
-            return Err(if self.ori_parametrage(etab, acteur, role).await.is_ok() {
-                refus(
-                    RefusMetier::Interdit,
-                    "La direction décide : utilisez la décision.",
-                )
-            } else {
-                EntDbError::Forbidden
-            });
+            return Err(if self.ori_parametrage(etab, acteur, role).await.is_ok() { refus(RefusMetier::Interdit, "La direction décide : utilisez la décision.") } else { EntDbError::Forbidden });
         }
         if etat != "demandee" && etat != "instruite" {
             return Err(refus(RefusMetier::Conflit, "Cette demande est décidée."));
@@ -655,49 +429,14 @@ impl PgEnt {
     }
 
     /// Les demandes d'un élève : l'équipe voit tout ; l'élève et la famille d'un mineur ne voient ni l'avis de l'équipe ni son auteur.
-    pub async fn orientation_reorientations_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-    ) -> Result<Vec<ReorientationVue>, EntDbError> {
+    pub async fn orientation_reorientations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<ReorientationVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cible, lecteur) = self
-            .psup_lecteur(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (cible, lecteur) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(Uuid, Uuid, String, String, String, Option<String>, Option<String>, DateTime<Utc>, bool)> = sqlx::query_as(
             "SELECT id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le, demande_par = $3 FROM ent_ori_reorientation WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id LIMIT 50")
             .bind(etab).bind(cible).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    eleve_id,
-                    demande_origine,
-                    motif,
-                    etat,
-                    avis_equipe,
-                    decision_motif,
-                    cree_le,
-                    la_mienne,
-                )| ReorientationVue {
-                    id,
-                    eleve_id,
-                    demande_origine,
-                    motif,
-                    etat,
-                    avis_equipe: if lecteur == Lecteur::Equipe {
-                        avis_equipe
-                    } else {
-                        None
-                    },
-                    decision_motif,
-                    cree_le,
-                    la_mienne,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le, la_mienne)|
+            ReorientationVue { id, eleve_id, demande_origine, motif, etat, avis_equipe: if lecteur == Lecteur::Equipe { avis_equipe } else { None }, decision_motif, cree_le, la_mienne }).collect())
     }
 }

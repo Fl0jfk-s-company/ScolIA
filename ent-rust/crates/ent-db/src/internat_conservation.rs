@@ -33,9 +33,7 @@ pub const CATEGORIES_PURGE: [(&str, &str); 6] = [
 /// fin de l'année scolaire (31 août) ; on rend le dernier 31 août dont le délai est entièrement écoulé.
 pub(crate) fn date_limite(categorie: &str, aujourd_hui: NaiveDate, mois: u32) -> Option<NaiveDate> {
     if categorie == "journal_lectures" {
-        return aujourd_hui
-            .checked_sub_months(Months::new(mois))?
-            .pred_opt();
+        return aujourd_hui.checked_sub_months(Months::new(mois))?.pred_opt();
     }
     let mut annee = aujourd_hui.year();
     loop {
@@ -149,11 +147,7 @@ fn etapes(categorie: &str) -> Vec<(&'static str, String)> {
 
 impl PgEnt {
     /// La durée validée par l'établissement (mois), ou `None` : rien ne se purge.
-    pub(crate) async fn internat_duree_validee(
-        &self,
-        etab: Uuid,
-        categorie_cons: &str,
-    ) -> Result<Option<u32>, EntDbError> {
+    pub(crate) async fn internat_duree_validee(&self, etab: Uuid, categorie_cons: &str) -> Result<Option<u32>, EntDbError> {
         if !self.purge_autorisee(etab, categorie_cons).await? {
             return Ok(None);
         }
@@ -173,15 +167,8 @@ impl PgEnt {
     }
 
     /// Ce que la purge ferait, catégorie par catégorie, sans rien détruire.
-    pub async fn internat_purges_apercu_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<Vec<PurgeInternatDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider)
-            .await?;
+    pub async fn internat_purges_apercu_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<PurgeInternatDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider).await?;
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let mut sortie = Vec::new();
         for (categorie, cons) in CATEGORIES_PURGE {
@@ -191,14 +178,12 @@ impl PgEnt {
             if let Some(limite) = limite {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 for (table, condition) in etapes(categorie) {
-                    let n: i64 = sqlx::query_scalar(&format!(
-                        "SELECT count(*) FROM {table} WHERE {condition}"
-                    ))
-                    .bind(etab)
-                    .bind(limite)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
+                    let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE {condition}"))
+                        .bind(etab)
+                        .bind(limite)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
                     lignes += n;
                 }
                 tx.commit().await.map_err(db)?;
@@ -214,41 +199,23 @@ impl PgEnt {
     }
 
     /// Exécute la purge d'une catégorie échue (une personne la demande), dans une seule transaction avec sa trace.
-    pub async fn internat_purger_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        categorie: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<PurgeInternatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider)
-            .await?;
-        let Some((categorie, cons)) = CATEGORIES_PURGE
-            .iter()
-            .copied()
-            .find(|(c, _)| *c == categorie)
-        else {
+    pub async fn internat_purger_a(&self, etab: Uuid, actor: Uuid, role: &str, categorie: &str, maintenant: DateTime<Utc>) -> Result<PurgeInternatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider).await?;
+        let Some((categorie, cons)) = CATEGORIES_PURGE.iter().copied().find(|(c, _)| *c == categorie) else {
             return Err(refus("catégorie de purge inconnue"));
         };
         let Some(mois) = self.internat_duree_validee(etab, cons).await? else {
-            return Err(refus(
-                "aucune règle de conservation validée : rien n'est détruit",
-            ));
+            return Err(refus("aucune règle de conservation validée : rien n'est détruit"));
         };
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let Some(limite) = date_limite(categorie, jour, mois) else {
             return Err(refus("durée de conservation inexploitable"));
         };
         // Les demandes de droit ouvertes protègent les données de leur élève.
-        self.conservation_synchroniser_gels_demandes(etab, jour)
-            .await?;
+        self.conservation_synchroniser_gels_demandes(etab, jour).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
-        sqlx::query("SELECT set_config('ent.internat_purge', 'on', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT set_config('ent.internat_purge', 'on', true)").execute(&mut *tx).await.map_err(db)?;
         let mut lignes = 0u64;
         for (table, condition) in etapes(categorie) {
             lignes += sqlx::query(&format!("DELETE FROM {table} WHERE {condition}"))
@@ -259,10 +226,7 @@ impl PgEnt {
                 .map_err(db)?
                 .rows_affected();
         }
-        sqlx::query("SELECT set_config('ent.internat_purge', 'off', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT set_config('ent.internat_purge', 'off', true)").execute(&mut *tx).await.map_err(db)?;
         let lignes = i64::try_from(lignes).unwrap_or(i64::MAX);
         let duree = i32::try_from(mois).unwrap_or(i32::MAX);
         let id = Uuid::new_v4();
@@ -293,12 +257,7 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(PurgeInternatDto {
-            categorie: categorie.to_string(),
-            duree_mois: Some(duree),
-            jusqu_au: Some(limite),
-            lignes,
-        })
+        Ok(PurgeInternatDto { categorie: categorie.to_string(), duree_mois: Some(duree), jusqu_au: Some(limite), lignes })
     }
 }
 
@@ -313,22 +272,13 @@ mod tests {
     #[test]
     fn la_limite_attend_la_fin_de_l_annee_scolaire_puis_le_delai() {
         // Année 2024-2025 finie le 31/08/2025 : avec 24 mois, elle n'échoit qu'après le 31/08/2027.
-        assert_eq!(
-            date_limite("appels", d(2027, 8, 31), 24),
-            Some(d(2024, 8, 31))
-        );
-        assert_eq!(
-            date_limite("appels", d(2027, 9, 1), 24),
-            Some(d(2025, 8, 31))
-        );
+        assert_eq!(date_limite("appels", d(2027, 8, 31), 24), Some(d(2024, 8, 31)));
+        assert_eq!(date_limite("appels", d(2027, 9, 1), 24), Some(d(2025, 8, 31)));
     }
 
     #[test]
     fn le_journal_compte_depuis_la_lecture() {
-        assert_eq!(
-            date_limite("journal_lectures", d(2026, 12, 27), 12),
-            Some(d(2025, 12, 26))
-        );
+        assert_eq!(date_limite("journal_lectures", d(2026, 12, 27), 12), Some(d(2025, 12, 26)));
     }
 
     #[test]
@@ -336,16 +286,8 @@ mod tests {
         for (c, _) in CATEGORIES_PURGE {
             let e = etapes(c);
             assert!(!e.is_empty(), "{c}");
-            assert!(
-                e.iter()
-                    .all(|(_, cond)| cond.contains("$1") && cond.contains("$2")),
-                "{c}"
-            );
-            assert!(
-                e.iter()
-                    .all(|(table, _)| table.starts_with("ent_internat_")),
-                "{c}"
-            );
+            assert!(e.iter().all(|(_, cond)| cond.contains("$1") && cond.contains("$2")), "{c}");
+            assert!(e.iter().all(|(table, _)| table.starts_with("ent_internat_")), "{c}");
         }
     }
 }

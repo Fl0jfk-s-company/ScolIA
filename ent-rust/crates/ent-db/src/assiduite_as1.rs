@@ -190,16 +190,10 @@ pub struct ActiviteAppelee {
     pub reserve_vie_scolaire: bool,
 }
 
-pub const TYPES_ACTIVITE_APPELEE: [&str; 5] = [
-    "permanence",
-    "etude",
-    "cdi",
-    "demi_pension",
-    "accompagnement",
-];
+pub const TYPES_ACTIVITE_APPELEE: [&str; 5] =
+    ["permanence", "etude", "cdi", "demi_pension", "accompagnement"];
 
-const COLONNES_REGLE: &str =
-    "id, valide_du, definition_demi_journee, seuil_minutes, heure_coupure, type_mois,
+const COLONNES_REGLE: &str = "id, valide_du, definition_demi_journee, seuil_minutes, heure_coupure, type_mois,
     profil_id, seuil_signalement_demi_journees, delai_consolidation_min, delai_verification_min,
     rythme_relance, seuil_retard_absence_pct, seuil_absences_repetees, seuil_retards,
     (figee_le IS NOT NULL) AS figee";
@@ -222,8 +216,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<NatureMotif>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         sqlx::query_as::<_, NatureMotif>(
             "SELECT code, libelle, legitime_l131_8, medical, ordre FROM ref_asd_nature_motif ORDER BY ordre, code",
         )
@@ -239,8 +232,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<ProfilAcademique>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         let rows: Vec<(Uuid, String, i32, String, String, String, i16)> = sqlx::query_as(
             "SELECT id, code_academie, version, libelle, mois_type, outil, age_limite_penal
                FROM ref_asd_profil_academique ORDER BY code_academie, version",
@@ -279,15 +271,8 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<(), EntDbError> {
-        for a in [
-            Action::AssiduiteRegleGerer,
-            Action::AssiduiteSignaler,
-            Action::AbsencesLireMotif,
-        ] {
-            if self
-                .a_action_etablissement(etablissement_id, acteur, role, a)
-                .await?
-            {
+        for a in [Action::AssiduiteRegleGerer, Action::AssiduiteSignaler, Action::AbsencesLireMotif] {
+            if self.a_action_etablissement(etablissement_id, acteur, role, a).await? {
                 return Ok(());
             }
         }
@@ -299,15 +284,12 @@ impl PgEnt {
     /// Amorce, une seule fois et sans écraser, les motifs d'un établissement créé après la reprise
     /// (motifs courants reliés à une nature) : le parcours des familles n'est jamais vide.
     async fn amorcer_motifs(&self, etablissement_id: Uuid) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_asd_motif WHERE etablissement_id = $1")
+            .bind(etablissement_id)
+            .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let (n,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM ent_asd_motif WHERE etablissement_id = $1")
-                .bind(etablissement_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
         if n > 0 {
             return Ok(());
         }
@@ -340,10 +322,7 @@ impl PgEnt {
     }
 
     /// Motifs proposés aux familles et aux élèves majeurs : actifs, visibles, jamais le motif technique.
-    pub async fn motifs_famille(
-        &self,
-        etablissement_id: Uuid,
-    ) -> Result<Vec<MotifAsd>, EntDbError> {
+    pub async fn motifs_famille(&self, etablissement_id: Uuid) -> Result<Vec<MotifAsd>, EntDbError> {
         self.amorcer_motifs(etablissement_id).await?;
         sqlx::query_as::<_, MotifAsd>(
             "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif,
@@ -354,11 +333,7 @@ impl PgEnt {
         )
         .bind(etablissement_id)
         .bind(MOTIF_TECHNIQUE_APPEL)
-        .fetch_all(
-            &mut *TenantTx::begin(self.pool(), etablissement_id)
-                .await
-                .map_err(db)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
         .map_err(db)
     }
@@ -370,8 +345,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<MotifAsd>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         self.amorcer_motifs(etablissement_id).await?;
         sqlx::query_as::<_, MotifAsd>(
             "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif,
@@ -379,11 +353,7 @@ impl PgEnt {
                FROM ent_asd_motif WHERE etablissement_id = $1 ORDER BY libelle, code",
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(self.pool(), etablissement_id)
-                .await
-                .map_err(db)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
         .map_err(db)
     }
@@ -400,15 +370,12 @@ impl PgEnt {
             .await?;
         self.valider_motif(&s, true)?;
         self.amorcer_motifs(etablissement_id).await?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let nature_ok: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM ref_asd_nature_motif WHERE code = $1")
+            .bind(&s.nature_code)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let nature_ok: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM ref_asd_nature_motif WHERE code = $1")
-                .bind(&s.nature_code)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
         if nature_ok.is_none() {
             return Err(EntDbError::SaisieInvalide("nature de motif inconnue"));
         }
@@ -474,9 +441,7 @@ impl PgEnt {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteRegleGerer)
             .await?;
         self.valider_motif(&s, false)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let courant: Option<(String, String)> = sqlx::query_as(
             "SELECT code, nature_code FROM ent_asd_motif WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -539,8 +504,7 @@ impl PgEnt {
         role: &str,
         motif_id: Uuid,
     ) -> Result<Vec<VersionMotif>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         sqlx::query_as::<_, VersionMotif>(
             "SELECT libelle, libelle_famille, visible_famille, actif, auteur_user_id, cree_le
                FROM ent_asd_motif_version WHERE etablissement_id = $1 AND motif_id = $2 ORDER BY cree_le, id",
@@ -609,11 +573,7 @@ impl PgEnt {
         let r = sqlx::query_as::<_, RegleAsd>(&sql)
             .bind(etablissement_id)
             .bind(jour)
-            .fetch_optional(
-                &mut *TenantTx::begin(self.pool(), etablissement_id)
-                    .await
-                    .map_err(db)?,
-            )
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
             .await
             .map_err(db)?;
         Ok(r.unwrap_or_else(|| RegleAsd::defaut(jour)))
@@ -627,8 +587,7 @@ impl PgEnt {
         role: &str,
         jour: NaiveDate,
     ) -> Result<RegleAsd, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         self.regle_asd_en_vigueur(etablissement_id, jour).await
     }
 
@@ -639,18 +598,13 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<RegleAsd>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         let sql = format!(
             "SELECT {COLONNES_REGLE} FROM ent_asd_regle WHERE etablissement_id = $1 ORDER BY valide_du DESC"
         );
         sqlx::query_as::<_, RegleAsd>(&sql)
             .bind(etablissement_id)
-            .fetch_all(
-                &mut *TenantTx::begin(self.pool(), etablissement_id)
-                    .await
-                    .map_err(db)?,
-            )
+            .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
             .await
             .map_err(db)
     }
@@ -684,16 +638,13 @@ impl PgEnt {
         acteur: Uuid,
         s: SaisieRegle,
     ) -> Result<RegleAsd, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         if let Some(pid) = s.profil_id {
-            let ok: Option<(i32,)> =
-                sqlx::query_as("SELECT 1 FROM ref_asd_profil_academique WHERE id = $1")
-                    .bind(pid)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
+            let ok: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM ref_asd_profil_academique WHERE id = $1")
+                .bind(pid)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
             if ok.is_none() {
                 return Err(EntDbError::SaisieInvalide("profil académique inconnu"));
             }
@@ -787,9 +738,7 @@ impl PgEnt {
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_asd_regle SET figee_le = now()
               WHERE etablissement_id = $1 AND figee_le IS NULL
@@ -815,16 +764,11 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<ActiviteAppelee>, EntDbError> {
-        self.exiger_lecture_assiduite(etablissement_id, acteur, role)
-            .await?;
+        self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         let mut v = self.activites_appelees(etablissement_id).await?;
         for t in TYPES_ACTIVITE_APPELEE {
             if !v.iter().any(|a| a.type_activite == t) {
-                v.push(ActiviteAppelee {
-                    type_activite: t.to_string(),
-                    active: false,
-                    reserve_vie_scolaire: true,
-                });
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: false, reserve_vie_scolaire: true });
             }
         }
         v.sort_by(|a, b| a.type_activite.cmp(&b.type_activite));
@@ -846,11 +790,7 @@ impl PgEnt {
         // créé après la reprise n'a aucune ligne.
         for t in ["permanence", "etude"] {
             if !v.iter().any(|a| a.type_activite == t) {
-                v.push(ActiviteAppelee {
-                    type_activite: t.to_string(),
-                    active: true,
-                    reserve_vie_scolaire: true,
-                });
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: true, reserve_vie_scolaire: true });
             }
         }
         Ok(v)
@@ -865,15 +805,8 @@ impl PgEnt {
         type_activite: &str,
         active: bool,
     ) -> Result<(), EntDbError> {
-        self.regler_activite_appelee_for_actor(
-            etablissement_id,
-            acteur,
-            role,
-            type_activite,
-            active,
-            None,
-        )
-        .await
+        self.regler_activite_appelee_for_actor(etablissement_id, acteur, role, type_activite, active, None)
+            .await
     }
 
     /// Même réglage, avec la case « réservé à la vie scolaire » (inchangée si absente).
@@ -891,9 +824,7 @@ impl PgEnt {
         if !TYPES_ACTIVITE_APPELEE.contains(&type_activite) {
             return Err(EntDbError::SaisieInvalide("type d'activité inconnu"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_asd_activite_appelee (etablissement_id, type_activite, active, reserve_vie_scolaire)
              VALUES ($1,$2,$3,COALESCE($4, true))

@@ -32,18 +32,12 @@ pub mod regles {
             .filter(|d| *d <= au)
     }
 
-    pub fn manques(
-        s: &ConventionSaisieDto,
-        r: &ConventionsReglageDto,
-        creneaux: usize,
-    ) -> Vec<String> {
+    pub fn manques(s: &ConventionSaisieDto, r: &ConventionsReglageDto, creneaux: usize) -> Vec<String> {
         let mut m = Vec::new();
         if creneaux == 0 {
             m.push("au moins un créneau".to_string());
         }
-        if r.assurance_obligatoire
-            && (s.assurance_reference.is_none() || s.assurance_fin.is_none_or(|f| f < s.au))
-        {
+        if r.assurance_obligatoire && (s.assurance_reference.is_none() || s.assurance_fin.is_none_or(|f| f < s.au)) {
             m.push("attestation d'assurance couvrant toute la période".to_string());
         }
         if r.secteur == "public" {
@@ -57,22 +51,14 @@ pub mod regles {
         m
     }
 
-    pub fn couvre(
-        c: (i16, NaiveTime, NaiveTime),
-        jour: NaiveDate,
-        hd: NaiveTime,
-        hf: NaiveTime,
-    ) -> bool {
+    pub fn couvre(c: (i16, NaiveTime, NaiveTime), jour: NaiveDate, hd: NaiveTime, hf: NaiveTime) -> bool {
         jour.weekday().number_from_monday() as i16 == c.0 && c.1 <= hd && hf <= c.2 && hd < hf
     }
 }
 
 const REGLAGE_SECTEUR: &str = "public";
 
-pub(crate) async fn reglage_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ConventionsReglageDto, EntDbError> {
+pub(crate) async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<ConventionsReglageDto, EntDbError> {
     let r: Option<(String, bool, i32, i32)> = sqlx::query_as(
         "SELECT secteur, assurance_obligatoire, fin_rappel_jours, preventif_anticipation_jours \
            FROM ent_materiel_conventions_reglage WHERE etablissement_id = $1",
@@ -83,12 +69,7 @@ pub(crate) async fn reglage_tx(
     .map_err(db)?;
     let (secteur, assurance_obligatoire, fin_rappel_jours, preventif_anticipation_jours) =
         r.unwrap_or_else(|| (REGLAGE_SECTEUR.to_string(), true, 30, 14));
-    Ok(ConventionsReglageDto {
-        secteur,
-        assurance_obligatoire,
-        fin_rappel_jours,
-        preventif_anticipation_jours,
-    })
+    Ok(ConventionsReglageDto { secteur, assurance_obligatoire, fin_rappel_jours, preventif_anticipation_jours })
 }
 
 #[derive(FromRow)]
@@ -121,11 +102,7 @@ const SELECT_CONVENTION: &str = "SELECT c.id, c.tiers_nom, c.tiers_contact, c.ob
         AND r.statut IN ('demandee', 'confirmee')) AS a_venir \
     FROM ent_materiel_conventions c";
 
-async fn creneaux_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    convention: Uuid,
-) -> Result<Vec<ConventionCreneauDto>, EntDbError> {
+async fn creneaux_tx(c: &mut PgConnection, etab: Uuid, convention: Uuid) -> Result<Vec<ConventionCreneauDto>, EntDbError> {
     let l: Vec<(Uuid, Uuid, String, i16, NaiveTime, NaiveTime)> = sqlx::query_as(
         "SELECT k.id, k.salle_id, s.libelle, k.jour_semaine, k.heure_debut, k.heure_fin \
            FROM ent_materiel_conventions_creneau k JOIN ent_salle s ON s.etablissement_id = k.etablissement_id AND s.id = k.salle_id \
@@ -137,18 +114,14 @@ async fn creneaux_tx(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(
-            |(id, salle_id, salle_libelle, jour_semaine, heure_debut, heure_fin)| {
-                ConventionCreneauDto {
-                    id,
-                    salle_id,
-                    salle_libelle,
-                    jour_semaine,
-                    heure_debut,
-                    heure_fin,
-                }
-            },
-        )
+        .map(|(id, salle_id, salle_libelle, jour_semaine, heure_debut, heure_fin)| ConventionCreneauDto {
+            id,
+            salle_id,
+            salle_libelle,
+            jour_semaine,
+            heure_debut,
+            heure_fin,
+        })
         .collect())
 }
 
@@ -173,16 +146,8 @@ async fn dto(
         conditions: l.conditions,
         document_ref: l.document_ref,
     };
-    let manques = if l.etat == "brouillon" {
-        regles::manques(&saisie, r, creneaux.len())
-    } else {
-        Vec::new()
-    };
-    let etat = if l.etat == "signee" && saisie.au < jour {
-        "expiree".to_string()
-    } else {
-        l.etat
-    };
+    let manques = if l.etat == "brouillon" { regles::manques(&saisie, r, creneaux.len()) } else { Vec::new() };
+    let etat = if l.etat == "signee" && saisie.au < jour { "expiree".to_string() } else { l.etat };
     Ok(ConventionDto {
         id: l.id,
         saisie,
@@ -196,30 +161,21 @@ async fn dto(
     })
 }
 
-async fn une(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    jour: NaiveDate,
-) -> Result<ConventionDto, EntDbError> {
+async fn une(c: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate) -> Result<ConventionDto, EntDbError> {
     let r = reglage_tx(c, etab).await?;
-    let l = sqlx::query_as::<_, LigneConvention>(&format!(
-        "{SELECT_CONVENTION} WHERE c.etablissement_id = $1 AND c.id = $2"
-    ))
-    .bind(etab)
-    .bind(id)
-    .fetch_optional(&mut *c)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)?;
+    let l = sqlx::query_as::<_, LigneConvention>(&format!("{SELECT_CONVENTION} WHERE c.etablissement_id = $1 AND c.id = $2"))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
     dto(c, etab, l, &r, jour).await
 }
 
 fn nettoyer(s: ConventionSaisieDto) -> Result<ConventionSaisieDto, EntDbError> {
     if s.au < s.du || s.au > s.du + Duration::days(366) {
-        return Err(EntDbError::SaisieInvalide(
-            "la période va de la date de début à un an au plus",
-        ));
+        return Err(EntDbError::SaisieInvalide("la période va de la date de début à un an au plus"));
     }
     Ok(ConventionSaisieDto {
         tiers_nom: texte(&s.tiers_nom, 120)?,
@@ -262,10 +218,7 @@ async fn lier(
 }
 
 impl PgEnt {
-    pub async fn conventions_tableau(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<ConventionsTableauDto, EntDbError> {
+    pub async fn conventions_tableau(&self, a: &Acteur<'_>) -> Result<ConventionsTableauDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etablissement(etab).await?;
@@ -292,19 +245,12 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(ConventionsTableauDto {
             reglage,
-            salles: salles
-                .into_iter()
-                .map(|(id, libelle)| ConventionsChoixDto { id, libelle })
-                .collect(),
+            salles: salles.into_iter().map(|(id, libelle)| ConventionsChoixDto { id, libelle }).collect(),
             conventions,
         })
     }
 
-    pub async fn conventions_regler(
-        &self,
-        a: &Acteur<'_>,
-        s: ConventionsReglageDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn conventions_regler(&self, a: &Acteur<'_>, s: ConventionsReglageDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         if !["public", "prive"].contains(&s.secteur.as_str())
             || !(7..=180).contains(&s.fin_rappel_jours)
@@ -332,11 +278,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn convention_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: ConventionSaisieDto,
-    ) -> Result<ConventionDto, EntDbError> {
+    pub async fn convention_creer(&self, a: &Acteur<'_>, s: ConventionSaisieDto) -> Result<ConventionDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let s = nettoyer(s)?;
         let etab = a.etablissement_id;
@@ -423,12 +365,7 @@ impl PgEnt {
     }
 
     /// Signe puis réserve les créneaux à venir.
-    pub async fn convention_signer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        version: i32,
-    ) -> Result<ConventionRapportDto, EntDbError> {
+    pub async fn convention_signer(&self, a: &Acteur<'_>, id: Uuid, version: i32) -> Result<ConventionRapportDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etablissement(etab).await?;
@@ -438,10 +375,7 @@ impl PgEnt {
             return Err(conflit());
         }
         if !c.manques.is_empty() {
-            return Err(EntDbError::ConflitDossierDetail(format!(
-                "il manque : {}",
-                c.manques.join(", ")
-            )));
+            return Err(EntDbError::ConflitDossierDetail(format!("il manque : {}", c.manques.join(", "))));
         }
         let n = sqlx::query(
             "UPDATE ent_materiel_conventions SET etat = 'signee', signee_le = $4, version = version + 1 \
@@ -463,20 +397,14 @@ impl PgEnt {
     }
 
     /// Réserve les occurrences à venir qui ne le sont pas encore (rejouable après un conflit levé).
-    pub async fn convention_reserver(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<ConventionRapportDto, EntDbError> {
+    pub async fn convention_reserver(&self, a: &Acteur<'_>, id: Uuid) -> Result<ConventionRapportDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etablissement(etab).await?;
         let mut t = tx(self, a).await?;
         let c = une(&mut t, etab, id, jour).await?;
         if c.etat != "signee" {
-            return Err(EntDbError::ConflitDossier(
-                "seule une convention signée et en cours réserve des salles",
-            ));
+            return Err(EntDbError::ConflitDossier("seule une convention signée et en cours réserve des salles"));
         }
         let deja: Vec<(Uuid, NaiveDate, NaiveTime)> = sqlx::query_as(
             "SELECT l.salle_id, l.jour, l.heure_debut FROM ent_materiel_conventions_reservation l \
@@ -489,19 +417,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        let intitule: String = format!("Convention : {}", c.saisie.tiers_nom)
-            .chars()
-            .take(200)
-            .collect();
+        let intitule: String = format!("Convention : {}", c.saisie.tiers_nom).chars().take(200).collect();
         let depuis = c.saisie.du.max(jour);
-        let mut rapport = ConventionRapportDto {
-            reservees: 0,
-            conflits: Vec::new(),
-        };
+        let mut rapport = ConventionRapportDto { reservees: 0, conflits: Vec::new() };
         for k in &c.creneaux {
-            let Some(premier) = regles::premiere_date(depuis, c.saisie.au, k.jour_semaine) else {
-                continue;
-            };
+            let Some(premier) = regles::premiere_date(depuis, c.saisie.au, k.jour_semaine) else { continue };
             let existe = |d: NaiveDate| deja.contains(&(k.salle_id, d, k.heure_debut));
             let mut d = premier;
             while d <= c.saisie.au && existe(d) {
@@ -523,18 +443,10 @@ impl PgEnt {
                 mise_en_place: None,
                 commentaire: None,
                 pour_user_id: None,
-                serie: Some(SerieReservation {
-                    jours_semaine: vec![k.jour_semaine],
-                    intervalle_semaines: Some(1),
-                    au: c.saisie.au,
-                }),
+                serie: Some(SerieReservation { jours_semaine: vec![k.jour_semaine], intervalle_semaines: Some(1), au: c.saisie.au }),
                 confirmer_partiel: true,
             };
-            let refus = |m: String| ConventionConflitDto {
-                salle_libelle: k.salle_libelle.clone(),
-                jour: None,
-                motif: m,
-            };
+            let refus = |m: String| ConventionConflitDto { salle_libelle: k.salle_libelle.clone(), jour: None, motif: m };
             let r = match self.agenda_reserver_lieu(a, demande).await {
                 Ok(r) => r,
                 Err(EntDbError::ConflitDossier(m)) => {
@@ -583,17 +495,10 @@ impl PgEnt {
             && s.jour <= c.saisie.au
             && c.creneaux.iter().any(|k| {
                 k.salle_id == s.salle_id
-                    && regles::couvre(
-                        (k.jour_semaine, k.heure_debut, k.heure_fin),
-                        s.jour,
-                        s.heure_debut,
-                        s.heure_fin,
-                    )
+                    && regles::couvre((k.jour_semaine, k.heure_debut, k.heure_fin), s.jour, s.heure_debut, s.heure_fin)
             });
         if !couvert {
-            return Err(EntDbError::ConflitDossier(
-                "aucune convention signée ne couvre cette salle à cet horaire",
-            ));
+            return Err(EntDbError::ConflitDossier("aucune convention signée ne couvre cette salle à cet horaire"));
         }
         let r = self
             .agenda_reserver_lieu(
@@ -603,10 +508,7 @@ impl PgEnt {
                     jour: s.jour,
                     heure_debut: s.heure_debut,
                     heure_fin: s.heure_fin,
-                    intitule: format!("Convention : {}", c.saisie.tiers_nom)
-                        .chars()
-                        .take(200)
-                        .collect(),
+                    intitule: format!("Convention : {}", c.saisie.tiers_nom).chars().take(200).collect(),
                     matiere: None,
                     classe: None,
                     motif_categorie: Some("evenement".to_string()),
@@ -630,12 +532,7 @@ impl PgEnt {
     }
 
     /// Résilie (motif obligatoire) et annule les réservations à venir ; rend le nombre annulé.
-    pub async fn convention_resilier(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        s: ConventionVersionDto,
-    ) -> Result<usize, EntDbError> {
+    pub async fn convention_resilier(&self, a: &Acteur<'_>, id: Uuid, s: ConventionVersionDto) -> Result<usize, EntDbError> {
         self.materiel_gerer(a).await?;
         let motif = texte(s.motif.as_deref().unwrap_or_default(), 300)?;
         let etab = a.etablissement_id;
@@ -668,10 +565,7 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         let (mut annulees, mut echecs) = (0, 0);
         for r in a_venir {
-            let an = AnnulationReservation {
-                motif: Some("Convention résiliée".to_string()),
-                portee: None,
-            };
+            let an = AnnulationReservation { motif: Some("Convention résiliée".to_string()), portee: None };
             match self.agenda_annuler_reservation(a, r, an).await {
                 Ok(n) => annulees += n,
                 Err(e) => {

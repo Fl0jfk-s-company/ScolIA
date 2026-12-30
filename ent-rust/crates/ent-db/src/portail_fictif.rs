@@ -61,11 +61,7 @@ fn tuile(code: &str, titre: &str, profil: ProfilPortail) -> TuilePortail {
                 pluriel(1, "appel à faire", "appels à faire"),
                 vec![
                     ligne("08:05 4B · Mathématiques", "appel fait · salle 12", Neutre),
-                    ligne(
-                        "10:10 6A · Mathématiques",
-                        "appel à faire · salle 12",
-                        Attention,
-                    ),
+                    ligne("10:10 6A · Mathématiques", "appel à faire · salle 12", Attention),
                 ],
             ),
             "vs.jour" => (
@@ -94,30 +90,16 @@ fn tuile(code: &str, titre: &str, profil: ProfilPortail) -> TuilePortail {
                 4,
                 None,
                 "Visite du musée (exemple)".into(),
-                vec![ligne(
-                    "Camille · du 12/03",
-                    "Devant le portail, 8 h",
-                    Neutre,
-                )],
+                vec![ligne("Camille · du 12/03", "Devant le portail, 8 h", Neutre)],
             ),
-            "notes.geste" => (
-                4,
-                None,
-                "Les notes s'affichent à votre demande.".into(),
-                vec![],
-            ),
+            "notes.geste" => (4, None, "Les notes s'affichent à votre demande.".into(), vec![]),
             "rappels.miens" => (
                 4,
                 Some(1),
                 pluriel(1, "rappel à faire", "rappels à faire"),
                 vec![ligne("Acheter la calculatrice", "", Neutre)],
             ),
-            _ => (
-                4,
-                Some(2),
-                pluriel(2, "élément à traiter", "éléments à traiter"),
-                vec![],
-            ),
+            _ => (4, Some(2), pluriel(2, "élément à traiter", "éléments à traiter"), vec![]),
         };
     let mut t = TuilePortail::nouvelle(code, titre, largeur);
     t.etat = EtatTuile::Ok;
@@ -179,10 +161,7 @@ mod tests {
         for (p, c, _) in PROFILS {
             let page = page_fictive(p, jour, &["annonces.une".into()], vec![], vec![]);
             assert!(page.fictif, "{c}");
-            assert_eq!(
-                page.tuiles[0].code, "annonces.une",
-                "{c} : l'ordre choisi s'applique"
-            );
+            assert_eq!(page.tuiles[0].code, "annonces.une", "{c} : l'ordre choisi s'applique");
             assert_eq!(page.tuiles.len(), tuiles_du_profil(p).count());
         }
     }

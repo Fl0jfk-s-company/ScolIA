@@ -30,8 +30,7 @@ use crate::ref_commun::{db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_pdf::{rendre, Bloc};
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, journaliser_par, refus, texte, texte_opt, tx, Acces,
-    Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, journaliser_par, refus, texte, texte_opt, tx, Acces, Fait, SortieLigne,
 };
 
 pub const PIECE_IDENTITE: &str = "piece_identite";
@@ -41,17 +40,8 @@ pub const AST: &str = "autorisation_sortie_territoire";
 pub const JOURS_PREFECTURE: i64 = 35;
 
 /// États d'une sortie où ces gestes ont un sens : avant le départ.
-const ETATS_AVANT_DEPART: [&str; 9] = [
-    "soumise",
-    "a_completer",
-    "preparation",
-    "a_signer",
-    "budget_a_valider",
-    "vote",
-    "a_autoriser",
-    "ouverte",
-    "prete",
-];
+const ETATS_AVANT_DEPART: [&str; 9] =
+    ["soumise", "a_completer", "preparation", "a_signer", "budget_a_valider", "vote", "a_autoriser", "ouverte", "prete"];
 
 /// Participants qui partent encore (hors proposés, liste d'attente, désistés, retirés).
 const ETATS_PARTICIPANT_ACTIF: &str = "('inscrit','pret','bloque','parti')";
@@ -62,13 +52,7 @@ pub fn est_exigence_v9(code: &str) -> bool {
     code == PIECE_IDENTITE || code == AST
 }
 
-pub const TYPES_PIECE: [&str; 5] = [
-    "cni",
-    "passeport",
-    "titre_sejour",
-    "ast",
-    "piece_signataire",
-];
+pub const TYPES_PIECE: [&str; 5] = ["cni", "passeport", "titre_sejour", "ast", "piece_signataire"];
 
 pub fn type_piece_valide(t: &str) -> bool {
     TYPES_PIECE.contains(&t)
@@ -86,24 +70,13 @@ pub fn nature_titre_valide(t: &str) -> bool {
 
 /// Une opposition posée est-elle active sur la période `[debut, fin]` d'une sortie ? Décision reçue au plus tard le dernier jour,
 /// fin éventuelle au plus tôt le premier jour, et pas levée.
-pub fn opposition_couvre(
-    decision_le: NaiveDate,
-    fin_le: Option<NaiveDate>,
-    levee: bool,
-    debut: NaiveDate,
-    fin: NaiveDate,
-) -> bool {
+pub fn opposition_couvre(decision_le: NaiveDate, fin_le: Option<NaiveDate>, levee: bool, debut: NaiveDate, fin: NaiveDate) -> bool {
     !levee && decision_le <= fin && fin_le.is_none_or(|f| f >= debut)
 }
 
 /// Une pièce vue couvre-t-elle le retour ? Sans date de validité saisie, une pièce d'identité est présumée valable ; une AST
 /// vaut un an au plus après le jour où elle a été vue (C. civ. 371-6 : un an au plus).
-fn couvre_retour(
-    type_piece: &str,
-    vue_le: NaiveDate,
-    valable_jusqu_au: Option<NaiveDate>,
-    retour: NaiveDate,
-) -> bool {
+fn couvre_retour(type_piece: &str, vue_le: NaiveDate, valable_jusqu_au: Option<NaiveDate>, retour: NaiveDate) -> bool {
     match valable_jusqu_au {
         Some(d) => d >= retour,
         None if type_piece == "ast" => vue_le + Duration::days(365) >= retour,
@@ -118,10 +91,7 @@ pub type PieceVue = (String, NaiveDate, Option<NaiveDate>);
 /// retour) ou `attendue`. Jamais `derogee`.
 pub fn etat_piece(code: &str, pieces: &[PieceVue], retour: NaiveDate) -> &'static str {
     let couvrantes = |types: &[&str]| -> (bool, bool) {
-        let vues: Vec<&PieceVue> = pieces
-            .iter()
-            .filter(|p| types.contains(&p.0.as_str()))
-            .collect();
+        let vues: Vec<&PieceVue> = pieces.iter().filter(|p| types.contains(&p.0.as_str())).collect();
         let ok = vues.iter().any(|p| couvre_retour(&p.0, p.1, p.2, retour));
         (!vues.is_empty(), ok)
     };
@@ -202,14 +172,8 @@ fn normaliser(s: &str) -> String {
 /// Tout le reste, y compris ce qui n'est pas reconnu, est traité comme **pays tiers** : en cas de doute, on signale.
 pub fn ressortissant_ue(nationalite: &str) -> bool {
     let n = normaliser(nationalite);
-    let n = n
-        .replace("pays bas", "pays-bas")
-        .replace("republique tcheque", "tchequie")
-        .replace("rep. tcheque", "tchequie");
-    ETATS_UE
-        .iter()
-        .any(|(pays, iso, m, f)| n == *pays || n == *iso || n == *m || n == *f)
-        || n == "el"
+    let n = n.replace("pays bas", "pays-bas").replace("republique tcheque", "tchequie").replace("rep. tcheque", "tchequie");
+    ETATS_UE.iter().any(|(pays, iso, m, f)| n == *pays || n == *iso || n == *m || n == *f) || n == "el"
 }
 
 // ───────────────────────── Types ─────────────────────────
@@ -344,19 +308,11 @@ fn droit_dossier(acces: &Acces) -> bool {
 }
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-        .bind(etab)
-        .fetch_one(conn)
-        .await
-        .map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
 }
 
 /// Dernier jour de la sortie, en date de Paris.
-async fn jour_retour(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<NaiveDate, EntDbError> {
+async fn jour_retour(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT (fin AT TIME ZONE 'Europe/Paris')::date FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(sortie)
@@ -365,12 +321,7 @@ async fn jour_retour(
         .map_err(db)
 }
 
-async fn participant_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    participant: Uuid,
-) -> Result<(Uuid, String), EntDbError> {
+async fn participant_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, participant: Uuid) -> Result<(Uuid, String), EntDbError> {
     sqlx::query_as("SELECT eleve_id, etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3")
         .bind(etab)
         .bind(sortie)
@@ -385,10 +336,7 @@ fn exiger_etranger(s: &SortieLigne) -> Result<(), EntDbError> {
     if s.destination == "etranger" {
         Ok(())
     } else {
-        Err(refus(
-            RefusMetier::Conflit,
-            "Cette démarche ne concerne que les sorties à l'étranger.",
-        ))
+        Err(refus(RefusMetier::Conflit, "Cette démarche ne concerne que les sorties à l'étranger."))
     }
 }
 
@@ -396,20 +344,12 @@ fn exiger_avant_depart(s: &SortieLigne) -> Result<(), EntDbError> {
     if ETATS_AVANT_DEPART.contains(&s.etat.as_str()) {
         Ok(())
     } else {
-        Err(refus(
-            RefusMetier::Conflit,
-            "Cette démarche se fait avant le départ.",
-        ))
+        Err(refus(RefusMetier::Conflit, "Cette démarche se fait avant le départ."))
     }
 }
 
 /// Vrai si une opposition (OST ou IST) non levée de cet élève couvre la période de la sortie. Lu par le moteur d'exigences.
-pub(crate) async fn opposition_active(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    sortie: Uuid,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn opposition_active(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, sortie: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM ent_eleve_opposition_sortie p, ent_sortie s
@@ -431,11 +371,7 @@ pub(crate) async fn opposition_active(
 /// Crée les exigences V9 d'une sortie à l'étranger (pièce d'identité pour tous, AST pour les mineurs) et recalcule leur état.
 /// Rend vrai si les exigences existent (sinon rien n'a été fait). Une sortie **facultative** sans campagne n'en reçoit pas :
 /// un participant « prêt » sans autorisation de participation serait faux ; elles naissent à l'ouverture de la campagne.
-pub(crate) async fn synchroniser_etranger(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    s: &SortieLigne,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn synchroniser_etranger(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<bool, EntDbError> {
     if s.destination != "etranger" {
         return Ok(false);
     }
@@ -484,11 +420,7 @@ pub(crate) async fn synchroniser_etranger(
 }
 
 /// Recalcule l'état des exigences V9 de la sortie d'après les pièces vues.
-async fn evaluer_pieces(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<(), EntDbError> {
+async fn evaluer_pieces(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<(), EntDbError> {
     let retour = jour_retour(conn, etab, sortie).await?;
     let vues: Vec<(Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT participant_id, type_piece, vue_le, valable_jusqu_au FROM ent_sortie_piece_vue
@@ -509,11 +441,8 @@ async fn evaluer_pieces(
     .await
     .map_err(db)?;
     for (id, participant, code, etat) in exigences {
-        let pieces: Vec<PieceVue> = vues
-            .iter()
-            .filter(|v| v.0 == participant)
-            .map(|v| (v.1.clone(), v.2, v.3))
-            .collect();
+        let pieces: Vec<PieceVue> =
+            vues.iter().filter(|v| v.0 == participant).map(|v| (v.1.clone(), v.2, v.3)).collect();
         let nouveau = etat_piece(&code, &pieces, retour);
         if nouveau != etat {
             sqlx::query("UPDATE ent_sortie_exigence SET etat = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -529,14 +458,7 @@ async fn evaluer_pieces(
 }
 
 /// Pose l'état d'un participant et son fait d'historique (même écriture que le moteur d'exigences).
-async fn poser_etat(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Option<Uuid>,
-    participant: Uuid,
-    avant: &str,
-    apres: &str,
-) -> Result<(), EntDbError> {
+async fn poser_etat(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, participant: Uuid, avant: &str, apres: &str) -> Result<(), EntDbError> {
     sqlx::query("UPDATE ent_sortie_participant SET etat = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(participant)
@@ -562,11 +484,7 @@ async fn poser_etat(
 
 /// Recalcule le blocage de cet élève dans toutes ses sorties à l'étranger encore à venir. Journal de sortie sans nom ni cause.
 /// Rend le nombre de participants dont l'état a changé.
-async fn reappliquer_eleve(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    eleve: Uuid,
-) -> Result<usize, EntDbError> {
+async fn reappliquer_eleve(conn: &mut PgConnection, a: &Acteur<'_>, eleve: Uuid) -> Result<usize, EntDbError> {
     let etab = a.etablissement_id;
     let cibles: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT s.id, sp.id FROM ent_sortie s
@@ -583,22 +501,19 @@ async fn reappliquer_eleve(
     .map_err(db)?;
     let mut changes = 0;
     for (sortie, participant) in cibles {
-        let s: SortieLigne =
-            sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(sortie)
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(db)?;
+        let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(sortie)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
         synchroniser_etranger(conn, etab, &s).await?;
-        let avant: String = sqlx::query_scalar(
-            "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(participant)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+        let avant: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(participant)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
         let a_des_exigences: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_sortie_exigence WHERE etablissement_id = $1 AND participant_id = $2)")
                 .bind(etab)
@@ -607,8 +522,7 @@ async fn reappliquer_eleve(
                 .await
                 .map_err(db)?;
         if a_des_exigences {
-            crate::voyages_exigences_repo::recalculer(conn, etab, Some(a.user_id), &s, participant)
-                .await?;
+            crate::voyages_exigences_repo::recalculer(conn, etab, Some(a.user_id), &s, participant).await?;
         } else {
             // Sortie facultative sans campagne : aucune exigence ne dit si l'élève est prêt, on ne touche qu'au blocage.
             let ost = opposition_active(conn, etab, eleve, sortie).await?;
@@ -633,38 +547,22 @@ async fn reappliquer_eleve(
                 poser_etat(conn, etab, Some(a.user_id), participant, "bloque", retour).await?;
             }
         }
-        let apres: String = sqlx::query_scalar(
-            "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(participant)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+        let apres: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(participant)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
         if apres != avant && (apres == "bloque" || avant == "bloque") {
             changes += 1;
             // Ni nom, ni cause : « bloqué » ou « débloqué », rien d'autre.
-            journaliser(
-                conn,
-                a,
-                sortie,
-                Fait::simple(if apres == "bloque" {
-                    "participant_bloque"
-                } else {
-                    "participant_debloque"
-                }),
-            )
-            .await?;
+            journaliser(conn, a, sortie, Fait::simple(if apres == "bloque" { "participant_bloque" } else { "participant_debloque" })).await?;
         }
     }
     Ok(changes)
 }
 
-async fn oppositions_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<Vec<OppositionVue>, EntDbError> {
+async fn oppositions_de(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<OppositionVue>, EntDbError> {
     sqlx::query_as(
         "SELECT p.id, p.type AS type_op, p.decision_le, p.fin_le, l.levee_le, p.cree_le
            FROM ent_eleve_opposition_sortie p
@@ -696,10 +594,7 @@ impl PgEnt {
             return Err(invalide());
         }
         if saisie.fin_le.is_some_and(|f| f < saisie.decision_le) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La fin de l'opposition ne peut pas précéder la décision.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La fin de l'opposition ne peut pas précéder la décision."));
         }
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
@@ -708,10 +603,7 @@ impl PgEnt {
         }
         let (eleve, _) = participant_de(&mut t, a.etablissement_id, id, participant).await?;
         if saisie.decision_le > aujourdhui(&mut t, a.etablissement_id).await? {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La décision n'est pas reçue dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La décision n'est pas reçue dans le futur."));
         }
         sqlx::query(
             "INSERT INTO ent_eleve_opposition_sortie (id, etablissement_id, eleve_id, action, type, decision_le, fin_le, cree_par_user_id)
@@ -750,10 +642,7 @@ impl PgEnt {
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         let levee_le = levee.levee_le.unwrap_or(jour);
         if levee_le > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La levée n'est pas datée dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La levée n'est pas datée dans le futur."));
         }
         let pose: Option<(NaiveDate,)> = sqlx::query_as(
             "SELECT p.decision_le FROM ent_eleve_opposition_sortie p
@@ -768,16 +657,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some((decision_le,)) = pose else {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Aucune opposition en cours à lever.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Aucune opposition en cours à lever."));
         };
         if levee_le < decision_le {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La levée ne peut pas précéder la décision.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La levée ne peut pas précéder la décision."));
         }
         sqlx::query(
             "INSERT INTO ent_eleve_opposition_sortie (id, etablissement_id, eleve_id, action, pose_id, levee_le, cree_par_user_id)
@@ -799,12 +682,7 @@ impl PgEnt {
     }
 
     /// Oppositions de l'élève du participant : la direction seule lit la cause d'un blocage.
-    pub async fn voyage_oppositions(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        participant: Uuid,
-    ) -> Result<Vec<OppositionVue>, EntDbError> {
+    pub async fn voyage_oppositions(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<Vec<OppositionVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !est_direction(&acces) {
@@ -822,13 +700,7 @@ impl PgEnt {
 /// Pièce « technique » qui porte les copies déposées par un agent : retirée de la page des familles dès sa création (jamais
 /// demandée à une famille), mais reconnue par la purge `copies_identite`. Une par **type** de pièce : la copie de l'AST ou de la
 /// pièce du signataire ne remplace pas celle de la pièce d'identité de l'élève.
-async fn piece_technique(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    type_piece: &str,
-    user: Uuid,
-) -> Result<Uuid, EntDbError> {
+async fn piece_technique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, type_piece: &str, user: Uuid) -> Result<Uuid, EntDbError> {
     let existante: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM ent_sortie_piece_demandee WHERE etablissement_id = $1 AND sortie_id = $2 AND consigne = 'agent:copie:' || $3 LIMIT 1",
     )
@@ -858,13 +730,8 @@ async fn piece_technique(
 }
 
 impl PgEnt {
-    async fn copie_identite_autorisee(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-    ) -> Result<bool, EntDbError> {
-        crate::structure_etab::structure::booleen(conn, etab, "voyages.copie_identite_conservee")
-            .await
+    async fn copie_identite_autorisee(&self, conn: &mut PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+        crate::structure_etab::structure::booleen(conn, etab, "voyages.copie_identite_conservee").await
     }
 
     /// VOY-199 : note qu'une pièce a été **vue** (type, jour, agent). Aucune copie sauf réglage de l'établissement.
@@ -884,16 +751,8 @@ impl PgEnt {
         let valide = match &copie {
             None => None,
             Some(c) => {
-                let refuse = || {
-                    refus(
-                        RefusMetier::Invalide,
-                        "Fichier refusé : PDF, JPEG ou PNG, de taille raisonnable.",
-                    )
-                };
-                let v = self
-                    .politique_fichiers()
-                    .valider(UsageFichier::Document, &c.nom, None, &c.contenu)
-                    .map_err(|_| refuse())?;
+                let refuse = || refus(RefusMetier::Invalide, "Fichier refusé : PDF, JPEG ou PNG, de taille raisonnable.");
+                let v = self.politique_fichiers().valider(UsageFichier::Document, &c.nom, None, &c.contenu).map_err(|_| refuse())?;
                 if !matches!(v.mime, "application/pdf" | "image/jpeg" | "image/png") {
                     return Err(refuse());
                 }
@@ -910,10 +769,7 @@ impl PgEnt {
             exiger_avant_depart(&s)?;
             participant_de(&mut t, etab, id, participant).await?;
             if copie.is_some() && !self.copie_identite_autorisee(&mut t, etab).await? {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "L'établissement ne conserve pas de copie des pièces d'identité.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "L'établissement ne conserve pas de copie des pièces d'identité."));
             }
             t.commit().await.map_err(db)?;
         }
@@ -930,25 +786,16 @@ impl PgEnt {
             return Err(interdit());
         }
         let (_, etat_participant) = participant_de(&mut t, etab, id, participant).await?;
-        if matches!(
-            etat_participant.as_str(),
-            "propose" | "liste_attente" | "desiste" | "retire" | "exclu_disciplinaire"
-        ) {
+        if matches!(etat_participant.as_str(), "propose" | "liste_attente" | "desiste" | "retire" | "exclu_disciplinaire") {
             return Err(refus(RefusMetier::Conflit, "Ce participant ne part pas."));
         }
         let jour = aujourdhui(&mut t, etab).await?;
         let vue_le = saisie.vue_le.unwrap_or(jour);
         if vue_le > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La pièce n'est pas vue dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La pièce n'est pas vue dans le futur."));
         }
         if saisie.valable_jusqu_au.is_some_and(|d| d < vue_le) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La pièce vue est déjà périmée.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La pièce vue est déjà périmée."));
         }
         let mut ancien: Option<String> = None;
         if let (Some((cle, info)), Some((mime, _, nom))) = (&objet, &valide) {
@@ -1002,14 +849,7 @@ impl PgEnt {
         .map_err(db)?;
         // L'exigence passe à « remplie » dès la saisie ; l'état du participant suit.
         if synchroniser_etranger(&mut t, etab, &s).await? {
-            crate::voyages_exigences_repo::recalculer(
-                &mut t,
-                etab,
-                Some(a.user_id),
-                &s,
-                participant,
-            )
-            .await?;
+            crate::voyages_exigences_repo::recalculer(&mut t, etab, Some(a.user_id), &s, participant).await?;
         }
         journaliser(&mut t, a, id, Fait::simple("piece_identite_vue")).await?;
         let etat = pieces_vues_tx(self, &mut t, etab, id).await?;
@@ -1025,11 +865,7 @@ impl PgEnt {
     }
 
     /// Pièces vues de la sortie (aucun contenu, jamais de copie dans cette réponse).
-    pub async fn voyage_pieces_vues(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<PiecesVuesEtat, EntDbError> {
+    pub async fn voyage_pieces_vues(&self, a: &Acteur<'_>, id: Uuid) -> Result<PiecesVuesEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.gere(Action::VoyagesParticipants) || est_direction(&acces)) {
@@ -1072,19 +908,12 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         journaliser(&mut t, a, id, Fait::simple("copie_identite_consultee")).await?;
         t.commit().await.map_err(db)?;
-        let octets = self
-            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
-            .await?;
+        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
         Ok((nom, mime, octets))
     }
 }
 
-async fn pieces_vues_tx(
-    e: &PgEnt,
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<PiecesVuesEtat, EntDbError> {
+async fn pieces_vues_tx(e: &PgEnt, conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<PiecesVuesEtat, EntDbError> {
     let pieces: Vec<PieceVueLigne> = sqlx::query_as(
         "SELECT id, participant_id, type_piece, vue_le, valable_jusqu_au, copie_conservee, agent_user_id, cree_le
            FROM ent_sortie_piece_vue WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY cree_le DESC, id LIMIT 2000",
@@ -1095,10 +924,7 @@ async fn pieces_vues_tx(
     .await
     .map_err(db)?;
     let copie_autorisee = e.copie_identite_autorisee(conn, etab).await?;
-    Ok(PiecesVuesEtat {
-        copie_autorisee,
-        pieces,
-    })
+    Ok(PiecesVuesEtat { copie_autorisee, pieces })
 }
 
 // ───────────────────────── AST pré-remplie (VOY-237) ─────────────────────────
@@ -1121,11 +947,7 @@ pub fn ast_blocs(
     prenom: &str,
     naissance: Option<NaiveDate>,
 ) -> Vec<Bloc> {
-    let ligne = |g: &str, d: String| Bloc::Ligne {
-        gauche: g.to_string(),
-        droite: d,
-        gras: false,
-    };
+    let ligne = |g: &str, d: String| Bloc::Ligne { gauche: g.to_string(), droite: d, gras: false };
     vec![
         Bloc::Titre("Autorisation de sortie du territoire".into()),
         Bloc::SousTitre("Document préparé".into()),
@@ -1175,13 +997,7 @@ struct EleveAst {
 
 impl PgEnt {
     /// Rend le PDF préparé d'un participant mineur. Aucune écriture hors le journal de la sortie.
-    async fn ast_rendre(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        s: &SortieLigne,
-        participant: Uuid,
-    ) -> Result<(String, Vec<u8>), EntDbError> {
+    async fn ast_rendre(&self, conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, participant: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
         exiger_etranger(s)?;
         let e: EleveAst = sqlx::query_as(
             "SELECT e.nom, e.prenom, e.date_naissance,
@@ -1198,10 +1014,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if e.majeur {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "L'autorisation de sortie du territoire ne concerne que les mineurs.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "L'autorisation de sortie du territoire ne concerne que les mineurs."));
         }
         let etablissement = crate::voyages_prestataires_repo::nom_etablissement(conn, etab).await?;
         let destination = match (&s.destination_libelle, &s.pays) {
@@ -1220,61 +1033,36 @@ impl PgEnt {
             &e.prenom,
             e.date_naissance,
         );
-        Ok((
-            "autorisation-sortie-territoire.pdf".to_string(),
-            rendre(&etablissement, &blocs),
-        ))
+        Ok(("autorisation-sortie-territoire.pdf".to_string(), rendre(&etablissement, &blocs)))
     }
 
     /// VOY-237 : AST préparée, côté gestion (porteur, participants, direction).
-    pub async fn voyage_ast_preparee(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        participant: Uuid,
-    ) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_ast_preparee(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.gere(Action::VoyagesParticipants) || est_direction(&acces)) {
             return Err(interdit());
         }
-        let r = self
-            .ast_rendre(&mut t, a.etablissement_id, &s, participant)
-            .await?;
+        let r = self.ast_rendre(&mut t, a.etablissement_id, &s, participant).await?;
         journaliser(&mut t, a, id, Fait::simple("ast_preparee")).await?;
         t.commit().await.map_err(db)?;
         Ok(r)
     }
 
     /// VOY-237 : AST préparée pour la famille, après contrôle des droits sur l'enfant (titulaire avec autorité parentale).
-    pub async fn voyage_famille_ast(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        participant: Uuid,
-    ) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_famille_ast(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         crate::voyages_familles::mon_enfant(&mut t, a, id, participant).await?;
-        let s: SortieLigne =
-            sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(id)
-                .fetch_optional(&mut *t)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
-        let r = self
-            .ast_rendre(&mut t, a.etablissement_id, &s, participant)
-            .await?;
+        let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let r = self.ast_rendre(&mut t, a.etablissement_id, &s, participant).await?;
         // La famille ne laisse pas de nom dans le journal de la sortie lu par l'organisateur.
-        journaliser_par(
-            &mut t,
-            a.etablissement_id,
-            None,
-            id,
-            Fait::simple("ast_preparee"),
-        )
-        .await?;
+        journaliser_par(&mut t, a.etablissement_id, None, id, Fait::simple("ast_preparee")).await?;
         t.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -1282,11 +1070,7 @@ impl PgEnt {
 
 // ───────────────────────── Dossier préfecture (VOY-235) ─────────────────────────
 
-async fn dossier_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    s: &SortieLigne,
-) -> Result<DossierPrefecture, EntDbError> {
+async fn dossier_tx(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<DossierPrefecture, EntDbError> {
     let brutes: Vec<LigneBrute> = sqlx::query_as(&format!(
         "SELECT sp.id AS participant_id, e.nom, e.prenom, e.date_naissance, l.nationalite, l.titre_nature, l.titre_numero
            FROM ent_sortie_participant sp
@@ -1340,11 +1124,7 @@ async fn dossier_tx(
     })
 }
 
-async fn jour_depart(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<NaiveDate, EntDbError> {
+async fn jour_depart(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT (debut AT TIME ZONE 'Europe/Paris')::date FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(sortie)
@@ -1368,13 +1148,8 @@ impl PgEnt {
         }
         let nature = texte_opt(saisie.titre_nature.as_deref(), 20)?;
         let numero = texte_opt(saisie.titre_numero.as_deref(), 40)?;
-        if nature.as_deref().is_some_and(|n| !nature_titre_valide(n))
-            || nature.is_some() != numero.is_some()
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le titre se saisit avec sa nature et son numéro, ou pas du tout.",
-            ));
+        if nature.as_deref().is_some_and(|n| !nature_titre_valide(n)) || nature.is_some() != numero.is_some() {
+            return Err(refus(RefusMetier::Invalide, "Le titre se saisit avec sa nature et son numéro, ou pas du tout."));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -1384,10 +1159,7 @@ impl PgEnt {
         exiger_etranger(&s)?;
         exiger_avant_depart(&s)?;
         let (_, etat) = participant_de(&mut t, a.etablissement_id, id, participant).await?;
-        if matches!(
-            etat.as_str(),
-            "propose" | "liste_attente" | "desiste" | "retire" | "exclu_disciplinaire"
-        ) {
+        if matches!(etat.as_str(), "propose" | "liste_attente" | "desiste" | "retire" | "exclu_disciplinaire") {
             return Err(refus(RefusMetier::Conflit, "Ce participant ne part pas."));
         }
         sqlx::query(
@@ -1415,12 +1187,7 @@ impl PgEnt {
     }
 
     /// Efface la saisie d'un participant (erreur de saisie, élève retiré de la liste).
-    pub async fn voyage_prefecture_effacer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        participant: Uuid,
-    ) -> Result<DossierPrefecture, EntDbError> {
+    pub async fn voyage_prefecture_effacer(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<DossierPrefecture, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !droit_dossier(&acces) {
@@ -1445,11 +1212,7 @@ impl PgEnt {
     }
 
     /// Le dossier préfecture (JSON) : direction et secrétariat des participants.
-    pub async fn voyage_prefecture(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<DossierPrefecture, EntDbError> {
+    pub async fn voyage_prefecture(&self, a: &Acteur<'_>, id: Uuid) -> Result<DossierPrefecture, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !droit_dossier(&acces) {
@@ -1463,11 +1226,7 @@ impl PgEnt {
 
     /// Le dossier préfecture en PDF simple (liste collective). Export tracé au journal, sans nom. Direction seule : un export
     /// sort la liste nominative des élèves de pays tiers hors de l'application.
-    pub async fn voyage_prefecture_pdf(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_prefecture_pdf(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !est_direction(&acces) {
@@ -1475,8 +1234,7 @@ impl PgEnt {
         }
         exiger_etranger(&s)?;
         let d = dossier_tx(&mut t, a.etablissement_id, &s).await?;
-        let etablissement =
-            crate::voyages_prestataires_repo::nom_etablissement(&mut t, a.etablissement_id).await?;
+        let etablissement = crate::voyages_prestataires_repo::nom_etablissement(&mut t, a.etablissement_id).await?;
         let mut blocs = vec![
             Bloc::Titre("Liste des élèves ressortissants de pays tiers".into()),
             Bloc::Paragraphe(format!(
@@ -1504,17 +1262,14 @@ impl PgEnt {
                     i + 1,
                     l.nom.to_uppercase(),
                     l.prenom,
-                    l.date_naissance
-                        .map_or_else(|| "à compléter".to_string(), date_fr)
+                    l.date_naissance.map_or_else(|| "à compléter".to_string(), date_fr)
                 ),
                 droite: format!("{}{}", l.nationalite, titre),
                 gras: false,
             });
         }
         if d.lignes.is_empty() {
-            blocs.push(Bloc::Paragraphe(
-                "Aucun élève de pays tiers n'est enregistré pour ce voyage.".into(),
-            ));
+            blocs.push(Bloc::Paragraphe("Aucun élève de pays tiers n'est enregistré pour ce voyage.".into()));
         }
         if d.nationalites_a_renseigner > 0 {
             blocs.push(Bloc::Espace);
@@ -1545,10 +1300,7 @@ impl PgEnt {
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         let transmis_le = transmis_le.unwrap_or(jour);
         if transmis_le > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La transmission n'est pas datée dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La transmission n'est pas datée dans le futur."));
         }
         let avant = dossier_tx(&mut t, a.etablissement_id, &s).await?;
         sqlx::query(
@@ -1586,11 +1338,7 @@ fn libelle_titre(n: &str) -> &'static str {
 /// du dossier préfecture, pièces vues. Les copies conservées ne sont pas ici : elles vivent dans `ent_sortie_piece_depot` et
 /// partent avec la catégorie `copies_identite`. La trace « transmis le » (sans donnée d'élève) et les oppositions (par élève, pas
 /// par sortie) restent. Rend le nombre de lignes détruites.
-pub(crate) async fn purger_dossier(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    jours: i32,
-) -> Result<i64, EntDbError> {
+pub(crate) async fn purger_dossier(conn: &mut PgConnection, etab: Uuid, jours: i32) -> Result<i64, EntDbError> {
     // Requêtes écrites en entier : la garde des écritures financières doit pouvoir lire la table visée.
     const PURGES: [&str; 2] = [
         "DELETE FROM ent_sortie_prefecture_ligne x USING ent_sortie s, ent_annee_scolaire an
@@ -1602,13 +1350,7 @@ pub(crate) async fn purger_dossier(
     ];
     let mut total = 0i64;
     for sql in PURGES {
-        let n = sqlx::query(sql)
-            .bind(etab)
-            .bind(jours)
-            .execute(&mut *conn)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        let n = sqlx::query(sql).bind(etab).bind(jours).execute(&mut *conn).await.map_err(db)?.rows_affected();
         total += n as i64;
     }
     Ok(total)
@@ -1654,9 +1396,7 @@ pub(crate) async fn rappels_prefecture(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let a_signaler = nationalites
-            .iter()
-            .any(|n| n.as_deref().is_none_or(|n| !ressortissant_ue(n)));
+        let a_signaler = nationalites.iter().any(|n| n.as_deref().is_none_or(|n| !ressortissant_ue(n)));
         if !a_signaler {
             continue;
         }
@@ -1677,10 +1417,7 @@ pub(crate) async fn rappels_prefecture(
         if cree.is_none() {
             continue;
         }
-        for type_name in [
-            "voyages.rappel_organisateur",
-            "voyages.dossier_prefecture_signale",
-        ] {
+        for type_name in ["voyages.rappel_organisateur", "voyages.dossier_prefecture_signale"] {
             let ev = conn
                 .publier(MetierEventDraft {
                     etablissement_id: etab,
@@ -1713,21 +1450,9 @@ mod tests {
         // Décision reçue après le retour : sans effet sur cette sortie.
         assert!(!opposition_couvre(j(4, 20), None, false, j(4, 1), j(4, 8)));
         // Fin avant le départ : terminée.
-        assert!(!opposition_couvre(
-            j(1, 10),
-            Some(j(3, 31)),
-            false,
-            j(4, 1),
-            j(4, 8)
-        ));
+        assert!(!opposition_couvre(j(1, 10), Some(j(3, 31)), false, j(4, 1), j(4, 8)));
         // Fin le jour du départ : encore active ce jour-là.
-        assert!(opposition_couvre(
-            j(1, 10),
-            Some(j(4, 1)),
-            false,
-            j(4, 1),
-            j(4, 8)
-        ));
+        assert!(opposition_couvre(j(1, 10), Some(j(4, 1)), false, j(4, 1), j(4, 8)));
         // Levée : plus de blocage.
         assert!(!opposition_couvre(j(1, 10), None, true, j(4, 1), j(4, 8)));
     }
@@ -1736,41 +1461,14 @@ mod tests {
     fn etat_de_la_piece_d_identite() {
         let retour = j(4, 8);
         assert_eq!(etat_piece(PIECE_IDENTITE, &[], retour), "attendue");
-        assert_eq!(
-            etat_piece(PIECE_IDENTITE, &[("cni".into(), j(2, 1), None)], retour),
-            "remplie"
-        );
-        assert_eq!(
-            etat_piece(
-                PIECE_IDENTITE,
-                &[("passeport".into(), j(2, 1), Some(j(4, 8)))],
-                retour
-            ),
-            "remplie"
-        );
+        assert_eq!(etat_piece(PIECE_IDENTITE, &[("cni".into(), j(2, 1), None)], retour), "remplie");
+        assert_eq!(etat_piece(PIECE_IDENTITE, &[("passeport".into(), j(2, 1), Some(j(4, 8)))], retour), "remplie");
         // Périmée avant le retour (CV-23) : vue mais à revoir.
-        assert_eq!(
-            etat_piece(
-                PIECE_IDENTITE,
-                &[("cni".into(), j(2, 1), Some(j(4, 7)))],
-                retour
-            ),
-            "a_revoir"
-        );
+        assert_eq!(etat_piece(PIECE_IDENTITE, &[("cni".into(), j(2, 1), Some(j(4, 7)))], retour), "a_revoir");
         // Un titre de séjour seul ne tient pas lieu de pièce d'identité.
-        assert_eq!(
-            etat_piece(
-                PIECE_IDENTITE,
-                &[("titre_sejour".into(), j(2, 1), None)],
-                retour
-            ),
-            "attendue"
-        );
+        assert_eq!(etat_piece(PIECE_IDENTITE, &[("titre_sejour".into(), j(2, 1), None)], retour), "attendue");
         // Une pièce périmée puis une valable : remplie.
-        let deux = [
-            ("cni".into(), j(2, 1), Some(j(3, 1))),
-            ("passeport".into(), j(2, 5), Some(j(12, 1))),
-        ];
+        let deux = [("cni".into(), j(2, 1), Some(j(3, 1))), ("passeport".into(), j(2, 5), Some(j(12, 1)))];
         assert_eq!(etat_piece(PIECE_IDENTITE, &deux, retour), "remplie");
     }
 
@@ -1778,60 +1476,20 @@ mod tests {
     fn l_ast_demande_l_autorisation_et_la_piece_du_signataire() {
         let retour = j(4, 8);
         assert_eq!(etat_piece(AST, &[], retour), "attendue");
-        assert_eq!(
-            etat_piece(AST, &[("ast".into(), j(2, 1), None)], retour),
-            "attendue",
-            "il manque la pièce du signataire"
-        );
-        let les_deux = [
-            ("ast".into(), j(2, 1), None),
-            ("piece_signataire".into(), j(2, 1), None),
-        ];
+        assert_eq!(etat_piece(AST, &[("ast".into(), j(2, 1), None)], retour), "attendue", "il manque la pièce du signataire");
+        let les_deux = [("ast".into(), j(2, 1), None), ("piece_signataire".into(), j(2, 1), None)];
         assert_eq!(etat_piece(AST, &les_deux, retour), "remplie");
         // Une AST vue il y a plus d'un an, sans date de validité saisie, ne couvre pas le retour.
-        let ancienne = [
-            (
-                "ast".into(),
-                NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(),
-                None,
-            ),
-            ("piece_signataire".into(), j(2, 1), None),
-        ];
+        let ancienne = [("ast".into(), NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(), None), ("piece_signataire".into(), j(2, 1), None)];
         assert_eq!(etat_piece(AST, &ancienne, retour), "a_revoir");
     }
 
     #[test]
     fn nationalite_hors_ue_pays_adjectifs_et_codes() {
-        for ue in [
-            "France",
-            "française",
-            "FR",
-            "Allemagne",
-            "allemand",
-            "Pays-Bas",
-            "pays bas",
-            "Grèce",
-            "EL",
-            "République tchèque",
-            "Tchéquie",
-            " Italie ",
-            "Slovénie",
-        ] {
+        for ue in ["France", "française", "FR", "Allemagne", "allemand", "Pays-Bas", "pays bas", "Grèce", "EL", "République tchèque", "Tchéquie", " Italie ", "Slovénie"] {
             assert!(ressortissant_ue(ue), "{ue}");
         }
-        for tiers in [
-            "Maroc",
-            "marocaine",
-            "Algérie",
-            "Turquie",
-            "Royaume-Uni",
-            "Suisse",
-            "Norvège",
-            "États-Unis",
-            "Narnia",
-            "",
-            "ZZ",
-        ] {
+        for tiers in ["Maroc", "marocaine", "Algérie", "Turquie", "Royaume-Uni", "Suisse", "Norvège", "États-Unis", "Narnia", "", "ZZ"] {
             assert!(!ressortissant_ue(tiers), "{tiers}");
         }
         assert_eq!(ETATS_UE.len(), 27);
@@ -1843,47 +1501,19 @@ mod tests {
             assert!(type_piece_valide(t));
         }
         assert!(!type_piece_valide("permis") && !type_piece_valide(""));
-        assert!(
-            type_opposition_valide("OST")
-                && type_opposition_valide("IST")
-                && !type_opposition_valide("ost")
-        );
+        assert!(type_opposition_valide("OST") && type_opposition_valide("IST") && !type_opposition_valide("ost"));
         assert!(nature_titre_valide("visa") && !nature_titre_valide("cni"));
-        assert!(
-            est_exigence_v9(PIECE_IDENTITE)
-                && est_exigence_v9(AST)
-                && !est_exigence_v9("droit_image")
-        );
+        assert!(est_exigence_v9(PIECE_IDENTITE) && est_exigence_v9(AST) && !est_exigence_v9("droit_image"));
     }
 
     #[test]
     fn l_ast_preparee_ne_porte_aucune_donnee_de_sante_et_laisse_a_completer() {
-        let blocs = ast_blocs(
-            "Collège X",
-            "Rome",
-            "Rome (Italie)",
-            j(4, 1),
-            j(4, 8),
-            "DUPONT",
-            "Léa",
-            None,
-        );
+        let blocs = ast_blocs("Collège X", "Rome", "Rome (Italie)", j(4, 1), j(4, 8), "DUPONT", "Léa", None);
         let pdf = rendre("Collège X", &blocs);
         let t = ent_pdf::releve::texte(&pdf);
-        assert!(
-            t.contains("Document préparé") && t.contains("Autorisation de sortie du territoire"),
-            "{t}"
-        );
-        assert!(
-            t.contains("DUPONT")
-                && t.contains("Rome (Italie)")
-                && t.contains("01/04/2027")
-                && t.contains("08/04/2027")
-        );
-        assert!(
-            t.contains("Date de naissance") && t.contains("……"),
-            "tout ce qui manque reste à compléter"
-        );
+        assert!(t.contains("Document préparé") && t.contains("Autorisation de sortie du territoire"), "{t}");
+        assert!(t.contains("DUPONT") && t.contains("Rome (Italie)") && t.contains("01/04/2027") && t.contains("08/04/2027"));
+        assert!(t.contains("Date de naissance") && t.contains("……"), "tout ce qui manque reste à compléter");
         for interdit in ["santé", "PAI", "allergie", "médic", "traitement"] {
             assert!(!t.contains(interdit), "{interdit}");
         }

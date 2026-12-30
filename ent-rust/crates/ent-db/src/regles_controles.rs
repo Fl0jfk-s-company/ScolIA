@@ -114,32 +114,13 @@ const CONTROLES: &[Controle] = &[
 /// Fenêtre de la vigilance, et durée pendant laquelle « vu » retire un élève de la liste.
 const JOURS_VIGILANCE: i64 = 28;
 
-async fn objets(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    c: &Controle,
-    jour: NaiveDate,
-) -> Result<Vec<(Uuid, String)>, EntDbError> {
-    sqlx::query_as(c.requete)
-        .bind(etab)
-        .bind(jour)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)
+async fn objets(conn: &mut PgConnection, etab: Uuid, c: &Controle, jour: NaiveDate) -> Result<Vec<(Uuid, String)>, EntDbError> {
+    sqlx::query_as(c.requete).bind(etab).bind(jour).fetch_all(&mut *conn).await.map_err(db)
 }
 
 /// Ouvre les anomalies nouvelles, referme celles dont la cause a disparu, rouvre les mises de côté échues.
-async fn passer(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    c: &Controle,
-    jour: NaiveDate,
-) -> Result<usize, EntDbError> {
-    let presents: HashSet<Uuid> = objets(conn, etab, c, jour)
-        .await?
-        .into_iter()
-        .map(|o| o.0)
-        .collect();
+async fn passer(conn: &mut PgConnection, etab: Uuid, c: &Controle, jour: NaiveDate) -> Result<usize, EntDbError> {
+    let presents: HashSet<Uuid> = objets(conn, etab, c, jour).await?.into_iter().map(|o| o.0).collect();
     let ids: Vec<Uuid> = presents.iter().copied().collect();
     sqlx::query("UPDATE ent_controle_anomalie SET close_le = now() WHERE etablissement_id = $1 AND controle_code = $2 AND close_le IS NULL AND NOT (objet_id = ANY($3))")
         .bind(etab)
@@ -178,22 +159,16 @@ async fn passer(
 }
 
 async fn actifs(conn: &mut PgConnection, etab: Uuid) -> Result<HashSet<String>, EntDbError> {
-    let l: Vec<String> = sqlx::query_scalar(
-        "SELECT controle_code FROM ent_controle_reglage WHERE etablissement_id = $1 AND actif",
-    )
-    .bind(etab)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
+    let l: Vec<String> = sqlx::query_scalar("SELECT controle_code FROM ent_controle_reglage WHERE etablissement_id = $1 AND actif")
+        .bind(etab)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
     Ok(l.into_iter().collect())
 }
 
 fn pluriel(n: i64) -> &'static str {
-    if n > 1 {
-        "s"
-    } else {
-        ""
-    }
+    if n > 1 { "s" } else { "" }
 }
 
 /// Élèves qui réunissent au moins deux des trois indices sur quatre semaines, hors élèves déjà « vus ».
@@ -240,24 +215,14 @@ async fn vigilance(
                 faits.push(format!("{absences} absence{}", pluriel(absences)));
             }
             if refusees >= 2 {
-                faits.push(format!(
-                    "{refusees} absence{} au motif refusé",
-                    pluriel(refusees)
-                ));
+                faits.push(format!("{refusees} absence{} au motif refusé", pluriel(refusees)));
             }
-            (faits.len() >= 2).then_some(VigilanceEleveDto {
-                eleve_id,
-                nom,
-                faits,
-            })
+            (faits.len() >= 2).then_some(VigilanceEleveDto { eleve_id, nom, faits })
         })
         .collect())
 }
 
-async fn reglage_vigilance(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<(bool, i32, i32), EntDbError> {
+async fn reglage_vigilance(conn: &mut PgConnection, etab: Uuid) -> Result<(bool, i32, i32), EntDbError> {
     let l: Option<(bool, i32, i32)> = sqlx::query_as("SELECT actif, seuil_retards, seuil_absences FROM ent_vigilance_reglage WHERE etablissement_id = $1")
         .bind(etab)
         .fetch_optional(&mut *conn)
@@ -267,20 +232,10 @@ async fn reglage_vigilance(
 }
 
 impl PgEnt {
-    pub async fn controles_page(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<PageControlesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire)
-            .await?;
-        let peut_regler_vigilance = self
-            .a_action_etablissement(etab, actor, role, Action::AutomatismesValider)
-            .await?;
-        let peut_regler = self
-            .a_action_etablissement(etab, actor, role, Action::AutomatismesRegler)
-            .await?;
+    pub async fn controles_page(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<PageControlesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire).await?;
+        let peut_regler_vigilance = self.a_action_etablissement(etab, actor, role, Action::AutomatismesValider).await?;
+        let peut_regler = self.a_action_etablissement(etab, actor, role, Action::AutomatismesRegler).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let actifs = actifs(&mut tx, etab).await?;
@@ -289,8 +244,7 @@ impl PgEnt {
             let actif = actifs.contains(c.code);
             let mut anomalies = Vec::new();
             if actif {
-                let libelles: HashMap<Uuid, String> =
-                    objets(&mut tx, etab, c, jour).await?.into_iter().collect();
+                let libelles: HashMap<Uuid, String> = objets(&mut tx, etab, c, jour).await?.into_iter().collect();
                 let l: Vec<(Uuid, Uuid, NaiveDate, Option<Uuid>, Option<NaiveDate>)> = sqlx::query_as(
                     "SELECT id, objet_id, ent_aujourdhui_etab(etablissement_id, ouverte_le), prise_par, reexamen_le FROM ent_controle_anomalie
                       WHERE etablissement_id = $1 AND controle_code = $2 AND close_le IS NULL ORDER BY reexamen_le NULLS FIRST, ouverte_le, id LIMIT 500",
@@ -305,73 +259,33 @@ impl PgEnt {
                     .into_iter()
                     .filter_map(|(id, objet, le, prise, reexamen)| {
                         libelles.get(&objet).map(|libelle| {
-                            (
-                                objet,
-                                AnomalieDto {
-                                    id,
-                                    libelle: libelle.clone(),
-                                    depuis: le,
-                                    prise: prise.is_some(),
-                                    ignoree_jusqu_au: reexamen,
-                                },
-                            )
+                            (objet, AnomalieDto { id, libelle: libelle.clone(), depuis: le, prise: prise.is_some(), ignoree_jusqu_au: reexamen })
                         })
                     })
                     .collect();
             }
             controles.push((c, actif, anomalies));
         }
-        let (vigilance_active, seuil_retards, seuil_absences) =
-            reglage_vigilance(&mut tx, etab).await?;
-        let mut liste = if vigilance_active {
-            vigilance(&mut tx, etab, jour, seuil_retards, seuil_absences).await?
-        } else {
-            Vec::new()
-        };
+        let (vigilance_active, seuil_retards, seuil_absences) = reglage_vigilance(&mut tx, etab).await?;
+        let mut liste = if vigilance_active { vigilance(&mut tx, etab, jour, seuil_retards, seuil_absences).await? } else { Vec::new() };
         tx.commit().await.map_err(db)?;
         // Une fiche protégée reste invisible ici aussi pour qui n'y a pas accès.
-        self.retirer_eleves_caches(etab, actor, role, &mut liste, |e| e.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, actor, role, &mut liste, |e| e.eleve_id).await?;
         let mut rendus = Vec::new();
         for (c, actif, mut anomalies) in controles {
             if c.code.starts_with("eleve_") {
-                self.retirer_eleves_caches(etab, actor, role, &mut anomalies, |a| a.0)
-                    .await?;
+                self.retirer_eleves_caches(etab, actor, role, &mut anomalies, |a| a.0).await?;
             }
             let anomalies = anomalies.into_iter().map(|a| a.1).collect();
-            rendus.push(ControleDto {
-                code: c.code.into(),
-                titre: c.titre.into(),
-                actif,
-                anomalies,
-            });
+            rendus.push(ControleDto { code: c.code.into(), titre: c.titre.into(), actif, anomalies });
         }
-        Ok(PageControlesDto {
-            controles: rendus,
-            peut_regler,
-            peut_regler_vigilance,
-            vigilance_active,
-            seuil_retards,
-            seuil_absences,
-            vigilance: liste,
-        })
+        Ok(PageControlesDto { controles: rendus, peut_regler, peut_regler_vigilance, vigilance_active, seuil_retards, seuil_absences, vigilance: liste })
     }
 
     /// Coche ou décoche un contrôle. Coché, il passe tout de suite ; décoché, ses anomalies se referment.
-    pub async fn controle_activer(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        code: &str,
-        actif: bool,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler)
-            .await?;
-        let c = CONTROLES
-            .iter()
-            .find(|c| c.code == code)
-            .ok_or_else(introuvable)?;
+    pub async fn controle_activer(&self, etab: Uuid, actor: Uuid, role: &str, code: &str, actif: bool) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler).await?;
+        let c = CONTROLES.iter().find(|c| c.code == code).ok_or_else(introuvable)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -400,15 +314,8 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn anomalie_prendre(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire)
-            .await?;
+    pub async fn anomalie_prendre(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_controle_anomalie SET prise_par = $3 WHERE etablissement_id = $1 AND id = $2 AND close_le IS NULL AND prise_par IS NULL")
             .bind(etab)
@@ -426,19 +333,9 @@ impl PgEnt {
     }
 
     /// Met une anomalie de côté, au plus un an, avec un motif de la liste.
-    pub async fn anomalie_ignorer(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &IgnorerAnomalieBody,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler)
-            .await?;
-        if !["normal_ici", "en_cours", "autre"].contains(&b.motif.as_str())
-            || !(1..=365).contains(&b.jours)
-        {
+    pub async fn anomalie_ignorer(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &IgnorerAnomalieBody) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler).await?;
+        if !["normal_ici", "en_cours", "autre"].contains(&b.motif.as_str()) || !(1..=365).contains(&b.jours) {
             return Err(invalide("Motif de la liste et durée de 1 à 365 jours."));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -459,15 +356,8 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn vigilance_regler(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &ReglerVigilanceBody,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn vigilance_regler(&self, etab: Uuid, actor: Uuid, role: &str, b: &ReglerVigilanceBody) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         if !(1..=100).contains(&b.seuil_retards) || !(1..=100).contains(&b.seuil_absences) {
             return Err(invalide("Seuils de 1 à 100."));
         }
@@ -494,15 +384,8 @@ impl PgEnt {
     }
 
     /// « Vu avec l'élève » : sort de la liste pour quatre semaines.
-    pub async fn vigilance_vu(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire)
-            .await?;
+    pub async fn vigilance_vu(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -528,11 +411,7 @@ impl PgEnt {
 
     /// Passage des contrôles cochés, pour tous les établissements.
     pub async fn controles_passer_partout(&self) -> Result<usize, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("controles_passage"),
-        )
-        .await?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("controles_passage")).await?;
         let mut n = 0;
         for etab in etabs {
             let r: Result<usize, EntDbError> = async {

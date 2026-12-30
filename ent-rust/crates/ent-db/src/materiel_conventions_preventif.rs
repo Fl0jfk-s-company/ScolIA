@@ -43,10 +43,7 @@ struct LignePlan {
 }
 
 impl PgEnt {
-    pub async fn preventif_tableau(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<PreventifTableauDto, EntDbError> {
+    pub async fn preventif_tableau(&self, a: &Acteur<'_>) -> Result<PreventifTableauDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let etab = a.etablissement_id;
         let mut t = tx(self, a).await?;
@@ -83,11 +80,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        let choix = |l: Vec<(Uuid, String)>| -> Vec<ConventionsChoixDto> {
-            l.into_iter()
-                .map(|(id, libelle)| ConventionsChoixDto { id, libelle })
-                .collect()
-        };
+        let choix = |l: Vec<(Uuid, String)>| -> Vec<ConventionsChoixDto> { l.into_iter().map(|(id, libelle)| ConventionsChoixDto { id, libelle }).collect() };
         Ok(PreventifTableauDto {
             plans: plans
                 .into_iter()
@@ -111,11 +104,7 @@ impl PgEnt {
         })
     }
 
-    pub async fn preventif_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: PreventifSaisieDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn preventif_creer(&self, a: &Acteur<'_>, s: PreventifSaisieDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let libelle = texte(&s.libelle, 160)?;
         let lieu = texte_opt(s.lieu_libelle.as_deref(), 120)?;
@@ -171,12 +160,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn preventif_modifier(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        s: PreventifModifDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn preventif_modifier(&self, a: &Acteur<'_>, id: Uuid, s: PreventifModifDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         if !(1..=3650).contains(&s.periodicite_jours) {
             return Err(invalide());
@@ -205,14 +189,8 @@ impl PgEnt {
 
     /// Passage d'un établissement : rend le nombre de demandes créées. Rejouable.
     #[allow(clippy::type_complexity)]
-    pub(crate) async fn preventif_passage_a(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(db)?;
+    pub(crate) async fn preventif_passage_a(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = reglage_tx(&mut t, etab).await?;
         let dus: Vec<(Uuid, String, Option<Uuid>, Option<String>, i32, NaiveDate, Option<Uuid>, Option<String>, Uuid)> = sqlx::query_as(
             "SELECT p.id, p.libelle, p.bien_id, p.lieu_libelle, p.periodicite_jours, p.prochaine_le, p.responsable_user_id, p.consigne, \
@@ -314,10 +292,7 @@ impl PgEnt {
         if !fins.is_empty() {
             let gestionnaires = self.materiel_gestionnaires(&mut t, etab, jour).await?;
             for (id, tiers, fin) in fins {
-                let corps = format!(
-                    "Convention avec {tiers} : elle-même ou son assurance se termine le {}.",
-                    fin.format("%d/%m/%Y")
-                );
+                let corps = format!("Convention avec {tiers} : elle-même ou son assurance se termine le {}.", fin.format("%d/%m/%Y"));
                 notifier_comptes(
                     &mut t,
                     &Avis {
@@ -355,9 +330,7 @@ impl PgEnt {
             let jour = self.jour_etablissement(etab).await?;
             match self.preventif_passage_a(etab, jour).await {
                 Ok(n) => total += n,
-                Err(e) => {
-                    tracing::warn!(error = %e, "entretien préventif non exécuté pour un établissement")
-                }
+                Err(e) => tracing::warn!(error = %e, "entretien préventif non exécuté pour un établissement"),
             }
         }
         Ok(total)

@@ -29,9 +29,7 @@ fn premier(d: NaiveDate) -> NaiveDate {
 /// Mois échus à acquérir : du premier mois couvert par la règle la plus ancienne au mois précédant `jour`, 24 au plus.
 pub fn mois_echus(regle_du: NaiveDate, jour: NaiveDate) -> Vec<NaiveDate> {
     let courant = premier(jour);
-    let plancher = courant
-        .checked_sub_months(Months::new(MOIS_RATTRAPES))
-        .unwrap_or(courant);
+    let plancher = courant.checked_sub_months(Months::new(MOIS_RATTRAPES)).unwrap_or(courant);
     let mut m = premier(regle_du);
     if m < regle_du {
         m = m.checked_add_months(Months::new(1)).unwrap_or(courant);
@@ -59,8 +57,7 @@ impl PgEnt {
         depuis: Option<NaiveDate>,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RegleAcquisitionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer).await?;
         let types = self.rh_types_compteur_a(etab, actor, role).await?;
         for (code, libelle, unite) in [
             ("cp", "Congés payés", "jours"),
@@ -68,13 +65,8 @@ impl PgEnt {
             ("heures_annualisees", "Heures annualisées", "heures"),
         ] {
             if !types.iter().any(|t| t.code == code) {
-                let b = DeclarerCompteurBody {
-                    code: code.into(),
-                    libelle: libelle.into(),
-                    unite: unite.into(),
-                };
-                self.rh_declarer_compteur_a(etab, actor, role, &b, maintenant)
-                    .await?;
+                let b = DeclarerCompteurBody { code: code.into(), libelle: libelle.into(), unite: unite.into() };
+                self.rh_declarer_compteur_a(etab, actor, role, &b, maintenant).await?;
             }
         }
         let regles = self.rh_regles_acquisition_a(etab, actor, role).await?;
@@ -93,8 +85,7 @@ impl PgEnt {
                 // La valeur est écrite en jours ouvrés : convertie vers le décompte de l'employeur à l'acquisition.
                 conges_mode: Some(domain_eleve::paie_rh::CONGES_OUVRES.to_string()),
             };
-            self.rh_definir_regle_acquisition_a(etab, actor, role, "cp", &b, maintenant)
-                .await?;
+            self.rh_definir_regle_acquisition_a(etab, actor, role, "cp", &b, maintenant).await?;
         }
         self.rh_regles_acquisition_a(etab, actor, role).await
     }
@@ -107,20 +98,16 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<PassageCompteursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer).await?;
         self.rh_passer_compteurs_interne(etab, maintenant).await
     }
 
     /// Tâche planifiée : tous les établissements ; l'échec de l'un n'arrête pas les autres. Rend le nombre de mouvements.
     pub async fn rh_passage_compteurs(&self, maintenant: DateTime<Utc>) -> Result<u32, EntDbError> {
         let mut total = 0;
-        for etab in etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("paie_rh_compteurs"),
-        )
-        .await
-        .map_err(db)?
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("paie_rh_compteurs"))
+            .await
+            .map_err(db)?
         {
             match self.rh_passer_compteurs_interne(etab, maintenant).await {
                 Ok(r) => total += r.acquisitions + r.decomptes + r.recredits,
@@ -137,13 +124,12 @@ impl PgEnt {
     ) -> Result<PassageCompteursDto, EntDbError> {
         let mut bilan = PassageCompteursDto::default();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let premiere: Option<NaiveDate> = sqlx::query_scalar(
-            "SELECT min(du) FROM ent_rh_regle_acquisition WHERE etablissement_id = $1",
-        )
-        .bind(etab)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let premiere: Option<NaiveDate> =
+            sqlx::query_scalar("SELECT min(du) FROM ent_rh_regle_acquisition WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let Some(premiere) = premiere else {
             return Ok(bilan);
         };
@@ -208,10 +194,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         for (absence, salarie) in a_decompter {
-            match self
-                .rh_decompter_interne(etab, auteur, false, salarie, "cp", absence, maintenant)
-                .await
-            {
+            match self.rh_decompter_interne(etab, auteur, false, salarie, "cp", absence, maintenant).await {
                 Ok(_) => bilan.decomptes += 1,
                 // Aucun jour ouvré, ou décompte fait entre-temps : rien à faire.
                 Err(EntDbError::Refus(_, _)) => {}
@@ -219,10 +202,7 @@ impl PgEnt {
             }
         }
         for (absence, salarie) in a_recrediter {
-            match self
-                .rh_recrediter_interne(etab, auteur, false, salarie, "cp", absence, maintenant)
-                .await
-            {
+            match self.rh_recrediter_interne(etab, auteur, false, salarie, "cp", absence, maintenant).await {
                 Ok(_) => bilan.recredits += 1,
                 Err(EntDbError::Refus(_, _)) => {}
                 Err(e) => return Err(e),
@@ -242,15 +222,9 @@ mod tests {
 
     #[test]
     fn seuls_les_mois_echus_sont_acquis() {
-        assert_eq!(
-            mois_echus(d(2026, 9, 1), d(2026, 12, 26)),
-            vec![d(2026, 9, 1), d(2026, 10, 1), d(2026, 11, 1)]
-        );
+        assert_eq!(mois_echus(d(2026, 9, 1), d(2026, 12, 26)), vec![d(2026, 9, 1), d(2026, 10, 1), d(2026, 11, 1)]);
         // Règle commencée en cours de mois : à partir du mois suivant.
-        assert_eq!(
-            mois_echus(d(2026, 10, 2), d(2026, 12, 1)),
-            vec![d(2026, 11, 1)]
-        );
+        assert_eq!(mois_echus(d(2026, 10, 2), d(2026, 12, 1)), vec![d(2026, 11, 1)]);
         assert!(mois_echus(d(2026, 12, 1), d(2026, 12, 26)).is_empty());
         assert_eq!(mois_echus(d(2020, 1, 1), d(2026, 12, 26)).len(), 24);
     }

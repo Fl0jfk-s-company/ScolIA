@@ -20,8 +20,8 @@
 //! Les autres personnels (direction, administratif, CPE…) gardent leur périmètre
 //! d'établissement ; seuls les professeurs sont restreints ici.
 
-use chrono::NaiveDate;
 use ent_db_noyau::creneaux_courants;
+use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::pg_err::map_sqlx;
@@ -176,11 +176,8 @@ impl PgEnt {
         prof_user_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
-        self.eleves_suivis_par_prof_conn(&mut tx, etablissement_id, prof_user_id, jour)
-            .await
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        self.eleves_suivis_par_prof_conn(&mut tx, etablissement_id, prof_user_id, jour).await
     }
 
     /// Même règle sur la connexion **déjà ouverte** de l'appelant (F7).

@@ -98,10 +98,7 @@ pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
             return refus(RefusMetier::Conflit, "Cette personne surveille déjà une autre salle sur ce créneau, ou l'épreuve n'est plus prévue.");
         }
         if d.is_unique_violation() {
-            return refus(
-                RefusMetier::Conflit,
-                "Cette personne est déjà dans cette salle.",
-            );
+            return refus(RefusMetier::Conflit, "Cette personne est déjà dans cette salle.");
         }
         if d.is_foreign_key_violation() {
             return introuvable();
@@ -110,40 +107,19 @@ pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-pub(crate) async fn personnel(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn personnel(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
         .bind(etab).bind(user).fetch_one(conn).await.map_err(db)?;
-    if ok {
-        Ok(())
-    } else {
-        Err(refus(
-            RefusMetier::Invalide,
-            "Cette personne n'est pas un membre du personnel de l'établissement.",
-        ))
-    }
+    if ok { Ok(()) } else { Err(refus(RefusMetier::Invalide, "Cette personne n'est pas un membre du personnel de l'établissement.")) }
 }
 
 type Creneau = (Uuid, DateTime<Utc>, DateTime<Utc>);
 
 impl PgEnt {
-    pub async fn examens_surveillance_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        salle: Uuid,
-        n: NouvelleSurveillance,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_surveillance_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid, n: NouvelleSurveillance) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !ROLES.contains(&n.role.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Rôle de surveillance inconnu.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Rôle de surveillance inconnu."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personnel(&mut tx, etab, n.user_id).await?;
@@ -157,13 +133,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn examens_surveillance_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_surveillance_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let epreuve: Option<Uuid> = sqlx::query_scalar(
@@ -175,13 +145,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn examens_surveillances_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        epreuve: Uuid,
-    ) -> Result<Vec<SurveillanceVue>, EntDbError> {
+    pub async fn examens_surveillances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<SurveillanceVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
@@ -189,22 +153,11 @@ impl PgEnt {
               WHERE x.etablissement_id = $1 AND s.epreuve_id = $2 ORDER BY x.salle_epreuve_id, x.role, x.user_id LIMIT 1000")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(id, salle_epreuve_id, user_id, role)| SurveillanceVue {
-                id,
-                salle_epreuve_id,
-                user_id,
-                role,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(id, salle_epreuve_id, user_id, role)| SurveillanceVue { id, salle_epreuve_id, user_id, role }).collect())
     }
 
     /// Les surveillances de la personne connectée, depuis la veille (EXA-155) : aucune liste de candidats.
-    pub async fn examens_mes_surveillances_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<Vec<MaSurveillance>, EntDbError> {
+    pub async fn examens_mes_surveillances_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<MaSurveillance>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, DateTime<Utc>, bool)> = sqlx::query_as(
             "SELECT x.id, x.salle_epreuve_id, e.id, e.libelle, r.libelle, x.role, e.debut, s.fin_prevue,
@@ -216,50 +169,17 @@ impl PgEnt {
               WHERE x.etablissement_id = $1 AND x.user_id = $2 AND s.fin_prevue >= now() - interval '1 day' ORDER BY e.debut, x.id LIMIT 200")
             .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    salle_epreuve_id,
-                    epreuve_id,
-                    libelle_epreuve,
-                    salle,
-                    role,
-                    debut,
-                    fin,
-                    echange_demande,
-                )| MaSurveillance {
-                    id,
-                    salle_epreuve_id,
-                    epreuve_id,
-                    libelle_epreuve,
-                    salle,
-                    role,
-                    debut,
-                    fin,
-                    echange_demande,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin, echange_demande)| MaSurveillance { id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin, echange_demande }).collect())
     }
 
     /// Déclare une indisponibilité (EXA-156) : soi-même, ou un gestionnaire pour une autre personne. Aucun motif.
-    pub async fn examens_indisponibilite_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleIndisponibilite,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_indisponibilite_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleIndisponibilite) -> Result<Uuid, EntDbError> {
         let cible = n.user_id.unwrap_or(acteur);
         if cible != acteur {
             self.exa_gestion(etab, acteur, role).await?;
         }
         if n.au <= n.du || n.au - n.du > chrono::Duration::days(366) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le créneau doit finir après son début et tenir en un an.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le créneau doit finir après son début et tenir en un an."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personnel(&mut tx, etab, cible).await?;
@@ -272,21 +192,10 @@ impl PgEnt {
 
     /// Propose (ou applique) les surveillances d'une épreuve (EXA-151, R-EX15). Les salles de l'épreuve manquant de monde sont
     /// complétées, la personne la moins chargée de la session d'abord (égalité : identifiant). Lecture seule si `appliquer` est faux.
-    pub async fn examens_surveillances_proposer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        epreuve: Uuid,
-        d: DemandeProposition,
-        appliquer: bool,
-    ) -> Result<Proposition, EntDbError> {
+    pub async fn examens_surveillances_proposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, d: DemandeProposition, appliquer: bool) -> Result<Proposition, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !(1..=10).contains(&d.par_salle) || d.pool.is_empty() || d.pool.len() > 200 {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Indiquez de 1 à 200 personnes et de 1 à 10 surveillants par salle.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Indiquez de 1 à 200 personnes et de 1 à 10 surveillants par salle."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (session, etat): (Uuid, String) = sqlx::query_as("SELECT session_id, etat FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
@@ -352,9 +261,7 @@ impl PgEnt {
         let mut ecartes: Vec<Ecarte> = Vec::new();
         for (u, a, b, motif) in &empechements {
             occupes.push((*u, *a, *b));
-            if salles.iter().any(|s| *a < s.2 && *b > s.1)
-                && !ecartes.iter().any(|e| e.user_id == *u)
-            {
+            if salles.iter().any(|s| *a < s.2 && *b > s.1) && !ecartes.iter().any(|e| e.user_id == *u) {
                 ecartes.push(Ecarte { user_id: *u, motif });
             }
         }
@@ -365,22 +272,13 @@ impl PgEnt {
             while manque > 0 {
                 totaux.sort_by_key(|(u, t)| (*t, *u));
                 let choix = totaux.iter().position(|(u, _)| {
-                    !occupes
-                        .iter()
-                        .any(|(o, d0, f0)| o == u && *d0 < fin && *f0 > debut)
-                        && !aff
-                            .iter()
-                            .any(|a| a.salle_epreuve_id == salle && a.user_id == *u)
+                    !occupes.iter().any(|(o, d0, f0)| o == u && *d0 < fin && *f0 > debut) && !aff.iter().any(|a| a.salle_epreuve_id == salle && a.user_id == *u)
                 });
                 let Some(i) = choix else { break };
                 let u = totaux[i].0;
                 totaux[i].1 += (fin - debut).num_minutes();
                 occupes.push((u, debut, fin));
-                aff.push(Affectation {
-                    salle_epreuve_id: salle,
-                    user_id: u,
-                    role: "surveillant".into(),
-                });
+                aff.push(Affectation { salle_epreuve_id: salle, user_id: u, role: "surveillant".into() });
                 manque -= 1;
             }
             if manque > 0 {
@@ -397,10 +295,6 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(Proposition {
-            affectations: aff,
-            manques,
-            ecartes,
-        })
+        Ok(Proposition { affectations: aff, manques, ecartes })
     }
 }

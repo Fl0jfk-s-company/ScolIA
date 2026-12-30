@@ -7,9 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex15::{
-    CeremonieVue, ListeImprimable, MonInvitation, NouvelleCeremonie, ReponsesCeremonie,
-};
+use ent_db::examens_ex15::{CeremonieVue, ListeImprimable, MonInvitation, NouvelleCeremonie, ReponsesCeremonie};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -24,34 +22,19 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/examens/ceremonies", get(liste).post(creer))
         .route("/examens/ceremonies/{id}/invites", post(inviter))
-        .route(
-            "/examens/ceremonies/{id}/invites/laureats",
-            post(inviter_laureats),
-        )
+        .route("/examens/ceremonies/{id}/invites/laureats", post(inviter_laureats))
         .route("/examens/ceremonies/{id}/etat", post(etat))
         .route("/examens/ceremonies/{id}/liste", get(liste_imprimable))
         .route("/examens/ceremonies/{id}/reponses", get(reponses))
-        .route(
-            "/examens/ceremonies/{id}/eleves/{eleve}/accord",
-            post(accord),
-        )
-        .route(
-            "/examens/ceremonies/{id}/eleves/{eleve}/presence",
-            post(presence),
-        )
-        .route(
-            "/examens/ceremonies/{id}/eleves/{eleve}/opposition",
-            post(opposition),
-        )
+        .route("/examens/ceremonies/{id}/eleves/{eleve}/accord", post(accord))
+        .route("/examens/ceremonies/{id}/eleves/{eleve}/presence", post(presence))
+        .route("/examens/ceremonies/{id}/eleves/{eleve}/opposition", post(opposition))
         .route("/examens/eleves/{id}/invitations", get(mes_invitations))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -99,150 +82,43 @@ struct Opposition {
 }
 
 async fn liste(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CeremonieVue>>> {
-    json(
-        st.ent
-            .examens_ceremonies_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+    json(st.ent.examens_ceremonies_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
-async fn creer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(n): Json<NouvelleCeremonie>,
-) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent
-        .examens_ceremonie_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n)
-        .await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
-        .map_err(map_db)
+async fn creer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleCeremonie>) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent.examens_ceremonie_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
-async fn inviter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(i): Json<Invites>,
-) -> Res<Json<Ajoutes>> {
-    st.ent
-        .examens_ceremonie_inviter_for_actor(s.etablissement_id, s.user_id, &s.role, id, i.eleves)
-        .await
-        .map(|ajoutes| Json(Ajoutes { ajoutes }))
-        .map_err(map_db)
+async fn inviter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(i): Json<Invites>) -> Res<Json<Ajoutes>> {
+    st.ent.examens_ceremonie_inviter_for_actor(s.etablissement_id, s.user_id, &s.role, id, i.eleves).await.map(|ajoutes| Json(Ajoutes { ajoutes })).map_err(map_db)
 }
 
-async fn etat(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(e): Json<Etat>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_ceremonie_etat_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.vers)
-            .await,
-    )
+async fn etat(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<Etat>) -> Res<StatusCode> {
+    vide(st.ent.examens_ceremonie_etat_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.vers).await)
 }
 
-async fn liste_imprimable(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ListeImprimable>> {
-    json(
-        st.ent
-            .examens_ceremonie_liste_imprimable_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-            )
-            .await,
-    )
+async fn liste_imprimable(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ListeImprimable>> {
+    json(st.ent.examens_ceremonie_liste_imprimable_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn reponses(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ReponsesCeremonie>> {
-    json(
-        st.ent
-            .examens_ceremonie_reponses_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn reponses(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ReponsesCeremonie>> {
+    json(st.ent.examens_ceremonie_reponses_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn accord(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, eleve)): Path<(Uuid, Uuid)>,
-    Json(a): Json<Accord>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_ceremonie_accord_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                eleve,
-                a.donne,
-            )
-            .await,
-    )
+async fn accord(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>, Json(a): Json<Accord>) -> Res<StatusCode> {
+    vide(st.ent.examens_ceremonie_accord_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve, a.donne).await)
 }
 
-async fn presence(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, eleve)): Path<(Uuid, Uuid)>,
-    Json(p): Json<Presence>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_ceremonie_presence_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                eleve,
-                p.presence,
-            )
-            .await,
-    )
+async fn presence(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>, Json(p): Json<Presence>) -> Res<StatusCode> {
+    vide(st.ent.examens_ceremonie_presence_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve, p.presence).await)
 }
 
-async fn opposition(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, eleve)): Path<(Uuid, Uuid)>,
-    Json(o): Json<Opposition>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_ceremonie_opposition_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                eleve,
-                o.depose,
-            )
-            .await,
-    )
+async fn opposition(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>, Json(o): Json<Opposition>) -> Res<StatusCode> {
+    vide(st.ent.examens_ceremonie_opposition_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve, o.depose).await)
 }
 
-async fn mes_invitations(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(eleve): Path<Uuid>,
-) -> Res<Json<Vec<MonInvitation>>> {
-    json(
-        st.ent
-            .examens_mes_invitations_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
-            .await,
-    )
+async fn mes_invitations(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<Json<Vec<MonInvitation>>> {
+    json(st.ent.examens_mes_invitations_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -251,22 +127,7 @@ struct Laureats {
     session_libelle: String,
 }
 
-async fn inviter_laureats(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(l): Json<Laureats>,
-) -> Res<Json<Ajoutes>> {
-    st.ent
-        .examens_ceremonie_inviter_laureats_for_actor(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &l.examen_code,
-            &l.session_libelle,
-        )
-        .await
-        .map(|ajoutes| Json(Ajoutes { ajoutes }))
-        .map_err(map_db)
+async fn inviter_laureats(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(l): Json<Laureats>) -> Res<Json<Ajoutes>> {
+    st.ent.examens_ceremonie_inviter_laureats_for_actor(s.etablissement_id, s.user_id, &s.role, id, &l.examen_code, &l.session_libelle).await
+        .map(|ajoutes| Json(Ajoutes { ajoutes })).map_err(map_db)
 }

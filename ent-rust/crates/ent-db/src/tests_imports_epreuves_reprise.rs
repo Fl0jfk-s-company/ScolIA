@@ -21,10 +21,7 @@ fn suffixe() -> String {
 }
 
 fn ine() -> String {
-    format!(
-        "IN{}",
-        Uuid::new_v4().simple().to_string()[..9].to_uppercase()
-    )
+    format!("IN{}", Uuid::new_v4().simple().to_string()[..9].to_uppercase())
 }
 
 /// Ligne CSV sans responsable.
@@ -142,13 +139,7 @@ async fn classes_ouvertes(ent: &PgEnt, eleve: Uuid) -> Vec<Uuid> {
     .unwrap()
 }
 
-async fn saisir(
-    ent: &PgEnt,
-    etab: Uuid,
-    nom: &str,
-    prenom: &str,
-    naissance: Option<chrono::NaiveDate>,
-) -> Uuid {
+async fn saisir(ent: &PgEnt, etab: Uuid, nom: &str, prenom: &str, naissance: Option<chrono::NaiveDate>) -> Uuid {
     ent.create_eleve(CreateEleve {
         etablissement_id: etab,
         nom: nom.into(),
@@ -220,16 +211,10 @@ async fn siecle_relance_aucun_doublon() {
         contenu: ent_echanges::siecle::vers_csv_scolia(&lecture.eleves),
     };
     let (a, ar) = adm(&c);
-    let lot = ent
-        .previsualiser_import_for_actor(etab, a, ar, &body)
-        .await
-        .unwrap();
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &body).await.unwrap();
     assert_eq!(appliquer(&ent, &c, lot.id).await.nb_creees, 1);
     let avant = effectifs(&ent, etab).await;
-    let lot = ent
-        .previsualiser_import_for_actor(etab, a, ar, &body)
-        .await
-        .unwrap();
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &body).await.unwrap();
     let lot = appliquer(&ent, &c, lot.id).await;
     assert_eq!((lot.nb_creees, lot.nb_existantes), (0, 1));
     assert_eq!(effectifs(&ent, etab).await, avant);
@@ -280,17 +265,12 @@ async fn eleve_parti_puis_revenu_aucun_doublon() {
     })
     .await
     .unwrap();
-    let ouvertes =
-        "SELECT count(*) FROM ent_eleve_scolarisation WHERE eleve_id = $1 AND date_sortie IS NULL";
+    let ouvertes = "SELECT count(*) FROM ent_eleve_scolarisation WHERE eleve_id = $1 AND date_sortie IS NULL";
     let avant = compter(&ent, ELEVES, etab).await;
     let lot = importer(&ent, &c, &lignes).await;
     assert_eq!((lot.nb_creees, lot.nb_existantes), (0, 1));
     assert_eq!(compter(&ent, ELEVES, etab).await, avant);
-    assert_eq!(
-        compter(&ent, ouvertes, eleve).await,
-        0,
-        "la sortie n'est pas défaite par l'import"
-    );
+    assert_eq!(compter(&ent, ouvertes, eleve).await, 0, "la sortie n'est pas défaite par l'import");
     assert!(classes_ouvertes(&ent, eleve).await.is_empty());
     ent.reintegrer_eleve_systeme(OuvertureScolarisation {
         etablissement_id: etab,
@@ -315,11 +295,7 @@ async fn eleve_parti_puis_revenu_aucun_doublon() {
 async fn jumeaux_crees_une_seule_fois() {
     let Some((ent, c)) = labo().await else { return };
     let nom = format!("Jumeau{}", suffixe());
-    let lignes = format!(
-        "{}{}",
-        ligne(&nom, "Lou", "", ""),
-        ligne(&nom, "Zoé", "", "")
-    );
+    let lignes = format!("{}{}", ligne(&nom, "Lou", "", ""), ligne(&nom, "Zoé", "", ""));
     assert_eq!(importer(&ent, &c, &lignes).await.nb_creees, 2);
     assert_eq!(importer(&ent, &c, &lignes).await.nb_existantes, 2);
 }
@@ -329,14 +305,7 @@ async fn eleve_saisi_a_la_main_reconnu() {
     let Some((ent, c)) = labo().await else { return };
     let s = suffixe();
     let naissance = chrono::NaiveDate::from_ymd_opt(2014, 5, 2);
-    let id = saisir(
-        &ent,
-        c.etablissement_id,
-        &format!("Lefèvre{s}"),
-        "Élodie",
-        naissance,
-    )
-    .await;
+    let id = saisir(&ent, c.etablissement_id, &format!("Lefèvre{s}"), "Élodie", naissance).await;
     let majuscules = format!("LEFÈVRE{}", s.to_uppercase());
     let lot = importer(&ent, &c, &ligne(&majuscules, "ÉLODIE", "", "")).await;
     assert_eq!((lot.nb_creees, lot.nb_existantes), (0, 1));
@@ -374,21 +343,13 @@ async fn double_validation_du_meme_lot() {
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
-    let lot = apercu(
-        &ent,
-        &c,
-        &ligne(&format!("Double{}", suffixe()), "Lou", "", ""),
-    )
-    .await;
+    let lot = apercu(&ent, &c, &ligne(&format!("Double{}", suffixe()), "Lou", "", "")).await;
     let avant = compter(&ent, ELEVES, etab).await;
     let (x, y) = tokio::join!(
         ent.appliquer_import_for_actor(etab, a, ar, lot.id),
         ent.appliquer_import_for_actor(etab, a, ar, lot.id),
     );
-    assert!(
-        x.is_ok() != y.is_ok(),
-        "une seule des deux validations passe"
-    );
+    assert!(x.is_ok() != y.is_ok(), "une seule des deux validations passe");
     assert_eq!(compter(&ent, ELEVES, etab).await, avant + 1);
 }
 
@@ -410,11 +371,7 @@ async fn defaut_validations_simultanees_de_deux_lots_sans_doublon() {
         ent.appliquer_import_for_actor(etab, a, ar, deux.id),
     );
     assert!(x.is_ok() || y.is_ok());
-    assert_eq!(
-        compter(&ent, ELEVES, etab).await,
-        avant + 20,
-        "élèves en double"
-    );
+    assert_eq!(compter(&ent, ELEVES, etab).await, avant + 20, "élèves en double");
 }
 
 /// Pendant qu'une application tient le lot, le traitement d'un rejet doit attendre.
@@ -423,12 +380,7 @@ async fn defaut_traiter_un_rejet_attend_la_fin_de_l_application() {
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
-    let lot = apercu(
-        &ent,
-        &c,
-        &ligne(&format!("Attente{}", suffixe()), "Lou", "", "ZZ"),
-    )
-    .await;
+    let lot = apercu(&ent, &c, &ligne(&format!("Attente{}", suffixe()), "Lou", "", "ZZ")).await;
     assert_eq!(lot.nb_rejets, 1);
     let mut tx = ent.pool_verif().begin().await.unwrap();
     sqlx::query("SELECT id FROM ent_import_lot WHERE id = $1 FOR UPDATE")
@@ -445,10 +397,7 @@ async fn defaut_traiter_un_rejet_attend_la_fin_de_l_application() {
         ent.traiter_ligne_import_for_actor(etab, a, ar, lot.lignes[0].id, &body),
     )
     .await;
-    assert!(
-        r.is_err(),
-        "le rejet a été traité pendant que le lot était verrouillé"
-    );
+    assert!(r.is_err(), "le rejet a été traité pendant que le lot était verrouillé");
     tx.rollback().await.unwrap();
 }
 
@@ -457,11 +406,7 @@ async fn defaut_traiter_un_rejet_attend_la_fin_de_l_application() {
 async fn defaut_homonymes_a_ine_differents_dans_le_meme_fichier() {
     let Some((ent, c)) = labo().await else { return };
     let nom = format!("Homo{}", suffixe());
-    let lignes = format!(
-        "{}{}",
-        ligne(&nom, "Lou", &ine(), ""),
-        ligne(&nom, "Lou", &ine(), "")
-    );
+    let lignes = format!("{}{}", ligne(&nom, "Lou", &ine(), ""), ligne(&nom, "Lou", &ine(), ""));
     let lot = importer(&ent, &c, &lignes).await;
     assert_eq!(lot.nb_existantes, 0, "{:?}", lot.lignes);
 }
@@ -484,12 +429,7 @@ async fn defaut_meme_ine_capitales_accentuees_reconnu() {
     importer(&ent, &c, &ligne(&format!("Lefèvre{s}"), "Élodie", &ine, "")).await;
     let majuscules = format!("LEFÈVRE{}", s.to_uppercase());
     let lot = apercu(&ent, &c, &ligne(&majuscules, "ÉLODIE", &ine, "")).await;
-    assert_eq!(
-        (lot.nb_existantes, lot.nb_rejets),
-        (1, 0),
-        "{:?}",
-        lot.lignes
-    );
+    assert_eq!((lot.nb_existantes, lot.nb_rejets), (1, 0), "{:?}", lot.lignes);
 }
 
 /// Année sur deux chiffres (fichier rouvert dans un tableur) : rejet, pas un élève né en l'an 14.
@@ -510,12 +450,7 @@ async fn defaut_parent_repete_ne_bloque_pas_le_lot() {
     let (a, ar) = adm(&c);
     let s = suffixe();
     let p = format!("Repete{s};Anne;anne-{s}@exemple.test;mere;oui");
-    importer(
-        &ent,
-        &c,
-        &format!("Repete{s};Lou;02/05/2014;F;;;{p};;;;;\n"),
-    )
-    .await;
+    importer(&ent, &c, &format!("Repete{s};Lou;02/05/2014;F;;;{p};;;;;\n")).await;
     let lot = apercu(&ent, &c, &format!("Repete{s};Max;03/06/2012;M;;;{p};{p}\n")).await;
     let r = ent
         .appliquer_import_for_actor(c.etablissement_id, a, ar, lot.id)

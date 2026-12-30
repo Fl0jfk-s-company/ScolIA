@@ -96,12 +96,7 @@ fn codes(c: &[ConflitModif]) -> Vec<String> {
     c.iter().map(|x| x.code.clone()).collect()
 }
 
-pub(crate) async fn salle_cap(
-    ent: &PgEnt,
-    cast: &LaboCast,
-    code: &str,
-    capacite: Option<i32>,
-) -> Uuid {
+pub(crate) async fn salle_cap(ent: &PgEnt, cast: &LaboCast, code: &str, capacite: Option<i32>) -> Uuid {
     let id = creer_salle(ent, cast.etablissement_id, cast.administratif.user_id, code).await;
     sqlx::query("UPDATE ent_salle SET capacite = $2 WHERE id = $1")
         .bind(id)

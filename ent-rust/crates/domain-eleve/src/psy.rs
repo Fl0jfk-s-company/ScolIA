@@ -467,10 +467,7 @@ mod tests {
             })
         };
         assert!(entretien("").is_ok(), "un entretien se saisit sans note");
-        assert_eq!(
-            entretien("une note").unwrap_err(),
-            DomainError::EntretienPsyInvalide
-        );
+        assert_eq!(entretien("une note").unwrap_err(), DomainError::EntretienPsyInvalide);
 
         let rdv = |note: &str| {
             plan_creer_rdv_psy(CreerRdvPsy {
@@ -502,9 +499,6 @@ mod tests {
             })
         };
         assert!(dossier("").is_ok());
-        assert_eq!(
-            dossier("hypothèse").unwrap_err(),
-            DomainError::DossierPsyInvalide
-        );
+        assert_eq!(dossier("hypothèse").unwrap_err(), DomainError::DossierPsyInvalide);
     }
 }

@@ -36,10 +36,7 @@ pub const CONTEXTES: [&str; 6] = [
 
 /// Une justification ne couvre qu'un accord **manquant** : jamais un refus, un désaccord ni une protection.
 pub fn justifiable(verdict: &str) -> bool {
-    matches!(
-        verdict,
-        "en_attente" | "expire" | "a_renouveler" | "inconnu"
-    )
+    matches!(verdict, "en_attente" | "expire" | "a_renouveler" | "inconnu")
 }
 
 /// Usage effectif déclaré par un socle consommateur (port `declarer_usage`, §5.2).
@@ -98,12 +95,7 @@ async fn inserer_usage(
     Ok(n > 0)
 }
 
-async fn usage_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    objet: &str,
-    usage: &str,
-) -> Result<(Uuid, Uuid), EntDbError> {
+async fn usage_de(conn: &mut PgConnection, etab: Uuid, objet: &str, usage: &str) -> Result<(Uuid, Uuid), EntDbError> {
     sqlx::query_as(
         "SELECT o.id, u.id FROM ent_acc_objet o
            JOIN ent_acc_usage u ON u.etablissement_id = o.etablissement_id AND u.objet_id = o.id
@@ -118,19 +110,12 @@ async fn usage_de(
     .ok_or_else(introuvable)
 }
 
-fn valider_saisie(
-    contexte_type: &str,
-    intitule: &str,
-    au: Option<NaiveDate>,
-    jour: NaiveDate,
-) -> Result<(), EntDbError> {
+fn valider_saisie(contexte_type: &str, intitule: &str, au: Option<NaiveDate>, jour: NaiveDate) -> Result<(), EntDbError> {
     if !CONTEXTES.contains(&contexte_type) {
         return Err(EntDbError::SaisieInvalide("type d'usage inconnu"));
     }
     if intitule.trim().is_empty() || intitule.trim().chars().count() > 200 {
-        return Err(EntDbError::SaisieInvalide(
-            "intitulé requis (200 caractères au plus)",
-        ));
+        return Err(EntDbError::SaisieInvalide("intitulé requis (200 caractères au plus)"));
     }
     if au.is_some_and(|a| a < jour) {
         return Err(EntDbError::SaisieInvalide("la date de fin est passée"));
@@ -163,33 +148,17 @@ async fn publier_usage(
 impl PgEnt {
     /// Port `declarer_usage` (FRM-211), pour les socles consommateurs après leur propre contrôle de droits : l'usage a
     /// lieu, il est enregistré même s'il n'est pas permis, et le contrôle ouvre aussitôt l'incohérence (CK-67).
-    pub async fn accords_declarer_usage(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        u: UsageEffectif,
-    ) -> Result<(), EntDbError> {
+    pub async fn accords_declarer_usage(&self, etab: Uuid, acteur: Uuid, u: UsageEffectif) -> Result<(), EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         valider_saisie(&u.contexte_type, &u.intitule, u.au, jour)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids = usage_de(&mut tx, etab, &u.objet_code, &u.usage_code).await?;
-        inserer_usage(
-            &mut tx,
-            etab,
-            acteur,
-            ids,
-            u.sujet,
-            (&u.contexte_type, u.contexte_id),
-            u.intitule.trim(),
-            jour,
-            u.au,
-        )
-        .await?;
+        inserer_usage(&mut tx, etab, acteur, ids, u.sujet, (&u.contexte_type, u.contexte_id), u.intitule.trim(), jour, u.au)
+            .await?;
         let sujet = match u.sujet {
             Sujet::Eleve(i) | Sujet::Personne(i) => i,
         };
-        self.accords_controler_conn(&mut tx, etab, Some(&u.objet_code), Some(sujet), jour)
-            .await?;
+        self.accords_controler_conn(&mut tx, etab, Some(&u.objet_code), Some(sujet), jour).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -202,18 +171,16 @@ impl PgEnt {
         role: &str,
         d: DeclarerUsagesBody,
     ) -> Result<BilanDeclaration, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         valider_saisie(&d.contexte_type, &d.intitule, d.au, jour)?;
         let intitule = d.intitule.trim().to_string();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids = usage_de(&mut tx, etab, &d.objet_code, &d.usage_code).await?;
-        let eleves: Vec<Uuid> =
-            crate::campagnes::eleves_de_audience(&mut tx, etab, "classe", &[d.classe_id], jour)
-                .await?
-                .into_iter()
-                .collect();
+        let eleves: Vec<Uuid> = crate::campagnes::eleves_de_audience(&mut tx, etab, "classe", &[d.classe_id], jour)
+            .await?
+            .into_iter()
+            .collect();
         if eleves.is_empty() {
             return Err(EntDbError::ConflitDossier("aucun élève dans cette classe"));
         }
@@ -241,39 +208,21 @@ impl PgEnt {
             jour: Some(jour),
         };
         let verdicts = self.verifier_interne(&mut tx, etab, &demande).await?;
-        let noms = self
-            .accords_noms_eleves(&mut tx, etab, acteur, role, &eleves)
-            .await?;
+        let noms = self.accords_noms_eleves(&mut tx, etab, acteur, role, &eleves).await?;
         let contexte = Uuid::new_v4();
-        let mut bilan = BilanDeclaration {
-            declares: 0,
-            ecartes: Vec::new(),
-        };
+        let mut bilan = BilanDeclaration { declares: 0, ecartes: Vec::new() };
         for v in verdicts {
             let Sujet::Eleve(e) = v.sujet else { continue };
             if v.verdict.permet() {
                 if !deja.contains(&e)
-                    && inserer_usage(
-                        &mut tx,
-                        etab,
-                        acteur,
-                        ids,
-                        v.sujet,
-                        (&d.contexte_type, contexte),
-                        &intitule,
-                        jour,
-                        d.au,
-                    )
-                    .await?
+                    && inserer_usage(&mut tx, etab, acteur, ids, v.sujet, (&d.contexte_type, contexte), &intitule, jour, d.au)
+                        .await?
                 {
                     bilan.declares += 1;
                 }
             } else {
                 bilan.ecartes.push(EleveEcarte {
-                    eleve: noms
-                        .get(&e)
-                        .cloned()
-                        .unwrap_or_else(|| NOM_PROTEGE.to_string()),
+                    eleve: noms.get(&e).cloned().unwrap_or_else(|| NOM_PROTEGE.to_string()),
                     verdict: v.verdict.code().to_string(),
                 });
             }
@@ -330,9 +279,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .filter(|(_, objet, usage, refus, protege)| {
-                *refus || (*protege && usage_d_image(objet, usage))
-            })
+            .filter(|(_, objet, usage, refus, protege)| *refus || (*protege && usage_d_image(objet, usage)))
             .map(|l| l.0)
             .collect())
     }
@@ -346,9 +293,7 @@ impl PgEnt {
         role: &str,
         eleves: &[Uuid],
     ) -> Result<BTreeMap<Uuid, String>, EntDbError> {
-        let caches = self
-            .eleves_caches_au_tiers_conn(&mut *conn, etab, acteur, role, eleves)
-            .await?;
+        let caches = self.eleves_caches_au_tiers_conn(&mut *conn, etab, acteur, role, eleves).await?;
         let lignes: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
         )
@@ -360,11 +305,7 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(|(id, nom, prenom)| {
-                let nom = if caches.contains(&id) {
-                    NOM_PROTEGE.to_string()
-                } else {
-                    format!("{nom} {prenom}")
-                };
+                let nom = if caches.contains(&id) { NOM_PROTEGE.to_string() } else { format!("{nom} {prenom}") };
                 (id, nom)
             })
             .collect())
@@ -405,10 +346,7 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let mut bilan = BilanControle {
-            examines: lignes.len() as i64,
-            ..Default::default()
-        };
+        let mut bilan = BilanControle { examines: lignes.len() as i64, ..Default::default() };
         let mut groupes: BTreeMap<(&str, &str), Vec<(&Ligne, Sujet)>> = BTreeMap::new();
         for l in &lignes {
             let s = match (l.sujet_eleve_id, l.sujet_personne_id) {
@@ -416,10 +354,7 @@ impl PgEnt {
                 (None, Some(p)) => Sujet::Personne(p),
                 (None, None) => continue,
             };
-            groupes
-                .entry((l.objet.as_str(), l.usage.as_str()))
-                .or_default()
-                .push((l, s));
+            groupes.entry((l.objet.as_str(), l.usage.as_str())).or_default().push((l, s));
         }
         let maintenant = Utc::now();
         for ((objet, usage), membres) in groupes {
@@ -432,10 +367,7 @@ impl PgEnt {
             let verdicts = self.verifier_interne(&mut *conn, etab, &demande).await?;
             for (l, s) in membres {
                 // Sans verdict rendu : jamais « permis ».
-                let v = verdicts
-                    .iter()
-                    .find(|v| v.sujet == s)
-                    .map_or(Verdict::Inconnu, |v| v.verdict);
+                let v = verdicts.iter().find(|v| v.sujet == s).map_or(Verdict::Inconnu, |v| v.verdict);
                 if v.permet() {
                     let n = sqlx::query(
                         "UPDATE ent_acc_incoherence SET traite_le = now(), issue = 'regularise'
@@ -485,15 +417,7 @@ impl PgEnt {
                     continue;
                 }
                 bilan.nouvelles += 1;
-                self.accords_alerter(
-                    &mut *conn,
-                    etab,
-                    l.id,
-                    l.sujet_eleve_id,
-                    l.declare_par_user_id,
-                    maintenant,
-                )
-                .await?;
+                self.accords_alerter(&mut *conn, etab, l.id, l.sujet_eleve_id, l.declare_par_user_id, maintenant).await?;
             }
         }
         Ok(bilan)
@@ -509,15 +433,7 @@ impl PgEnt {
         auteur: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let evt = publier_usage(
-            &mut *conn,
-            etab,
-            "autorisations.incoherence",
-            usage_declare_id,
-            eleve,
-            auteur,
-        )
-        .await?;
+        let evt = publier_usage(&mut *conn, etab, "autorisations.incoherence", usage_declare_id, eleve, auteur).await?;
         notifier_personne(
             conn,
             EnvoiAPlanifier {
@@ -543,36 +459,24 @@ impl PgEnt {
     }
 
     /// Contrôle d'un établissement sans acteur (passage quotidien) : rend le nombre d'incohérences nouvelles.
-    pub async fn accords_coherence_passage(
-        &self,
-        etab: Uuid,
-        jour: Option<NaiveDate>,
-    ) -> Result<usize, EntDbError> {
+    pub async fn accords_coherence_passage(&self, etab: Uuid, jour: Option<NaiveDate>) -> Result<usize, EntDbError> {
         let jour = match jour {
             Some(j) => j,
             None => self.aujourdhui_etablissement(etab).await?,
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let b = self
-            .accords_controler_conn(&mut tx, etab, None, None, jour)
-            .await?;
+        let b = self.accords_controler_conn(&mut tx, etab, None, None, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(b.nouvelles as usize)
     }
 
     /// Après une décision ou un retrait validé : re-vérification immédiate (R-FC41). Meilleur effort, le passage
     /// quotidien rattrape : un retrait ne doit jamais échouer à cause du contrôle.
-    pub(crate) async fn accords_reverifier(
-        &self,
-        etab: Uuid,
-        objet_code: &str,
-        eleve: Option<Uuid>,
-    ) {
+    pub(crate) async fn accords_reverifier(&self, etab: Uuid, objet_code: &str, eleve: Option<Uuid>) {
         let r: Result<(), EntDbError> = async {
             let jour = self.aujourdhui_etablissement(etab).await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            self.accords_controler_conn(&mut tx, etab, Some(objet_code), eleve, jour)
-                .await?;
+            self.accords_controler_conn(&mut tx, etab, Some(objet_code), eleve, jour).await?;
             tx.commit().await.map_err(db)
         }
         .await;
@@ -588,38 +492,21 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<BilanControle, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let b = self
-            .accords_controler_conn(&mut tx, etab, None, None, jour)
-            .await?;
+        let b = self.accords_controler_conn(&mut tx, etab, None, None, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(b)
     }
 
     /// Tableau de cohérence (FRM-215).
-    pub async fn accords_coherence(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<CoherenceDto, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+    pub async fn accords_coherence(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<CoherenceDto, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
 
-        type Ouverte = (
-            Uuid,
-            Option<Uuid>,
-            String,
-            String,
-            String,
-            String,
-            DateTime<Utc>,
-        );
+        type Ouverte = (Uuid, Option<Uuid>, String, String, String, String, DateTime<Utc>);
         let ouvertes: Vec<Ouverte> = sqlx::query_as(
             "SELECT i.id, d.sujet_eleve_id, o.libelle, u.libelle, d.intitule, i.verdict, i.detecte_le
                FROM ent_acc_incoherence i
@@ -633,16 +520,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        type Usage = (
-            Uuid,
-            Option<Uuid>,
-            String,
-            String,
-            String,
-            String,
-            NaiveDate,
-            Option<NaiveDate>,
-        );
+        type Usage = (Uuid, Option<Uuid>, String, String, String, String, NaiveDate, Option<NaiveDate>);
         let usages: Vec<Usage> = sqlx::query_as(
             "SELECT d.id, d.sujet_eleve_id, o.libelle, u.libelle, d.contexte_type, d.intitule, d.du, d.au
                FROM ent_acc_usage_declare d
@@ -696,81 +574,55 @@ impl PgEnt {
         let mut objets: Vec<ObjetChoixDto> = Vec::new();
         for (code, libelle, ucode, ulibelle) in choix {
             if objets.last().is_none_or(|o| o.code != code) {
-                objets.push(ObjetChoixDto {
-                    code,
-                    libelle,
-                    usages: Vec::new(),
-                });
+                objets.push(ObjetChoixDto { code, libelle, usages: Vec::new() });
             }
             if let Some(o) = objets.last_mut() {
-                o.usages.push(UsageChoixDto {
-                    code: ucode,
-                    libelle: ulibelle,
-                });
+                o.usages.push(UsageChoixDto { code: ucode, libelle: ulibelle });
             }
         }
 
-        let ids: Vec<Uuid> = ouvertes
-            .iter()
-            .filter_map(|l| l.1)
-            .chain(usages.iter().filter_map(|l| l.1))
-            .collect();
-        let noms = self
-            .accords_noms_eleves(&mut tx, etab, acteur, role, &ids)
-            .await?;
+        let ids: Vec<Uuid> = ouvertes.iter().filter_map(|l| l.1).chain(usages.iter().filter_map(|l| l.1)).collect();
+        let noms = self.accords_noms_eleves(&mut tx, etab, acteur, role, &ids).await?;
         let ids_ouvertes: Vec<Uuid> = ouvertes.iter().map(|l| l.0).collect();
-        let bloquees = self
-            .accords_non_justifiables(&mut tx, etab, jour, &ids_ouvertes)
-            .await?;
-        let nom = |e: Option<Uuid>| {
-            e.and_then(|e| noms.get(&e).cloned())
-                .unwrap_or_else(|| "Personne".to_string())
-        };
+        let bloquees = self.accords_non_justifiables(&mut tx, etab, jour, &ids_ouvertes).await?;
+        let nom = |e: Option<Uuid>| e.and_then(|e| noms.get(&e).cloned()).unwrap_or_else(|| "Personne".to_string());
         Ok(CoherenceDto {
             ouvertes: ouvertes
                 .into_iter()
-                .map(
-                    |(id, e, objet, usage, intitule, verdict, detecte_le)| IncoherenceDto {
-                        id,
-                        eleve: nom(e),
-                        objet,
-                        usage,
-                        intitule,
-                        justifiable: justifiable(&verdict) && !bloquees.contains(&id),
-                        verdict,
-                        detecte_le,
-                    },
-                )
+                .map(|(id, e, objet, usage, intitule, verdict, detecte_le)| IncoherenceDto {
+                    id,
+                    eleve: nom(e),
+                    objet,
+                    usage,
+                    intitule,
+                    justifiable: justifiable(&verdict) && !bloquees.contains(&id),
+                    verdict,
+                    detecte_le,
+                })
                 .collect(),
             usages: usages
                 .into_iter()
-                .map(
-                    |(id, e, objet, usage, contexte_type, intitule, du, au)| UsageDeclareDto {
-                        id,
-                        eleve: nom(e),
-                        objet,
-                        usage,
-                        contexte_type,
-                        intitule,
-                        du,
-                        au,
-                    },
-                )
+                .map(|(id, e, objet, usage, contexte_type, intitule, du, au)| UsageDeclareDto {
+                    id,
+                    eleve: nom(e),
+                    objet,
+                    usage,
+                    contexte_type,
+                    intitule,
+                    du,
+                    au,
+                })
                 .collect(),
             total_usages,
             par_objet: par_objet
                 .into_iter()
-                .map(
-                    |(libelle, usages_en_cours, ouvertes, traitees, delai_moyen_heures)| {
-                        CoherenceObjetDto {
-                            libelle,
-                            usages_en_cours,
-                            ouvertes,
-                            traitees,
-                            delai_moyen_heures,
-                        }
-                    },
-                )
+                .map(|(libelle, usages_en_cours, ouvertes, traitees, delai_moyen_heures)| CoherenceObjetDto {
+                    libelle,
+                    usages_en_cours,
+                    ouvertes,
+                    traitees,
+                    delai_moyen_heures,
+                })
                 .collect(),
             objets,
         })
@@ -784,11 +636,9 @@ impl PgEnt {
         role: &str,
         usage_declare_id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.accords_retirer_usage_conn(&mut tx, etab, acteur, usage_declare_id)
-            .await?;
+        self.accords_retirer_usage_conn(&mut tx, etab, acteur, usage_declare_id).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -823,15 +673,7 @@ impl PgEnt {
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        publier_usage(
-            conn,
-            etab,
-            "autorisations.usage_retire",
-            usage_declare_id,
-            None,
-            acteur,
-        )
-        .await?;
+        publier_usage(conn, etab, "autorisations.usage_retire", usage_declare_id, None, acteur).await?;
         Ok(())
     }
 
@@ -844,8 +686,7 @@ impl PgEnt {
         id: Uuid,
         b: TraiterIncoherenceBody,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (usage_declare_id, verdict): (Uuid, String) = sqlx::query_as(
             "SELECT usage_declare_id, verdict FROM ent_acc_incoherence
@@ -858,28 +699,16 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         match b.issue.as_str() {
-            "retirer" => {
-                self.accords_retirer_usage_conn(&mut tx, etab, acteur, usage_declare_id)
-                    .await?
-            }
+            "retirer" => self.accords_retirer_usage_conn(&mut tx, etab, acteur, usage_declare_id).await?,
             "justifier" => {
                 let jour = self.aujourdhui_etablissement(etab).await?;
-                if !justifiable(&verdict)
-                    || self
-                        .accords_non_justifiables(&mut tx, etab, jour, &[id])
-                        .await?
-                        .contains(&id)
-                {
-                    return Err(EntDbError::ConflitDossier(
-                        "cet usage ne se justifie pas : retirez-le",
-                    ));
+                if !justifiable(&verdict) || self.accords_non_justifiables(&mut tx, etab, jour, &[id]).await?.contains(&id) {
+                    return Err(EntDbError::ConflitDossier("cet usage ne se justifie pas : retirez-le"));
                 }
                 let motif = b.motif.unwrap_or_default();
                 let motif = motif.trim();
                 if !(5..=500).contains(&motif.chars().count()) {
-                    return Err(EntDbError::SaisieInvalide(
-                        "motif requis (5 à 500 caractères)",
-                    ));
+                    return Err(EntDbError::SaisieInvalide("motif requis (5 à 500 caractères)"));
                 }
                 sqlx::query(
                     "UPDATE ent_acc_incoherence
@@ -900,11 +729,7 @@ impl PgEnt {
     }
 
     /// « Où mes accords sont utilisés » (FRM-217) : les usages en cours des seuls élèves de « mes accords ».
-    pub async fn accords_mes_usages(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<Vec<MonUsageDto>, EntDbError> {
+    pub async fn accords_mes_usages(&self, etab: Uuid, user: Uuid) -> Result<Vec<MonUsageDto>, EntDbError> {
         let sujets = self.accords_mes_accords(etab, user).await?;
         let eleves: Vec<Uuid> = sujets.iter().filter_map(|s| s.eleve_id).collect();
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -936,11 +761,7 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(|(eleve, objet, usage, intitule, depuis)| MonUsageDto {
-                prenom: sujets
-                    .iter()
-                    .find(|s| s.eleve_id == Some(eleve))
-                    .map(|s| s.prenom.clone())
-                    .unwrap_or_default(),
+                prenom: sujets.iter().find(|s| s.eleve_id == Some(eleve)).map(|s| s.prenom.clone()).unwrap_or_default(),
                 objet,
                 usage,
                 intitule,

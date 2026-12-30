@@ -34,13 +34,7 @@ pub mod types {
     pub const DIPLOME_REMIS: &str = "diplomes.remis";
 }
 
-const DECISIONS: [&str; 5] = [
-    "admis",
-    "ajourne",
-    "second_groupe",
-    "admis_apres_second_groupe",
-    "absent",
-];
+const DECISIONS: [&str; 5] = ["admis", "ajourne", "second_groupe", "admis_apres_second_groupe", "absent"];
 const MENTIONS: [&str; 4] = ["assez_bien", "bien", "tres_bien", "felicitations"];
 const MODES: [&str; 4] = ["main_propre", "ceremonie", "courrier", "mandataire"];
 const LOT_MAX: usize = 1000;
@@ -128,10 +122,7 @@ pub struct DiplomeVue {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "Opération impossible dans l'état actuel du résultat ou du diplôme.",
-            );
+            return refus(RefusMetier::Conflit, "Opération impossible dans l'état actuel du résultat ou du diplôme.");
         }
         if d.is_foreign_key_violation() {
             return introuvable();
@@ -141,10 +132,7 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
 }
 
 fn code_valide(c: &str) -> bool {
-    (2..=40).contains(&c.len())
-        && c.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
-        && c.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    (2..=40).contains(&c.len()) && c.bytes().next().is_some_and(|b| b.is_ascii_lowercase()) && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// Nature de la date nationale qui gouverne la publication d'un examen.
@@ -158,26 +146,14 @@ fn nature_date(examen_code: &str) -> Option<&'static str> {
 
 impl PgEnt {
     /// Saisit ou importe un lot de résultats officiels (EXA-340). Les lignes invalides sont rejetées une à une ; les autres sont écrites.
-    pub async fn examens_resultats_importer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        lot: LotResultats,
-    ) -> Result<BilanLot, EntDbError> {
+    pub async fn examens_resultats_importer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, lot: LotResultats) -> Result<BilanLot, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let session = lot.session_libelle.trim().to_string();
         if !code_valide(&lot.examen_code) || session.is_empty() || session.chars().count() > 60 {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Code d'examen ou session invalide.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Code d'examen ou session invalide."));
         }
         if lot.lignes.is_empty() || lot.lignes.len() > LOT_MAX {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Un lot compte de 1 à 1000 lignes.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Un lot compte de 1 à 1000 lignes."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Déjà rapatriés pour cet examen et cette session : (élève, décision, publié ?).
@@ -185,21 +161,12 @@ impl PgEnt {
             "SELECT eleve_id, decision, publie_le IS NOT NULL FROM ent_exa_resultat_officiel WHERE etablissement_id = $1 AND examen_code = $2 AND session_libelle = $3")
             .bind(etab).bind(&lot.examen_code).bind(&session).fetch_all(&mut *tx).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
-        let mut bilan = BilanLot {
-            crees: 0,
-            mis_a_jour: 0,
-            rejetes: vec![],
-        };
+        let mut bilan = BilanLot { crees: 0, mis_a_jour: 0, rejetes: vec![] };
         let mut vus: Vec<Uuid> = Vec::new();
         let source = if lot.tableur { "tableur" } else { "saisie" };
         for (i, l) in lot.lignes.iter().enumerate() {
             let rang = i + 1;
-            let mut rejet = |motif: &str| {
-                bilan.rejetes.push(Rejet {
-                    ligne: rang,
-                    motif: motif.into(),
-                })
-            };
+            let mut rejet = |motif: &str| bilan.rejetes.push(Rejet { ligne: rang, motif: motif.into() });
             if !DECISIONS.contains(&l.decision.as_str()) {
                 rejet("décision inconnue");
                 continue;
@@ -214,29 +181,14 @@ impl PgEnt {
                     continue;
                 }
             }
-            if l.moyenne
-                .is_some_and(|m| !(0.0..=20.0).contains(&m) || m.is_nan())
-            {
+            if l.moyenne.is_some_and(|m| !(0.0..=20.0).contains(&m) || m.is_nan()) {
                 rejet("moyenne hors de 0 à 20");
                 continue;
             }
             let eleve: Option<Uuid> = match (&l.ine, l.eleve_id) {
-                (Some(ine), _) if !ine.trim().is_empty() => sqlx::query_scalar(
-                    "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND ine = $2 LIMIT 1",
-                )
-                .bind(etab)
-                .bind(ine.trim())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?,
-                (_, Some(e)) => sqlx::query_scalar(
-                    "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-                )
-                .bind(etab)
-                .bind(e)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?,
+                (Some(ine), _) if !ine.trim().is_empty() => sqlx::query_scalar("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND ine = $2 LIMIT 1")
+                    .bind(etab).bind(ine.trim()).fetch_optional(&mut *tx).await.map_err(db)?,
+                (_, Some(e)) => sqlx::query_scalar("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(e).fetch_optional(&mut *tx).await.map_err(db)?,
                 _ => None,
             };
             let Some(eleve) = eleve else {
@@ -260,9 +212,7 @@ impl PgEnt {
                 }
                 // Déjà publié, le résultat final est visible aussitôt : il ne peut pas être daté du futur (R-EX25).
                 if lot.date_resultat > jour {
-                    rejet(
-                        "résultat déjà publié : la décision finale ne peut pas être datée du futur",
-                    );
+                    rejet("résultat déjà publié : la décision finale ne peut pas être datée du futur");
                     continue;
                 }
             }
@@ -275,11 +225,7 @@ impl PgEnt {
                 .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(&lot.examen_code).bind(&session).bind(&l.decision).bind(&l.mention)
                 .bind(l.moyenne).bind(lot.date_resultat).bind(source).bind(acteur)
                 .fetch_one(&mut *tx).await.map_err(erreur_garde)?;
-            if cree {
-                bilan.crees += 1
-            } else {
-                bilan.mis_a_jour += 1
-            }
+            if cree { bilan.crees += 1 } else { bilan.mis_a_jour += 1 }
         }
         if bilan.crees + bilan.mis_a_jour > 0 {
             exa_evenement(&mut tx, etab, types::RESULTAT_OFFICIEL, etab, acteur).await?;
@@ -292,20 +238,10 @@ impl PgEnt {
     /// La date nationale qui compte est celle de l'année scolaire de `date_resultat`. L'année d'une date est la dernière commencée ce
     /// jour-là : une année qui finit début juillet garde les résultats qui tombent juste après sa fin. Un résultat daté du futur ne se publie pas.
     /// Rend le nombre de résultats publiés ; rejouable (les déjà publiés ne comptent pas).
-    pub async fn examens_resultats_publier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        examen_code: &str,
-        session: &str,
-    ) -> Result<i64, EntDbError> {
+    pub async fn examens_resultats_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let Some(nature) = nature_date(examen_code) else {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Seuls le brevet et le baccalauréat ont une date nationale de résultats.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Seuls le brevet et le baccalauréat ont une date nationale de résultats."));
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Lignes à publier, verrouillées : seules celles qui viennent d'être contrôlées sont publiées (un import simultané attend).
@@ -332,14 +268,7 @@ impl PgEnt {
     }
 
     /// Résultats rapatriés d'un examen et d'une session (gestion), élèves cachés aux tiers exclus.
-    pub async fn examens_resultats_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        examen_code: &str,
-        session: &str,
-    ) -> Result<Vec<ResultatVue>, EntDbError> {
+    pub async fn examens_resultats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str) -> Result<Vec<ResultatVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, String, String, Option<String>, Option<f64>, NaiveDate, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -349,23 +278,10 @@ impl PgEnt {
             .bind(etab).bind(examen_code).bind(session.trim()).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(l.len());
         for (id, eleve_id, nom, prenom, decision, mention, moyenne, date_resultat, publie_le) in l {
-            if self
-                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
-                .await?
-            {
+            if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
                 continue;
             }
-            v.push(ResultatVue {
-                id,
-                eleve_id,
-                nom,
-                prenom,
-                decision,
-                mention,
-                moyenne,
-                date_resultat,
-                publie_le,
-            });
+            v.push(ResultatVue { id, eleve_id, nom, prenom, decision, mention, moyenne, date_resultat, publie_le });
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -373,12 +289,7 @@ impl PgEnt {
 
     /// Résultats **publiés** de l'élève connecté, ou des enfants mineurs du titulaire connecté dont le lien ouvre les notes.
     /// Le titulaire d'un élève majeur ou émancipé n'y a pas accès (CEX-39).
-    pub async fn examens_mes_resultats_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<MonResultat>, EntDbError> {
+    pub async fn examens_mes_resultats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MonResultat>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
             Some(ent_auth::Role::Parent) => {
@@ -405,38 +316,12 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND publie_le IS NOT NULL ORDER BY date_resultat DESC, examen_code LIMIT 200")
             .bind(etab).bind(&eleves).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    eleve_id,
-                    examen_code,
-                    session_libelle,
-                    decision,
-                    mention,
-                    moyenne,
-                    date_resultat,
-                )| MonResultat {
-                    eleve_id,
-                    examen_code,
-                    session_libelle,
-                    decision,
-                    mention,
-                    moyenne,
-                    date_resultat,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(eleve_id, examen_code, session_libelle, decision, mention, moyenne, date_resultat)|
+            MonResultat { eleve_id, examen_code, session_libelle, decision, mention, moyenne, date_resultat }).collect())
     }
 
     /// Réceptionne les diplômes de tous les admis publiés d'un examen et d'une session (EXA-344) ; rend le nombre de diplômes ajoutés.
-    pub async fn examens_diplomes_recevoir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        examen_code: &str,
-        session: &str,
-    ) -> Result<i64, EntDbError> {
+    pub async fn examens_diplomes_recevoir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -451,41 +336,21 @@ impl PgEnt {
     }
 
     /// Remet un diplôme reçu (EXA-345, CEX-44) : une seule fois ; un mandataire est nommé.
-    pub async fn examens_diplome_remettre_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        r: RemiseDiplome,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_diplome_remettre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, r: RemiseDiplome) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !MODES.contains(&r.mode.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Mode de remise inconnu."));
         }
-        let tiers = r
-            .tiers_nom
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty());
-        if (r.mode == "mandataire") != tiers.is_some()
-            || tiers.is_some_and(|t| t.chars().count() > 200)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Un mandataire est nommé (200 caractères au plus) ; les autres modes n'en ont pas.",
-            ));
+        let tiers = r.tiers_nom.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        if (r.mode == "mandataire") != tiers.is_some() || tiers.is_some_and(|t| t.chars().count() > 200) {
+            return Err(refus(RefusMetier::Invalide, "Un mandataire est nommé (200 caractères au plus) ; les autres modes n'en ont pas."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_exa_diplome SET remis_le = now(), remis_par = $3, mode = $4, tiers_nom = $5 WHERE etablissement_id = $1 AND id = $2 AND remis_le IS NULL")
             .bind(etab).bind(id).bind(acteur).bind(&r.mode).bind(tiers).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected();
         if n == 0 {
             let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_diplome WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
-            return Err(if existe {
-                refus(RefusMetier::Conflit, "Ce diplôme est déjà remis.")
-            } else {
-                introuvable()
-            });
+            return Err(if existe { refus(RefusMetier::Conflit, "Ce diplôme est déjà remis.") } else { introuvable() });
         }
         exa_evenement(&mut tx, etab, types::DIPLOME_REMIS, id, acteur).await?;
         tx.commit().await.map_err(db)?;
@@ -493,15 +358,7 @@ impl PgEnt {
     }
 
     /// Diplômes reçus d'un examen et d'une session ; `non_retires` ne garde que ceux qui n'ont pas été remis (EXA-346).
-    pub async fn examens_diplomes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        examen_code: &str,
-        session: &str,
-        non_retires: bool,
-    ) -> Result<Vec<DiplomeVue>, EntDbError> {
+    pub async fn examens_diplomes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, examen_code: &str, session: &str, non_retires: bool) -> Result<Vec<DiplomeVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, Uuid, String, String, NaiveDate, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
@@ -513,24 +370,13 @@ impl PgEnt {
             .bind(etab).bind(examen_code).bind(session.trim()).bind(non_retires).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(l.len());
         for (id, resultat_id, eleve_id, nom, prenom, recu_le, remis_le, mode) in l {
-            if self
-                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
-                .await?
-            {
+            if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
                 continue;
             }
-            v.push(DiplomeVue {
-                id,
-                resultat_id,
-                eleve_id,
-                nom,
-                prenom,
-                recu_le,
-                remis_le,
-                mode,
-            });
+            v.push(DiplomeVue { id, resultat_id, eleve_id, nom, prenom, recu_le, remis_le, mode });
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 }
+

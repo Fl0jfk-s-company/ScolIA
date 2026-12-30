@@ -119,13 +119,7 @@ async fn perte_bareme_decision_contestation_transmission() {
             .execute(c.ent.pool_verif())
     };
     autorite(false).await.unwrap();
-    assert!(c
-        .ent
-        .pertes_tableau(&parent)
-        .await
-        .unwrap()
-        .dossiers
-        .is_empty());
+    assert!(c.ent.pertes_tableau(&parent).await.unwrap().dossiers.is_empty());
     autorite(true).await.unwrap();
     let vue = c.ent.pertes_tableau(&parent).await.unwrap();
     assert!(!vue.gerer && vue.baremes.is_empty());
@@ -203,14 +197,7 @@ async fn contestation_meme_personne_et_avis_a_la_famille() {
     let dir = c.a(c.dir, Role::Direction);
     let parent = c.a(c.parent, Role::Parent);
     let jour = c.ent.jour_etablissement(c.etab).await.unwrap();
-    assert!(
-        c.ent
-            .pertes_tableau(&dir)
-            .await
-            .unwrap()
-            .reglage
-            .autre_personne_decide
-    );
+    assert!(c.ent.pertes_tableau(&dir).await.unwrap().reglage.autre_personne_decide);
     c.ent
         .pertes_reglage(
             &dir,
@@ -221,14 +208,7 @@ async fn contestation_meme_personne_et_avis_a_la_famille() {
         )
         .await
         .unwrap();
-    assert!(
-        !c.ent
-            .pertes_tableau(&dir)
-            .await
-            .unwrap()
-            .reglage
-            .autre_personne_decide
-    );
+    assert!(!c.ent.pertes_tableau(&dir).await.unwrap().reglage.autre_personne_decide);
 
     // Un contact sans autorité parentale et le compte de l'élève, d'abord mineur.
     let contact = compte(&c.ent, c.etab, "parent").await;
@@ -241,15 +221,13 @@ async fn contestation_meme_personne_et_avis_a_la_famille() {
         .execute(c.ent.pool_verif())
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)",
-    )
-    .bind(c.etab)
-    .bind(c.eleves[0])
-    .bind(eleve_compte)
-    .execute(c.ent.pool_verif())
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(eleve_compte)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
 
     c.ent
         .pertes_bareme(

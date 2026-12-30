@@ -200,10 +200,7 @@ async fn tirage_apercu_confirmation_et_rejeu() {
         )
         .await
         .unwrap();
-    assert_eq!(
-        (refait.graine, &refait.rangs),
-        (apercu.graine, &apercu.rangs)
-    );
+    assert_eq!((refait.graine, &refait.rangs), (apercu.graine, &apercu.rangs));
     assert!(!apercu.applique);
     assert_eq!(apercu.rangs.iter().filter(|r| r.retenu).count(), 2);
     assert!(

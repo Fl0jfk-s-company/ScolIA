@@ -60,17 +60,12 @@ impl PgEnt {
         self.pub_visible(etab, user, role, publication).await?;
         let langue = s.langue.trim().to_ascii_lowercase();
         if !(2..=3).contains(&langue.len()) || !langue.chars().all(|c| c.is_ascii_lowercase()) {
-            return Err(EntDbError::SaisieInvalide(
-                "langue : code de 2 ou 3 lettres",
-            ));
+            return Err(EntDbError::SaisieInvalide("langue : code de 2 ou 3 lettres"));
         }
         if langue == "fr" && !s.falc {
-            return Err(EntDbError::SaisieInvalide(
-                "en français, seule la version simple se saisit ici",
-            ));
+            return Err(EntDbError::SaisieInvalide("en français, seule la version simple se saisit ici"));
         }
-        let (titre, chapeau, corps) =
-            plan_contenu(&s.titre, s.chapeau.as_deref(), &s.corps).map_err(refus)?;
+        let (titre, chapeau, corps) = plan_contenu(&s.titre, s.chapeau.as_deref(), &s.corps).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let b = charger(&mut tx, etab, publication, true).await?;
         if matches!(b.statut.as_str(), "retiree" | "expiree" | "archivee") {
@@ -142,10 +137,7 @@ impl PgEnt {
         role: &str,
         publication: Uuid,
     ) -> Result<Vec<Traduction>, EntDbError> {
-        let auteur = self
-            .pub_visible(etab, user, role, publication)
-            .await
-            .is_ok();
+        let auteur = self.pub_visible(etab, user, role, publication).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if !auteur {
             let ok: Option<(i32,)> = sqlx::query_as(&format!(
@@ -191,15 +183,11 @@ impl PgEnt {
         self.limite_publieur(etab, user, role).await?;
         let (p, limite) = self.pub_visible(etab, user, role, publication).await?;
         if p.statut != "publiee" || p.public_vise == "personnels" {
-            return Err(EntDbError::ConflitDossier(
-                "seule une publication publiée aux familles s'imprime",
-            ));
+            return Err(EntDbError::ConflitDossier("seule une publication publiée aux familles s'imprime"));
         }
         // Audience au consentement, suspension possible : jamais de lot papier pour les représentants.
         if p.nature == "representants" {
-            return Err(EntDbError::ConflitDossier(
-                "une publication de représentants ne s'imprime pas ici",
-            ));
+            return Err(EntDbError::ConflitDossier("une publication de représentants ne s'imprime pas ici"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Les élèves de l'audience figée à la publication, bornés à la portée actuelle de l'auteur.
@@ -215,9 +203,7 @@ impl PgEnt {
         // Les élèves dont aucun responsable n'a de compte ne sont pas dans les destinataires : les critères les ajoutent.
         let public = domain_eleve::publication::PublicVise::parse(&p.public_vise)
             .ok_or(EntDbError::ConflitDossier("public inconnu"))?;
-        let (audience, _) = self
-            .calculer_audience_pub(etab, &limite, publication, public, &mut tx)
-            .await?;
+        let (audience, _) = self.calculer_audience_pub(etab, &limite, publication, public, &mut tx).await?;
         ids.extend(audience.eleves);
         if let Some(permis) = &limite {
             ids.retain(|e| permis.contains(e));

@@ -75,16 +75,10 @@ pub struct MonPassage {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "Opération impossible dans l'état actuel de ce passage.",
-            );
+            return refus(RefusMetier::Conflit, "Opération impossible dans l'état actuel de ce passage.");
         }
         if d.is_unique_violation() {
-            return refus(
-                RefusMetier::Conflit,
-                "Une réussite est déjà enregistrée pour cet élève et cette certification.",
-            );
+            return refus(RefusMetier::Conflit, "Une réussite est déjà enregistrée pour cet élève et cette certification.");
         }
         if d.is_foreign_key_violation() {
             return introuvable();
@@ -93,14 +87,7 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-async fn evenement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    type_name: &str,
-    passage: Uuid,
-    eleve: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, passage: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -116,77 +103,35 @@ async fn evenement(
 
 impl PgEnt {
     /// EXA-360 : enregistre un passage ; la certification doit exister au référentiel et ne pas être archivée.
-    pub async fn examens_certification_passage_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauPassage,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_certification_passage_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauPassage) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
-        if !RESULTATS.contains(&n.resultat.as_str())
-            || n.niveau.as_deref().is_some_and(|s| !texte_ok(s, 40))
-        {
+        if !RESULTATS.contains(&n.resultat.as_str()) || n.niveau.as_deref().is_some_and(|s| !texte_ok(s, 40)) {
             return Err(refus(RefusMetier::Invalide, "Résultat ou niveau invalide."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let actif: Option<bool> = sqlx::query_scalar("SELECT archive_le IS NULL FROM ent_exa_certification_ref WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(n.certification_id).fetch_optional(&mut *tx).await.map_err(db)?;
         match actif {
-            None => {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Cette certification n'existe pas au référentiel.",
-                ))
-            }
-            Some(false) => {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Cette certification est archivée.",
-                ))
-            }
+            None => return Err(refus(RefusMetier::Invalide, "Cette certification n'existe pas au référentiel.")),
+            Some(false) => return Err(refus(RefusMetier::Invalide, "Cette certification est archivée.")),
             Some(true) => {}
         }
-        let annee: Uuid = sqlx::query_scalar(
-            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
-        )
-        .bind(etab)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+            .bind(etab).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_certification_passage (id, etablissement_id, annee_id, certification_id, eleve_id, passe_le, resultat, niveau, saisi_par) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
             .bind(id).bind(etab).bind(annee).bind(n.certification_id).bind(n.eleve_id).bind(n.passe_le).bind(&n.resultat)
             .bind(n.niveau.as_deref().map(str::trim)).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
-        evenement(
-            &mut tx,
-            etab,
-            types::PASSAGE_ENREGISTRE,
-            id,
-            n.eleve_id,
-            acteur,
-        )
-        .await?;
+        evenement(&mut tx, etab, types::PASSAGE_ENREGISTRE, id, n.eleve_id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// EXA-361 : annule un passage saisi à tort (motif obligatoire) ; ses attestations ne sont plus générables.
-    pub async fn examens_certification_passage_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        motif: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_certification_passage_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, motif: String) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !texte_ok(&motif, 300) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le motif est obligatoire (300 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le motif est obligatoire (300 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_exa_certification_passage SET annule_par = $3, annule_le = now(), motif_annulation = $4 WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL")
@@ -194,25 +139,14 @@ impl PgEnt {
         if n == 0 {
             let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_certification_passage WHERE etablissement_id = $1 AND id = $2)")
                 .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
-            return Err(if existe {
-                refus(RefusMetier::Conflit, "Ce passage est déjà annulé.")
-            } else {
-                introuvable()
-            });
+            return Err(if existe { refus(RefusMetier::Conflit, "Ce passage est déjà annulé.") } else { introuvable() });
         }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// EXA-362 : les passages (gestion), filtrables par certification ou par élève ; les annulés sont marqués.
-    pub async fn examens_certification_passages_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        certification: Option<Uuid>,
-        eleve: Option<Uuid>,
-    ) -> Result<Vec<PassageVue>, EntDbError> {
+    pub async fn examens_certification_passages_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, certification: Option<Uuid>, eleve: Option<Uuid>) -> Result<Vec<PassageVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, Uuid, NaiveDate, String, Option<String>, bool, Option<i32>)> = sqlx::query_as(
@@ -224,91 +158,36 @@ impl PgEnt {
               ORDER BY p.passe_le DESC, p.id LIMIT 2000")
             .bind(etab).bind(certification).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    certification_id,
-                    certification,
-                    eleve_id,
-                    passe_le,
-                    resultat,
-                    niveau,
-                    annule,
-                    attestation_version,
-                )| PassageVue {
-                    id,
-                    certification_id,
-                    certification,
-                    eleve_id,
-                    passe_le,
-                    resultat,
-                    niveau,
-                    annule,
-                    attestation_version,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, certification_id, certification, eleve_id, passe_le, resultat, niveau, annule, attestation_version)| PassageVue {
+            id, certification_id, certification, eleve_id, passe_le, resultat, niveau, annule, attestation_version,
+        }).collect())
     }
 
     /// EXA-363 : ajoute une version d'attestation, seulement si la réussite est enregistrée et non annulée.
-    pub async fn examens_certification_attestation_generer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        passage: Uuid,
-        a: NouvelleAttestation,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_certification_attestation_generer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, passage: Uuid, a: NouvelleAttestation) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
-        if !texte_ok(&a.fichier_ref, 300)
-            || a.empreinte.len() != 64
-            || !a
-                .empreinte
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Référence du fichier ou empreinte invalide.",
-            ));
+        if !texte_ok(&a.fichier_ref, 300) || a.empreinte.len() != 64 || !a.empreinte.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(refus(RefusMetier::Invalide, "Référence du fichier ou empreinte invalide."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p: Option<(Uuid, String, bool)> = sqlx::query_as("SELECT eleve_id, resultat, annule_le IS NOT NULL FROM ent_exa_certification_passage WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(passage).fetch_optional(&mut *tx).await.map_err(db)?;
         let (eleve, resultat, annule) = p.ok_or_else(introuvable)?;
         if resultat != "reussi" || annule {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Une attestation n'existe que pour une réussite enregistrée.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Une attestation n'existe que pour une réussite enregistrée."));
         }
         let version: i32 = sqlx::query_scalar("SELECT COALESCE(max(version), 0) + 1 FROM ent_exa_certification_attestation WHERE etablissement_id = $1 AND passage_id = $2")
             .bind(etab).bind(passage).fetch_one(&mut *tx).await.map_err(db)?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_certification_attestation (id, etablissement_id, passage_id, version, fichier_ref, empreinte, generee_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(id).bind(etab).bind(passage).bind(version).bind(a.fichier_ref.trim()).bind(&a.empreinte).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
-        evenement(
-            &mut tx,
-            etab,
-            types::ATTESTATION_GENEREE,
-            passage,
-            eleve,
-            acteur,
-        )
-        .await?;
+        evenement(&mut tx, etab, types::ATTESTATION_GENEREE, passage, eleve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// EXA-364 : l'élève ou un de ses titulaires lit les passages non annulés de l'élève (et la dernière attestation).
-    pub async fn examens_mes_certifications_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<MonPassage>, EntDbError> {
+    pub async fn examens_mes_certifications_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MonPassage>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         // Élève majeur ou émancipé : ses résultats ne se lisent plus par ses responsables (comme en EX13).
@@ -325,27 +204,8 @@ impl PgEnt {
               ORDER BY p.passe_le DESC, p.id LIMIT 200")
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    passage_id,
-                    certification,
-                    passe_le,
-                    resultat,
-                    niveau,
-                    attestation_id,
-                    attestation_le,
-                )| MonPassage {
-                    passage_id,
-                    eleve_id: eleve,
-                    certification,
-                    passe_le,
-                    resultat,
-                    niveau,
-                    attestation_id,
-                    attestation_le,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(passage_id, certification, passe_le, resultat, niveau, attestation_id, attestation_le)| MonPassage {
+            passage_id, eleve_id: eleve, certification, passe_le, resultat, niveau, attestation_id, attestation_le,
+        }).collect())
     }
 }

@@ -24,14 +24,7 @@ use crate::vie_scolaire::db;
 use ent_auth::Action;
 
 /// Types d'événements qu'une personne ajoute à la main.
-pub const TYPES_EVENEMENT: [&str; 6] = [
-    "entretien",
-    "commission",
-    "engagement",
-    "referent",
-    "suite",
-    "note",
-];
+pub const TYPES_EVENEMENT: [&str; 6] = ["entretien", "commission", "engagement", "referent", "suite", "note"];
 /// Outils de transmission connus (liste fermée, §13.5).
 pub const OUTILS_TRANSMISSION: [&str; 5] = ["adesco", "mimosa", "courrier", "courriel", "autre"];
 
@@ -66,12 +59,7 @@ pub fn libelle_outil(o: &str) -> &'static str {
 
 /// Texte net : retours à la ligne et contrôles réduits à des espaces, bornes en caractères.
 fn net(s: &str) -> String {
-    s.replace("\r\n", "\n")
-        .chars()
-        .map(|c| if c != '\n' && c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_string()
+    s.replace("\r\n", "\n").chars().map(|c| if c != '\n' && c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -178,12 +166,7 @@ fn vue_evenement(r: &sqlx::postgres::PgRow) -> EvenementVue {
 }
 
 impl PgEnt {
-    async fn dossier_charger(
-        &self,
-        tx: &mut TenantTx<'_>,
-        etab: Uuid,
-        dossier: sqlx::postgres::PgRow,
-    ) -> Result<DossierVue, EntDbError> {
+    async fn dossier_charger(&self, tx: &mut TenantTx<'_>, etab: Uuid, dossier: sqlx::postgres::PgRow) -> Result<DossierVue, EntDbError> {
         let id: Uuid = dossier.get("id");
         let eleve: Uuid = dossier.get("eleve_id");
         let annee: String = dossier.get("annee_scolaire");
@@ -221,13 +204,7 @@ impl PgEnt {
     }
 
     /// Ouvre le dossier de l'année en cours (idempotent) dans la transaction de l'appelant ; rend `(id, etat)`.
-    async fn dossier_obtenir(
-        &self,
-        tx: &mut TenantTx<'_>,
-        etab: Uuid,
-        eleve: Uuid,
-        acteur: Uuid,
-    ) -> Result<(Uuid, String), EntDbError> {
+    async fn dossier_obtenir(&self, tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(Uuid, String), EntDbError> {
         let annee = annee_scolaire_du(self.aujourdhui_etablissement(etab).await?);
         sqlx::query(
             "INSERT INTO ent_asd_dossier (id, etablissement_id, eleve_id, annee_scolaire, ouvert_par) VALUES ($1, $2, $3, $4, $5)
@@ -252,15 +229,8 @@ impl PgEnt {
     }
 
     /// Dossier de l'année en cours d'un élève, avec sa chronologie (`assiduite.suivre`). `None` : pas encore ouvert.
-    pub async fn dossier_annuel_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Option<DossierVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_annuel_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Option<DossierVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         self.exiger_eleve_existe(etab, eleve).await?;
         let annee = annee_scolaire_du(self.aujourdhui_etablissement(etab).await?);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -283,15 +253,8 @@ impl PgEnt {
     }
 
     /// Ouvre le dossier de l'année (idempotent) et le rend.
-    pub async fn dossier_annuel_ouvrir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<DossierVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_annuel_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<DossierVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         self.exiger_eleve_existe(etab, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (id, _) = self.dossier_obtenir(&mut tx, etab, eleve, acteur).await?;
@@ -307,16 +270,8 @@ impl PgEnt {
     }
 
     /// Ajoute un événement à la chronologie (ouvre le dossier au besoin). Refusé si le dossier est clos.
-    pub async fn dossier_evenement_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        cmd: AjouterEvenement,
-    ) -> Result<EvenementVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_evenement_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, cmd: AjouterEvenement) -> Result<EvenementVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         if !TYPES_EVENEMENT.contains(&cmd.type_evenement.as_str()) {
             return Err(invalide("type d'événement inconnu"));
         }
@@ -362,16 +317,8 @@ impl PgEnt {
     }
 
     /// Annule un événement avec un motif (la trace reste, une seule fois).
-    pub async fn dossier_evenement_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        evenement: Uuid,
-        cmd: AnnulerEvenement,
-    ) -> Result<EvenementVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_evenement_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, evenement: Uuid, cmd: AnnulerEvenement) -> Result<EvenementVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         let motif = net(&cmd.motif);
         let n = motif.chars().count();
         if n == 0 || n > 200 {
@@ -385,10 +332,7 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
-        if actuel
-            .get::<Option<DateTime<Utc>>, _>("annule_le")
-            .is_some()
-        {
+        if actuel.get::<Option<DateTime<Utc>>, _>("annule_le").is_some() {
             return Err(conflit("événement déjà annulé"));
         }
         sqlx::query("UPDATE ent_asd_dossier_evenement SET annule_le = now(), annule_par = $3, annule_motif = $4 WHERE etablissement_id = $1 AND id = $2")
@@ -410,16 +354,8 @@ impl PgEnt {
     }
 
     /// Désigne le référent du dossier (un membre du personnel de l'établissement) et trace le geste dans la chronologie.
-    pub async fn dossier_referent_designer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        cmd: DesignerReferent,
-    ) -> Result<DossierVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_referent_designer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, cmd: DesignerReferent) -> Result<DossierVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         self.exiger_eleve_existe(etab, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let membre: Option<(String, Option<String>)> = sqlx::query_as(
@@ -431,13 +367,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((role_ref, nom)) = membre else {
-            return Err(invalide("le référent doit appartenir à l'établissement"));
-        };
-        if matches!(
-            ent_auth::Role::parse(&role_ref),
-            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
-        ) {
+        let Some((role_ref, nom)) = membre else { return Err(invalide("le référent doit appartenir à l'établissement")) };
+        if matches!(ent_auth::Role::parse(&role_ref), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
             return Err(invalide("le référent doit être un membre du personnel"));
         }
         let (dossier, etat) = self.dossier_obtenir(&mut tx, etab, eleve, acteur).await?;
@@ -476,15 +407,8 @@ impl PgEnt {
     }
 
     /// Clôt le dossier de l'année (fin d'année) : plus d'événement ensuite. Idempotent : un dossier déjà clos est rendu tel quel.
-    pub async fn dossier_annuel_clore_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<DossierVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn dossier_annuel_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<DossierVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         self.exiger_eleve_existe(etab, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (dossier, etat) = self.dossier_obtenir(&mut tx, etab, eleve, acteur).await?;
@@ -509,17 +433,8 @@ impl PgEnt {
     }
 
     /// La famille (responsable avec autorité parentale ou payeur, ou l'élève majeur) lit la chronologie ouverte à la famille.
-    pub async fn dossier_annuel_famille_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<DossierFamilleVue, EntDbError> {
-        if !matches!(
-            ent_auth::Role::parse(role),
-            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
-        ) {
+    pub async fn dossier_annuel_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<DossierFamilleVue, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
         let annee = annee_scolaire_du(self.aujourdhui_etablissement(etab).await?);
@@ -541,9 +456,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Même réponse pour « inexistant » et « interdit ».
-        let Some((prenom, nom)) = autorise else {
-            return Err(EntDbError::Forbidden);
-        };
+        let Some((prenom, nom)) = autorise else { return Err(EntDbError::Forbidden) };
         let rows = sqlx::query(
             "SELECT x.type, x.libelle, x.echeance, x.cree_le FROM ent_asd_dossier_evenement x
                JOIN ent_asd_dossier d ON d.etablissement_id = x.etablissement_id AND d.id = x.dossier_id
@@ -571,26 +484,12 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(DossierFamilleVue {
-            eleve_id: eleve,
-            eleve_prenom: prenom,
-            eleve_nom: nom,
-            annee_scolaire: annee,
-            evenements,
-        })
+        Ok(DossierFamilleVue { eleve_id: eleve, eleve_prenom: prenom, eleve_nom: nom, annee_scolaire: annee, evenements })
     }
 
     /// Note la transmission d'un signalement émis : date, outil, référence. Une seule fois (`discipline.gerer`, direction).
-    pub async fn signalement_transmission_noter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        signalement: Uuid,
-        cmd: NoterTransmission,
-    ) -> Result<TransmissionVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineGerer)
-            .await?;
+    pub async fn signalement_transmission_noter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, signalement: Uuid, cmd: NoterTransmission) -> Result<TransmissionVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineGerer).await?;
         if !OUTILS_TRANSMISSION.contains(&cmd.outil_code.as_str()) {
             return Err(invalide("outil de transmission inconnu"));
         }
@@ -600,9 +499,7 @@ impl PgEnt {
         }
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         if cmd.transmis_le > aujourdhui {
-            return Err(invalide(
-                "la date de transmission ne peut pas être dans le futur",
-            ));
+            return Err(invalide("la date de transmission ne peut pas être dans le futur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let s = sqlx::query("SELECT eleve_id, statut, mois FROM ent_signalement_assiduite WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -614,15 +511,11 @@ impl PgEnt {
             .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
         let statut: String = s.get("statut");
         if statut != "emis" {
-            return Err(conflit(
-                "seul un signalement émis peut être noté comme transmis",
-            ));
+            return Err(conflit("seul un signalement émis peut être noté comme transmis"));
         }
         let mois: NaiveDate = s.get("mois");
         if cmd.transmis_le < mois {
-            return Err(invalide(
-                "la transmission ne peut pas précéder le mois du signalement",
-            ));
+            return Err(invalide("la transmission ne peut pas précéder le mois du signalement"));
         }
         let eleve: Uuid = s.get("eleve_id");
         let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_asd_signalement_transmission WHERE etablissement_id = $1 AND signalement_id = $2")
@@ -662,20 +555,9 @@ impl PgEnt {
     }
 
     /// Trace de la transmission d'un signalement (`None` : pas encore transmis). Lecture : `discipline.gerer` ou `assiduite.suivre`.
-    pub async fn signalement_transmission_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        signalement: Uuid,
-    ) -> Result<Option<TransmissionVue>, EntDbError> {
-        if self
-            .exiger_action_etab(etab, acteur, role, Action::DisciplineGerer)
-            .await
-            .is_err()
-        {
-            self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-                .await?;
+    pub async fn signalement_transmission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, signalement: Uuid) -> Result<Option<TransmissionVue>, EntDbError> {
+        if self.exiger_action_etab(etab, acteur, role, Action::DisciplineGerer).await.is_err() {
+            self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
@@ -706,13 +588,7 @@ impl PgEnt {
 /// Bornes (UTC, approchées au 1er août minuit) de l'année `AAAA-AAAA` pour compter les contacts de l'année.
 fn bornes_annee(annee: &str) -> (DateTime<Utc>, DateTime<Utc>) {
     let debut: i32 = annee.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(2000);
-    let d = |y: i32| {
-        NaiveDate::from_ymd_opt(y, 8, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-    };
+    let d = |y: i32| NaiveDate::from_ymd_opt(y, 8, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc();
     (d(debut), d(debut + 1))
 }
 

@@ -35,52 +35,29 @@ impl PgEnt {
         etab: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<usize, EntDbError> {
-        self.voyages_echeances_anciennes_omettre(etab, maintenant)
-            .await?;
-        let rappels = if self.voyages_rappels_auto(etab).await? {
-            self.voyages_rappels_traiter(etab, maintenant).await?
-        } else {
-            0
-        };
+        self.voyages_echeances_anciennes_omettre(etab, maintenant).await?;
+        let rappels = if self.voyages_rappels_auto(etab).await? { self.voyages_rappels_traiter(etab, maintenant).await? } else { 0 };
         // Coupées par l'établissement : rien ne part seul (la relance à la main reste possible).
-        let relances = if self.voyages_relances_auto(etab).await? {
-            self.voyages_relances_traiter(etab).await?
-        } else {
-            0
-        };
+        let relances = if self.voyages_relances_auto(etab).await? { self.voyages_relances_traiter(etab).await? } else { 0 };
         Ok(rappels + relances)
     }
 
     /// Rappels à l'organisateur : envoyés sauf si l'établissement les a coupés (`voyages.rappels_organisateur_auto`).
     async fn voyages_rappels_auto(&self, etab: Uuid) -> Result<bool, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = crate::structure_etab::structure::booleen(
-            &mut t,
-            etab,
-            "voyages.rappels_organisateur_auto",
-        )
-        .await?;
+        let v = crate::structure_etab::structure::booleen(&mut t, etab, "voyages.rappels_organisateur_auto").await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     pub(crate) async fn voyages_relances_auto(&self, etab: Uuid) -> Result<bool, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = crate::structure_etab::structure::parametre(
-            &mut t,
-            etab,
-            "voyages.relances_familles_automatiques",
-        )
-        .await?;
+        let v = crate::structure_etab::structure::parametre(&mut t, etab, "voyages.relances_familles_automatiques").await?;
         t.commit().await.map_err(db)?;
         Ok(v.as_bool().unwrap_or(true))
     }
 
-    async fn voyages_echeances_anciennes_omettre(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<(), EntDbError> {
+    async fn voyages_echeances_anciennes_omettre(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sorties: Vec<(Uuid, String, String, bool, bool, i32)> = sqlx::query_as(
             "SELECT id, etat, forme, besoin_car, (liste_confirmee_le IS NOT NULL),

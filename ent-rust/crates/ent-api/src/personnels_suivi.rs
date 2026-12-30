@@ -23,43 +23,19 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn habilitations(State(s): State<AppState>, se: EntSession) -> Res<Vec<HabilitationDto>> {
-    s.ent
-        .qualifications_suivies_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.qualifications_suivies_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn arrivees(State(s): State<AppState>, se: EntSession) -> Res<ArriveesDto> {
-    s.ent
-        .arrivees_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.arrivees_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
-async fn ajouter_point(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<PointArriveeBody>,
-) -> Res<ArriveesDto> {
-    s.ent
-        .ajouter_point_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn ajouter_point(State(s): State<AppState>, se: EntSession, Json(b): Json<PointArriveeBody>) -> Res<ArriveesDto> {
+    s.ent.ajouter_point_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(Json).map_err(map_db)
 }
 
-async fn retirer_point(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<ArriveesDto> {
-    s.ent
-        .retirer_point_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn retirer_point(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<ArriveesDto> {
+    s.ent.retirer_point_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn cocher(
@@ -68,9 +44,5 @@ async fn cocher(
     Path(agent): Path<Uuid>,
     Json(b): Json<CocherArriveeBody>,
 ) -> Res<ArriveesDto> {
-    s.ent
-        .cocher_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, agent, &b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.cocher_arrivee_for_actor(se.etablissement_id, se.user_id, &se.role, agent, &b).await.map(Json).map_err(map_db)
 }

@@ -26,14 +26,7 @@ pub struct ContexteIa {
     pub donnees: Value,
 }
 
-async fn journal(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    sortie: Option<Uuid>,
-    capacite: &str,
-    nb: usize,
-    issue: &str,
-) -> Result<(), EntDbError> {
+async fn journal(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Option<Uuid>, capacite: &str, nb: usize, issue: &str) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_sortie_ia_appel (id, etablissement_id, sortie_id, capacite, nb_caracteres, issue, fait_par_user_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -53,11 +46,7 @@ async fn journal(
 
 impl PgEnt {
     /// `sorties.prochaine_etape` (N0) : état et effectifs agrégés, pour tous ceux qui voient la sortie. Aucun nom, aucun contact.
-    pub async fn voyage_ia_contexte_prochaine_etape(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<ContexteIa, EntDbError> {
+    pub async fn voyage_ia_contexte_prochaine_etape(&self, a: &Acteur<'_>, id: Uuid) -> Result<ContexteIa, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, _) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let etats: Vec<(String, i64)> = sqlx::query_as(
@@ -68,39 +57,21 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let participants: serde_json::Map<String, Value> =
-            etats.into_iter().map(|(e, n)| (e, json!(n))).collect();
+        let participants: serde_json::Map<String, Value> = etats.into_iter().map(|(e, n)| (e, json!(n))).collect();
         let donnees = json!({
             "etat": s.etat, "nature": s.nature, "forme": s.forme,
             "debut": s.debut, "fin": s.fin, "places": s.places,
             "effectif_eleves_declare": s.effectif_eleves_declare, "effectif_adultes_declare": s.effectif_adultes_declare,
             "participants_par_etat": participants,
         });
-        let c = ContexteIa {
-            capacite: "prochaine_etape",
-            niveau: "N0",
-            sortie_id: Some(id),
-            donnees,
-        };
-        journal(
-            &mut t,
-            a,
-            Some(id),
-            c.capacite,
-            c.donnees.to_string().chars().count(),
-            "contexte_prepare",
-        )
-        .await?;
+        let c = ContexteIa { capacite: "prochaine_etape", niveau: "N0", sortie_id: Some(id), donnees };
+        journal(&mut t, a, Some(id), c.capacite, c.donnees.to_string().chars().count(), "contexte_prepare").await?;
         t.commit().await.map_err(db)?;
         Ok(c)
     }
 
     /// `sorties.rediger_circulaire` (N0) : les seuls faits du séjour, sans participants ; organisateur.
-    pub async fn voyage_ia_contexte_circulaire(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<ContexteIa, EntDbError> {
+    pub async fn voyage_ia_contexte_circulaire(&self, a: &Acteur<'_>, id: Uuid) -> Result<ContexteIa, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || acces.a(Action::VoyagesModifier)) {
@@ -111,37 +82,16 @@ impl PgEnt {
             "pays": s.pays, "programme": s.programme_libelle, "debut": s.debut, "fin": s.fin,
             "point_rendez_vous": s.point_rendez_vous, "consignes_transport": s.consignes_transport,
         });
-        let c = ContexteIa {
-            capacite: "rediger_circulaire",
-            niveau: "N0",
-            sortie_id: Some(id),
-            donnees,
-        };
-        journal(
-            &mut t,
-            a,
-            Some(id),
-            c.capacite,
-            c.donnees.to_string().chars().count(),
-            "contexte_prepare",
-        )
-        .await?;
+        let c = ContexteIa { capacite: "rediger_circulaire", niveau: "N0", sortie_id: Some(id), donnees };
+        journal(&mut t, a, Some(id), c.capacite, c.donnees.to_string().chars().count(), "contexte_prepare").await?;
         t.commit().await.map_err(db)?;
         Ok(c)
     }
 
     /// `sorties.proposer_rattachement` (N1) : objet et extrait **seulement si l'expéditeur est connu de l'annuaire** ; liste réduite des
     /// séjours en préparation (titre, destination, dates). L'IA propose, la file de tri décide.
-    pub async fn voyage_ia_contexte_rattachement(
-        &self,
-        a: &Acteur<'_>,
-        courrier: Uuid,
-    ) -> Result<ContexteIa, EntDbError> {
-        if !self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesPrestataires)
-        {
+    pub async fn voyage_ia_contexte_rattachement(&self, a: &Acteur<'_>, courrier: Uuid) -> Result<ContexteIa, EntDbError> {
+        if !self.voyages_droits(a).await?.contains(&Action::VoyagesPrestataires) {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -168,38 +118,16 @@ impl PgEnt {
             "extrait": connu.then(|| extrait.chars().take(2000).collect::<String>()),
             "sejours": liste_sejours(&mut t, a).await?,
         });
-        let c = ContexteIa {
-            capacite: "proposer_rattachement",
-            niveau: "N1",
-            sortie_id: None,
-            donnees,
-        };
-        journal(
-            &mut t,
-            a,
-            None,
-            c.capacite,
-            c.donnees.to_string().chars().count(),
-            "contexte_prepare",
-        )
-        .await?;
+        let c = ContexteIa { capacite: "proposer_rattachement", niveau: "N1", sortie_id: None, donnees };
+        journal(&mut t, a, None, c.capacite, c.donnees.to_string().chars().count(), "contexte_prepare").await?;
         t.commit().await.map_err(db)?;
         Ok(c)
     }
 
     /// Contrôle la proposition d'un modèle : retenue **seulement** si le séjour fait partie de la liste donnée (séjours en préparation de
     /// l'établissement). Ne modifie jamais le courrier : c'est un humain, par la file de tri, qui rattache.
-    pub async fn voyage_ia_rattachement_controler(
-        &self,
-        a: &Acteur<'_>,
-        courrier: Uuid,
-        sortie_proposee: Uuid,
-    ) -> Result<bool, EntDbError> {
-        if !self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesPrestataires)
-        {
+    pub async fn voyage_ia_rattachement_controler(&self, a: &Acteur<'_>, courrier: Uuid, sortie_proposee: Uuid) -> Result<bool, EntDbError> {
+        if !self.voyages_droits(a).await?.contains(&Action::VoyagesPrestataires) {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -218,19 +146,7 @@ impl PgEnt {
             .fetch_one(&mut *t)
             .await
             .map_err(db)?;
-        journal(
-            &mut t,
-            a,
-            None,
-            "proposer_rattachement",
-            0,
-            if ok {
-                "proposition_retenue"
-            } else {
-                "proposition_rejetee"
-            },
-        )
-        .await?;
+        journal(&mut t, a, None, "proposer_rattachement", 0, if ok { "proposition_retenue" } else { "proposition_rejetee" }).await?;
         t.commit().await.map_err(db)?;
         Ok(ok)
     }

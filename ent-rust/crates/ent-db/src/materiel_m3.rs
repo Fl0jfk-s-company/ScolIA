@@ -207,14 +207,7 @@ impl PgEnt {
         if !regles::reservable(&etat, marque) {
             return Err(conflit());
         }
-        crate::materiel_resa::controle_vehicule(
-            &mut t,
-            a.etablissement_id,
-            a.user_id,
-            s.bien_id,
-            fin,
-        )
-        .await?;
+        crate::materiel_resa::controle_vehicule(&mut t, a.etablissement_id, a.user_id, s.bien_id, fin).await?;
         // Un prêt ouvert couvre le bien de son début à son retour prévu (ou jusqu'au retour effectif, s'il est en retard).
         let prete: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_materiel_pret p WHERE p.etablissement_id = $1 AND p.bien_id = $2 AND p.retour_le IS NULL

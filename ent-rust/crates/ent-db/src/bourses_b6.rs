@@ -71,11 +71,7 @@ pub const MOTIFS_RECOURS: [(&str, &str); 4] = [
 pub const NATURES_RECOURS: [&str; 2] = ["contestation", "changement_de_situation"];
 
 fn libelle_de(table: &[(&'static str, &'static str)], code: &str) -> &'static str {
-    table
-        .iter()
-        .find(|(k, _)| *k == code)
-        .map(|(_, l)| *l)
-        .unwrap_or("Autre")
+    table.iter().find(|(k, _)| *k == code).map(|(_, l)| *l).unwrap_or("Autre")
 }
 fn connu(table: &[(&'static str, &'static str)], code: &str) -> bool {
     table.iter().any(|(k, _)| *k == code)
@@ -84,23 +80,13 @@ fn motif(table: &[(&'static str, &'static str)], code: &str) -> Result<String, E
     if connu(table, code.trim()) {
         Ok(code.trim().to_string())
     } else {
-        Err(refus(
-            RefusMetier::Invalide,
-            "motif codé obligatoire et connu",
-        ))
+        Err(refus(RefusMetier::Invalide, "motif codé obligatoire et connu"))
     }
 }
 
 /// Le cumul de la bourse annuelle et des primes tient-il sous le plafond ? (pur, testé sans base)
-pub fn cumul_admis(
-    bourse_centimes: i64,
-    primes_actives_centimes: i64,
-    nouvelle_centimes: i64,
-) -> bool {
-    bourse_centimes
-        .saturating_add(primes_actives_centimes)
-        .saturating_add(nouvelle_centimes)
-        <= CUMUL_BOURSE_PRIMES_MAX
+pub fn cumul_admis(bourse_centimes: i64, primes_actives_centimes: i64, nouvelle_centimes: i64) -> bool {
+    bourse_centimes.saturating_add(primes_actives_centimes).saturating_add(nouvelle_centimes) <= CUMUL_BOURSE_PRIMES_MAX
 }
 
 // ───────────────────────────── Vues ─────────────────────────────
@@ -211,30 +197,14 @@ impl PilotageVue {
         l("accordees", self.accordees.to_string());
         l("refusees", self.refusees.to_string());
         l("annulees", self.annulees.to_string());
-        l(
-            "taux_instruction_pct",
-            self.taux_instruction_pct.to_string(),
-        );
-        l(
-            "delai_moyen_heures",
-            self.delai_moyen_heures
-                .map(|h| h.to_string())
-                .unwrap_or_default(),
-        );
-        l(
-            "montant_accorde_euros",
-            euros(self.montant_accorde_centimes),
-        );
+        l("taux_instruction_pct", self.taux_instruction_pct.to_string());
+        l("delai_moyen_heures", self.delai_moyen_heures.map(|h| h.to_string()).unwrap_or_default());
+        l("montant_accorde_euros", euros(self.montant_accorde_centimes));
         l("primes_euros", euros(self.primes_centimes));
         l("recours_ouverts", self.recours_ouverts.to_string());
         o.push_str("\r\nechelon;dossiers;montant_euros\r\n");
         for e in &self.par_echelon {
-            o.push_str(&format!(
-                "{};{};{}\r\n",
-                e.echelon,
-                e.dossiers,
-                euros(e.montant_centimes)
-            ));
+            o.push_str(&format!("{};{};{}\r\n", e.echelon, e.dossiers, euros(e.montant_centimes)));
         }
         o
     }
@@ -331,8 +301,7 @@ pub(crate) const LIEN_FAMILLE: &str = "(EXISTS (SELECT 1 FROM ent_eleve_lien_act
                                    AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))";
 
 /// Lignes qui ne disent qu'un montant : payeur, partage accordé, élève majeur, ou titulaire si l'établissement l'a voulu (6456).
-pub(crate) const MONTANTS_VISIBLES: &str =
-    "ent_brs_montants_visibles(x.etablissement_id, x.eleve_id, $2)";
+pub(crate) const MONTANTS_VISIBLES: &str = "ent_brs_montants_visibles(x.etablissement_id, x.eleve_id, $2)";
 
 /// Réglage de l'établissement : les montants vont-ils aussi au titulaire de l'autorité parentale qui ne paie pas ?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,25 +311,16 @@ pub struct ReglageMontantsBourse {
 
 impl PgEnt {
     /// Réglage de lecture des montants par les familles (`bourses.gerer`).
-    pub async fn bourses_reglage_famille_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ReglageMontantsBourse, EntDbError> {
+    pub async fn bourses_reglage_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReglageMontantsBourse, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v: Option<bool> = sqlx::query_scalar(
-            "SELECT montants_aux_titulaires FROM brs_reglage_famille WHERE etablissement_id = $1",
-        )
-        .bind(etab)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let v: Option<bool> = sqlx::query_scalar("SELECT montants_aux_titulaires FROM brs_reglage_famille WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ReglageMontantsBourse {
-            montants_aux_titulaires: v.unwrap_or(false),
-        })
+        Ok(ReglageMontantsBourse { montants_aux_titulaires: v.unwrap_or(false) })
     }
 
     pub async fn bourses_regler_famille_for_actor(
@@ -389,13 +349,7 @@ impl PgEnt {
 
     // ── Aides locales (B6) ──
 
-    pub async fn bourses_dispositif_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: CreerDispositif,
-    ) -> Result<DispositifVue, EntDbError> {
+    pub async fn bourses_dispositif_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerDispositif) -> Result<DispositifVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let libelle = cmd.libelle.trim().to_string();
         if !annee_scolaire_valide(&cmd.annee_scolaire)
@@ -403,14 +357,9 @@ impl PgEnt {
             || !connu(&FINANCEURS, &cmd.financeur)
             || !connu(&CIBLES, &cmd.cible)
             || !(1..=MONTANT_AIDE_MAX).contains(&cmd.plafond_eleve_centimes)
-            || cmd
-                .budget_centimes
-                .is_some_and(|b| !(cmd.plafond_eleve_centimes..=BUDGET_MAX).contains(&b))
+            || cmd.budget_centimes.is_some_and(|b| !(cmd.plafond_eleve_centimes..=BUDGET_MAX).contains(&b))
         {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "année, libellé, financeur, dépense, plafond ou budget invalides",
-            ));
+            return Err(refus(RefusMetier::Invalide, "année, libellé, financeur, dépense, plafond ou budget invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -431,22 +380,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "un dispositif de même libellé existe déjà cette année",
-            ));
+            return Err(refus(RefusMetier::Conflit, "un dispositif de même libellé existe déjà cette année"));
         }
         let v = b6_dispositif(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn bourses_dispositifs_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<DispositifVue>, EntDbError> {
+    pub async fn bourses_dispositifs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DispositifVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_aide_dispositif WHERE etablissement_id = $1 ORDER BY annee_scolaire DESC, libelle LIMIT $2")
@@ -464,13 +405,7 @@ impl PgEnt {
     }
 
     /// Publie le règlement aux familles (une seule fois).
-    pub async fn bourses_dispositif_publier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<DispositifVue, EntDbError> {
+    pub async fn bourses_dispositif_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<DispositifVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT publie_le FROM brs_aide_dispositif WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -489,19 +424,12 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn bourses_aide_attribuer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: AttribuerAide,
-    ) -> Result<AttributionVue, EntDbError> {
+    pub async fn bourses_aide_attribuer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: AttribuerAide) -> Result<AttributionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !(1..=MONTANT_AIDE_MAX).contains(&cmd.montant_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant hors bornes"));
         }
-        self.exiger_pas_de_conflit(etab, acteur, role, cmd.eleve_id)
-            .await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, cmd.eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT plafond_eleve_centimes, budget_centimes FROM brs_aide_dispositif WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -511,10 +439,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if cmd.montant_centimes > d.get::<i64, _>("plafond_eleve_centimes") {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "le plafond par élève du dispositif serait dépassé",
-            ));
+            return Err(refus(RefusMetier::Conflit, "le plafond par élève du dispositif serait dépassé"));
         }
         if let Some(budget) = d.get::<Option<i64>, _>("budget_centimes") {
             let engage: i64 = sqlx::query_scalar(
@@ -526,22 +451,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if engage + cmd.montant_centimes > budget {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "le budget du dispositif serait dépassé",
-                ));
+                return Err(refus(RefusMetier::Conflit, "le budget du dispositif serait dépassé"));
             }
         }
-        if sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(cmd.eleve_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?
-            == 0
-        {
+        if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(cmd.eleve_id).fetch_one(&mut *tx).await.map_err(db)? == 0 {
             return Err(introuvable());
         }
         let id = Uuid::new_v4();
@@ -559,34 +472,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "cet élève a déjà une aide de ce dispositif",
-            ));
+            return Err(refus(RefusMetier::Conflit, "cet élève a déjà une aide de ce dispositif"));
         }
         let v = b6_attribution(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn bourses_aide_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: MotiverAnnulation,
-    ) -> Result<AttributionVue, EntDbError> {
+    pub async fn bourses_aide_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverAnnulation) -> Result<AttributionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif(&MOTIFS_ANNULATION, &cmd.motif_code)?;
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_aide_attribution WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_aide_attribution WHERE etablissement_id = $1 AND id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut FROM brs_aide_attribution WHERE etablissement_id = $1 AND id = $2 FOR UPDATE").bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if cur.get::<String, _>("statut") != "accordee" {
@@ -605,13 +501,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn bourses_aide_attributions_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        dispositif: Uuid,
-    ) -> Result<Vec<AttributionVue>, EntDbError> {
+    pub async fn bourses_aide_attributions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dispositif: Uuid) -> Result<Vec<AttributionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         b6_dispositif(&mut tx, etab, dispositif).await?;
@@ -633,57 +523,23 @@ impl PgEnt {
     // ── Quotient familial (B6) ──
 
     /// Pose une nouvelle version du quotient (la précédente reste lisible à l'historique).
-    pub async fn bourses_quotient_poser_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: PoserQuotient,
-    ) -> Result<QuotientVue, EntDbError> {
+    pub async fn bourses_quotient_poser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: PoserQuotient) -> Result<QuotientVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        if !annee_scolaire_valide(&cmd.annee_scolaire)
-            || !(0..=20_000).contains(&cmd.quotient_euros)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "année ou quotient (0 à 20 000 €) invalides",
-            ));
+        if !annee_scolaire_valide(&cmd.annee_scolaire) || !(0..=20_000).contains(&cmd.quotient_euros) {
+            return Err(refus(RefusMetier::Invalide, "année ou quotient (0 à 20 000 €) invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(cmd.eleve_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?
-            == 0
-        {
+        if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(cmd.eleve_id).fetch_one(&mut *tx).await.map_err(db)? == 0 {
             return Err(introuvable());
         }
         if let Some(doc) = cmd.document_id {
-            let d: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT eleve_id FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(doc)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+            let d: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(doc).fetch_optional(&mut *tx).await.map_err(db)?;
             if d.map(|x| x.0) != Some(cmd.eleve_id) {
                 return Err(introuvable());
             }
         }
         // Verrou consultatif : deux saisies simultanées pour le même élève et la même année se suivent.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!(
-                "brs_quotient:{etab}:{}:{}",
-                cmd.eleve_id, cmd.annee_scolaire
-            ))
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").bind(format!("brs_quotient:{etab}:{}:{}", cmd.eleve_id, cmd.annee_scolaire)).execute(&mut *tx).await.map_err(db)?;
         let version: i32 = sqlx::query_scalar("SELECT COALESCE(MAX(version), 0)::int + 1 FROM brs_quotient WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3")
             .bind(etab)
             .bind(cmd.eleve_id)
@@ -703,23 +559,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let v = b6_quotients(&mut tx, etab, cmd.eleve_id, &cmd.annee_scolaire)
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+        let v = b6_quotients(&mut tx, etab, cmd.eleve_id, &cmd.annee_scolaire).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Versions du quotient d'un élève pour une année, la plus récente en dernier.
-    pub async fn bourses_quotients_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        annee: &str,
-    ) -> Result<Vec<QuotientVue>, EntDbError> {
+    pub async fn bourses_quotients_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, annee: &str) -> Result<Vec<QuotientVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !annee_scolaire_valide(annee) {
             return Err(refus(RefusMetier::Invalide, "année invalide"));
@@ -732,28 +578,12 @@ impl PgEnt {
 
     // ── Primes (B7) ──
 
-    pub async fn bourses_prime_attribuer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: AttribuerPrime,
-    ) -> Result<PrimeVue, EntDbError> {
+    pub async fn bourses_prime_attribuer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: AttribuerPrime) -> Result<PrimeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !connu(&PRIMES, &cmd.nature) || !(1..=PRIME_MAX).contains(&cmd.montant_centimes) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "nature ou montant de la prime invalides",
-            ));
+            return Err(refus(RefusMetier::Invalide, "nature ou montant de la prime invalides"));
         }
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
-            cmd.dossier_id,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", cmd.dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT eleve_id, statut, montant_annuel_centimes FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -763,10 +593,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if d.get::<String, _>("statut") != "accordee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "une prime se rattache à un dossier de bourse accordé",
-            ));
+            return Err(refus(RefusMetier::Conflit, "une prime se rattache à un dossier de bourse accordé"));
         }
         let (eleve, bourse): (Uuid, i64) = (d.get("eleve_id"), d.get("montant_annuel_centimes"));
         let primes: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(montant_centimes), 0)::bigint FROM brs_prime WHERE etablissement_id = $1 AND dossier_id = $2 AND statut = 'accordee'")
@@ -776,10 +603,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !cumul_admis(bourse, primes, cmd.montant_centimes) {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "le cumul de la bourse et de ses primes dépasserait 4 000 €",
-            ));
+            return Err(refus(RefusMetier::Conflit, "le cumul de la bourse et de ses primes dépasserait 4 000 €"));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -797,37 +621,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "cette prime est déjà accordée pour ce dossier",
-            ));
+            return Err(refus(RefusMetier::Conflit, "cette prime est déjà accordée pour ce dossier"));
         }
         let v = b6_prime(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn bourses_prime_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: MotiverAnnulation,
-    ) -> Result<PrimeVue, EntDbError> {
+    pub async fn bourses_prime_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverAnnulation) -> Result<PrimeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif(&MOTIFS_ANNULATION, &cmd.motif_code)?;
         self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM brs_prime p JOIN brs_dossier d ON d.etablissement_id = p.etablissement_id AND d.id = p.dossier_id WHERE p.etablissement_id = $1 AND p.id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let cur = sqlx::query(
-            "SELECT statut FROM brs_prime WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let cur = sqlx::query("SELECT statut FROM brs_prime WHERE etablissement_id = $1 AND id = $2 FOR UPDATE").bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if cur.get::<String, _>("statut") != "accordee" {
             return Err(refus(RefusMetier::Conflit, "cette prime est déjà annulée"));
         }
@@ -838,10 +644,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if versee {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "cette prime est déjà portée au crédit de la famille : elle ne s'annule plus",
-            ));
+            return Err(refus(RefusMetier::Conflit, "cette prime est déjà portée au crédit de la famille : elle ne s'annule plus"));
         }
         sqlx::query("UPDATE brs_prime SET statut = 'annulee', motif_code = $3, annule_par = $4, annule_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -856,13 +659,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn bourses_primes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        dossier: Uuid,
-    ) -> Result<Vec<PrimeVue>, EntDbError> {
+    pub async fn bourses_primes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<PrimeVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_prime WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY cree_le, id").bind(etab).bind(dossier).fetch_all(&mut *tx).await.map_err(db)?;
@@ -876,13 +673,7 @@ impl PgEnt {
 
     // ── Recours (B7b) ──
 
-    pub async fn bourses_recours_deposer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: DeposerRecours,
-    ) -> Result<RecoursVue, EntDbError> {
+    pub async fn bourses_recours_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: DeposerRecours) -> Result<RecoursVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !NATURES_RECOURS.contains(&cmd.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "nature de recours inconnue"));
@@ -891,18 +682,12 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT eleve_id, statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR SHARE").bind(etab).bind(cmd.dossier_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if d.get::<String, _>("statut") != "refusee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "un recours ne porte que sur un dossier refusé",
-            ));
+            return Err(refus(RefusMetier::Conflit, "un recours ne porte que sur un dossier refusé"));
         }
         let eleve: Uuid = d.get("eleve_id");
         let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM brs_recours WHERE etablissement_id = $1 AND dossier_id = $2 AND statut = 'depose'").bind(etab).bind(cmd.dossier_id).fetch_one(&mut *tx).await.map_err(db)?;
         if deja > 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "un recours est déjà en cours pour ce dossier",
-            ));
+            return Err(refus(RefusMetier::Conflit, "un recours est déjà en cours pour ce dossier"));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO brs_recours (id, etablissement_id, dossier_id, eleve_id, nature, motif_code, depose_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -922,23 +707,9 @@ impl PgEnt {
     }
 
     /// Décide un recours. Accepté : ouvre un dossier de remplacement (même élève, même campagne) ; rejeté : clôt la contestation.
-    pub async fn bourses_recours_decider_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: DecisionRecours,
-    ) -> Result<RecoursVue, EntDbError> {
+    pub async fn bourses_recours_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: DecisionRecours) -> Result<RecoursVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_recours WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_recours WHERE etablissement_id = $1 AND id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT r.statut, r.version, r.dossier_id, r.eleve_id, d.campagne_id FROM brs_recours r JOIN brs_dossier d ON d.etablissement_id = r.etablissement_id AND d.id = r.dossier_id WHERE r.etablissement_id = $1 AND r.id = $2 FOR UPDATE OF r")
             .bind(etab)
@@ -948,10 +719,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if cur.get::<i32, _>("version") != cmd.version {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "le recours a changé depuis votre lecture",
-            ));
+            return Err(refus(RefusMetier::Conflit, "le recours a changé depuis votre lecture"));
         }
         if cur.get::<String, _>("statut") != "depose" {
             return Err(refus(RefusMetier::Conflit, "ce recours est déjà décidé"));
@@ -967,10 +735,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if actif > 0 {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "cet élève a déjà un dossier actif dans cette campagne",
-                ));
+                return Err(refus(RefusMetier::Conflit, "cet élève a déjà un dossier actif dans cette campagne"));
             }
             let nid = Uuid::new_v4();
             sqlx::query("INSERT INTO brs_dossier (id, etablissement_id, campagne_id, eleve_id, saisi_par) VALUES ($1, $2, $3, $4, $5)").bind(nid).bind(etab).bind(campagne).bind(eleve).bind(acteur).execute(&mut *tx).await.map_err(db)?;
@@ -1003,13 +768,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn bourses_recours_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        dossier: Uuid,
-    ) -> Result<Vec<RecoursVue>, EntDbError> {
+    pub async fn bourses_recours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<RecoursVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_recours WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY cree_le, id").bind(etab).bind(dossier).fetch_all(&mut *tx).await.map_err(db)?;
@@ -1024,38 +783,14 @@ impl PgEnt {
     // ── Pilotage (B9) ──
 
     /// Export CSV du pilotage d'une campagne (même droit que la lecture ; aucune identité).
-    pub async fn bourses_pilotage_csv_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<String, EntDbError> {
-        Ok(self
-            .bourses_pilotage_for_actor(etab, acteur, role, campagne)
-            .await?
-            .en_csv())
+    pub async fn bourses_pilotage_csv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<String, EntDbError> {
+        Ok(self.bourses_pilotage_for_actor(etab, acteur, role, campagne).await?.en_csv())
     }
 
-    pub async fn bourses_pilotage_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<PilotageVue, EntDbError> {
+    pub async fn bourses_pilotage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<PilotageVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM brs_campagne WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(campagne)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?
-            == 0
-        {
+        if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM brs_campagne WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(campagne).fetch_one(&mut *tx).await.map_err(db)? == 0 {
             return Err(introuvable());
         }
         let r = sqlx::query(
@@ -1101,13 +836,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let (dem, ins, acc, ref_, ann): (i64, i64, i64, i64, i64) = (
-            r.get("demandes"),
-            r.get("instruction"),
-            r.get("accordees"),
-            r.get("refusees"),
-            r.get("annulees"),
-        );
+        let (dem, ins, acc, ref_, ann): (i64, i64, i64, i64, i64) = (r.get("demandes"), r.get("instruction"), r.get("accordees"), r.get("refusees"), r.get("annulees"));
         Ok(PilotageVue {
             campagne_id: campagne,
             demandes: dem,
@@ -1120,11 +849,7 @@ impl PgEnt {
             montant_accorde_centimes: r.get("montant"),
             par_echelon: echelons
                 .into_iter()
-                .map(|e| EchelonPilotage {
-                    echelon: e.get("echelon"),
-                    dossiers: e.get("n"),
-                    montant_centimes: e.get("m"),
-                })
+                .map(|e| EchelonPilotage { echelon: e.get("echelon"), dossiers: e.get("n"), montant_centimes: e.get("m") })
                 .collect(),
             primes_centimes: primes,
             recours_ouverts: recours,
@@ -1134,16 +859,8 @@ impl PgEnt {
     // ── Famille ──
 
     /// Primes et aides locales publiées des enfants de la personne connectée (ou d'elle-même, majeure).
-    pub async fn bourses_mes_aides_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<AidesFamilleVue, EntDbError> {
-        if !matches!(
-            ent_auth::Role::parse(role),
-            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
-        ) {
+    pub async fn bourses_mes_aides_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<AidesFamilleVue, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1188,8 +905,7 @@ impl PgEnt {
                 .map(|r| AideFamilleVue {
                     eleve_prenom: r.get("prenom"),
                     dispositif_libelle: r.get("libelle"),
-                    financeur_libelle: libelle_de(&FINANCEURS, &r.get::<String, _>("financeur"))
-                        .to_string(),
+                    financeur_libelle: libelle_de(&FINANCEURS, &r.get::<String, _>("financeur")).to_string(),
                     cible_libelle: libelle_de(&CIBLES, &r.get::<String, _>("cible")).to_string(),
                     montant_centimes: r.get("montant_centimes"),
                     annee_scolaire: r.get("annee_scolaire"),
@@ -1208,11 +924,7 @@ pub fn taux_pct(num: i64, den: i64) -> i64 {
     }
 }
 
-async fn b6_dispositif(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<DispositifVue, EntDbError> {
+async fn b6_dispositif(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DispositifVue, EntDbError> {
     let r = sqlx::query(
         "SELECT p.id, p.annee_scolaire, p.libelle, p.financeur, p.cible, p.plafond_eleve_centimes, p.budget_centimes, p.publie_le,
                 COALESCE((SELECT SUM(a.montant_centimes) FROM brs_aide_attribution a
@@ -1243,11 +955,7 @@ async fn b6_dispositif(
     })
 }
 
-async fn b6_attribution(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<AttributionVue, EntDbError> {
+async fn b6_attribution(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<AttributionVue, EntDbError> {
     let r = sqlx::query(
         "SELECT a.id, a.dispositif_id, a.eleve_id, e.nom, e.prenom, a.montant_centimes, a.statut, a.motif_code
            FROM brs_aide_attribution a JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
@@ -1268,18 +976,11 @@ async fn b6_attribution(
         eleve_prenom: r.get("prenom"),
         montant_centimes: r.get("montant_centimes"),
         statut: r.get("statut"),
-        motif_libelle: code
-            .as_deref()
-            .map(|c| libelle_de(&MOTIFS_ANNULATION, c).to_string()),
+        motif_libelle: code.as_deref().map(|c| libelle_de(&MOTIFS_ANNULATION, c).to_string()),
     })
 }
 
-async fn b6_quotients(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    annee: &str,
-) -> Result<Vec<QuotientVue>, EntDbError> {
+async fn b6_quotients(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, annee: &str) -> Result<Vec<QuotientVue>, EntDbError> {
     let rows = sqlx::query("SELECT eleve_id, annee_scolaire, version, quotient_euros, document_id, saisi_par, cree_le FROM brs_quotient WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3 ORDER BY version")
         .bind(etab)
         .bind(eleve)
@@ -1317,17 +1018,11 @@ async fn b6_prime(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Prime
         nature,
         montant_centimes: r.get("montant_centimes"),
         statut: r.get("statut"),
-        motif_libelle: code
-            .as_deref()
-            .map(|c| libelle_de(&MOTIFS_ANNULATION, c).to_string()),
+        motif_libelle: code.as_deref().map(|c| libelle_de(&MOTIFS_ANNULATION, c).to_string()),
     })
 }
 
-async fn b6_recours(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<RecoursVue, EntDbError> {
+async fn b6_recours(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<RecoursVue, EntDbError> {
     let r = sqlx::query("SELECT id, dossier_id, nature, statut, motif_code, dossier_remplacant_id, version FROM brs_recours WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -1349,13 +1044,7 @@ async fn b6_recours(
 }
 
 /// Enveloppe neutre : l'identifiant du recours seulement (ni statut, ni motif, ni montant).
-async fn b6_evenement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    eleve: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn b6_evenement(conn: &mut PgConnection, etab: Uuid, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: types::RECOURS_DECIDE.to_string(),

@@ -4,8 +4,7 @@
 use crate::ine::normalize_ine;
 
 pub const VERSION_FORMAT: &str = "scolia-onde-2";
-pub const ENTETE: &str =
-    "ine;nom;prenom;date_naissance;sexe;classe;niveaux;cycle;niveau_eleve;niveau_precedent";
+pub const ENTETE: &str = "ine;nom;prenom;date_naissance;sexe;classe;niveaux;cycle;niveau_eleve;niveau_precedent";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LigneOndeEcole {
@@ -39,38 +38,20 @@ pub fn controler(lignes: &[LigneOndeEcole]) -> Vec<Anomalie> {
     for (i, l) in lignes.iter().enumerate() {
         let n = i + 1;
         match l.ine.as_deref() {
-            None | Some("") => v.push(Anomalie {
-                ligne: n,
-                code: "ine_absent",
-            }),
-            Some(x) if normalize_ine(x).is_err() => v.push(Anomalie {
-                ligne: n,
-                code: "ine_invalide",
-            }),
+            None | Some("") => v.push(Anomalie { ligne: n, code: "ine_absent" }),
+            Some(x) if normalize_ine(x).is_err() => v.push(Anomalie { ligne: n, code: "ine_invalide" }),
             _ => {}
         }
         if l.date_naissance.is_none() {
-            v.push(Anomalie {
-                ligne: n,
-                code: "date_naissance_absente",
-            });
+            v.push(Anomalie { ligne: n, code: "date_naissance_absente" });
         }
         if l.sexe.is_none() {
-            v.push(Anomalie {
-                ligne: n,
-                code: "sexe_absent",
-            });
+            v.push(Anomalie { ligne: n, code: "sexe_absent" });
         }
         if l.niveaux.is_empty() {
-            v.push(Anomalie {
-                ligne: n,
-                code: "niveau_absent",
-            });
+            v.push(Anomalie { ligne: n, code: "niveau_absent" });
         } else if l.niveau_eleve.is_none() {
-            v.push(Anomalie {
-                ligne: n,
-                code: "niveau_eleve_absent",
-            });
+            v.push(Anomalie { ligne: n, code: "niveau_eleve_absent" });
         }
     }
     v
@@ -135,10 +116,7 @@ mod tests {
     fn rendu_et_entete() {
         let csv = rendre_csv(&[l(Some("123456789AB"))]);
         assert_eq!(csv.lines().next().unwrap(), ENTETE);
-        assert_eq!(
-            csv.lines().nth(1).unwrap(),
-            "123456789AB;Durand;Léa;2018-04-02;F;CE1-CE2;CE1+CE2;2;CE2;CE1"
-        );
+        assert_eq!(csv.lines().nth(1).unwrap(), "123456789AB;Durand;Léa;2018-04-02;F;CE1-CE2;CE1+CE2;2;CE2;CE1");
         assert_eq!(rendre_csv(&[]), format!("{ENTETE}\n"));
     }
 
@@ -156,18 +134,7 @@ mod tests {
         let mut sans = l(None);
         sans.date_naissance = None;
         sans.niveaux.clear();
-        let codes: Vec<&str> = controler(&[l(Some("12")), sans])
-            .iter()
-            .map(|a| a.code)
-            .collect();
-        assert_eq!(
-            codes,
-            [
-                "ine_invalide",
-                "ine_absent",
-                "date_naissance_absente",
-                "niveau_absent"
-            ]
-        );
+        let codes: Vec<&str> = controler(&[l(Some("12")), sans]).iter().map(|a| a.code).collect();
+        assert_eq!(codes, ["ine_invalide", "ine_absent", "date_naissance_absente", "niveau_absent"]);
     }
 }

@@ -14,11 +14,7 @@ use crate::visio_transport::TransportUreq;
 pub(crate) type MediaPartage = Arc<dyn ServeurMedia + Send + Sync>;
 
 fn choix(demande: Option<&str>, env: Option<&str>) -> Result<Service, RefusService> {
-    choisir(
-        demande,
-        ent_auth::env_non_prod_from(env),
-        cfg!(feature = "labo"),
-    )
+    choisir(demande, ent_auth::env_non_prod_from(env), cfg!(feature = "labo"))
 }
 
 /// À appeler au démarrage : une configuration interdite arrête le serveur.
@@ -63,12 +59,8 @@ pub(crate) fn serveur_media() -> Result<(String, MediaPartage), (StatusCode, Str
             let secret = std::env::var("ENT_LIVEKIT_SECRET_API").map_err(|_| indisponible())?;
             // L'API se joint en http(s), les appareils se connectent en ws(s) : on dérive les deux de l'adresse configurée.
             let (url_api, url_publique) = adresses_serveur_media(&url).ok_or_else(indisponible)?;
-            let config =
-                ConfigLiveKit::nouvelle(&url_api, &cle, &secret).map_err(|_| indisponible())?;
-            Ok((
-                url_publique,
-                Arc::new(LiveKit::new(config, TransportUreq::new())),
-            ))
+            let config = ConfigLiveKit::nouvelle(&url_api, &cle, &secret).map_err(|_| indisponible())?;
+            Ok((url_publique, Arc::new(LiveKit::new(config, TransportUreq::new()))))
         }
         Err(_) => Err(indisponible()),
     }
@@ -81,13 +73,7 @@ mod tests {
     /// En production (`ENT_ENV` absent, vide, `prod` ou inconnu), le service simulé est refusé, feature ou non.
     #[test]
     fn simule_impossible_en_production() {
-        for env in [
-            None,
-            Some(""),
-            Some("prod"),
-            Some("production"),
-            Some("staging"),
-        ] {
+        for env in [None, Some(""), Some("prod"), Some("production"), Some("staging")] {
             assert_eq!(
                 choix(Some("simule"), env),
                 Err(RefusService::SimuleEnProduction),
@@ -106,16 +92,8 @@ mod tests {
     #[test]
     fn simulateur_absent_des_features_par_defaut() {
         let manifeste = include_str!("../Cargo.toml");
-        let features = manifeste
-            .split("[features]")
-            .nth(1)
-            .unwrap()
-            .split("\n[")
-            .next()
-            .unwrap();
-        assert!(!features
-            .lines()
-            .any(|l| l.trim_start().starts_with("default") && l.contains("labo")));
+        let features = manifeste.split("[features]").nth(1).unwrap().split("\n[").next().unwrap();
+        assert!(!features.lines().any(|l| l.trim_start().starts_with("default") && l.contains("labo")));
         let visio = include_str!("../../ent-visio/Cargo.toml");
         assert!(!visio.lines().any(|l| l.trim_start().starts_with("default")));
     }
@@ -129,9 +107,7 @@ mod tests {
             .filter(|l| !l.trim_start().starts_with('#'))
             .collect();
         assert!(instructions.iter().any(|l| l.contains("ENT_ENV=prod")));
-        assert!(!instructions
-            .iter()
-            .any(|l| l.contains("--features") || l.contains("--all-features")));
+        assert!(!instructions.iter().any(|l| l.contains("--features") || l.contains("--all-features")));
         assert!(!instructions.iter().any(|l| l.contains("ENT_VISIO_SERVICE")));
     }
 }

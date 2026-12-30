@@ -574,12 +574,7 @@ impl PgEnt {
         let trajet = match s.trajet_minutes {
             Some(m) => Some(m),
             None => {
-                let defaut = crate::structure_etab::structure::entier(
-                    &mut t,
-                    a.etablissement_id,
-                    "structure.trajet_defaut_min",
-                )
-                .await?;
+                let defaut = crate::structure_etab::structure::entier(&mut t, a.etablissement_id, "structure.trajet_defaut_min").await?;
                 i16::try_from(defaut).ok().filter(|m| *m > 0)
             }
         };

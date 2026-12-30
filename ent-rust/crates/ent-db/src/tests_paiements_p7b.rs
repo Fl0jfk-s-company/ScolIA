@@ -318,10 +318,7 @@ async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
         .valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id)
         .await
         .unwrap();
-    assert_eq!(
-        v.statut, "attente_seconde_validation",
-        "déclaré il y a 40 jours, signé à l'instant"
-    );
+    assert_eq!(v.statut, "attente_seconde_validation", "déclaré il y a 40 jours, signé à l'instant");
     assert_eq!(avis(&ent, etab, lea, titre).await, avant + 1);
     let v = ent
         .valider_remboursement_for_actor(etab, gv[1].0, gv[1].1, dem.id)
@@ -332,10 +329,7 @@ async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
         reference: "VIR 1".into(),
     };
     let remettre = || ent.remettre_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id, &remise);
-    assert!(
-        matches!(remettre().await, Err(EntDbError::ConflitDossier(_))),
-        "avant 48 heures"
-    );
+    assert!(matches!(remettre().await, Err(EntDbError::ConflitDossier(_))), "avant 48 heures");
     // La base le garantit aussi, sans passer par le service.
     assert!(
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis' WHERE id = $1")
@@ -351,21 +345,12 @@ async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
         .unwrap();
 
     // Retrait par le seul payeur : le virement déjà validé ne part plus, le compte disparaît et ne ressert pas.
-    assert!(ent
-        .retirer_iban_for_actor(etab, tom, PARENT, i.id)
-        .await
-        .is_err());
+    assert!(ent.retirer_iban_for_actor(etab, tom, PARENT, i.id).await.is_err());
     ent.retirer_iban_for_actor(etab, lea, PARENT, i.id)
         .await
         .expect("retrait");
-    assert!(
-        matches!(remettre().await, Err(EntDbError::ConflitDossier(_))),
-        "compte retiré"
-    );
-    let restants = ent
-        .ibans_famille_for_actor(etab, lea, PARENT)
-        .await
-        .unwrap();
+    assert!(matches!(remettre().await, Err(EntDbError::ConflitDossier(_))), "compte retiré");
+    let restants = ent.ibans_famille_for_actor(etab, lea, PARENT).await.unwrap();
     assert!(restants.iter().all(|x| x.id != i.id));
     assert!(ent
         .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps(i.id))
@@ -401,20 +386,11 @@ async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
     let (sec, _) = crate::tests_individu::compte(&ent, etab, "administratif").await;
     let fiche_payeur = crate::tests_individu::fiche_du_compte(&ent, etab, lea).await;
     let fiche_valideur = crate::tests_individu::fiche_du_compte(&ent, etab, gv[0].0).await;
-    ent.individu_relier_for_actor(
-        etab,
-        sec,
-        "administratif",
-        fiche_payeur,
-        fiche_valideur,
-        "deux_comptes",
-        false,
-    )
-    .await
-    .expect("relier");
+    ent.individu_relier_for_actor(etab, sec, "administratif", fiche_payeur, fiche_valideur, "deux_comptes", false)
+        .await
+        .expect("relier");
     assert!(matches!(
-        ent.valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id)
-            .await,
+        ent.valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id).await,
         Err(EntDbError::ConflitDossier(_))
     ));
     ent.valider_remboursement_for_actor(etab, gv[1].0, gv[1].1, dem.id)
@@ -745,8 +721,7 @@ async fn lot_complet_de_la_preparation_a_la_remise() {
     };
     versions(1).await.unwrap();
     assert!(matches!(
-        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
-            .await,
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b).await,
         Err(EntDbError::ConflitDossier(_))
     ));
     versions(-1).await.unwrap();
@@ -761,8 +736,7 @@ async fn lot_complet_de_la_preparation_a_la_remise() {
         .await
         .unwrap();
     assert!(matches!(
-        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
-            .await,
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b).await,
         Err(EntDbError::ConflitDossier(_))
     ));
     delai(None).await.unwrap();

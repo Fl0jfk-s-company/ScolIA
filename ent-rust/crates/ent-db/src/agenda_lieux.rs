@@ -443,9 +443,7 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        if let Some((mode, valideur_user_id, delai_min_heures, duree_max_minutes, horizon_jours)) =
-            r
-        {
+        if let Some((mode, valideur_user_id, delai_min_heures, duree_max_minutes, horizon_jours)) = r {
             return Ok(RegleLieu {
                 mode,
                 valideur_user_id,
@@ -2309,12 +2307,7 @@ impl PgEnt {
     }
 
     /// Les cours à l'emploi du temps d'une personne (assurés ou en remplacement) un jour donné.
-    pub(crate) async fn occupations_cours(
-        &self,
-        e: Uuid,
-        u: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<Occupation>, EntDbError> {
+    pub(crate) async fn occupations_cours(&self, e: Uuid, u: Uuid, jour: NaiveDate) -> Result<Vec<Occupation>, EntDbError> {
         let mut c = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let l: Vec<(NaiveTime, NaiveTime)> = sqlx::query_as(
             "SELECT s.heure_debut, s.heure_fin FROM ent_edt_seance s
@@ -2327,9 +2320,7 @@ impl PgEnt {
         .fetch_all(&mut *c)
         .await
         .map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(d, f)| (jour.and_time(d), jour.and_time(f)))
-            .collect())
+        Ok(l.into_iter().map(|(d, f)| (jour.and_time(d), jour.and_time(f))).collect())
     }
 
     /// Ce qui occupe une personne dans l'agenda, hors emploi du temps : ses rendez-vous confirmés, les événements
@@ -2425,11 +2416,7 @@ impl PgEnt {
                 .edt_plages_libres(a, RessourcePlan::Intervenant(*u), du, au, duree_min)
                 .await?;
             let occupations = self.occupations_agenda(e, *u, du, au).await?;
-            par_personne.push(retirer_occupations(
-                libres,
-                &occupations,
-                Duration::minutes(duree_min),
-            ));
+            par_personne.push(retirer_occupations(libres, &occupations, Duration::minutes(duree_min)));
         }
         let mut out = Vec::new();
         let mut j = du;
@@ -2464,15 +2451,8 @@ mod tests {
     fn un_rendez_vous_coupe_la_plage_libre() {
         let j = NaiveDate::from_ymd_opt(2027, 3, 4).unwrap();
         let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
-        let libres = vec![crate::edt_ports::PlageLibre {
-            jour: j,
-            debut: h(8, 0),
-            fin: h(12, 0),
-        }];
-        let pris = [
-            (j.and_time(h(9, 0)), j.and_time(h(10, 0))),
-            (j.and_time(h(11, 45)), j.and_time(h(13, 0))),
-        ];
+        let libres = vec![crate::edt_ports::PlageLibre { jour: j, debut: h(8, 0), fin: h(12, 0) }];
+        let pris = [(j.and_time(h(9, 0)), j.and_time(h(10, 0))), (j.and_time(h(11, 45)), j.and_time(h(13, 0)))];
         let r = retirer_occupations(libres, &pris, Duration::minutes(60));
         assert_eq!(
             r.iter().map(|p| (p.debut, p.fin)).collect::<Vec<_>>(),

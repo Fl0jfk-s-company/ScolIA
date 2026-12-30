@@ -18,25 +18,13 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/dossier/demandes-famille/mes",
-            get(mes_demandes).post(deposer),
-        )
+        .route("/dossier/demandes-famille/mes", get(mes_demandes).post(deposer))
         .route("/dossier/demandes-famille/mes/{id}/retirer", post(retirer))
         .route("/dossier/demandes-famille", get(file))
         .route("/dossier/demandes-famille/{id}/decision", post(decider))
-        .route(
-            "/dossier/eleves/{id}/assurances",
-            get(assurances).post(enregistrer_assurance),
-        )
-        .route(
-            "/dossier/personnes/{id}/identifiants",
-            get(identifiants).post(ajouter_identifiant),
-        )
-        .route(
-            "/dossier/identifiants/{id}/revoquer",
-            post(revoquer_identifiant),
-        )
+        .route("/dossier/eleves/{id}/assurances", get(assurances).post(enregistrer_assurance))
+        .route("/dossier/personnes/{id}/identifiants", get(identifiants).post(ajouter_identifiant))
+        .route("/dossier/identifiants/{id}/revoquer", post(revoquer_identifiant))
 }
 
 fn sans_cache<T: serde::Serialize>(j: T) -> axum::response::Response {
@@ -67,11 +55,7 @@ async fn deposer(
     Ok(StatusCode::CREATED)
 }
 
-async fn retirer(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent
         .retirer_demande_famille(se.etablissement_id, se.user_id, &se.role, id)
         .await

@@ -207,14 +207,10 @@ async fn assembler(
         .iter()
         .map(|f| {
             let mut e = composer(f, &liees, actor, suivi);
-            e.qualification =
-                qualifications
-                    .iter()
-                    .find(|q| q.0 == f.id)
-                    .map(|q| McQualificationDto {
-                        qualification: q.1.clone(),
-                        gravite: q.2,
-                    });
+            e.qualification = qualifications
+                .iter()
+                .find(|q| q.0 == f.id)
+                .map(|q| McQualificationDto { qualification: q.1.clone(), gravite: q.2 });
             e
         })
         .collect())
@@ -239,11 +235,7 @@ fn recapitulatif(e: &McEntreeDto, quand: &str) -> String {
         .filter_map(|s| s.texte.clone())
         .collect::<Vec<_>>()
         .join(" ; ");
-    let mesures = if mesures.is_empty() {
-        "à compléter".to_string()
-    } else {
-        mesures
-    };
+    let mesures = if mesures.is_empty() { "à compléter".to_string() } else { mesures };
     format!(
         "Quoi : {} — {}\nQui (rôles, sans nom) : {qui}\nQuand : {quand}\nOù : à compléter\nPourquoi : à compléter\n\
          Premières mesures : {mesures}\nGravité : {gravite}\n\nRetirez tout nom de personne avant de recopier ce texte.",
@@ -252,7 +244,10 @@ fn recapitulatif(e: &McEntreeDto, quand: &str) -> String {
     )
 }
 
-async fn reglage_courant(tx: &mut TenantTx<'_>, etab: Uuid) -> Result<McReglageDto, EntDbError> {
+async fn reglage_courant(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+) -> Result<McReglageDto, EntDbError> {
     let l: Option<(i16, i16, Vec<String>)> = sqlx::query_as(
         "SELECT conservation_mois, retro_heures, categories_masquees FROM ent_accueil_mc_reglage \
           WHERE etablissement_id = $1 ORDER BY cree_le DESC LIMIT 1",
@@ -623,9 +618,7 @@ impl PgEnt {
         }
         let faits = b.qualification == "faits_etablissement";
         if faits != b.gravite.is_some() || b.gravite.is_some_and(|g| !(1..=3).contains(&g)) {
-            return Err(refus(
-                "la gravité (1 à 3) se donne pour « Faits établissement », et seulement là",
-            ));
+            return Err(refus("la gravité (1 à 3) se donne pour « Faits établissement », et seulement là"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         fait_et_liees(&mut tx, etab, id).await?;
@@ -674,9 +667,7 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_lecture(&mut tx, etab, actor, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(McRecapitulatifDto {
-            texte: recapitulatif(&e, &quand),
-        })
+        Ok(McRecapitulatifDto { texte: recapitulatif(&e, &quand) })
     }
 
     /// Export d'une période (ACS-233), pour le CA, l'assureur ou la justice ; rôles sans noms, lecture journalisée.
@@ -699,12 +690,7 @@ impl PgEnt {
             "\u{feff}survenu_utc;categorie;concernes;transmis_a;texte;suites;qualification;gravite\r\n",
         );
         for e in entrees {
-            let suites = e
-                .suites
-                .iter()
-                .filter_map(|x| x.texte.clone())
-                .collect::<Vec<_>>()
-                .join(" ; ");
+            let suites = e.suites.iter().filter_map(|x| x.texte.clone()).collect::<Vec<_>>().join(" ; ");
             let champs = [
                 e.survenu_le.to_rfc3339(),
                 e.categorie.clone(),
@@ -712,23 +698,10 @@ impl PgEnt {
                 e.transmis_a.clone().unwrap_or_default(),
                 e.texte.clone().unwrap_or_default(),
                 suites,
-                e.qualification
-                    .as_ref()
-                    .map(|q| q.qualification.clone())
-                    .unwrap_or_default(),
-                e.qualification
-                    .as_ref()
-                    .and_then(|q| q.gravite)
-                    .map(|g| g.to_string())
-                    .unwrap_or_default(),
+                e.qualification.as_ref().map(|q| q.qualification.clone()).unwrap_or_default(),
+                e.qualification.as_ref().and_then(|q| q.gravite).map(|g| g.to_string()).unwrap_or_default(),
             ];
-            s.push_str(
-                &champs
-                    .iter()
-                    .map(|c| champ_csv(c))
-                    .collect::<Vec<_>>()
-                    .join(";"),
-            );
+            s.push_str(&champs.iter().map(|c| champ_csv(c)).collect::<Vec<_>>().join(";"));
             s.push_str("\r\n");
         }
         Ok(s)

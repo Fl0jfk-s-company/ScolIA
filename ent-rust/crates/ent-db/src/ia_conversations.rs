@@ -158,12 +158,7 @@ impl PgEnt {
     }
 
     /// La formation est-elle exigée par l'établissement et pas encore suivie par cette personne ?
-    pub async fn ia_formation_a_suivre(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<bool, EntDbError> {
+    pub async fn ia_formation_a_suivre(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
         let r = self.ia_reglage(etab, acteur, role).await?;
         if !(r.actif && r.formation_obligatoire) {
             return Ok(false);

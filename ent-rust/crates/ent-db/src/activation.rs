@@ -18,17 +18,8 @@ const GUICHET_MINUTES: i64 = 15;
 
 type Compte6 = (String, i64, i64, i64, i64, i64);
 
-fn ligne(
-    (libelle, comptes, invites, actives, avec_passkey, en_erreur): Compte6,
-) -> LigneActivation {
-    LigneActivation {
-        libelle,
-        comptes,
-        invites,
-        actives,
-        avec_passkey,
-        en_erreur,
-    }
+fn ligne((libelle, comptes, invites, actives, avec_passkey, en_erreur): Compte6) -> LigneActivation {
+    LigneActivation { libelle, comptes, invites, actives, avec_passkey, en_erreur }
 }
 
 /// Invitation restée sans suite et fermée (S-569), sur `u` et l'établissement `$1`. Une invitation plus récente la rouvre.
@@ -48,14 +39,8 @@ fn compteurs() -> String {
 }
 
 impl PgEnt {
-    pub async fn activation_suivi(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<SuiviActivation, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+    pub async fn activation_suivi(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<SuiviActivation, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot).await?;
         let c = compteurs();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let populations: Vec<Compte6> = sqlx::query_as(&format!(
@@ -121,24 +106,14 @@ impl PgEnt {
             relance_seconde_jours: r.relance_seconde_jours,
             adresses_en_erreur: erreurs
                 .into_iter()
-                .map(|(compte_id, nom, courriel, le)| AdresseEnErreur {
-                    compte_id,
-                    nom,
-                    courriel,
-                    le,
-                })
+                .map(|(compte_id, nom, courriel, le)| AdresseEnErreur { compte_id, nom, courriel, le })
                 .collect(),
         })
     }
 
     /// Relances d'un établissement : deux au plus, aux délais réglés (trois puis dix jours par défaut) après l'invitation. Rien vers les familles tant que
     /// leur porte est fermée ; rien à qui a demandé à ne pas être sollicité.
-    pub async fn activation_relancer(
-        &self,
-        etab: Uuid,
-        url: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<i64, EntDbError> {
+    pub async fn activation_relancer(&self, etab: Uuid, url: &str, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
         if url.trim().is_empty() || !self.mailer().is_ready() {
             return Ok(0);
         }
@@ -218,14 +193,7 @@ impl PgEnt {
         }
         if n > 0 {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            journal_mes(
-                &mut tx,
-                etab,
-                None,
-                "compte",
-                &format!("{n} relance(s) d'activation envoyée(s)"),
-            )
-            .await?;
+            journal_mes(&mut tx, etab, None, "compte", &format!("{n} relance(s) d'activation envoyée(s)")).await?;
             tx.commit().await.map_err(db)?;
         }
         Ok(n)
@@ -233,15 +201,9 @@ impl PgEnt {
 
     /// Ferme les invitations restées sans suite (S-569). Le compte et la personne restent au dossier : seule l'activation par
     /// « mot de passe oublié » n'est plus possible, jusqu'à la prochaine invitation, lettre ou activation au guichet.
-    pub async fn activation_fermer(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<i64, EntDbError> {
+    pub async fn activation_fermer(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let jours = crate::portes::reglage(&mut tx, etab)
-            .await?
-            .invitations_jours;
+        let jours = crate::portes::reglage(&mut tx, etab).await?.invitations_jours;
         // Lettres et séances anciennes : trois mois après leur fin, elles ne servent plus à rien.
         for sql in [
             "DELETE FROM mes_lettre_activation WHERE etablissement_id = $1 AND expire_le < $2 - interval '90 days'",
@@ -269,14 +231,7 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected() as i64;
         if n > 0 {
-            journal_mes(
-                &mut tx,
-                etab,
-                None,
-                "compte",
-                &format!("{n} invitation(s) fermée(s), sans suite depuis {jours} jours"),
-            )
-            .await?;
+            journal_mes(&mut tx, etab, None, "compte", &format!("{n} invitation(s) fermée(s), sans suite depuis {jours} jours")).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(n)
@@ -306,12 +261,7 @@ impl PgEnt {
 
     pub async fn activation_relancer_partout(&self, url: &str) -> Result<i64, EntDbError> {
         let mut n = 0;
-        for etab in etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("activation_relances"),
-        )
-        .await?
-        {
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("activation_relances")).await? {
             if let Err(e) = self.activation_fermer(etab, Utc::now()).await {
                 tracing::warn!(error = %e, "invitations sans suite non fermées");
             }
@@ -325,25 +275,13 @@ impl PgEnt {
 
     /// Comptes jamais activés dont le nom ou l'adresse contient le texte cherché. Les personnels ne s'activent qu'avec le droit de
     /// gérer les accès ; l'agent ne voit pas un élève en confidentialité renforcée hors de sa portée.
-    pub async fn guichet_chercher(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        texte: &str,
-    ) -> Result<Vec<CompteGuichet>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+    pub async fn guichet_chercher(&self, etab: Uuid, acteur: Uuid, role: &str, texte: &str) -> Result<Vec<CompteGuichet>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot).await?;
         let t = texte.trim().to_lowercase();
         if t.chars().count() < 3 || t.chars().count() > 80 {
             return Err(refus("tapez au moins trois lettres du nom"));
         }
-        let motif = format!(
-            "%{}%",
-            t.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
+        let motif = format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let personnels = Role::parse(role).is_some_and(|r| r.can_gerer_personnels());
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String)> = sqlx::query_as(&format!(
@@ -363,29 +301,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut v = Vec::new();
         for (id, nom, courriel, profil) in l {
-            if self
-                .guichet_visible(etab, acteur, role, id, &profil)
-                .await?
-            {
-                v.push(CompteGuichet {
-                    id,
-                    nom,
-                    courriel,
-                    profil,
-                });
+            if self.guichet_visible(etab, acteur, role, id, &profil).await? {
+                v.push(CompteGuichet { id, nom, courriel, profil });
             }
         }
         Ok(v)
     }
 
-    pub(crate) async fn guichet_visible(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        compte: Uuid,
-        profil: &str,
-    ) -> Result<bool, EntDbError> {
+    pub(crate) async fn guichet_visible(&self, etab: Uuid, acteur: Uuid, role: &str, compte: Uuid, profil: &str) -> Result<bool, EntDbError> {
         if profil != Role::Eleve.as_str() {
             return Ok(true);
         }
@@ -410,8 +333,7 @@ impl PgEnt {
         b: &ActiverGuichet,
         url: &str,
     ) -> Result<LienGuichet, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot).await?;
         if !PIECES_GUICHET.iter().any(|(c, _)| *c == b.piece) {
             return Err(refus("dites comment l'identité a été constatée"));
         }
@@ -443,17 +365,12 @@ impl PgEnt {
             return Err(conflit("ce compte sert aussi dans un autre établissement : envoyez-lui un lien par courriel"));
         }
         tx.commit().await.map_err(db)?;
-        if !self
-            .guichet_visible(etab, acteur, role, compte, &profil)
-            .await?
-        {
+        if !self.guichet_visible(etab, acteur, role, compte, &profil).await? {
             return Err(DomainError::NotFound.into());
         }
         let (brut, empreinte) = generate_reset_token();
         let expire_le = Utc::now() + Duration::minutes(GUICHET_MINUTES);
-        self.auth
-            .create_password_reset(compte, &empreinte, expire_le)
-            .await?;
+        self.auth.create_password_reset(compte, &empreinte, expire_le).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("INSERT INTO mes_guichet (id, etablissement_id, compte_id, piece, par) VALUES ($1,$2,$3,$4,$5)")
             .bind(Uuid::new_v4())
@@ -464,46 +381,19 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "compte",
-            "Un compte activé au guichet après constat d'identité",
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "compte", "Un compte activé au guichet après constat d'identité").await?;
         tx.commit().await.map_err(db)?;
-        self.audit_compte(
-            etab,
-            acteur,
-            role,
-            "activation_guichet",
-            "Lien d'activation remis au guichet après constat d'identité",
-            serde_json::json!({ "compte": compte }),
-        )
-        .await;
-        let lien = format!(
-            "{}/reset-mot-de-passe?token={brut}",
-            url.trim_end_matches('/')
-        );
-        let code = ent_pdf::Qr::encoder(lien.as_bytes())
-            .map(|q| lignes_du_code(&q))
-            .unwrap_or_default();
-        Ok(LienGuichet {
-            lien,
-            code,
-            expire_le,
-        })
+        self.audit_compte(etab, acteur, role, "activation_guichet", "Lien d'activation remis au guichet après constat d'identité", serde_json::json!({ "compte": compte }))
+            .await;
+        let lien = format!("{}/reset-mot-de-passe?token={brut}", url.trim_end_matches('/'));
+        let code = ent_pdf::Qr::encoder(lien.as_bytes()).map(|q| lignes_du_code(&q)).unwrap_or_default();
+        Ok(LienGuichet { lien, code, expire_le })
     }
 }
 
 /// Le code à deux dimensions en lignes de « 0 » et « 1 », que le navigateur dessine sans aucune image distante.
 fn lignes_du_code(q: &ent_pdf::Qr) -> Vec<String> {
     (0..q.taille())
-        .map(|y| {
-            (0..q.taille())
-                .map(|x| if q.module(x, y) { '1' } else { '0' })
-                .collect()
-        })
+        .map(|y| (0..q.taille()).map(|x| if q.module(x, y) { '1' } else { '0' }).collect())
         .collect()
 }

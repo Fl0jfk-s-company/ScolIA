@@ -72,17 +72,13 @@ impl PgEnt {
         self.refuser_si_ecarte(etab, actor, role, dossier).await?;
         let (auteur, objet) = (b.auteur.trim(), b.objet.trim());
         if auteur.is_empty() || auteur.chars().count() > 160 {
-            return Err(invalide(
-                "indiquez qui forme le recours (160 caractères au plus)",
-            ));
+            return Err(invalide("indiquez qui forme le recours (160 caractères au plus)"));
         }
         if !(3..=2000).contains(&objet.chars().count()) {
             return Err(invalide("objet du recours : 3 à 2000 caractères"));
         }
         if b.recu_le > domain_eleve::today_utc() {
-            return Err(invalide(
-                "la date de réception ne peut pas être dans le futur",
-            ));
+            return Err(invalide("la date de réception ne peut pas être dans le futur"));
         }
         let avant = b.reponse_avant.unwrap_or(b.recu_le + Duration::days(30));
         if avant < b.recu_le {

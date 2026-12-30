@@ -10,9 +10,7 @@ use domain_eleve::{
     niveau_depuis_classe_ou_mef, normalize_niveau, normalize_sortie_regime, AutorisationSortie,
     SortieRegleNiveau, SortieRegleRegime, UpsertAutorisationSortie,
 };
-use ent_types::sorties::{
-    AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody,
-};
+use ent_types::sorties::{AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -28,25 +26,14 @@ pub struct DetailSortie {
 }
 
 /// Créneaux (matin, midi, soir) que les règles du niveau et du régime laissent à la famille.
-pub fn plafond(
-    niveau: Option<&SortieRegleNiveau>,
-    regime: Option<&SortieRegleRegime>,
-) -> [bool; 3] {
+pub fn plafond(niveau: Option<&SortieRegleNiveau>, regime: Option<&SortieRegleRegime>) -> [bool; 3] {
     let n = niveau.map_or([true; 3], |r| {
         let ok = !r.choix_parent_interdit;
-        [
-            ok && r.matin_autorise,
-            ok && r.midi_autorise,
-            ok && r.soir_autorise,
-        ]
+        [ok && r.matin_autorise, ok && r.midi_autorise, ok && r.soir_autorise]
     });
     let g = regime.map_or([true; 3], |r| {
         let ok = !r.choix_parent_interdit;
-        [
-            ok && r.matin_autorise,
-            ok && r.midi_autorise,
-            ok && r.soir_autorise,
-        ]
+        [ok && r.matin_autorise, ok && r.midi_autorise, ok && r.soir_autorise]
     });
     [n[0] && g[0], n[1] && g[1], n[2] && g[2]]
 }
@@ -176,19 +163,11 @@ impl PgEnt {
             n => n,
         };
         let niveau = match niveau {
-            Some(n) => {
-                self.sorties
-                    .get_regle_niveau(etab, &normalize_niveau(&n))
-                    .await?
-            }
+            Some(n) => self.sorties.get_regle_niveau(etab, &normalize_niveau(&n)).await?,
             None => None,
         };
         let regime = match regime {
-            Some(r) => {
-                self.sorties
-                    .get_regle_regime(etab, &normalize_sortie_regime(r))
-                    .await?
-            }
+            Some(r) => self.sorties.get_regle_regime(etab, &normalize_sortie_regime(r)).await?,
             None => None,
         };
         Ok((niveau, regime))
@@ -213,15 +192,9 @@ impl PgEnt {
             return Ok(false);
         }
         let (niveau, regime) = self
-            .regles_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .regles_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
-        Ok(!niveau.is_some_and(|r| r.choix_parent_interdit)
-            && !regime.is_some_and(|r| r.choix_parent_interdit))
+        Ok(!niveau.is_some_and(|r| r.choix_parent_interdit) && !regime.is_some_and(|r| r.choix_parent_interdit))
     }
 
     /// Réglage « sans réponse de la famille, la règle s'applique » (éteint par défaut : le portail refuse).
@@ -238,21 +211,12 @@ impl PgEnt {
             return Ok(None);
         }
         let (niveau, regime) = self
-            .regles_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .regles_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
         if niveau.is_none() && regime.is_none() {
             return Ok(None);
         }
-        Ok(Some(ouvert(
-            etab,
-            eleve.id,
-            plafond(niveau.as_ref(), regime.as_ref()),
-        )))
+        Ok(Some(ouvert(etab, eleve.id, plafond(niveau.as_ref(), regime.as_ref()))))
     }
 
     async fn detail_sortie(&self, etab: Uuid, eleve: Uuid) -> Result<DetailSortie, EntDbError> {
@@ -266,14 +230,13 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.map_or_else(
-            DetailSortie::default,
-            |(jours, ecart_motif, ecart_jusqu_au)| DetailSortie {
+        Ok(l.map_or_else(DetailSortie::default, |(jours, ecart_motif, ecart_jusqu_au)| {
+            DetailSortie {
                 jours: Some(jours),
                 ecart_motif,
                 ecart_jusqu_au,
-            },
-        ))
+            }
+        }))
     }
 
     /// L'accord permanent qui vaut pour un passage au portail ce jour-là.
@@ -284,10 +247,7 @@ impl PgEnt {
         accord: Option<AutorisationSortie>,
         jour: NaiveDate,
     ) -> Result<Option<AutorisationSortie>, EntDbError> {
-        if self
-            .majeur_sort_librement(etab, eleve, accord.as_ref(), jour)
-            .await?
-        {
+        if self.majeur_sort_librement(etab, eleve, accord.as_ref(), jour).await? {
             return Ok(Some(ouvert(etab, eleve.id, [true; 3])));
         }
         let Some(a) = accord else {
@@ -295,12 +255,7 @@ impl PgEnt {
         };
         let detail = self.detail_sortie(etab, eleve.id).await?;
         let plafond = self
-            .plafond_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
         let rentree = self.rentree_des_accords(etab, jour).await?;
         Ok(Some(effective(a, &detail, plafond, jour, rentree)))
@@ -318,10 +273,7 @@ impl PgEnt {
             return Ok(accord);
         };
         let jour = self.aujourdhui_etablissement(etab).await?;
-        if self
-            .majeur_sort_librement(etab, &eleve, accord.as_ref(), jour)
-            .await?
-        {
+        if self.majeur_sort_librement(etab, &eleve, accord.as_ref(), jour).await? {
             return Ok(Some(ouvert(etab, eleve_id, [true; 3])));
         }
         let Some(a) = accord else {
@@ -330,31 +282,19 @@ impl PgEnt {
         let mut detail = self.detail_sortie(etab, eleve_id).await?;
         detail.jours = None;
         let plafond = self
-            .plafond_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
         let rentree = self.rentree_des_accords(etab, jour).await?;
         Ok(Some(effective(a, &detail, plafond, jour, rentree)))
     }
 
     /// (à reconfirmer pour l'année, jours retenus). À appeler après le contrôle d'accès au récapitulatif.
-    pub async fn precisions_accord(
-        &self,
-        etab: Uuid,
-        eleve_id: Uuid,
-    ) -> Result<(bool, i16), EntDbError> {
+    pub async fn precisions_accord(&self, etab: Uuid, eleve_id: Uuid) -> Result<(bool, i16), EntDbError> {
         let a = self.sorties.get_autorisation(etab, eleve_id).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let rentree = self.rentree_des_accords(etab, jour).await?;
         if let Some(eleve) = self.eleves.get(etab, eleve_id).await? {
-            if self
-                .majeur_sort_librement(etab, &eleve, a.as_ref(), jour)
-                .await?
-            {
+            if self.majeur_sort_librement(etab, &eleve, a.as_ref(), jour).await? {
                 return Ok((false, TOUS_LES_JOURS));
             }
         }
@@ -366,11 +306,7 @@ impl PgEnt {
     }
 
     /// La famille redonne son accord : un écart posé par la vie scolaire ne lui survit pas.
-    pub(crate) async fn oublier_ecart_sortie(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn oublier_ecart_sortie(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_sortie_autorisation_detail SET ecart_motif = NULL, ecart_jusqu_au = NULL
@@ -417,29 +353,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let caches = self
-            .eleves_caches_au_tiers(etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
         let mut out = Vec::new();
         for l in lignes.into_iter().filter(|l| !caches.contains(&l.eleve_id)) {
             let niveau = niveau_depuis_classe_ou_mef(l.classe.as_deref(), l.mef.as_deref())
-                .or_else(|| {
-                    l.classe
-                        .as_deref()
-                        .and_then(|c| classes.get(&cle_classe(c)).cloned())
-                })
+                .or_else(|| l.classe.as_deref().and_then(|c| classes.get(&cle_classe(c)).cloned()))
                 .map(|n| normalize_niveau(&n));
             let regime = l.regime.as_deref().map(normalize_sortie_regime);
             let p = plafond(
                 niveaux.iter().find(|r| Some(&r.niveau) == niveau.as_ref()),
-                regimes
-                    .iter()
-                    .find(|r| Some(r.regime.as_str()) == regime.as_deref()),
+                regimes.iter().find(|r| Some(r.regime.as_str()) == regime.as_deref()),
             );
             let au_dela = (l.matin && !p[0]) || (l.midi && !p[1]) || (l.soir && !p[2]);
-            let ancienne = rentree.is_some_and(|r| {
-                l.updated_at.date_naive() < r - Duration::days(AVANCE_RENTREE_JOURS)
-            });
+            let ancienne = rentree
+                .is_some_and(|r| l.updated_at.date_naive() < r - Duration::days(AVANCE_RENTREE_JOURS));
             let raison = if ancienne {
                 "annee"
             } else if l.ecart_jusqu_au.is_some_and(|f| f < jour) && au_dela {
@@ -475,22 +402,12 @@ impl PgEnt {
         if !Self::role_can_gerer_sorties(role) {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
-            .await?;
-        let eleve = self
-            .eleves
-            .get(etab, eleve_id)
-            .await?
-            .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        let eleve = self.eleves.get(etab, eleve_id).await?.ok_or_else(introuvable)?;
         let a = self.sorties.get_autorisation(etab, eleve_id).await?;
         let detail = self.detail_sortie(etab, eleve_id).await?;
         let p = self
-            .plafond_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let rentree = self.rentree_des_accords(etab, jour).await?;
@@ -524,30 +441,17 @@ impl PgEnt {
         if !Self::role_can_gerer_sorties(role) {
             return Err(EntDbError::Forbidden);
         }
-        let eleve = self
-            .eleves
-            .get(etab, eleve_id)
-            .await?
-            .ok_or_else(introuvable)?;
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
-            .await?;
+        let eleve = self.eleves.get(etab, eleve_id).await?.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         if !(0..=TOUS_LES_JOURS).contains(&b.jours) {
             return Err(EntDbError::SaisieInvalide("jours de la semaine inconnus"));
         }
         let p = self
-            .plafond_eleve(
-                etab,
-                eleve.classe.as_deref(),
-                eleve.mef.as_deref(),
-                eleve.regime.as_deref(),
-            )
+            .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
             .await?;
-        let ecart = !b.interdit && ((b.matin && !p[0]) || (b.midi && !p[1]) || (b.soir && !p[2]));
-        let motif = b
-            .ecart_motif
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty());
+        let ecart = !b.interdit
+            && ((b.matin && !p[0]) || (b.midi && !p[1]) || (b.soir && !p[2]));
+        let motif = b.ecart_motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
         let (motif, fin) = if ecart {
             let jour = self.aujourdhui_etablissement(etab).await?;
             match (motif, b.ecart_jusqu_au) {
@@ -556,9 +460,11 @@ impl PgEnt {
                 {
                     (Some(m), Some(f))
                 }
-                _ => return Err(EntDbError::SaisieInvalide(
-                    "au-delà de la règle : indiquez la raison et une date de fin (un an au plus)",
-                )),
+                _ => {
+                    return Err(EntDbError::SaisieInvalide(
+                        "au-delà de la règle : indiquez la raison et une date de fin (un an au plus)",
+                    ))
+                }
             }
         } else {
             (None, None)
@@ -635,21 +541,9 @@ mod tests {
             jours: Some(4),
             ..Default::default()
         };
-        let a = effective(
-            accord("2026-09-01"),
-            &mercredi,
-            libre,
-            j("2026-09-02"),
-            rentree,
-        );
+        let a = effective(accord("2026-09-01"), &mercredi, libre, j("2026-09-02"), rentree);
         assert_eq!(creneaux(a), (true, true, true));
-        let a = effective(
-            accord("2026-09-01"),
-            &mercredi,
-            libre,
-            j("2026-09-03"),
-            rentree,
-        );
+        let a = effective(accord("2026-09-01"), &mercredi, libre, j("2026-09-03"), rentree);
         assert_eq!(creneaux(a), (false, false, false));
         // Écart terminé : retour à la règle.
         let ecart = DetailSortie {
@@ -658,21 +552,9 @@ mod tests {
             ecart_jusqu_au: Some(j("2026-09-10")),
         };
         let sans_midi = [true, false, true];
-        let pendant = effective(
-            accord("2026-09-01"),
-            &ecart,
-            sans_midi,
-            j("2026-09-10"),
-            rentree,
-        );
+        let pendant = effective(accord("2026-09-01"), &ecart, sans_midi, j("2026-09-10"), rentree);
         assert_eq!(creneaux(pendant), (true, true, true));
-        let apres = effective(
-            accord("2026-09-01"),
-            &ecart,
-            sans_midi,
-            j("2026-09-11"),
-            rentree,
-        );
+        let apres = effective(accord("2026-09-01"), &ecart, sans_midi, j("2026-09-11"), rentree);
         assert_eq!(creneaux(apres), (true, false, true));
     }
 }

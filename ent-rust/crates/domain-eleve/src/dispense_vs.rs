@@ -101,9 +101,8 @@ impl DispenseVs {
             return true; // médical / autre = toutes activités physiques par défaut
         }
         let needle = matiere_libelle.trim().to_ascii_lowercase();
-        mats.iter().any(|m| {
-            needle.contains(&m.to_ascii_lowercase()) || m.to_ascii_lowercase().contains(&needle)
-        })
+        mats.iter()
+            .any(|m| needle.contains(&m.to_ascii_lowercase()) || m.to_ascii_lowercase().contains(&needle))
     }
 }
 
@@ -171,7 +170,10 @@ pub fn dispense_vs_couvre<'a>(
     matiere_libelle: Option<&str>,
 ) -> Option<&'a DispenseVs> {
     dispenses.iter().find(|d| {
-        d.couvre_jour(jour) && matiere_libelle.map(|m| d.couvre_matiere(m)).unwrap_or(true)
+        d.couvre_jour(jour)
+            && matiere_libelle
+                .map(|m| d.couvre_matiere(m))
+                .unwrap_or(true)
     })
 }
 

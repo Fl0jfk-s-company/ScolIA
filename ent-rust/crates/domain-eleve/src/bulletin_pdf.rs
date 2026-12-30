@@ -87,16 +87,13 @@ pub fn rendre_pdf_lignes(lines: &[String]) -> Vec<u8> {
 }
 
 pub fn render_bulletin_pdf(habillage: &ent_pdf::Habillage, b: &BulletinEleve) -> Vec<u8> {
-    let mut d = Document::habille(
-        crate::pdf_commun::meta(
-            &format!(
-                "Bulletin — {} {} — {}",
-                b.eleve_prenom, b.eleve_nom, b.periode_libelle
-            ),
-            Some(b.date_document),
+    let mut d = Document::habille(crate::pdf_commun::meta(
+        &format!(
+            "Bulletin — {} {} — {}",
+            b.eleve_prenom, b.eleve_nom, b.periode_libelle
         ),
-        habillage,
-    );
+        Some(b.date_document),
+    ), habillage);
     d.titre("Bulletin scolaire");
     d.paragraphe(&format!("Date : {}", b.date_document));
     d.paragraphe(&format!(

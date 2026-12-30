@@ -7,9 +7,7 @@ use chrono::NaiveDate;
 use domain_eleve::{CibleProposition, OrigineProposition, SourceProposition};
 use ent_auth::Action;
 use ent_echanges::differences::{classer, Action as Suite, Classe, Entrant, Val};
-use ent_echanges::memoire_source::{
-    empreinte_champ, ChampSource, Normalisation, VERSION_CLE, VERSION_NORMALISATION,
-};
+use ent_echanges::memoire_source::{empreinte_champ, ChampSource, Normalisation, VERSION_CLE, VERSION_NORMALISATION};
 use ent_types::echanges_ecrans::EcartImportDto;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
@@ -48,19 +46,13 @@ fn forme(champ: &str, v: &str) -> String {
         .unwrap_or_else(|_| v.to_string())
 }
 
-async fn differences_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lot_id: Uuid,
-) -> Result<Vec<Difference>, EntDbError> {
+async fn differences_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid) -> Result<Vec<Difference>, EntDbError> {
     // Un lot d'un autre établissement n'existe pas ici.
-    let connu: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2)",
-    )
-    .bind(etab)
-    .bind(lot_id)
-    .fetch_one(&mut *conn)
-    .await?;
+    let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2)")
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_one(&mut *conn)
+        .await?;
     if !connu {
         return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
     }
@@ -90,13 +82,7 @@ async fn differences_tx(
     let mut sortie = Vec::new();
     for (donnees, eleve_id, nom, prenom, naissance, sexe) in lignes {
         for (champ, regle) in CHAMPS {
-            let fichier = forme(
-                champ,
-                donnees
-                    .get(champ)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            );
+            let fichier = forme(champ, donnees.get(champ).and_then(Value::as_str).unwrap_or_default());
             // Un champ absent du tableur n'est pas un champ vidé par la source.
             if fichier.is_empty() {
                 continue;
@@ -107,27 +93,11 @@ async fn differences_tx(
                 "date_naissance" => naissance.map(|d| d.to_string()).unwrap_or_default(),
                 _ => sexe.clone().unwrap_or_default(),
             };
-            let source = ChampSource {
-                etablissement_id: etab,
-                famille: "scolia_eleves",
-                type_entite: "eleve",
-                entite_id: eleve_id,
-                champ,
-            };
-            let empreinte = |v: &str| {
-                empreinte_champ(&hmac, &source, regle, v)
-                    .map_err(|_| EntDbError::SaisieInvalide("secret serveur indisponible"))
-            };
+            let source = ChampSource { etablissement_id: etab, famille: "scolia_eleves", type_entite: "eleve", entite_id: eleve_id, champ };
+            let empreinte = |v: &str| empreinte_champ(&hmac, &source, regle, v).map_err(|_| EntDbError::SaisieInvalide("secret serveur indisponible"));
             let e = empreinte(&fichier)?;
-            let l = if scolia.is_empty() {
-                Val::Vide
-            } else {
-                Val::Valeur(empreinte(&scolia)?)
-            };
-            let b = memoire
-                .iter()
-                .find(|m| m.0 == eleve_id && m.1 == champ)
-                .map(|m| Val::Valeur(m.2.clone()));
+            let l = if scolia.is_empty() { Val::Vide } else { Val::Valeur(empreinte(&scolia)?) };
+            let b = memoire.iter().find(|m| m.0 == eleve_id && m.1 == champ).map(|m| Val::Valeur(m.2.clone()));
             let (classe, suite) = classer(b.as_ref(), &l, &Entrant::Champ(Val::Valeur(e.clone())));
             sortie.push(Difference {
                 eleve_id,
@@ -144,11 +114,7 @@ async fn differences_tx(
     Ok(sortie)
 }
 
-async fn memoriser_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    d: &Difference,
-) -> Result<(), EntDbError> {
+async fn memoriser_tx(conn: &mut PgConnection, etab: Uuid, d: &Difference) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_ech_memoire (etablissement_id, eleve_id, champ, empreinte, version_normalisation, version_cle) \
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (etablissement_id, eleve_id, champ) DO UPDATE \
@@ -167,11 +133,7 @@ async fn memoriser_tx(
 }
 
 /// À l'application d'un lot : mémorise ce sur quoi le fichier et la fiche sont d'accord. Les écarts restent à décider.
-pub(crate) async fn memoriser_lot_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lot_id: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn memoriser_lot_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid) -> Result<(), EntDbError> {
     for d in differences_tx(conn, etab, lot_id).await? {
         if d.suite == Suite::Memoriser || d.fichier == d.scolia {
             memoriser_tx(conn, etab, &d).await?;
@@ -181,17 +143,11 @@ pub(crate) async fn memoriser_lot_tx(
 }
 
 /// Nombre d'élèves du lot dont l'état civil différerait du fichier, hors écarts déjà vus (garde-fou de volume).
-pub(crate) async fn eleves_differents_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lot_id: Uuid,
-) -> Result<i64, EntDbError> {
+pub(crate) async fn eleves_differents_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid) -> Result<i64, EntDbError> {
     let ids: std::collections::HashSet<Uuid> = differences_tx(conn, etab, lot_id)
         .await?
         .into_iter()
-        .filter(|d| {
-            d.fichier.to_lowercase() != d.scolia.to_lowercase() && d.suite != Suite::Memoriser
-        })
+        .filter(|d| d.fichier.to_lowercase() != d.scolia.to_lowercase() && d.suite != Suite::Memoriser)
         .filter(|d| !matches!(d.classe, Classe::CorrectionLocaleMaintenue))
         .map(|d| d.eleve_id)
         .collect();
@@ -211,13 +167,7 @@ fn a_montrer(classe: Classe) -> Option<&'static str> {
 
 impl PgEnt {
     /// Les écarts entre un fichier déposé et les fiches existantes (`imports.appliquer`).
-    pub async fn imports_ecarts_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        lot_id: Uuid,
-    ) -> Result<Vec<EcartImportDto>, EntDbError> {
+    pub async fn imports_ecarts_a(&self, etab: Uuid, actor: Uuid, role: &str, lot_id: Uuid) -> Result<Vec<EcartImportDto>, EntDbError> {
         self.exiger_import(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Ok(differences_tx(&mut tx, etab, lot_id)
@@ -255,37 +205,23 @@ impl PgEnt {
         let d = differences_tx(&mut tx, etab, lot_id)
             .await?
             .into_iter()
-            .find(|d| {
-                d.eleve_id == eleve_id
-                    && d.champ == champ
-                    && d.fichier.to_lowercase() != d.scolia.to_lowercase()
-            })
+            .find(|d| d.eleve_id == eleve_id && d.champ == champ && d.fichier.to_lowercase() != d.scolia.to_lowercase())
             .ok_or_else(crate::vie_scolaire::introuvable)?;
         if reprendre {
             // Une source externe n'écrit que par une proposition décidée (migration 289) : accepter un écart,
             // c'est déposer la proposition puis la décider. Les droits sont vérifiés avant le dépôt.
-            if !self
-                .a_action_etablissement(etab, actor, role, Action::ElevesPropositionsTraiter)
-                .await?
-            {
+            if !self.a_action_etablissement(etab, actor, role, Action::ElevesPropositionsTraiter).await? {
                 return Err(EntDbError::Forbidden);
             }
             let (champ_fiche, valeur) = match d.champ {
                 "nom" => ("nom_naissance", json!(d.fichier)),
                 "prenom" => {
                     // Seul le prénom usuel change : les autres prénoms restent.
-                    let v = crate::identite::PgIdentiteRepo::en_vigueur_a(
-                        &mut tx,
-                        etab,
-                        eleve_id,
-                        domain_eleve::horloge::jour_paris(),
-                    )
-                    .await?
-                    .ok_or_else(crate::vie_scolaire::introuvable)?;
+                    let v = crate::identite::PgIdentiteRepo::en_vigueur_a(&mut tx, etab, eleve_id, domain_eleve::horloge::jour_paris())
+                        .await?
+                        .ok_or_else(crate::vie_scolaire::introuvable)?;
                     let mut prenoms = v.prenoms;
-                    let rang = usize::try_from(v.rang_prenom_usuel)
-                        .unwrap_or(1)
-                        .saturating_sub(1);
+                    let rang = usize::try_from(v.rang_prenom_usuel).unwrap_or(1).saturating_sub(1);
                     match prenoms.get_mut(rang) {
                         Some(p) => *p = d.fichier.clone(),
                         None => prenoms = vec![d.fichier.clone()],
@@ -295,13 +231,11 @@ impl PgEnt {
                 "date_naissance" => ("date_naissance", json!(d.fichier)),
                 _ => ("sexe", json!(d.fichier.to_uppercase())),
             };
-            let fichier: String = sqlx::query_scalar(
-                "SELECT nom_fichier FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(lot_id)
-            .fetch_one(&mut *tx)
-            .await?;
+            let fichier: String = sqlx::query_scalar("SELECT nom_fichier FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(lot_id)
+                .fetch_one(&mut *tx)
+                .await?;
             let origine = if fichier.to_lowercase().ends_with(".xml") {
                 OrigineProposition::Siecle
             } else {
@@ -345,13 +279,7 @@ impl PgEnt {
 
     /// « Vu, ne plus signaler » : la mémoire prend ce que dit le fichier, les fiches ne changent pas. Un prochain fichier
     /// qui répète la même valeur n'est plus un écart à arbitrer.
-    pub async fn imports_ecarts_noter_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        lot_id: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn imports_ecarts_noter_a(&self, etab: Uuid, actor: Uuid, role: &str, lot_id: Uuid) -> Result<i64, EntDbError> {
         self.exiger_import(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let mut n = 0;

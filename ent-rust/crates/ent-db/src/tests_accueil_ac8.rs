@@ -25,25 +25,13 @@ async fn l_accueil_declare_l_appel_d_un_parent() {
         declarant_qualite: Some("mère".into()),
         piece_document_id: None,
     };
-    let d = ent
-        .declarer_absence_accueil(user, "accueil", appel.clone())
-        .await
-        .unwrap();
+    let d = ent.declarer_absence_accueil(user, "accueil", appel.clone()).await.unwrap();
     assert_eq!(d.source, "accueil");
     // Renvoi après une coupure : la même déclaration, pas une seconde.
-    assert_eq!(
-        ent.declarer_absence_accueil(user, "accueil", appel.clone())
-            .await
-            .unwrap()
-            .id,
-        d.id
-    );
+    assert_eq!(ent.declarer_absence_accueil(user, "accueil", appel.clone()).await.unwrap().id, d.id);
     let mut sans_nom = appel;
     sans_nom.declarant_nom = None;
-    assert!(ent
-        .declarer_absence_accueil(user, "accueil", sans_nom)
-        .await
-        .is_err());
+    assert!(ent.declarer_absence_accueil(user, "accueil", sans_nom).await.is_err());
 }
 
 #[tokio::test]
@@ -57,23 +45,10 @@ async fn l_avis_regroupe_suit_le_reglage_de_la_direction() {
         ent.ntf_regler_nature_for_actor(etab, dir, role, ABSENCE_CONSTATEE.code, Some(via), None)
             .await
             .unwrap();
-        assert_eq!(
-            ent.param_famille_for_actor(etab, dir, role)
-                .await
-                .unwrap()
-                .avis_demi_journee_actif,
-            via
-        );
+        assert_eq!(ent.param_famille_for_actor(etab, dir, role).await.unwrap().avis_demi_journee_actif, via);
     }
     assert!(ent
-        .ntf_regler_nature_for_actor(
-            etab,
-            cast.prof.user_id,
-            "prof",
-            ABSENCE_CONSTATEE.code,
-            Some(false),
-            None
-        )
+        .ntf_regler_nature_for_actor(etab, cast.prof.user_id, "prof", ABSENCE_CONSTATEE.code, Some(false), None)
         .await
         .is_err());
 }

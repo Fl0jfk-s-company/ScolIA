@@ -65,12 +65,8 @@ async fn rendre_pour(
         periode: p.periode.clone(),
         decision: p.decision.clone(),
     };
-    let r = rendre(
-        n,
-        Choix::depuis_preference(langue.as_deref(), false),
-        &valeurs,
-    )
-    .map_err(|e| EntDbError::Configuration(format!("gabarit {} : {e}", n.code)))?;
+    let r = rendre(n, Choix::depuis_preference(langue.as_deref(), false), &valeurs)
+        .map_err(|e| EntDbError::Configuration(format!("gabarit {} : {e}", n.code)))?;
     Ok((r.titre, r.corps))
 }
 
@@ -101,12 +97,7 @@ async fn params_texte(
 
 /// Ancien `kind` de l'ENT pour une nature (l'interface le reconnaît) ; à défaut, le second segment du code.
 fn kind_pour(code: &str) -> String {
-    for k in [
-        "absence_constatee",
-        "retard",
-        "infirmerie_passage",
-        "absence_justifiee",
-    ] {
+    for k in ["absence_constatee", "retard", "infirmerie_passage", "absence_justifiee"] {
         if nature_de_kind_ancien(k) == Some(code) {
             return k.to_string();
         }
@@ -182,15 +173,13 @@ pub async fn expedier_avis_dus(
         .map_err(db)?
         .flatten();
         let prenom: String = match eleve_id {
-            Some(e) => sqlx::query_scalar(
-                "SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etablissement_id)
-            .bind(e)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .unwrap_or_default(),
+            Some(e) => sqlx::query_scalar("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etablissement_id)
+                .bind(e)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .unwrap_or_default(),
             None => String::new(),
         };
         let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
@@ -213,10 +202,9 @@ pub async fn expedier_avis_dus(
                 continue;
             };
             // Relecture à chaque remise (R-N1) : lien, droit, interdiction, « ne pas solliciter », gel.
-            if let Some(code) =
-                reclasser_remise(&mut tx, etablissement_id, eleve, personne, n, maintenant)
-                    .await
-                    .map_err(db)?
+            if let Some(code) = reclasser_remise(&mut tx, etablissement_id, eleve, personne, n, maintenant)
+                .await
+                .map_err(db)?
             {
                 sqlx::query(
                     "UPDATE ent_ntf_remise SET statut = 'annulee', motif = $3
@@ -237,16 +225,7 @@ pub async fn expedier_avis_dus(
                 bilan.annulees += 1;
                 continue;
             }
-            let (titre, corps) = rendre_pour(
-                &mut tx,
-                etablissement_id,
-                Some(personne),
-                n,
-                &prenom,
-                jour,
-                &pt,
-            )
-            .await?;
+            let (titre, corps) = rendre_pour(&mut tx, etablissement_id, Some(personne), n, &prenom, jour, &pt).await?;
             // Canaux externes et instants décidés à la création de l'avis (joignabilité, préférences, heures
             // calmes, résumé, plancher, dédoublonnage) : l'ancien moteur n'en décide plus rien (façade).
             let externes: Vec<(String, DateTime<Utc>, String)> = sqlx::query_as(
@@ -261,13 +240,7 @@ pub async fn expedier_avis_dus(
             let cibles: Vec<(String, DateTime<Utc>, bool)> = externes
                 .into_iter()
                 .filter(|(c, _, _)| c != "sms" || sms_possible)
-                .map(|(c, quand, motif)| {
-                    (
-                        c,
-                        quand,
-                        motif.starts_with("resume_") || motif == "budget_bruit",
-                    )
-                })
+                .map(|(c, quand, motif)| (c, quand, motif.starts_with("resume_") || motif == "budget_bruit"))
                 .collect();
             notifier_personne_cibles(
                 &mut tx,
@@ -513,12 +486,10 @@ pub async fn reserver_remises_sans_compte(
     for (remise_id, dest_id, avis_id, code, eleve_id, personne_id) in lignes {
         let Some(n) = nature(&code) else { continue };
         let motif_ecart: Option<String> = match eleve_id {
-            Some(eleve) => {
-                reclasser_remise(&mut tx, etablissement_id, eleve, personne_id, n, maintenant)
-                    .await
-                    .map_err(db)?
-                    .map(|c| motif_remise(c).to_string())
-            }
+            Some(eleve) => reclasser_remise(&mut tx, etablissement_id, eleve, personne_id, n, maintenant)
+                .await
+                .map_err(db)?
+                .map(|c| motif_remise(c).to_string()),
             None => Some("sujet_absent".into()),
         };
         let adresse: Option<String> = sqlx::query_scalar(
@@ -568,28 +539,17 @@ pub async fn reserver_remises_sans_compte(
         .map_err(db)?
         .flatten();
         let prenom: String = match eleve_id {
-            Some(e) => sqlx::query_scalar(
-                "SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etablissement_id)
-            .bind(e)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .unwrap_or_default(),
+            Some(e) => sqlx::query_scalar("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etablissement_id)
+                .bind(e)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .unwrap_or_default(),
             None => String::new(),
         };
         let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
-        let (sujet, corps) = rendre_pour(
-            &mut tx,
-            etablissement_id,
-            Some(personne_id),
-            n,
-            &prenom,
-            jour,
-            &pt,
-        )
-        .await?;
+        let (sujet, corps) = rendre_pour(&mut tx, etablissement_id, Some(personne_id), n, &prenom, jour, &pt).await?;
         let desabonnement = if n.urgence <= super::contrat::Urgence::U1 {
             let jeton = super::desabonnement::creer(&mut tx, etablissement_id, dest_id, maintenant)
                 .await

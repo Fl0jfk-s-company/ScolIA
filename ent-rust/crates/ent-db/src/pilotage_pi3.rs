@@ -13,9 +13,7 @@ use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
-use domain_eleve::pilotage::{
-    self, Cellule, Diffusion, ErreurPilotage, Finesse, Regles, Sensibilite, TauxAffiche,
-};
+use domain_eleve::pilotage::{self, Cellule, Diffusion, ErreurPilotage, Finesse, Regles, Sensibilite, TauxAffiche};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use uuid::Uuid;
@@ -55,18 +53,12 @@ fn introuvable() -> EntDbError {
 
 fn erreur(e: ErreurPilotage) -> EntDbError {
     match e {
-        ErreurPilotage::SeuilBaisse => {
-            refus("le seuil ne peut pas être inférieur à celui de l'indicateur")
-        }
+        ErreurPilotage::SeuilBaisse => refus("le seuil ne peut pas être inférieur à celui de l'indicateur"),
         ErreurPilotage::SeuilInvalide => refus("le seuil minimal est de 5"),
         ErreurPilotage::AxeInterdit => refus("cet axe n'est jamais permis"),
         ErreurPilotage::TropDAxes => refus("au plus deux axes se croisent"),
-        ErreurPilotage::CroisementInterdit => {
-            refus("ce croisement est interdit pour cet indicateur")
-        }
-        ErreurPilotage::PeriodeTropFine => {
-            refus("période plus fine que celle permise pour cet indicateur")
-        }
+        ErreurPilotage::CroisementInterdit => refus("ce croisement est interdit pour cet indicateur"),
+        ErreurPilotage::PeriodeTropFine => refus("période plus fine que celle permise pour cet indicateur"),
         ErreurPilotage::ReserveAuService => refus("indicateur réservé au service concerné"),
     }
 }
@@ -75,18 +67,11 @@ fn erreur(e: ErreurPilotage) -> EntDbError {
 /// cellule est masquée et que la somme cachée reste sous `k` (ou qu'une seule cellule est cachée), la plus petite cellule encore publiable
 /// est masquée à son tour ; s'il n'en reste aucune, le total l'est lui-même. Sans effet hors de ce cas (axes croisés : grille du lot).
 fn masquer_par_soustraction(cellules: &[CelluleCalculee], d: &mut [Diffusion], k: i64) {
-    let Some(total) = cellules
-        .iter()
-        .position(|c| c.modalite_1.is_none() && c.modalite_2.is_none())
-    else {
-        return;
-    };
+    let Some(total) = cellules.iter().position(|c| c.modalite_1.is_none() && c.modalite_2.is_none()) else { return };
     if cellules.iter().any(|c| c.modalite_2.is_some()) || d[total] != Diffusion::Publiable {
         return;
     }
-    let mut cachees: Vec<usize> = (0..cellules.len())
-        .filter(|i| *i != total && d[*i].masquee())
-        .collect();
+    let mut cachees: Vec<usize> = (0..cellules.len()).filter(|i| *i != total && d[*i].masquee()).collect();
     if cachees.is_empty() {
         return;
     }
@@ -95,9 +80,7 @@ fn masquer_par_soustraction(cellules: &[CelluleCalculee], d: &mut [Diffusion], k
         if cachees.len() >= 2 && somme >= k {
             return;
         }
-        let petite = (0..cellules.len())
-            .filter(|i| *i != total && d[*i] == Diffusion::Publiable)
-            .min_by_key(|i| cellules[*i].effectif_base);
+        let petite = (0..cellules.len()).filter(|i| *i != total && d[*i] == Diffusion::Publiable).min_by_key(|i| cellules[*i].effectif_base);
         match petite {
             Some(i) => {
                 d[i] = Diffusion::MasqueSecondaire;
@@ -115,30 +98,14 @@ fn masquer_par_soustraction(cellules: &[CelluleCalculee], d: &mut [Diffusion], k
 /// Sert à l'écriture **et à la lecture** : un seuil relevé depuis le calcul masque de nouvelles cellules, qui doivent être protégées aussi.
 fn masquer_secondairement(cellules: &[CelluleCalculee], d: &mut [Diffusion], k: i64) {
     if cellules.iter().any(|c| c.modalite_2.is_some()) {
-        let lignes: Vec<Option<Uuid>> = cellules
-            .iter()
-            .map(|c| c.modalite_1)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let colonnes: Vec<Option<Uuid>> = cellules
-            .iter()
-            .map(|c| c.modalite_2)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let lignes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_1).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let colonnes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_2).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         let mut grille = vec![vec![Diffusion::SansObjet; colonnes.len()]; lignes.len()];
         let mut eff = vec![vec![0i64; colonnes.len()]; lignes.len()];
         let place = |c: &CelluleCalculee| {
             (
-                lignes
-                    .iter()
-                    .position(|x| *x == c.modalite_1)
-                    .expect("ligne"),
-                colonnes
-                    .iter()
-                    .position(|x| *x == c.modalite_2)
-                    .expect("colonne"),
+                lignes.iter().position(|x| *x == c.modalite_1).expect("ligne"),
+                colonnes.iter().position(|x| *x == c.modalite_2).expect("colonne"),
             )
         };
         for (c, di) in cellules.iter().zip(d.iter()) {
@@ -184,22 +151,14 @@ fn diffuser_tout(lignes: Vec<LigneValeur>, regles: Regles, unite: &str) -> Vec<V
         .zip(&cellules)
         .map(|(l, c)| match diffusion_depuis(&l.diffusion) {
             Diffusion::Publiable => pilotage::diffusion_primaire(
-                Cellule {
-                    effectif_base: c.effectif_base,
-                    effectif_complement: c.effectif_complement,
-                    incomplet: c.incomplet,
-                },
+                Cellule { effectif_base: c.effectif_base, effectif_complement: c.effectif_complement, incomplet: c.incomplet },
                 regles,
             ),
             stockee => stockee,
         })
         .collect();
     masquer_secondairement(&cellules, &mut d, regles.k);
-    lignes
-        .into_iter()
-        .zip(d)
-        .map(|(l, di)| diffuser(l, di, unite))
-        .collect()
+    lignes.into_iter().zip(d).map(|(l, di)| diffuser(l, di, unite)).collect()
 }
 
 fn texte_diffusion(d: Diffusion) -> &'static str {
@@ -237,11 +196,7 @@ struct Contexte {
     lecteurs_action: String,
 }
 
-async fn contexte(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    code: &str,
-) -> Result<Contexte, EntDbError> {
+async fn contexte(conn: &mut sqlx::PgConnection, etab: Uuid, code: &str) -> Result<Contexte, EntDbError> {
     sqlx::query_as(
         "SELECT v.id AS version_id, i.sensibilite, i.unite, v.periode_min, v.k_defaut, v.complement, p.k AS k_etab, p.masque, i.lecteurs_action \
            FROM ref_pil_indicateur i \
@@ -260,12 +215,8 @@ async fn contexte(
 
 fn regles(c: &Contexte) -> Result<Regles, EntDbError> {
     let sens = Sensibilite::depuis(&c.sensibilite).ok_or_else(introuvable)?;
-    let k = pilotage::k_applique(i64::from(c.k_defaut), sens, c.k_etab.map(i64::from))
-        .map_err(erreur)?;
-    Ok(Regles {
-        k,
-        complement: c.complement,
-    })
+    let k = pilotage::k_applique(i64::from(c.k_defaut), sens, c.k_etab.map(i64::from)).map_err(erreur)?;
+    Ok(Regles { k, complement: c.complement })
 }
 
 impl PgEnt {
@@ -286,18 +237,11 @@ impl PgEnt {
         if cellules.is_empty() || cellules.len() > 5000 {
             return Err(refus("un calcul compte de 1 à 5000 cellules"));
         }
-        if cellules.iter().any(|c| {
-            c.effectif_base < 0
-                || c.effectif_complement.is_some_and(|n| n < 0)
-                || !c.numerateur.is_finite()
-        }) {
+        if cellules.iter().any(|c| c.effectif_base < 0 || c.effectif_complement.is_some_and(|n| n < 0) || !c.numerateur.is_finite()) {
             return Err(refus("effectif ou valeur invalide"));
         }
         let mut vus = std::collections::HashSet::new();
-        if !cellules
-            .iter()
-            .all(|c| vus.insert((c.modalite_1, c.modalite_2)))
-        {
+        if !cellules.iter().all(|c| vus.insert((c.modalite_1, c.modalite_2))) {
             return Err(refus("une cellule n'est calculée qu'une fois"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -307,52 +251,32 @@ impl PgEnt {
             return Err(erreur(ErreurPilotage::ReserveAuService));
         }
         let regles = regles(&ctx)?;
-        let (nature,): (String,) = sqlx::query_as(
-            "SELECT nature FROM pil_periode WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(periode)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        let entier = cellules
-            .iter()
-            .all(|c| c.modalite_1.is_none() && c.modalite_2.is_none());
+        let (nature,): (String,) = sqlx::query_as("SELECT nature FROM pil_periode WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(periode)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let entier = cellules.iter().all(|c| c.modalite_1.is_none() && c.modalite_2.is_none());
         let minimale = Finesse::depuis(&ctx.periode_min).ok_or_else(introuvable)?;
-        pilotage::periode_permise(
-            Finesse::depuis(&nature).ok_or_else(introuvable)?,
-            minimale,
-            entier,
-        )
-        .map_err(erreur)?;
+        pilotage::periode_permise(Finesse::depuis(&nature).ok_or_else(introuvable)?, minimale, entier).map_err(erreur)?;
 
         // Seuil primaire et complément, puis masquage secondaire (le même qu'à la lecture).
         let mut d: Vec<Diffusion> = cellules
             .iter()
-            .map(|c| {
-                pilotage::diffusion_primaire(
-                    Cellule {
-                        effectif_base: c.effectif_base,
-                        effectif_complement: c.effectif_complement,
-                        incomplet: c.incomplet,
-                    },
-                    regles,
-                )
-            })
+            .map(|c| pilotage::diffusion_primaire(Cellule { effectif_base: c.effectif_base, effectif_complement: c.effectif_complement, incomplet: c.incomplet }, regles))
             .collect();
         masquer_secondairement(cellules, &mut d, regles.k);
 
         // Un seul calcul à la fois par (indicateur, période) : pas d'écritures croisées ni d'interblocage.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2 || ':' || $3, 0))",
-        )
-        .bind(etab.to_string())
-        .bind(code)
-        .bind(periode.to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2 || ':' || $3, 0))")
+            .bind(etab.to_string())
+            .bind(code)
+            .bind(periode.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let calcul = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO pil_calcul (id, etablissement_id, indicateur_version_id, periode_id, declencheur, etat, fin) \
@@ -418,12 +342,7 @@ impl PgEnt {
     }
 
     /// Marque une (indicateur, période) à recalculer (consommateur d'événements, §24.2). Idempotent.
-    pub async fn pilotage_marquer_a_recalculer(
-        &self,
-        etab: Uuid,
-        code: &str,
-        periode: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn pilotage_marquer_a_recalculer(&self, etab: Uuid, code: &str, periode: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO pil_a_recalculer (etablissement_id, indicateur_code, periode_id) VALUES ($1,$2,$3) \
@@ -443,11 +362,7 @@ impl PgEnt {
     }
 
     /// File « à recalculer » de l'établissement (le worker la traite par lots).
-    pub async fn pilotage_a_recalculer(
-        &self,
-        etab: Uuid,
-        limite: i64,
-    ) -> Result<Vec<(String, Uuid)>, EntDbError> {
+    pub async fn pilotage_a_recalculer(&self, etab: Uuid, limite: i64) -> Result<Vec<(String, Uuid)>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as("SELECT indicateur_code, periode_id FROM pil_a_recalculer WHERE etablissement_id = $1 ORDER BY marque_le LIMIT $2")
             .bind(etab)
@@ -460,18 +375,8 @@ impl PgEnt {
     /// **Porte unique** de lecture des valeurs (R-PI4). Droit `pilotage.lire` ; un indicateur masqué par l'établissement est introuvable. L'état
     /// stocké est revérifié avec le seuil **actuel** : un k relevé depuis le calcul masque aussitôt. Aucune valeur ni aucun effectif pour une
     /// cellule masquée, incomplète ou sans objet.
-    pub async fn pilotage_valeur(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        code: &str,
-        periode: Uuid,
-    ) -> Result<Vec<ValeurDiffusee>, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::PilotageLire)
-            .await?
-        {
+    pub async fn pilotage_valeur(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<Vec<ValeurDiffusee>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::PilotageLire).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -481,10 +386,7 @@ impl PgEnt {
         }
         // La transaction est rendue avant la vérification des droits, qui prend sa propre connexion : jamais deux à la fois.
         drop(tx);
-        if !self
-            .pilotage_peut_lire(etab, acteur, role, &ctx.lecteurs_action)
-            .await?
-        {
+        if !self.pilotage_peut_lire(etab, acteur, role, &ctx.lecteurs_action).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -516,10 +418,7 @@ impl PgEnt {
         periode: Uuid,
         libelle: &str,
     ) -> Result<Uuid, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::PilotageParametrer)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Action::PilotageParametrer).await? {
             return Err(EntDbError::Forbidden);
         }
         let libelle = libelle.trim();
@@ -568,17 +467,11 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            let Some(s) = Sensibilite::depuis(&sens) else {
-                continue;
-            };
+            let Some(s) = Sensibilite::depuis(&sens) else { continue };
             if s == Sensibilite::S2 {
                 continue;
             }
-            let regles = Regles {
-                k: pilotage::k_applique(i64::from(k_defaut), s, k_etab.map(i64::from))
-                    .map_err(erreur)?,
-                complement,
-            };
+            let regles = Regles { k: pilotage::k_applique(i64::from(k_defaut), s, k_etab.map(i64::from)).map_err(erreur)?, complement };
             let lignes: Vec<LigneValeur> = sqlx::query_as(
                 "SELECT v.modalite_1_id, v.modalite_2_id, v.numerateur::float8 AS numerateur, v.denominateur::float8 AS denominateur, \
                         v.effectif_base, v.effectif_complement, v.diffusion, v.fiabilite_pct, c.fin AS calcule_le \
@@ -634,13 +527,7 @@ struct LigneValeur {
 fn diffuser(l: LigneValeur, diffusion: Diffusion, unite: &str) -> ValeurDiffusee {
     let publiable = diffusion == Diffusion::Publiable;
     let taux = if publiable && unite == "taux" {
-        l.denominateur.filter(|d| *d > 0.0).and_then(|d| {
-            pilotage::arrondir_taux(
-                l.numerateur.round() as i64,
-                d.round() as i64,
-                i64::from(l.effectif_base),
-            )
-        })
+        l.denominateur.filter(|d| *d > 0.0).and_then(|d| pilotage::arrondir_taux(l.numerateur.round() as i64, d.round() as i64, i64::from(l.effectif_base)))
     } else {
         None
     };
@@ -661,6 +548,7 @@ fn masquer(grille: &mut [Vec<Diffusion>], eff: &[Vec<i64>]) -> bool {
     pilotage::masquage_secondaire(grille, eff)
 }
 
+
 #[cfg(test)]
 mod architecture {
     /// R-PI4 : aucune autre fonction ne lit `pil_valeur` que la porte unique (et ce module). Les tests et les migrations sont exclus.
@@ -671,28 +559,18 @@ mod architecture {
         for e in std::fs::read_dir(dossier).unwrap() {
             let p = e.unwrap().path();
             let nom = p.file_name().unwrap().to_string_lossy().to_string();
-            if !nom.ends_with(".rs")
-                || nom.starts_with("tests_")
-                || nom == "pilotage_pi3.rs"
-                || nom == "registre_donnees.rs"
-            {
+            if !nom.ends_with(".rs") || nom.starts_with("tests_") || nom == "pilotage_pi3.rs" || nom == "registre_donnees.rs" {
                 continue;
             }
             let src = std::fs::read_to_string(&p).unwrap();
             let lu = src.lines().any(|l| {
                 let l = l.to_lowercase();
-                (l.contains("from pil_valeur")
-                    || l.contains("join pil_valeur")
-                    || l.contains("pil_valeur v"))
-                    && !l.trim_start().starts_with("//")
+                (l.contains("from pil_valeur") || l.contains("join pil_valeur") || l.contains("pil_valeur v")) && !l.trim_start().starts_with("//")
             });
             if lu {
                 fautifs.push(nom);
             }
         }
-        assert!(
-            fautifs.is_empty(),
-            "lecture de pil_valeur hors de la porte unique : {fautifs:?}"
-        );
+        assert!(fautifs.is_empty(), "lecture de pil_valeur hors de la porte unique : {fautifs:?}");
     }
 }

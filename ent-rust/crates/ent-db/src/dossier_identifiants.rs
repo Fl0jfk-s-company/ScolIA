@@ -2,16 +2,9 @@
 //! Lecture et écriture : `personnes.gerer`.
 
 use super::*;
-use ent_types::dossier_suivi::{
-    AssuranceBody, AssuranceDto, IdentifiantPersonneBody, IdentifiantPersonneDto,
-};
+use ent_types::dossier_suivi::{AssuranceBody, AssuranceDto, IdentifiantPersonneBody, IdentifiantPersonneDto};
 
-const SYSTEMES: [&str; 4] = [
-    "siecle_personne",
-    "onde_responsable",
-    "aaf_jointure",
-    "ancien_logiciel",
-];
+const SYSTEMES: [&str; 4] = ["siecle_personne", "onde_responsable", "aaf_jointure", "ancien_logiciel"];
 
 #[derive(sqlx::FromRow)]
 struct LigneAssurance {
@@ -59,8 +52,7 @@ impl PgEnt {
     ) -> Result<Vec<AssuranceDto>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let lignes = sqlx::query_as::<_, LigneAssurance>(
             "SELECT id, assureur, numero_contrat, garanties, du, au FROM ent_eleve_assurance
               WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY au DESC, cree_le DESC LIMIT 20",
@@ -93,15 +85,11 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
-            .await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
         let assureur = b.assureur.trim();
         if assureur.is_empty() || assureur.chars().count() > 120 {
-            return Err(invalide(
-                "nom de l'assureur obligatoire (120 caractères au plus)",
-            ));
+            return Err(invalide("nom de l'assureur obligatoire (120 caractères au plus)"));
         }
         let numero = opt(&b.numero_contrat);
         if numero.as_ref().is_some_and(|n| n.chars().count() > 60) {
@@ -111,9 +99,7 @@ impl PgEnt {
             return Err(invalide("la fin de validité précède le début"));
         }
         if b.garanties.is_empty()
-            || b.garanties
-                .iter()
-                .any(|g| g != "responsabilite_civile" && g != "individuelle_accident")
+            || b.garanties.iter().any(|g| g != "responsabilite_civile" && g != "individuelle_accident")
         {
             return Err(invalide("garanties manquantes ou inconnues"));
         }
@@ -170,12 +156,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(id, systeme, valeur)| IdentifiantPersonneDto {
-                id,
-                personne_id,
-                systeme,
-                valeur,
-            })
+            .map(|(id, systeme, valeur)| IdentifiantPersonneDto { id, personne_id, systeme, valeur })
             .collect())
     }
 
@@ -189,8 +170,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         if !SYSTEMES.contains(&b.systeme.as_str()) {
             return Err(invalide("système d'identifiant inconnu"));
         }
@@ -203,9 +183,7 @@ impl PgEnt {
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         if p.fusionnee_dans.is_some() {
-            return Err(EntDbError::ConflitDossier(
-                "personne fusionnée dans une autre fiche",
-            ));
+            return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
         }
         if !inserer_identifiant_tx(&mut tx, etab, personne_id, &b.systeme, valeur, actor).await? {
             return Err(EntDbError::ConflitDossier(
@@ -250,8 +228,7 @@ impl PgEnt {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
         // La transaction est abandonnée si l'agent est en conflit d'intérêts.
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         journal_tx(
             &mut tx,
             etab,

@@ -17,187 +17,33 @@ use crate::vie_scolaire::{db, introuvable};
 
 /// Programme d'éducation à la vie affective proposé à l'installation (modifiable ensuite) :
 /// (niveau, numéro, thème, intervenant, qui, mixte).
-type Modele = (
-    &'static str,
-    i16,
-    &'static str,
-    &'static str,
-    &'static str,
-    bool,
-);
+type Modele = (&'static str, i16, &'static str, &'static str, &'static str, bool);
 
 const COLLEGE: [Modele; 12] = [
-    (
-        "6e",
-        1,
-        "La puberté et les transformations du corps",
-        "Professeurs de SVT",
-        "discipline",
-        true,
-    ),
-    (
-        "6e",
-        2,
-        "Construire des relations (famille, amis, amour)",
-        "Association",
-        "association",
-        false,
-    ),
-    (
-        "6e",
-        3,
-        "Trouver sa place dans la société ; être libre et responsable",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "5e",
-        1,
-        "Le sexe biologique et l'orientation sexuelle",
-        "Professeurs de SVT",
-        "discipline",
-        true,
-    ),
-    (
-        "5e",
-        2,
-        "Choisir ses relations et comprendre ses préférences",
-        "Psychologue ou infirmière",
-        "sante",
-        false,
-    ),
-    (
-        "5e",
-        3,
-        "Vie privée et vie publique, liberté sur les réseaux sociaux",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "4e",
-        1,
-        "La sexualité, une réalité complexe (plaisir, amour, reproduction)",
-        "Professeurs de SVT",
-        "discipline",
-        true,
-    ),
-    (
-        "4e",
-        2,
-        "Compréhension critique des relations et santé sexuelle",
-        "Association",
-        "association",
-        false,
-    ),
-    (
-        "4e",
-        3,
-        "Représentations de la sexualité dans l'espace public et égalité",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "3e",
-        1,
-        "Liens entre bonheur, émotions et sexualité",
-        "Professeurs de SVT",
-        "discipline",
-        true,
-    ),
-    (
-        "3e",
-        2,
-        "Relations égalitaires ; repérer le danger et la vulnérabilité",
-        "Psychologue ou infirmière",
-        "sante",
-        false,
-    ),
-    (
-        "3e",
-        3,
-        "La sexualité dans la définition des droits humains",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
+    ("6e", 1, "La puberté et les transformations du corps", "Professeurs de SVT", "discipline", true),
+    ("6e", 2, "Construire des relations (famille, amis, amour)", "Association", "association", false),
+    ("6e", 3, "Trouver sa place dans la société ; être libre et responsable", "Au choix des professeurs", "libre", true),
+    ("5e", 1, "Le sexe biologique et l'orientation sexuelle", "Professeurs de SVT", "discipline", true),
+    ("5e", 2, "Choisir ses relations et comprendre ses préférences", "Psychologue ou infirmière", "sante", false),
+    ("5e", 3, "Vie privée et vie publique, liberté sur les réseaux sociaux", "Au choix des professeurs", "libre", true),
+    ("4e", 1, "La sexualité, une réalité complexe (plaisir, amour, reproduction)", "Professeurs de SVT", "discipline", true),
+    ("4e", 2, "Compréhension critique des relations et santé sexuelle", "Association", "association", false),
+    ("4e", 3, "Représentations de la sexualité dans l'espace public et égalité", "Au choix des professeurs", "libre", true),
+    ("3e", 1, "Liens entre bonheur, émotions et sexualité", "Professeurs de SVT", "discipline", true),
+    ("3e", 2, "Relations égalitaires ; repérer le danger et la vulnérabilité", "Psychologue ou infirmière", "sante", false),
+    ("3e", 3, "La sexualité dans la définition des droits humains", "Au choix des professeurs", "libre", true),
 ];
 
 const LYCEE: [Modele; 9] = [
-    (
-        "2nde",
-        1,
-        "Image, estime et confiance en soi",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "2nde",
-        2,
-        "Reconnaître et comprendre ses émotions",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "2nde",
-        3,
-        "L'intimité à l'ère des réseaux sociaux",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "1ere",
-        1,
-        "Plaisir, excès et conduites à risques : faire des choix éclairés",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "1ere",
-        2,
-        "Savoir dire oui ou non : le consentement",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "1ere",
-        3,
-        "Accueillir la diversité",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "tle",
-        1,
-        "Comprendre les enjeux de la pornographie",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "tle",
-        2,
-        "Développer une relation saine",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
-    (
-        "tle",
-        3,
-        "Ma place dans le monde : oser être soi",
-        "Au choix des professeurs",
-        "libre",
-        true,
-    ),
+    ("2nde", 1, "Image, estime et confiance en soi", "Au choix des professeurs", "libre", true),
+    ("2nde", 2, "Reconnaître et comprendre ses émotions", "Au choix des professeurs", "libre", true),
+    ("2nde", 3, "L'intimité à l'ère des réseaux sociaux", "Au choix des professeurs", "libre", true),
+    ("1ere", 1, "Plaisir, excès et conduites à risques : faire des choix éclairés", "Au choix des professeurs", "libre", true),
+    ("1ere", 2, "Savoir dire oui ou non : le consentement", "Au choix des professeurs", "libre", true),
+    ("1ere", 3, "Accueillir la diversité", "Au choix des professeurs", "libre", true),
+    ("tle", 1, "Comprendre les enjeux de la pornographie", "Au choix des professeurs", "libre", true),
+    ("tle", 2, "Développer une relation saine", "Au choix des professeurs", "libre", true),
+    ("tle", 3, "Ma place dans le monde : oser être soi", "Au choix des professeurs", "libre", true),
 ];
 
 /// Niveau du programme reconnu dans un code ou libellé de niveau ; les voies pro et le post-bac n'en ont pas.
@@ -237,13 +83,7 @@ fn personnel(role: &str) -> Result<Role, EntDbError> {
         .ok_or(EntDbError::Forbidden)
 }
 
-async fn pilote(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    role: &str,
-    domaine: Uuid,
-) -> Result<bool, EntDbError> {
+async fn pilote(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, domaine: Uuid) -> Result<bool, EntDbError> {
     if administre(role) {
         return Ok(true);
     }
@@ -259,11 +99,7 @@ async fn pilote(
 }
 
 /// Disciplines enseignées par la personne (codes et libellés de ses services), en minuscules.
-async fn disciplines(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Vec<(String, String)>, EntDbError> {
+async fn disciplines(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<(String, String)>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT lower(m.code), lower(m.libelle)
            FROM ent_service_enseignement s
@@ -285,20 +121,14 @@ fn ouverte(qui: &str, discipline: Option<&str>, role: Role, enseigne: &[(String,
         "discipline" => discipline.is_some_and(|d| {
             let d = d.trim().to_lowercase();
             enseigne.iter().any(|(code, libelle)| {
-                *code == d
-                    || libelle.contains(&d)
-                    || (d == "svt" && libelle.starts_with("sciences de la vie"))
+                *code == d || libelle.contains(&d) || (d == "svt" && libelle.starts_with("sciences de la vie"))
             })
         }),
         _ => false,
     }
 }
 
-async fn est_personnel_actif(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Option<String>, EntDbError> {
+async fn est_personnel_actif(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Option<String>, EntDbError> {
     sqlx::query_scalar(
         "SELECT role FROM ent_membership
           WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') AND etat = 'ouvert'
@@ -312,10 +142,7 @@ async fn est_personnel_actif(
 }
 
 /// Année en cours, sinon la plus récente.
-async fn annee_courante(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Option<(Uuid, NaiveDate, NaiveDate)>, EntDbError> {
+async fn annee_courante(conn: &mut PgConnection, etab: Uuid) -> Result<Option<(Uuid, NaiveDate, NaiveDate)>, EntDbError> {
     sqlx::query_as(
         "SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1
           ORDER BY (date_debut <= ent_aujourdhui_etab($1) AND date_fin >= ent_aujourdhui_etab($1)) DESC, date_debut DESC
@@ -356,12 +183,7 @@ struct LignePositionnement {
 
 impl PgEnt {
     /// L'écran entier : domaines, séances, positionnements sur les classes de l'année.
-    pub async fn transversaux_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<EcranTransversauxDto, EntDbError> {
+    pub async fn transversaux_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<EcranTransversauxDto, EntDbError> {
         let r = personnel(role)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let annee = annee_courante(&mut tx, etab).await?.map(|a| a.0);
@@ -421,10 +243,7 @@ impl PgEnt {
                 let resp: Vec<PersonneTrvDto> = responsables
                     .iter()
                     .filter(|x| x.0 == id)
-                    .map(|x| PersonneTrvDto {
-                        user_id: x.1,
-                        nom: x.2.clone(),
-                    })
+                    .map(|x| PersonneTrvDto { user_id: x.1, nom: x.2.clone() })
                     .collect();
                 let je_pilote = admin || resp.iter().any(|p| p.user_id == acteur);
                 let seances = seances
@@ -453,24 +272,13 @@ impl PgEnt {
                                 date_seance: p.date_seance,
                                 etat: p.etat.clone(),
                                 // Le motif d'une décision ne regarde que l'intervenant et le responsable.
-                                commentaire: if je_pilote || p.user_id == acteur {
-                                    p.commentaire.clone()
-                                } else {
-                                    String::new()
-                                },
+                                commentaire: if je_pilote || p.user_id == acteur { p.commentaire.clone() } else { String::new() },
                                 mien: p.user_id == acteur,
                             })
                             .collect(),
                     })
                     .collect();
-                DomaineTrvDto {
-                    id,
-                    libelle,
-                    description,
-                    responsables: resp,
-                    je_pilote,
-                    seances,
-                }
+                DomaineTrvDto { id, libelle, description, responsables: resp, je_pilote, seances }
             })
             .collect();
         let personnels = if domaines.iter().any(|d| d.je_pilote) || admin {
@@ -521,11 +329,7 @@ impl PgEnt {
         if libelle.is_empty() {
             return Err(refus("donnez un nom au domaine"));
         }
-        let description = borne(
-            &body.description,
-            600,
-            "description trop longue (600 caractères)",
-        )?;
+        let description = borne(&body.description, 600, "description trop longue (600 caractères)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let id = match id {
             Some(id) => {
@@ -565,20 +369,15 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        sqlx::query(
-            "DELETE FROM ent_trv_responsable WHERE etablissement_id = $1 AND domaine_id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("DELETE FROM ent_trv_responsable WHERE etablissement_id = $1 AND domaine_id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         for user in &body.responsables {
-            if !anciens.contains(user) && est_personnel_actif(&mut tx, etab, *user).await?.is_none()
-            {
-                return Err(refus(
-                    "un responsable doit être un membre actif du personnel",
-                ));
+            if !anciens.contains(user) && est_personnel_actif(&mut tx, etab, *user).await?.is_none() {
+                return Err(refus("un responsable doit être un membre actif du personnel"));
             }
             sqlx::query(
                 "INSERT INTO ent_trv_responsable (etablissement_id, domaine_id, user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
@@ -595,21 +394,14 @@ impl PgEnt {
     }
 
     /// Installe les deux programmes d'éducation à la vie affective (collège, lycée), s'ils n'y sont pas déjà.
-    pub async fn installer_programme_transversal_for_actor(
-        &self,
-        etab: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn installer_programme_transversal_for_actor(&self, etab: Uuid, role: &str) -> Result<(), EntDbError> {
         if !administre(role) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         for (libelle, seances) in [
             ("Vie affective et relationnelle, collège", &COLLEGE[..]),
-            (
-                "Vie affective, relationnelle et à la sexualité, lycée",
-                &LYCEE[..],
-            ),
+            ("Vie affective, relationnelle et à la sexualité, lycée", &LYCEE[..]),
         ] {
             let existe: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_trv_domaine WHERE etablissement_id = $1 AND libelle = $2 AND retire_le IS NULL)",
@@ -623,15 +415,13 @@ impl PgEnt {
                 continue;
             }
             let domaine = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO ent_trv_domaine (id, etablissement_id, libelle) VALUES ($1,$2,$3)",
-            )
-            .bind(domaine)
-            .bind(etab)
-            .bind(libelle)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+            sqlx::query("INSERT INTO ent_trv_domaine (id, etablissement_id, libelle) VALUES ($1,$2,$3)")
+                .bind(domaine)
+                .bind(etab)
+                .bind(libelle)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
             for (niveau, numero, theme, intervenant, qui, mixte) in seances {
                 sqlx::query(
                     "INSERT INTO ent_trv_seance (id, etablissement_id, domaine_id, niveau, numero, theme, intervenant, qui, discipline, mixte)
@@ -669,10 +459,7 @@ impl PgEnt {
         if !NIVEAUX.contains(&body.niveau.as_str()) {
             return Err(refus("niveau inconnu"));
         }
-        if !matches!(
-            body.qui.as_str(),
-            "libre" | "discipline" | "sante" | "association"
-        ) {
+        if !matches!(body.qui.as_str(), "libre" | "discipline" | "sante" | "association") {
             return Err(refus("règle d'intervention inconnue"));
         }
         if !(1..=20).contains(&body.numero) {
@@ -682,11 +469,7 @@ impl PgEnt {
         if theme.is_empty() {
             return Err(refus("donnez le thème de la séance"));
         }
-        let intervenant = borne(
-            &body.intervenant,
-            120,
-            "intervenant trop long (120 caractères)",
-        )?;
+        let intervenant = borne(&body.intervenant, 120, "intervenant trop long (120 caractères)")?;
         let discipline = match body.qui.as_str() {
             "discipline" => Some(
                 body.discipline
@@ -818,23 +601,16 @@ impl PgEnt {
             if !pilote {
                 return Err(EntDbError::Forbidden);
             }
-            if est_personnel_actif(&mut tx, etab, intervenant)
-                .await?
-                .is_none()
-            {
+            if est_personnel_actif(&mut tx, etab, intervenant).await?.is_none() {
                 return Err(refus("choisissez un membre actif du personnel"));
             }
         } else if !pilote {
             let enseigne = disciplines(&mut tx, etab, acteur).await?;
             if !ouverte(&qui, discipline.as_deref(), r, &enseigne) {
-                return Err(refus(
-                    "cette séance ne vous est pas ouverte : voyez le responsable du domaine",
-                ));
+                return Err(refus("cette séance ne vous est pas ouverte : voyez le responsable du domaine"));
             }
         }
-        let annee = annee_courante(&mut tx, etab)
-            .await?
-            .ok_or_else(introuvable)?;
+        let annee = annee_courante(&mut tx, etab).await?.ok_or_else(introuvable)?;
         let classe: (String,) = sqlx::query_as(
             "SELECT coalesce(n.code, c.niveau, c.code) FROM ent_classe c
                LEFT JOIN ent_niveau n ON n.id = c.niveau_id AND n.etablissement_id = c.etablissement_id
@@ -865,9 +641,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(refus(
-                "cette personne est déjà positionnée sur cette séance pour cette classe",
-            ));
+            return Err(refus("cette personne est déjà positionnée sur cette séance pour cette classe"));
         }
         let id = Uuid::new_v4();
         let office = pilote && intervenant != acteur;
@@ -925,14 +699,10 @@ impl PgEnt {
             return Err(refus("seul l'intervenant modifie son idée de séance"));
         }
         if change && etat == "valide" && !ancienne.is_empty() {
-            return Err(refus(
-                "ce positionnement est validé : son idée ne change plus",
-            ));
+            return Err(refus("ce positionnement est validé : son idée ne change plus"));
         }
         if let Some(d) = body.date_seance {
-            let annee = annee_courante(&mut tx, etab)
-                .await?
-                .ok_or_else(introuvable)?;
+            let annee = annee_courante(&mut tx, etab).await?.ok_or_else(introuvable)?;
             if d < annee.1 || d > annee.2 {
                 return Err(refus("la date doit être dans l'année scolaire"));
             }
@@ -967,11 +737,7 @@ impl PgEnt {
         body: &DecisionTrvBody,
     ) -> Result<(), EntDbError> {
         personnel(role)?;
-        let commentaire = borne(
-            &body.commentaire,
-            600,
-            "commentaire trop long (600 caractères)",
-        )?;
+        let commentaire = borne(&body.commentaire, 600, "commentaire trop long (600 caractères)")?;
         let etat = match body.action.as_str() {
             "valider" => "valide",
             "a_modifier" => "a_modifier",
@@ -997,9 +763,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if etat == "valide" && idee.is_empty() && qui != "association" {
-            return Err(refus(
-                "l'intervenant doit d'abord proposer une idée de séance",
-            ));
+            return Err(refus("l'intervenant doit d'abord proposer une idée de séance"));
         }
         sqlx::query(
             "UPDATE ent_trv_positionnement SET etat = $3, commentaire = $4, decide_par = $5, decide_le = now(), modifie_le = now()
@@ -1058,20 +822,10 @@ mod tests {
 
     #[test]
     fn niveau_reconnu_et_regle_d_intervention() {
-        for (brut, n) in [
-            ("6E", Some("6e")),
-            ("3EME", Some("3e")),
-            ("2NDE", Some("2nde")),
-            ("TLE", Some("tle")),
-            ("2NDE PRO", None),
-            ("BTS1", None),
-        ] {
+        for (brut, n) in [("6E", Some("6e")), ("3EME", Some("3e")), ("2NDE", Some("2nde")), ("TLE", Some("tle")), ("2NDE PRO", None), ("BTS1", None)] {
             assert_eq!(niveau_programme(brut), n, "{brut}");
         }
-        let svt = vec![(
-            "svt".to_string(),
-            "sciences de la vie et de la terre".to_string(),
-        )];
+        let svt = vec![("svt".to_string(), "sciences de la vie et de la terre".to_string())];
         assert!(ouverte("discipline", Some("SVT"), Role::Prof, &svt));
         assert!(!ouverte("discipline", Some("SVT"), Role::Prof, &[]));
         assert!(ouverte("sante", None, Role::Infirmerie, &[]));

@@ -112,12 +112,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
         .is_err());
     // Réunion : relevé codé, figé une fois tenue.
     let reunion = ent
-        .so7_reunion_creer(
-            etab,
-            direction,
-            "direction",
-            domain_eleve::horloge::jour_paris(),
-        )
+        .so7_reunion_creer(etab, direction, "direction", domain_eleve::horloge::jour_paris())
         .await
         .unwrap();
     assert!(ent

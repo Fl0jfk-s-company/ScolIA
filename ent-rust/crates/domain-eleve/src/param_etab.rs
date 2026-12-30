@@ -30,12 +30,7 @@ pub fn plan_upsert_param_etab(cmd: UpsertParamEtab) -> Result<ParamEtab, DomainE
         ));
     }
     let cle = cmd.cle.trim().to_ascii_lowercase();
-    if cle.is_empty()
-        || cle.len() > 64
-        || !cle
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-    {
+    if cle.is_empty() || cle.len() > 64 || !cle.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
         return Err(DomainError::ParamEtabInvalide);
     }
     let valeur = cmd.valeur.trim().to_string();

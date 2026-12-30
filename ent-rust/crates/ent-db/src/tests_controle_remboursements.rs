@@ -33,21 +33,20 @@ async fn gestionnaire_validant(ent: &PgEnt, c: &LaboCast) -> (Uuid, &'static str
 }
 
 async fn credit_manuel(ent: &PgEnt, c: &LaboCast, f: &Famille, p: (Uuid, &'static str)) -> Uuid {
-    let id = ent
-        .creer_credit_for_actor(
-            c.etablissement_id,
-            p.0,
-            p.1,
-            &CreerCreditBody {
-                foyer_id: f.foyer,
-                origine: "caution".into(),
-                montant_centimes: 5_000,
-                motif: "Caution rendue".into(),
-            },
-        )
-        .await
-        .unwrap()
-        .id;
+    let id = ent.creer_credit_for_actor(
+        c.etablissement_id,
+        p.0,
+        p.1,
+        &CreerCreditBody {
+            foyer_id: f.foyer,
+            origine: "caution".into(),
+            montant_centimes: 5_000,
+            motif: "Caution rendue".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
     crate::tests_paiements_securite_643::valider_credit_manuel(ent, c, id, p.0).await;
     id
 }
@@ -249,35 +248,16 @@ async fn bourse_reattribuee_deduit_seulement_ce_qui_n_est_pas_deja_emis() {
     let cle = |b: Uuid| format!("{prefixe}:{eleve}:bourse:{b}:{}", f.foyer);
     piece(&ent, etab, f.foyer, eleve, &[(cle(ancien), -120_000)], true).await;
     // Un brouillon sera recalculé : il ne compte pas.
-    piece(
-        &ent,
-        etab,
-        f.foyer,
-        eleve,
-        &[(cle(Uuid::new_v4()), -7_000)],
-        false,
-    )
-    .await;
+    piece(&ent, etab, f.foyer, eleve, &[(cle(Uuid::new_v4()), -7_000)], false).await;
 
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    let deja =
-        crate::finances::bourses_remplacees_deduites(&mut tx, etab, prefixe, eleve, &[nouveau])
-            .await
-            .unwrap();
-    assert_eq!(
-        deja.get(&f.foyer),
-        Some(&120_000),
-        "le dossier remplacé compte"
-    );
+    let deja = crate::finances::bourses_remplacees_deduites(&mut tx, etab, prefixe, eleve, &[nouveau])
+        .await
+        .unwrap();
+    assert_eq!(deja.get(&f.foyer), Some(&120_000), "le dossier remplacé compte");
     // La bourse toujours en vigueur n'est pas retranchée d'elle-même (ni d'une seconde bourse légitime).
-    let deja = crate::finances::bourses_remplacees_deduites(
-        &mut tx,
-        etab,
-        prefixe,
-        eleve,
-        &[ancien, nouveau],
-    )
-    .await
-    .unwrap();
+    let deja = crate::finances::bourses_remplacees_deduites(&mut tx, etab, prefixe, eleve, &[ancien, nouveau])
+        .await
+        .unwrap();
     assert!(deja.is_empty());
 }

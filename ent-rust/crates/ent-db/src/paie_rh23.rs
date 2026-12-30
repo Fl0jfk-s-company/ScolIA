@@ -59,16 +59,13 @@ pub fn deduire_regime(nature: &str, employeur_type: &str) -> Option<RegimeDeduit
         "apprenti" => ("droit_prive_code_travail", "aucun", "rien"),
         "stagiaire_ecole" => ("benevole", "aucun", "rien"),
         // PR-2 : maîtres sous contrat d'association et agents de l'État.
-        "maitre_contractuel" | "delegue_auxiliaire" | "titulaire" | "stagiaire" | "contractuel"
-        | "assistant_langue" => ("agent_public_etat", "etat_rectorat", "suivi"),
+        "maitre_contractuel" | "delegue_auxiliaire" | "titulaire" | "stagiaire" | "contractuel" | "assistant_langue" => {
+            ("agent_public_etat", "etat_rectorat", "suivi")
+        }
         // PR-4 : maître agréé, contrat simple par défaut (à confirmer).
         "maitre_agree" => ("maitre_agree_contrat_simple", "etat_dsden", "suivi_etat"),
         // PU-3, PU-5 : AED et AESH, état mensuel au payeur.
-        "aed" => (
-            "droit_public_contractuel",
-            "eple_mutualisateur",
-            "suivi_etat",
-        ),
+        "aed" => ("droit_public_contractuel", "eple_mutualisateur", "suivi_etat"),
         "aesh" => ("droit_public_contractuel", "etat_rectorat", "suivi_etat"),
         // PU-2 : agents de la collectivité.
         "agent_collectivite" => ("fonctionnaire_territorial", "collectivite", "suivi"),
@@ -78,16 +75,16 @@ pub fn deduire_regime(nature: &str, employeur_type: &str) -> Option<RegimeDeduit
         "vacataire" | "intervenant" if employeur_type == "organisme_gestion" => {
             ("droit_prive_ccn", "organisme_gestion", "paie")
         }
-        "vacataire" | "intervenant" => (
-            "droit_public_contractuel",
-            "eple_mutualisateur",
-            "suivi_etat",
-        ),
+        "vacataire" | "intervenant" => ("droit_public_contractuel", "eple_mutualisateur", "suivi_etat"),
         _ => return None,
     })
 }
 
-fn valider_regime(regime: &str, payeur: &str, traitement: &str) -> Result<(), EntDbError> {
+fn valider_regime(
+    regime: &str,
+    payeur: &str,
+    traitement: &str,
+) -> Result<(), EntDbError> {
     if !REGIMES_JURIDIQUES.contains(&regime) {
         return Err(refus("régime juridique inconnu"));
     }
@@ -113,9 +110,7 @@ fn valider_regime(regime: &str, payeur: &str, traitement: &str) -> Result<(), En
         ));
     }
     if matches!(regime, "volontaire" | "benevole") && !matches!(traitement, "suivi" | "rien") {
-        return Err(refus(
-            "un volontaire ou un bénévole : suivi ou rien (R-RH81)",
-        ));
+        return Err(refus("un volontaire ou un bénévole : suivi ou rien (R-RH81)"));
     }
     Ok(())
 }
@@ -217,21 +212,19 @@ impl PgEnt {
         if s.du < du || au.is_some_and(|a| s.du > a) {
             return Err(refus("le régime doit commencer pendant l'engagement"));
         }
-        let (regime, payeur, traitement) =
-            match (&s.regime_juridique, &s.payeur_type, &s.traitement) {
-                (Some(r), Some(p), Some(t)) => (r.clone(), p.clone(), t.clone()),
-                (None, None, None) => {
-                    let (r, p, t) = deduire_regime(&nature, &employeur).ok_or_else(|| {
-                        refus("nature d'engagement à préciser : fournir le régime")
-                    })?;
-                    (r.to_string(), p.to_string(), t.to_string())
-                }
-                _ => {
-                    return Err(refus(
-                        "fournir régime, payeur et traitement ensemble, ou aucun (déduction)",
-                    ))
-                }
-            };
+        let (regime, payeur, traitement) = match (&s.regime_juridique, &s.payeur_type, &s.traitement) {
+            (Some(r), Some(p), Some(t)) => (r.clone(), p.clone(), t.clone()),
+            (None, None, None) => {
+                let (r, p, t) = deduire_regime(&nature, &employeur)
+                    .ok_or_else(|| refus("nature d'engagement à préciser : fournir le régime"))?;
+                (r.to_string(), p.to_string(), t.to_string())
+            }
+            _ => {
+                return Err(refus(
+                    "fournir régime, payeur et traitement ensemble, ou aucun (déduction)",
+                ))
+            }
+        };
         valider_regime(&regime, &payeur, &traitement)?;
         let idcc = (regime == "droit_prive_ccn").then_some("3218");
         let id = Uuid::new_v4();
@@ -265,14 +258,12 @@ impl PgEnt {
             maintenant,
         )
         .await?;
-        let l: LigneRegime = sqlx::query_as(&format!(
-            "{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l: LigneRegime = sqlx::query_as(&format!("{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -326,14 +317,12 @@ impl PgEnt {
             maintenant,
         )
         .await?;
-        let l: LigneRegime = sqlx::query_as(&format!(
-            "{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"
-        ))
-        .bind(etab)
-        .bind(regime)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l: LigneRegime = sqlx::query_as(&format!("{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"))
+            .bind(etab)
+            .bind(regime)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -366,9 +355,7 @@ impl PgEnt {
             return Err(conflit("ce régime est déjà clos"));
         }
         if s.du <= du {
-            return Err(refus(
-                "le nouveau régime commence après le début de l'ancien",
-            ));
+            return Err(refus("le nouveau régime commence après le début de l'ancien"));
         }
         let fin_eng: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT au FROM ent_agent_engagement WHERE etablissement_id = $1 AND id = $2",
@@ -422,14 +409,12 @@ impl PgEnt {
             maintenant,
         )
         .await?;
-        let l: LigneRegime = sqlx::query_as(&format!(
-            "{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l: LigneRegime = sqlx::query_as(&format!("{SELECT_REGIME} WHERE r.etablissement_id = $1 AND r.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -482,13 +467,11 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(engagement_id, nature_engagement, motif)| EngagementARevoirDto {
-                    engagement_id,
-                    nature_engagement,
-                    motif,
-                },
-            )
+            .map(|(engagement_id, nature_engagement, motif)| EngagementARevoirDto {
+                engagement_id,
+                nature_engagement,
+                motif,
+            })
             .collect())
     }
 
@@ -523,17 +506,15 @@ impl PgEnt {
             return Err(introuvable());
         }
         Ok(l.into_iter()
-            .map(
-                |(nature, du, fin, regime, payeur, traitement, etat)| MonEngagementDto {
-                    nature_engagement: nature,
-                    du,
-                    au: fin,
-                    regime_juridique: regime,
-                    payeur_type: payeur,
-                    traitement,
-                    confirme: etat.as_deref() == Some("confirme"),
-                },
-            )
+            .map(|(nature, du, fin, regime, payeur, traitement, etat)| MonEngagementDto {
+                nature_engagement: nature,
+                du,
+                au: fin,
+                regime_juridique: regime,
+                payeur_type: payeur,
+                traitement,
+                confirme: etat.as_deref() == Some("confirme"),
+            })
             .collect())
     }
 
@@ -588,87 +569,31 @@ mod tests {
 
     #[test]
     fn deduction_des_regimes() {
-        assert_eq!(
-            deduire_regime("salarie_organisme", "organisme_gestion"),
-            Some(("droit_prive_ccn", "organisme_gestion", "paie"))
-        );
-        assert_eq!(
-            deduire_regime("maitre_contractuel", "etat"),
-            Some(("agent_public_etat", "etat_rectorat", "suivi"))
-        );
-        assert_eq!(
-            deduire_regime("aed", "etat"),
-            Some((
-                "droit_public_contractuel",
-                "eple_mutualisateur",
-                "suivi_etat"
-            ))
-        );
-        assert_eq!(
-            deduire_regime("aesh", "etat"),
-            Some(("droit_public_contractuel", "etat_rectorat", "suivi_etat"))
-        );
-        assert_eq!(
-            deduire_regime("agent_collectivite", "collectivite"),
-            Some(("fonctionnaire_territorial", "collectivite", "suivi"))
-        );
-        assert_eq!(
-            deduire_regime("service_civique", "aucun"),
-            Some(("volontaire", "aucun", "suivi"))
-        );
-        assert_eq!(
-            deduire_regime("apprenti", "organisme_gestion"),
-            Some(("droit_prive_code_travail", "aucun", "rien"))
-        );
+        assert_eq!(deduire_regime("salarie_organisme", "organisme_gestion"), Some(("droit_prive_ccn", "organisme_gestion", "paie")));
+        assert_eq!(deduire_regime("maitre_contractuel", "etat"), Some(("agent_public_etat", "etat_rectorat", "suivi")));
+        assert_eq!(deduire_regime("aed", "etat"), Some(("droit_public_contractuel", "eple_mutualisateur", "suivi_etat")));
+        assert_eq!(deduire_regime("aesh", "etat"), Some(("droit_public_contractuel", "etat_rectorat", "suivi_etat")));
+        assert_eq!(deduire_regime("agent_collectivite", "collectivite"), Some(("fonctionnaire_territorial", "collectivite", "suivi")));
+        assert_eq!(deduire_regime("service_civique", "aucun"), Some(("volontaire", "aucun", "suivi")));
+        assert_eq!(deduire_regime("apprenti", "organisme_gestion"), Some(("droit_prive_code_travail", "aucun", "rien")));
         // Un employeur OGEC l'emporte sur la nature, sauf volontaire et bénévole.
-        assert_eq!(
-            deduire_regime("intervenant", "organisme_gestion"),
-            Some(("droit_prive_ccn", "organisme_gestion", "paie"))
-        );
-        assert_eq!(
-            deduire_regime("benevole", "organisme_gestion"),
-            Some(("benevole", "aucun", "rien"))
-        );
+        assert_eq!(deduire_regime("intervenant", "organisme_gestion"), Some(("droit_prive_ccn", "organisme_gestion", "paie")));
+        assert_eq!(deduire_regime("benevole", "organisme_gestion"), Some(("benevole", "aucun", "rien")));
         // Nature ambiguë : jamais deviné.
         assert_eq!(deduire_regime("a_preciser", "inconnu"), None);
-        assert_eq!(
-            deduire_regime("mis_a_disposition", "autre_etablissement"),
-            None
-        );
+        assert_eq!(deduire_regime("mis_a_disposition", "autre_etablissement"), None);
     }
 
     #[test]
     fn toute_deduction_est_valide() {
         for nature in [
-            "titulaire",
-            "stagiaire",
-            "contractuel",
-            "vacataire",
-            "maitre_contractuel",
-            "maitre_agree",
-            "delegue_auxiliaire",
-            "aed",
-            "aesh",
-            "assistant_langue",
-            "salarie_organisme",
-            "agent_collectivite",
-            "intervenant",
-            "benevole",
-            "service_civique",
-            "apprenti",
-            "stagiaire_ecole",
+            "titulaire", "stagiaire", "contractuel", "vacataire", "maitre_contractuel", "maitre_agree", "delegue_auxiliaire",
+            "aed", "aesh", "assistant_langue", "salarie_organisme", "agent_collectivite", "intervenant", "benevole",
+            "service_civique", "apprenti", "stagiaire_ecole",
         ] {
-            for employeur in [
-                "etat",
-                "collectivite",
-                "organisme_gestion",
-                "association",
-                "aucun",
-                "inconnu",
-            ] {
+            for employeur in ["etat", "collectivite", "organisme_gestion", "association", "aucun", "inconnu"] {
                 if let Some((r, p, t)) = deduire_regime(nature, employeur) {
-                    valider_regime(r, p, t)
-                        .unwrap_or_else(|_| panic!("{nature}/{employeur} : {r} {p} {t}"));
+                    valider_regime(r, p, t).unwrap_or_else(|_| panic!("{nature}/{employeur} : {r} {p} {t}"));
                 }
             }
         }
@@ -676,16 +601,8 @@ mod tests {
 
     #[test]
     fn garde_r_rh81() {
-        for r in [
-            "agent_public_etat",
-            "fonctionnaire_territorial",
-            "volontaire",
-            "benevole",
-        ] {
-            assert!(
-                valider_regime(r, "organisme_gestion", "paie").is_err(),
-                "{r}"
-            );
+        for r in ["agent_public_etat", "fonctionnaire_territorial", "volontaire", "benevole"] {
+            assert!(valider_regime(r, "organisme_gestion", "paie").is_err(), "{r}");
         }
         assert!(valider_regime("droit_prive_ccn", "etat_rectorat", "paie").is_err());
         assert!(valider_regime("volontaire", "aucun", "suivi_etat").is_err());

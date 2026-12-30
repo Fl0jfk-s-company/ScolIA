@@ -52,9 +52,7 @@ async fn demande_d_explication_droits_refus_et_trace() {
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
-        motif: None,
-        sans_conseil: false,
-    };
+        motif: None, sans_conseil: false };
     let rapport = ent
         .generer_bulletins_for_actor(etab, dir, "direction", &gen)
         .await
@@ -107,26 +105,14 @@ async fn demande_d_explication_droits_refus_et_trace() {
         .execute(ent.pool_verif())
     };
     coupe(true).await.unwrap();
-    let liste = ent
-        .bulletins_eleve_for_actor(etab, lea, "parent", a)
-        .await
-        .unwrap();
+    let liste = ent.bulletins_eleve_for_actor(etab, lea, "parent", a).await.unwrap();
     assert!(!liste.is_empty() && liste.iter().all(|x| !x.explication_possible));
     assert!(ent
-        .demander_explication_bulletin_a(
-            etab,
-            lea,
-            "parent",
-            bul_a,
-            &saisie("mention", "Pourquoi ?")
-        )
+        .demander_explication_bulletin_a(etab, lea, "parent", bul_a, &saisie("mention", "Pourquoi ?"))
         .await
         .is_err());
     coupe(false).await.unwrap();
-    let liste = ent
-        .bulletins_eleve_for_actor(etab, lea, "parent", a)
-        .await
-        .unwrap();
+    let liste = ent.bulletins_eleve_for_actor(etab, lea, "parent", a).await.unwrap();
     assert!(liste.iter().all(|x| x.explication_possible));
 
     // Le personnel n'écrit pas ici ; objet inconnu et message vide refusés.

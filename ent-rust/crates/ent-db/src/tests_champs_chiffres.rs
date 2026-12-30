@@ -225,21 +225,11 @@ async fn fiche_sante_et_dossier_psy_chiffres_puis_relus_meme_apres_mise_a_jour()
         .await
         .expect("dossier");
     c.ent
-        .upsert_dossier_psy_for_actor(
-            "psychologue",
-            UpsertDossierPsy {
-                axes_suivi: "Anxiété, 2e point".into(),
-                ..d("")
-            },
-        )
+        .upsert_dossier_psy_for_actor("psychologue", UpsertDossierPsy { axes_suivi: "Anxiété, 2e point".into(), ..d("") })
         .await
         .expect("dossier 2");
     // Socle 36, SO0 : plus aucune note clinique ne s'écrit (gel) ; axes et contacts restent scellés.
-    assert!(c
-        .ent
-        .upsert_dossier_psy_for_actor("psychologue", d("n3"))
-        .await
-        .is_err());
+    assert!(c.ent.upsert_dossier_psy_for_actor("psychologue", d("n3")).await.is_err());
     for col in ["axes_suivi", "contacts_externes"] {
         let v = brut(&c.ent, "ent_psy_dossier", col, "eleve_id", c.eleve)
             .await

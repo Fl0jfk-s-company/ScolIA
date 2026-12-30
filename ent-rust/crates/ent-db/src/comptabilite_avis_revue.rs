@@ -17,11 +17,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// Réglages en vigueur (défauts : structure ordinaire, avis envoyés, 24 heures avant le suppléant).
-pub(crate) async fn reglage(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-) -> Result<PaiementReglageDto, EntDbError> {
+pub(crate) async fn reglage(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<PaiementReglageDto, EntDbError> {
     let l: Option<(bool, bool, i32)> = sqlx::query_as(
         "SELECT structure_reduite, avis_paiement, delai_suppleance_heures FROM ent_cg_paiement_reglage \
           WHERE etablissement_id = $1 AND entite_id = $2",
@@ -31,13 +27,8 @@ pub(crate) async fn reglage(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (structure_reduite, avis_paiement, delai_suppleance_heures) =
-        l.unwrap_or((false, true, 24));
-    Ok(PaiementReglageDto {
-        structure_reduite,
-        avis_paiement,
-        delai_suppleance_heures,
-    })
+    let (structure_reduite, avis_paiement, delai_suppleance_heures) = l.unwrap_or((false, true, 24));
+    Ok(PaiementReglageDto { structure_reduite, avis_paiement, delai_suppleance_heures })
 }
 
 fn euros(centimes: i64) -> String {
@@ -45,22 +36,12 @@ fn euros(centimes: i64) -> String {
 }
 
 impl PgEnt {
-    pub async fn cg_paiement_reglage_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<PaiementReglageDto, EntDbError> {
+    pub async fn cg_paiement_reglage_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<PaiementReglageDto, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[
-                Action::ComptabiliteLire,
-                Action::ComptabiliteParametrer,
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
+            &[Action::ComptabiliteLire, Action::ComptabiliteParametrer, Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider],
         )
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -78,11 +59,8 @@ impl PgEnt {
         b: &ModifierPaiementReglageBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PaiementReglageDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
-        if b.delai_suppleance_heures
-            .is_some_and(|d| !(1..=720).contains(&d))
-        {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        if b.delai_suppleance_heures.is_some_and(|d| !(1..=720).contains(&d)) {
             return Err(refus("délai avant le suppléant : de 1 à 720 heures"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -105,16 +83,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "paiement_reglage_modifie",
-            None,
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "paiement_reglage_modifie", None, None, maintenant).await?;
         let out = reglage(&mut tx, etab, entite).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -128,13 +97,8 @@ impl PgEnt {
         lot: Uuid,
         seconde: bool,
     ) -> Result<(), EntDbError> {
-        let mut comptes = self
-            .porteurs_du_droit_conn(conn, etab, Action::PaiementsFournisseursValider)
-            .await?;
-        comptes.extend(
-            self.porteurs_du_droit_conn(conn, etab, Action::BudgetVoter)
-                .await?,
-        );
+        let mut comptes = self.porteurs_du_droit_conn(conn, etab, Action::PaiementsFournisseursValider).await?;
+        comptes.extend(self.porteurs_du_droit_conn(conn, etab, Action::BudgetVoter).await?);
         let avis = Avis {
             etablissement_id: etab,
             kind: "compta.lot_valide",
@@ -160,14 +124,12 @@ impl PgEnt {
         if !reglage(conn, etab, entite).await?.avis_paiement {
             return Ok(());
         }
-        let emetteur: String = sqlx::query_scalar(
-            "SELECT raison_sociale FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(entite)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+        let emetteur: String = sqlx::query_scalar("SELECT raison_sociale FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(entite)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
         let lignes: Vec<(Uuid, Option<String>, i64, String)> = sqlx::query_as(
             "SELECT f.id, f.courriel, sum(g.montant_centimes)::BIGINT, string_agg(x.reference_fournisseur, ', ' ORDER BY g.rang) \
                FROM ent_cg_lot_paiement_ligne g \
@@ -187,17 +149,7 @@ impl PgEnt {
                      Cet avis ne contient aucune coordonnée bancaire ; nous n'en demandons jamais par courriel.\n\n{emetteur}",
                     euros(montant)
                 );
-                mettre_en_file(
-                    conn,
-                    etab,
-                    Message {
-                        destinataire: adresse,
-                        sujet: "Avis de paiement",
-                        corps,
-                        ics: None,
-                    },
-                )
-                .await?;
+                mettre_en_file(conn, etab, Message { destinataire: adresse, sujet: "Avis de paiement", corps, ics: None }).await?;
             }
             sqlx::query(
                 "INSERT INTO ent_cg_avis_paiement (id, etablissement_id, lot_id, fournisseur_id, montant_centimes, envoye, cree_le) \
@@ -220,20 +172,8 @@ impl PgEnt {
     // ───────────────────────── Revue mensuelle ─────────────────────────
 
     /// Lots remis dans le mois, et la signature de la revue s'il y en a une.
-    pub async fn cg_revue_mensuelle_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        mois: NaiveDate,
-    ) -> Result<RevueMensuelleDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[Action::ComptabiliteLire, Action::BudgetVoter],
-        )
-        .await?;
+    pub async fn cg_revue_mensuelle_a(&self, etab: Uuid, actor: Uuid, role: &str, mois: NaiveDate) -> Result<RevueMensuelleDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteLire, Action::BudgetVoter]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let out = revue(&mut tx, etab, entite, mois).await?;
@@ -250,15 +190,9 @@ impl PgEnt {
         b: &SignerRevueBody,
         maintenant: DateTime<Utc>,
     ) -> Result<RevueMensuelleDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetVoter)
-            .await?;
-        self.verifier_mot_de_passe_actuel(etab, actor, &b.mot_de_passe)
-            .await?;
-        let observations = b
-            .observations
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
+        self.verifier_mot_de_passe_actuel(etab, actor, &b.mot_de_passe).await?;
+        let observations = b.observations.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if observations.is_some_and(|o| o.chars().count() > 1000) {
             return Err(refus("observations : 1000 caractères au plus"));
         }
@@ -269,10 +203,7 @@ impl PgEnt {
             return Err(conflit("la revue de ce mois est déjà signée"));
         }
         let aujourdhui = jour_paris_db(&mut tx, maintenant).await?;
-        if r.mois
-            .checked_add_months(Months::new(1))
-            .is_none_or(|fin| fin > aujourdhui)
-        {
+        if r.mois.checked_add_months(Months::new(1)).is_none_or(|fin| fin > aujourdhui) {
             return Err(refus("la revue se signe une fois le mois terminé"));
         }
         let preparateurs: Vec<Uuid> = sqlx::query_scalar(
@@ -292,15 +223,7 @@ impl PgEnt {
         }
         let mut h = Sha256::new();
         for l in &r.lots {
-            h.update(
-                format!(
-                    "{}|{}|{}\n",
-                    l.numero,
-                    l.total_centimes,
-                    l.remis_le.timestamp_micros()
-                )
-                .as_bytes(),
-            );
+            h.update(format!("{}|{}|{}\n", l.numero, l.total_centimes, l.remis_le.timestamp_micros()).as_bytes());
         }
         let empreinte: String = h.finalize().iter().map(|o| format!("{o:02x}")).collect();
         sqlx::query(
@@ -320,16 +243,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "revue_mensuelle_signee",
-            None,
-            Some(&r.mois.to_string()),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "revue_mensuelle_signee", None, Some(&r.mois.to_string()), maintenant).await?;
         let out = revue(&mut tx, etab, entite, r.mois).await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -338,15 +252,8 @@ impl PgEnt {
     // ───────────────────────── Devises ─────────────────────────
 
     /// Dépenses et avances récentes. Qui saisit en comptabilité voit tout ; un régisseur voit sa régie (jamais les notes de frais).
-    pub async fn cg_objets_devise_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<ObjetDeviseDto>, EntDbError> {
-        let tout = self
-            .a_action_etablissement(etab, actor, role, Action::ComptabiliteSaisir)
-            .await?;
+    pub async fn cg_objets_devise_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ObjetDeviseDto>, EntDbError> {
+        let tout = self.a_action_etablissement(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let out = objets_devise(&mut tx, etab, actor, tout, None).await?;
         tx.commit().await.map_err(db)?;
@@ -363,9 +270,7 @@ impl PgEnt {
         b: &SaisirDeviseBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ObjetDeviseDto, EntDbError> {
-        let tout = self
-            .a_action_etablissement(etab, actor, role, Action::ComptabiliteSaisir)
-            .await?;
+        let tout = self.a_action_etablissement(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let devise = b.devise.trim().to_uppercase();
         if devise.len() != 3 || !devise.chars().all(|c| c.is_ascii_uppercase()) || devise == "EUR" {
             return Err(refus("devise : code de trois lettres, autre que EUR"));
@@ -378,23 +283,13 @@ impl PgEnt {
             return Err(refus("source du taux : 1 à 120 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let objet = objets_devise(
-            &mut tx,
-            etab,
-            actor,
-            tout,
-            Some((&b.objet_type, b.objet_id)),
-        )
-        .await?
-        .pop()
-        .ok_or(EntDbError::Forbidden)?;
-        let taux = (i128::from(objet.montant_eur_centimes) * 1_000_000
-            + i128::from(b.montant_origine_centimes) / 2)
+        let objet = objets_devise(&mut tx, etab, actor, tout, Some((&b.objet_type, b.objet_id)))
+            .await?
+            .pop()
+            .ok_or(EntDbError::Forbidden)?;
+        let taux = (i128::from(objet.montant_eur_centimes) * 1_000_000 + i128::from(b.montant_origine_centimes) / 2)
             / i128::from(b.montant_origine_centimes);
-        let taux = i64::try_from(taux)
-            .ok()
-            .filter(|t| *t > 0)
-            .ok_or_else(|| refus("montants incohérents : taux impossible"))?;
+        let taux = i64::try_from(taux).ok().filter(|t| *t > 0).ok_or_else(|| refus("montants incohérents : taux impossible"))?;
         sqlx::query(
             "INSERT INTO ent_cg_montant_devise (id, etablissement_id, objet_type, objet_id, devise, montant_origine_centimes, \
                 montant_eur_centimes, taux_millionieme, source_taux, saisi_par_user_id, cree_le) \
@@ -418,16 +313,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "montant_devise_saisi",
-            Some(b.objet_id),
-            Some(&devise),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "montant_devise_saisi", Some(b.objet_id), Some(&devise), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(ObjetDeviseDto {
             devise: Some(devise),
@@ -438,12 +324,7 @@ impl PgEnt {
     }
 }
 
-async fn revue(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    mois: NaiveDate,
-) -> Result<RevueMensuelleDto, EntDbError> {
+async fn revue(conn: &mut PgConnection, etab: Uuid, entite: Uuid, mois: NaiveDate) -> Result<RevueMensuelleDto, EntDbError> {
     let mois = mois.with_day(1).unwrap_or(mois);
     let lots: Vec<(String, i64, DateTime<Utc>, bool)> = sqlx::query_as(
         "SELECT numero, total_centimes, remis_le, double_validation FROM ent_cg_lot_paiement \
@@ -470,30 +351,14 @@ async fn revue(
         total_centimes: lots.iter().map(|l| l.1).sum(),
         lots: lots
             .into_iter()
-            .map(
-                |(numero, total_centimes, remis_le, double_validation)| LotRevueDto {
-                    numero,
-                    total_centimes,
-                    remis_le,
-                    double_validation,
-                },
-            )
+            .map(|(numero, total_centimes, remis_le, double_validation)| LotRevueDto { numero, total_centimes, remis_le, double_validation })
             .collect(),
         signee_le: signature.as_ref().map(|s| s.0),
         observations: signature.and_then(|s| s.1),
     })
 }
 
-type LigneObjet = (
-    String,
-    Uuid,
-    String,
-    NaiveDate,
-    i64,
-    Option<String>,
-    Option<i64>,
-    Option<i64>,
-);
+type LigneObjet = (String, Uuid, String, NaiveDate, i64, Option<String>, Option<i64>, Option<i64>);
 
 async fn objets_devise(
     conn: &mut PgConnection,

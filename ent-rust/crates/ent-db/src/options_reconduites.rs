@@ -10,13 +10,7 @@ use crate::service::EntDbError;
 use crate::structure_offre::offre::{verifier_choix, ContexteChoix, Demande};
 
 /// Modalités qui relèvent d'un choix de la famille (le tronc commun ne se reconduit pas).
-const CHOIX: &[&str] = &[
-    "langue_1",
-    "langue_2",
-    "langue_3",
-    "option_obligatoire",
-    "option_facultative",
-];
+const CHOIX: &[&str] = &["langue_1", "langue_2", "langue_3", "option_obligatoire", "option_facultative"];
 
 pub(crate) async fn reconduire_enseignements_tx(
     conn: &mut PgConnection,

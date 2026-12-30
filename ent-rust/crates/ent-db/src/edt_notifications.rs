@@ -787,10 +787,7 @@ async fn traiter_modification(
             });
         let corps = sans_raison.as_ref().unwrap_or(&corps);
         let mut plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
-        plan.rappel_local = plan
-            .rappel_local
-            .zip(rappel)
-            .map(|(j, h)| j.date().and_time(h));
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         // Le remplaçant désigné apprend qu'il assure le cours (jamais le motif de l'absence).
         if !retablie
             && m.type_code == "intervenant"
@@ -979,10 +976,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
         };
         // Un lot touche la journée de la famille : conservateur, le message part selon l'urgence du délai.
         let mut plan = planifier(local, debut, veille, d.dest, true);
-        plan.rappel_local = plan
-            .rappel_local
-            .zip(rappel)
-            .map(|(j, h)| j.date().and_time(h));
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         envoyer(
             &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
         )

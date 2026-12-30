@@ -27,11 +27,7 @@ struct Propose {
 }
 
 /// Responsables à solliciter pour un élève mineur ; aucun pour un majeur (R-CDI19).
-pub(crate) async fn responsables_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn responsables_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT l.user_id FROM ent_eleve_lien_famille_sollicitable l
            JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
@@ -47,11 +43,7 @@ pub(crate) async fn responsables_tx(
     .map_err(db)
 }
 
-pub(crate) async fn jour_sans_envoi_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn jour_sans_envoi_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
     if matches!(jour.weekday(), Weekday::Sat | Weekday::Sun) {
         return Ok(true);
     }
@@ -69,51 +61,18 @@ async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<ReglageAvisCdi, 
         .fetch_optional(c)
         .await
         .map_err(db)?;
-    Ok(r.map_or(
-        ReglageAvisCdi {
-            titre_parents_moins_15: true,
-            information_pp: true,
-        },
-        |r| ReglageAvisCdi {
-            titre_parents_moins_15: r.get(0),
-            information_pp: r.get(1),
-        },
-    ))
+    Ok(r.map_or(ReglageAvisCdi { titre_parents_moins_15: true, information_pp: true }, |r| ReglageAvisCdi {
+        titre_parents_moins_15: r.get(0),
+        information_pp: r.get(1),
+    }))
 }
 
-fn propose(
-    cle: String,
-    sorte: &str,
-    libelle: String,
-    objet: Uuid,
-    eleve: Option<Uuid>,
-    comptes: Vec<Uuid>,
-    kind: &'static str,
-    titre: &'static str,
-    corps: String,
-) -> Propose {
-    Propose {
-        dto: AvisCdiDto {
-            cle,
-            sorte: sorte.into(),
-            libelle,
-            destinataires: comptes.len() as i64,
-        },
-        objet,
-        eleve,
-        comptes,
-        kind,
-        titre,
-        corps,
-    }
+fn propose(cle: String, sorte: &str, libelle: String, objet: Uuid, eleve: Option<Uuid>, comptes: Vec<Uuid>, kind: &'static str, titre: &'static str, corps: String) -> Propose {
+    Propose { dto: AvisCdiDto { cle, sorte: sorte.into(), libelle, destinataires: comptes.len() as i64 }, objet, eleve, comptes, kind, titre, corps }
 }
 
 /// Tout ce qui pourrait partir ce jour-là et n'est pas déjà parti.
-async fn proposes_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<Propose>, EntDbError> {
+async fn proposes_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<Propose>, EntDbError> {
     let reglage = reglage_tx(c, etab).await?;
     let mut v: Vec<Propose> = Vec::new();
     let prets = sqlx::query(
@@ -133,8 +92,7 @@ async fn proposes_tx(
     .await
     .map_err(db)?;
     for r in &prets {
-        let (pret, echeance, compte, eleve): (Uuid, NaiveDate, Option<Uuid>, Option<Uuid>) =
-            (r.get(0), r.get(1), r.get(2), r.get(3));
+        let (pret, echeance, compte, eleve): (Uuid, NaiveDate, Option<Uuid>, Option<Uuid>) = (r.get(0), r.get(1), r.get(2), r.get(3));
         let (nom, document): (String, String) = (r.get(4), r.get(5));
         let retard = (jour - echeance).num_days();
         let le = echeance.format("%d/%m/%Y");
@@ -158,11 +116,7 @@ async fn proposes_tx(
                 continue;
             }
             comptes.extend(compte);
-            let (etape, suite) = if retard >= 45 {
-                (45, " Merci de prendre contact avec le CDI.")
-            } else {
-                (21, "")
-            };
+            let (etape, suite) = if retard >= 45 { (45, " Merci de prendre contact avec le CDI.") } else { (21, "") };
             v.push(propose(
                 format!("famille{etape}:{pret}:{echeance}"),
                 "retard_famille",
@@ -194,8 +148,7 @@ async fn proposes_tx(
         .await
         .map_err(db)?;
         for r in &classes {
-            let (classe, libelle, n, profs): (Uuid, String, i64, Vec<Uuid>) =
-                (r.get(0), r.get(1), r.get(2), r.get(3));
+            let (classe, libelle, n, profs): (Uuid, String, i64, Vec<Uuid>) = (r.get(0), r.get(1), r.get(2), r.get(3));
             let semaine = jour.iso_week();
             v.push(propose(
                 format!("pp:{classe}:{}-{}", semaine.year(), semaine.week()),
@@ -223,8 +176,7 @@ async fn proposes_tx(
     .await
     .map_err(db)?;
     for r in &reservations {
-        let (id, compte, nom, titre): (Uuid, Option<Uuid>, String, String) =
-            (r.get(0), r.get(1), r.get(2), r.get(3));
+        let (id, compte, nom, titre): (Uuid, Option<Uuid>, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3));
         v.push(propose(
             format!("resa:{id}"),
             "reservation",
@@ -278,83 +230,44 @@ async fn proposes_tx(
             format!("{n} manuel(s) scolaire(s) sont à rendre à l'établissement."),
         ));
     }
-    let partis: Vec<String> =
-        sqlx::query_scalar("SELECT cle FROM ent_cdi_avis_trace WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_all(&mut *c)
-            .await
-            .map_err(db)?;
+    let partis: Vec<String> = sqlx::query_scalar("SELECT cle FROM ent_cdi_avis_trace WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
     let partis: std::collections::HashSet<String> = partis.into_iter().collect();
     v.retain(|p| !partis.contains(&p.dto.cle));
     Ok(v)
 }
 
 impl PgEnt {
-    pub async fn cdi_avis_a_envoyer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<AvisAEnvoyerDto, EntDbError> {
-        self.cdi_avis_a_envoyer_au(etab, acteur, role, domain_eleve::horloge::jour_paris())
-            .await
+    pub async fn cdi_avis_a_envoyer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<AvisAEnvoyerDto, EntDbError> {
+        self.cdi_avis_a_envoyer_au(etab, acteur, role, domain_eleve::horloge::jour_paris()).await
     }
 
-    pub async fn cdi_avis_a_envoyer_au(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: NaiveDate,
-    ) -> Result<AvisAEnvoyerDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_avis_a_envoyer_au(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<AvisAEnvoyerDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let envoi_possible = !jour_sans_envoi_tx(&mut tx, etab, jour).await?;
-        let avis = proposes_tx(&mut tx, etab, jour)
-            .await?
-            .into_iter()
-            .map(|p| p.dto)
-            .collect();
+        let avis = proposes_tx(&mut tx, etab, jour).await?.into_iter().map(|p| p.dto).collect();
         tx.commit().await.map_err(db)?;
-        Ok(AvisAEnvoyerDto {
-            envoi_possible,
-            avis,
-        })
+        Ok(AvisAEnvoyerDto { envoi_possible, avis })
     }
 
     /// Envoie les avis confirmés. Rend le nombre d'avis partis.
-    pub async fn cdi_avis_envoyer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        e: EnvoyerAvisCdi,
-    ) -> Result<i64, EntDbError> {
-        self.cdi_avis_envoyer_au(etab, acteur, role, e, domain_eleve::horloge::jour_paris())
-            .await
+    pub async fn cdi_avis_envoyer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, e: EnvoyerAvisCdi) -> Result<i64, EntDbError> {
+        self.cdi_avis_envoyer_au(etab, acteur, role, e, domain_eleve::horloge::jour_paris()).await
     }
 
-    pub async fn cdi_avis_envoyer_au(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        e: EnvoyerAvisCdi,
-        jour: NaiveDate,
-    ) -> Result<i64, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_avis_envoyer_au(&self, etab: Uuid, acteur: Uuid, role: &str, e: EnvoyerAvisCdi, jour: NaiveDate) -> Result<i64, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         if e.cles.is_empty() || e.cles.len() > 2000 {
             return Err(refus(RefusMetier::Invalide, "choisissez au moins un avis"));
         }
         let choisis: std::collections::HashSet<&str> = e.cles.iter().map(String::as_str).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if jour_sans_envoi_tx(&mut tx, etab, jour).await? {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "aucun envoi le week-end ni pendant les vacances et les fermetures",
-            ));
+            return Err(refus(RefusMetier::Conflit, "aucun envoi le week-end ni pendant les vacances et les fermetures"));
         }
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(format!("cdi-avis-{etab}"))
@@ -393,29 +306,16 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub async fn cdi_avis_reglage_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ReglageAvisCdi, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_avis_reglage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReglageAvisCdi, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = reglage_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
 
-    pub async fn cdi_avis_regler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        r: ReglageAvisCdi,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
-            .await?;
+    pub async fn cdi_avis_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, r: ReglageAvisCdi) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdi_avis_reglage (etablissement_id, titre_parents_moins_15, information_pp, modifie_par) VALUES ($1,$2,$3,$4)
@@ -432,12 +332,7 @@ impl PgEnt {
     }
 
     /// R-CDI3 bis : titres des documents en retard de 21 jours, pour les responsables d'un élève de moins de 15 ans.
-    pub async fn cdi_titres_en_retard_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        eleve: Uuid,
-    ) -> Result<Vec<String>, EntDbError> {
+    pub async fn cdi_titres_en_retard_for_user(&self, etab: Uuid, user: Uuid, eleve: Uuid) -> Result<Vec<String>, EntDbError> {
         if !self.est_titulaire_autorise(etab, user, eleve).await? {
             return Err(introuvable());
         }

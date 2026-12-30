@@ -218,13 +218,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             let b = lire_bulletin(&mut tx, a.etablissement_id, None, bulletin_id).await?;
-            let (_, donnees) = crate::paie_bulletin_fige::figer(
-                &mut tx,
-                a.etablissement_id,
-                bulletin_id,
-                chrono::Utc::now(),
-            )
-            .await?;
+            let (_, donnees) = crate::paie_bulletin_fige::figer(&mut tx, a.etablissement_id, bulletin_id, chrono::Utc::now()).await?;
             let opposition: bool = sqlx::query_scalar(
                 "SELECT s.opposition_bulletin_electronique FROM ent_paie_bulletin b JOIN ent_rh_salarie s \
                    ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \

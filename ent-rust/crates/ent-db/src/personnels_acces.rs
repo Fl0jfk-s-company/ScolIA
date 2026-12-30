@@ -30,8 +30,8 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::{
-    assert_password_policy, assert_password_policy_pour, generate_reset_token, hash_password,
-    hash_token, normalize_email, Action, Role,
+    assert_password_policy, assert_password_policy_pour, generate_reset_token, hash_password, hash_token, normalize_email,
+    Action, Role,
 };
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_mail::OutgoingMail;
@@ -315,12 +315,7 @@ impl PgEnt {
             Duration::minutes(TTL_QR_MINUTES)
         } else {
             Duration::days(
-                crate::structure_etab::structure::entier(
-                    &mut *tx,
-                    etab,
-                    "personnels.invitation_jours",
-                )
-                .await?,
+                crate::structure_etab::structure::entier(&mut *tx, etab, "personnels.invitation_jours").await?,
             )
         };
         let id = Uuid::new_v4();

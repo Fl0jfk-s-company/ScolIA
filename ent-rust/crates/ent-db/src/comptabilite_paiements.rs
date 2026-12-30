@@ -72,11 +72,7 @@ pub(crate) fn texte_sepa(s: &str, max: usize) -> String {
 }
 
 fn xml(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
 fn montant_xml(centimes: i64) -> String {
@@ -127,22 +123,14 @@ pub(crate) fn generer_pain001(p: &Pain001) -> String {
         xml(&p.debiteur_iban)
     ));
     match &p.debiteur_bic {
-        Some(b) => x.push_str(&format!(
-            "<DbtrAgt><FinInstnId><BIC>{}</BIC></FinInstnId></DbtrAgt>",
-            xml(b)
-        )),
-        None => x.push_str(
-            "<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>",
-        ),
+        Some(b) => x.push_str(&format!("<DbtrAgt><FinInstnId><BIC>{}</BIC></FinInstnId></DbtrAgt>", xml(b))),
+        None => x.push_str("<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>"),
     }
     x.push_str("<ChrgBr>SLEV</ChrgBr>\n");
     for l in &p.lignes {
         x.push_str(&format!("<CdtTrfTxInf><PmtId><EndToEndId>{}</EndToEndId></PmtId><Amt><InstdAmt Ccy=\"EUR\">{}</InstdAmt></Amt>", xml(&l.end_to_end_id), montant_xml(l.montant_centimes)));
         if let Some(b) = &l.bic {
-            x.push_str(&format!(
-                "<CdtrAgt><FinInstnId><BIC>{}</BIC></FinInstnId></CdtrAgt>",
-                xml(b)
-            ));
+            x.push_str(&format!("<CdtrAgt><FinInstnId><BIC>{}</BIC></FinInstnId></CdtrAgt>", xml(b)));
         }
         x.push_str(&format!(
             "<Cdtr><Nm>{}</Nm></Cdtr><CdtrAcct><Id><IBAN>{}</IBAN></Id></CdtrAcct><RmtInf><Ustrd>{}</Ustrd></RmtInf></CdtTrfTxInf>\n",
@@ -157,11 +145,7 @@ pub(crate) fn generer_pain001(p: &Pain001) -> String {
 
 /// Règle R-CG23, **commune à tous les lots de virements sortants** (fournisseurs ici, remboursements des familles du socle 25,
 /// lot P7) : le préparateur ne valide pas son propre lot, et la seconde validation est celle d'une autre personne que la première.
-pub(crate) fn controle_validateur(
-    actor: Uuid,
-    preparateur: Uuid,
-    valide_1: Option<Uuid>,
-) -> Result<(), &'static str> {
+pub(crate) fn controle_validateur(actor: Uuid, preparateur: Uuid, valide_1: Option<Uuid>) -> Result<(), &'static str> {
     if actor == preparateur {
         return Err("le préparateur ne valide pas son lot (R-CG23)");
     }
@@ -180,16 +164,10 @@ pub(crate) async fn comptes_controles(
     preparateur: Uuid,
     valide_1: Option<Uuid>,
 ) -> Result<(Uuid, Option<Uuid>), EntDbError> {
-    let preparateur = if crate::individu::meme_individu(conn, etab, preparateur, actor).await? {
-        actor
-    } else {
-        preparateur
-    };
-    let valide_1 = if crate::individu::meme_individu_opt(conn, etab, valide_1, actor).await? {
-        Some(actor)
-    } else {
-        valide_1
-    };
+    let preparateur =
+        if crate::individu::meme_individu(conn, etab, preparateur, actor).await? { actor } else { preparateur };
+    let valide_1 =
+        if crate::individu::meme_individu_opt(conn, etab, valide_1, actor).await? { Some(actor) } else { valide_1 };
     Ok((preparateur, valide_1))
 }
 
@@ -268,11 +246,7 @@ impl From<LotBrut> for LotPaiementDto {
     }
 }
 
-async fn lot_dto(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<LotPaiementDto, EntDbError> {
+async fn lot_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LotPaiementDto, EntDbError> {
     let b: Option<LotBrut> = sqlx::query_as(&format!(
         "SELECT {COLONNES_LOT} FROM ent_cg_lot_paiement l JOIN ent_cg_virement_emetteur e ON e.etablissement_id = l.etablissement_id AND e.id = l.emetteur_id \
           WHERE l.etablissement_id = $1 AND l.id = $2"
@@ -313,14 +287,12 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LotDeta
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let nb: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_cg_paiement WHERE etablissement_id = $1 AND lot_id = $2",
-    )
-    .bind(etab)
-    .bind(id)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
+    let nb: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_paiement WHERE etablissement_id = $1 AND lot_id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
     Ok(LotDetailDto {
         lot,
         lignes: lignes
@@ -351,12 +323,7 @@ struct Candidate {
 }
 
 /// Factures au bon à payer, hors immobilisation, échues avant `limite`, qui ne sont dans aucun lot actif.
-async fn candidates(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    limite: NaiveDate,
-) -> Result<Vec<Candidate>, EntDbError> {
+async fn candidates(conn: &mut PgConnection, etab: Uuid, entite: Uuid, limite: NaiveDate) -> Result<Vec<Candidate>, EntDbError> {
     sqlx::query_as(
         "SELECT f.id, f.numero, f.fournisseur_id, fo.raison_sociale AS fournisseur_nom, f.date_echeance, f.total_ttc_centimes \
            FROM ent_cg_facture_fournisseur f JOIN ent_cg_fournisseur fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.fournisseur_id \
@@ -391,12 +358,7 @@ async fn verrou_lots(conn: &mut PgConnection, entite: Uuid) -> Result<(), EntDbE
     Ok(())
 }
 
-async fn lot_verrouille(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    id: Uuid,
-) -> Result<(String, Uuid, Option<Uuid>, bool), EntDbError> {
+async fn lot_verrouille(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(String, Uuid, Option<Uuid>, bool), EntDbError> {
     let l: Option<(String, Uuid, Option<Uuid>, bool)> = sqlx::query_as(
         "SELECT etat, prepare_par_user_id, valide_1_par_user_id, double_validation FROM ent_cg_lot_paiement \
           WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
@@ -411,29 +373,15 @@ async fn lot_verrouille(
 }
 
 impl PgEnt {
-    async fn paiement_a_droit(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        a: Action,
-    ) -> Result<bool, EntDbError> {
+    async fn paiement_a_droit(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<bool, EntDbError> {
         self.a_action_etablissement(etab, actor, role, a).await
     }
 
     // ── Compte émetteur ──
 
     /// Définit le compte bancaire qui émet les virements (`comptabilite.parametrer`) ; l'ancien est désactivé.
-    pub async fn cg_definir_emetteur_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &DefinirEmetteurBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<EmetteurVirementDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteParametrer])
-            .await?;
+    pub async fn cg_definir_emetteur_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &DefinirEmetteurBody, maintenant: DateTime<Utc>) -> Result<EmetteurVirementDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteParametrer]).await?;
         let iban = iban_valide(&b.iban).map_err(refus)?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 80 {
@@ -443,12 +391,7 @@ impl PgEnt {
         if titulaire.is_empty() || titulaire.chars().count() > 70 {
             return Err(refus("titulaire : 1 à 70 caractères"));
         }
-        let bic = b
-            .bic
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_uppercase);
+        let bic = b.bic.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_uppercase);
         if let Some(v) = &bic {
             if !(v.len() == 8 || v.len() == 11) || !v.chars().all(|c| c.is_ascii_alphanumeric()) {
                 return Err(refus("BIC : 8 ou 11 caractères"));
@@ -456,17 +399,9 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let c = coffre();
-        let iban_s = c
-            .sceller(T_EMETTEUR, "iban_chiffre", id, &iban)
-            .map_err(EntDbError::Domain)?;
-        let bic_s = bic
-            .as_deref()
-            .map(|v| c.sceller(T_EMETTEUR, "bic_chiffre", id, v))
-            .transpose()
-            .map_err(EntDbError::Domain)?;
-        let tit_s = c
-            .sceller(T_EMETTEUR, "titulaire_chiffre", id, titulaire)
-            .map_err(EntDbError::Domain)?;
+        let iban_s = c.sceller(T_EMETTEUR, "iban_chiffre", id, &iban).map_err(EntDbError::Domain)?;
+        let bic_s = bic.as_deref().map(|v| c.sceller(T_EMETTEUR, "bic_chiffre", id, v)).transpose().map_err(EntDbError::Domain)?;
+        let tit_s = c.sceller(T_EMETTEUR, "titulaire_chiffre", id, titulaire).map_err(EntDbError::Domain)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
@@ -504,44 +439,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "virement_emetteur_defini",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "virement_emetteur_defini", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(EmetteurVirementDto {
-            id,
-            libelle: libelle.into(),
-            iban_masque: iban_masque(&iban),
-            actif: true,
-            cree_le: maintenant,
-        })
+        Ok(EmetteurVirementDto { id, libelle: libelle.into(), iban_masque: iban_masque(&iban), actif: true, cree_le: maintenant })
     }
 
     /// Compte émetteur actif (masque seulement).
-    pub async fn cg_emetteur_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Option<EmetteurVirementDto>, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::ComptabiliteParametrer,
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
-        )
-        .await?;
+    pub async fn cg_emetteur_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Option<EmetteurVirementDto>, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteParametrer, Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l: Option<(Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
@@ -553,38 +458,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(
-            l.map(|(id, libelle, iban_masque, cree_le)| EmetteurVirementDto {
-                id,
-                libelle,
-                iban_masque,
-                actif: true,
-                cree_le,
-            }),
-        )
+        Ok(l.map(|(id, libelle, iban_masque, cree_le)| EmetteurVirementDto { id, libelle, iban_masque, actif: true, cree_le }))
     }
 
     // ── Préparation ──
 
     /// Factures à payer dans l'horizon, avec la raison d'une exclusion (aucun IBAN validé hors carence).
-    pub async fn cg_a_payer_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        horizon: Option<i32>,
-        maintenant: DateTime<Utc>,
-    ) -> Result<Vec<FacturePayableDto>, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
-        )
-        .await?;
+    pub async fn cg_a_payer_a(&self, etab: Uuid, actor: Uuid, role: &str, horizon: Option<i32>, maintenant: DateTime<Utc>) -> Result<Vec<FacturePayableDto>, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let aujourdhui = jour_paris_db(&mut tx, maintenant).await?;
@@ -593,14 +474,11 @@ impl PgEnt {
             Some(_) => return Err(refus("horizon : 0 à 120 jours")),
             None => parametres(&mut tx, etab, entite).await?.horizon_lot_jours,
         };
-        let cands =
-            candidates(&mut tx, etab, entite, aujourdhui + Duration::days(h as i64)).await?;
+        let cands = candidates(&mut tx, etab, entite, aujourdhui + Duration::days(h as i64)).await?;
         let jour = jour_ouvre(aujourdhui);
         let mut out = Vec::new();
         for c in cands {
-            let ok = iban_payable(&mut tx, etab, c.fournisseur_id, jour)
-                .await?
-                .is_some();
+            let ok = iban_payable(&mut tx, etab, c.fournisseur_id, jour).await?.is_some();
             out.push(FacturePayableDto {
                 facture_id: c.id,
                 numero: c.numero,
@@ -609,11 +487,7 @@ impl PgEnt {
                 date_echeance: c.date_echeance,
                 montant_centimes: c.total_ttc_centimes,
                 payable: ok,
-                exclusion: if ok {
-                    None
-                } else {
-                    Some("aucun_iban_valide".into())
-                },
+                exclusion: if ok { None } else { Some("aucun_iban_valide".into()) },
             });
         }
         tx.commit().await.map_err(db)?;
@@ -621,16 +495,8 @@ impl PgEnt {
     }
 
     /// Prépare un lot en brouillon (`paiements_fournisseurs.preparer`).
-    pub async fn cg_preparer_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &PreparerLotBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer])
-            .await?;
+    pub async fn cg_preparer_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &PreparerLotBody, maintenant: DateTime<Utc>) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
@@ -641,9 +507,7 @@ impl PgEnt {
                     return Err(refus("date d'exécution passée"));
                 }
                 if jour_ouvre(d) != d {
-                    return Err(refus(
-                        "date d'exécution : un jour ouvré (ni samedi ni dimanche)",
-                    ));
+                    return Err(refus("date d'exécution : un jour ouvré (ni samedi ni dimanche)"));
                 }
                 d
             }
@@ -655,15 +519,13 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let emetteur = emetteur
-            .ok_or_else(|| conflit("compte émetteur non défini (comptabilité > paramétrage)"))?;
+        let emetteur = emetteur.ok_or_else(|| conflit("compte émetteur non défini (comptabilité > paramétrage)"))?;
         let h = match b.horizon_jours {
             Some(h) if (0..=120).contains(&h) => h,
             Some(_) => return Err(refus("horizon : 0 à 120 jours")),
             None => parametres(&mut tx, etab, entite).await?.horizon_lot_jours,
         };
-        let mut cands =
-            candidates(&mut tx, etab, entite, date_exec + Duration::days(h as i64)).await?;
+        let mut cands = candidates(&mut tx, etab, entite, date_exec + Duration::days(h as i64)).await?;
         if let Some(ids) = &b.facture_ids {
             for i in ids {
                 if !cands.iter().any(|c| c.id == *i) {
@@ -676,11 +538,7 @@ impl PgEnt {
         for c in cands {
             match iban_payable(&mut tx, etab, c.fournisseur_id, date_exec).await? {
                 Some(ib) => retenues.push((c, ib)),
-                None if b.facture_ids.is_some() => {
-                    return Err(conflit(
-                        "un fournisseur n'a aucun IBAN validé hors carence à cette date",
-                    ))
-                }
+                None if b.facture_ids.is_some() => return Err(conflit("un fournisseur n'a aucun IBAN validé hors carence à cette date")),
                 None => {}
             }
         }
@@ -732,38 +590,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_prepare",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_prepare", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
-    pub async fn cg_lots_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        f: &FiltreLots,
-    ) -> Result<Vec<LotPaiementDto>, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
-        )
-        .await?;
+    pub async fn cg_lots_a(&self, etab: Uuid, actor: Uuid, role: &str, f: &FiltreLots) -> Result<Vec<LotPaiementDto>, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l: Vec<LotBrut> = sqlx::query_as(&format!(
@@ -780,23 +614,8 @@ impl PgEnt {
         Ok(l.into_iter().map(Into::into).collect())
     }
 
-    pub async fn cg_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
-        )
-        .await?;
+    pub async fn cg_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -804,16 +623,8 @@ impl PgEnt {
     }
 
     /// Soumet le lot à validation : le seuil de lot décide s'il faut une seconde validation (direction).
-    pub async fn cg_soumettre_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer])
-            .await?;
+    pub async fn cg_soumettre_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
@@ -827,9 +638,7 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let seuil = parametres(&mut tx, etab, entite)
-            .await?
-            .seuil_lot_double_centimes;
+        let seuil = parametres(&mut tx, etab, entite).await?.seuil_lot_double_centimes;
         sqlx::query("UPDATE ent_cg_lot_paiement SET etat = 'a_valider', soumis_le = $3, double_validation = $4, maj_le = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -838,59 +647,29 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_soumis",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_soumis", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
     /// Valide le lot (`paiements_fournisseurs.valider`, puis `budget.voter` pour la seconde validation) après réauthentification.
-    pub async fn cg_valider_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &ValiderLotBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[Action::PaiementsFournisseursValider, Action::BudgetVoter],
-        )
-        .await?;
-        self.verifier_mot_de_passe_actuel(etab, actor, &b.mot_de_passe)
-            .await?;
+    pub async fn cg_valider_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &ValiderLotBody, maintenant: DateTime<Utc>) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider, Action::BudgetVoter]).await?;
+        self.verifier_mot_de_passe_actuel(etab, actor, &b.mot_de_passe).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
-        let (etat, preparateur, valide_1, double) =
-            lot_verrouille(&mut tx, etab, entite, id).await?;
+        let (etat, preparateur, valide_1, double) = lot_verrouille(&mut tx, etab, entite, id).await?;
         if etat != "a_valider" {
             return Err(conflit("seul un lot soumis se valide"));
         }
         let seconde = valide_1.is_some();
-        let droit = if seconde {
-            Action::BudgetVoter
-        } else {
-            Action::PaiementsFournisseursValider
-        };
+        let droit = if seconde { Action::BudgetVoter } else { Action::PaiementsFournisseursValider };
         if !self.paiement_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        let (preparateur, valide_1) =
-            comptes_controles(&mut tx, etab, actor, preparateur, valide_1).await?;
+        let (preparateur, valide_1) = comptes_controles(&mut tx, etab, actor, preparateur, valide_1).await?;
         controle_validateur(actor, preparateur, valide_1).map_err(conflit)?;
         // Rien n'a changé depuis la préparation : factures toujours au bon à payer, IBAN toujours ceux validés, et le validateur
         // n'a proposé ni décidé aucun de ces IBAN.
@@ -916,9 +695,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if etat_f != "bon_a_payer" {
-                return Err(conflit(
-                    "une facture du lot n'est plus au bon à payer : annuler le lot et le refaire",
-                ));
+                return Err(conflit("une facture du lot n'est plus au bon à payer : annuler le lot et le refaire"));
             }
             let ib = iban_payable(&mut tx, etab, *fournisseur, date_exec).await?;
             match ib {
@@ -956,18 +733,8 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_valide",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
-        self.cg_avis_validation_lot(&mut tx, etab, id, seconde)
-            .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_valide", Some(id), None, maintenant).await?;
+        self.cg_avis_validation_lot(&mut tx, etab, id, seconde).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -976,16 +743,8 @@ impl PgEnt {
     // ── Fichier ──
 
     /// Fichier de virement du lot validé. Généré à la première demande (le lot passe à « généré »), puis relu à l'identique.
-    pub async fn cg_fichier_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<FichierVirementDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider])
-            .await?;
+    pub async fn cg_fichier_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<FichierVirementDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
@@ -1001,30 +760,10 @@ impl PgEnt {
         let nom = format!("virement-{numero}.xml");
         let c = coffre();
         if matches!(etat.as_str(), "genere" | "remis") {
-            let contenu = c
-                .ouvrir(
-                    T_LOT,
-                    "fichier_chiffre",
-                    id,
-                    &fichier.ok_or_else(introuvable)?,
-                )
-                .map_err(EntDbError::Domain)?;
-            geste(
-                &mut tx,
-                etab,
-                actor,
-                "lot_paiement_telecharge",
-                Some(id),
-                None,
-                maintenant,
-            )
-            .await?;
+            let contenu = c.ouvrir(T_LOT, "fichier_chiffre", id, &fichier.ok_or_else(introuvable)?).map_err(EntDbError::Domain)?;
+            geste(&mut tx, etab, actor, "lot_paiement_telecharge", Some(id), None, maintenant).await?;
             tx.commit().await.map_err(db)?;
-            return Ok(FichierVirementDto {
-                nom,
-                sha256: sha.unwrap_or_default(),
-                contenu,
-            });
+            return Ok(FichierVirementDto { nom, sha256: sha.unwrap_or_default(), contenu });
         }
         if etat != "valide" {
             return Err(conflit("le fichier n'est produit que pour un lot validé"));
@@ -1038,16 +777,9 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let debiteur_iban = c
-            .ouvrir(T_EMETTEUR, "iban_chiffre", emetteur_id, &iban_s)
-            .map_err(EntDbError::Domain)?;
-        let debiteur_bic = bic_s
-            .map(|s| c.ouvrir(T_EMETTEUR, "bic_chiffre", emetteur_id, &s))
-            .transpose()
-            .map_err(EntDbError::Domain)?;
-        let debiteur_nom = c
-            .ouvrir(T_EMETTEUR, "titulaire_chiffre", emetteur_id, &tit_s)
-            .map_err(EntDbError::Domain)?;
+        let debiteur_iban = c.ouvrir(T_EMETTEUR, "iban_chiffre", emetteur_id, &iban_s).map_err(EntDbError::Domain)?;
+        let debiteur_bic = bic_s.map(|s| c.ouvrir(T_EMETTEUR, "bic_chiffre", emetteur_id, &s)).transpose().map_err(EntDbError::Domain)?;
+        let debiteur_nom = c.ouvrir(T_EMETTEUR, "titulaire_chiffre", emetteur_id, &tit_s).map_err(EntDbError::Domain)?;
         let lignes: Vec<(Uuid, Uuid, i64, Uuid, String, String, String)> = sqlx::query_as(
             "SELECT g.facture_id, g.fournisseur_id, g.montant_centimes, g.banque_id, g.iban_empreinte, g.end_to_end_id, f.reference_fournisseur \
                FROM ent_cg_lot_paiement_ligne g JOIN ent_cg_facture_fournisseur f ON f.etablissement_id = g.etablissement_id AND f.id = g.facture_id \
@@ -1065,31 +797,13 @@ impl PgEnt {
                 Some(ib) if ib.banque_id == banque && ib.empreinte == empreinte => ib,
                 _ => return Err(conflit("l'IBAN d'un fournisseur a changé ou n'est plus payable : annuler le lot et le refaire")),
             };
-            virements.push(LigneVirement {
-                end_to_end_id: e2e,
-                montant_centimes: montant,
-                nom: ib.titulaire,
-                iban: ib.iban,
-                bic: ib.bic,
-                libelle: format!("Facture {reference}"),
-            });
+            virements.push(LigneVirement { end_to_end_id: e2e, montant_centimes: montant, nom: ib.titulaire, iban: ib.iban, bic: ib.bic, libelle: format!("Facture {reference}") });
         }
         let cree: String = sqlx::query_scalar("SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD\"T\"HH24:MI:SS')").bind(maintenant).fetch_one(&mut *tx).await.map_err(db)?;
-        let p = Pain001 {
-            message_id: numero.clone(),
-            cree_dt_tm: cree.clone(),
-            initiateur: debiteur_nom.clone(),
-            date_execution: date_exec,
-            debiteur_nom,
-            debiteur_iban,
-            debiteur_bic,
-            lignes: virements,
-        };
+        let p = Pain001 { message_id: numero.clone(), cree_dt_tm: cree.clone(), initiateur: debiteur_nom.clone(), date_execution: date_exec, debiteur_nom, debiteur_iban, debiteur_bic, lignes: virements };
         let contenu = generer_pain001(&p);
         let sha = sha256_hex(&contenu);
-        let sceau = c
-            .sceller(T_LOT, "fichier_chiffre", id, &contenu)
-            .map_err(EntDbError::Domain)?;
+        let sceau = c.sceller(T_LOT, "fichier_chiffre", id, &contenu).map_err(EntDbError::Domain)?;
         sqlx::query(
             "UPDATE ent_cg_lot_paiement SET etat = 'genere', message_id = $3, cree_dt_tm = $4, fichier_chiffre = $5, fichier_sha256 = $6, genere_par_user_id = $7, genere_le = $8, maj_le = $8 \
               WHERE etablissement_id = $1 AND id = $2",
@@ -1105,47 +819,18 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_genere",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_genere", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(FichierVirementDto {
-            nom,
-            sha256: sha,
-            contenu,
-        })
+        Ok(FichierVirementDto { nom, sha256: sha, contenu })
     }
 
     // ── Remise et annulation ──
 
     /// Constate la remise du fichier à la banque : un paiement et une écriture de règlement validée par ligne, factures « payées ».
-    pub async fn cg_remettre_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &RemettreLotBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider])
-            .await?;
-        let reference = match b
-            .reference
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(r) if r.chars().count() > 80 => {
-                return Err(refus("référence de remise : 80 caractères au plus"))
-            }
+    pub async fn cg_remettre_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &RemettreLotBody, maintenant: DateTime<Utc>) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursValider]).await?;
+        let reference = match b.reference.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(r) if r.chars().count() > 80 => return Err(refus("référence de remise : 80 caractères au plus")),
             Some(r) => Some(r.to_string()),
             None => None,
         };
@@ -1156,14 +841,12 @@ impl PgEnt {
         if etat != "genere" {
             return Err(conflit("seul un lot dont le fichier est généré se remet"));
         }
-        let numero: String = sqlx::query_scalar(
-            "SELECT numero FROM ent_cg_lot_paiement WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let numero: String = sqlx::query_scalar("SELECT numero FROM ent_cg_lot_paiement WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let lignes: Vec<(Uuid, Uuid, Uuid, i64, String)> = sqlx::query_as(
             "SELECT g.id, g.facture_id, g.fournisseur_id, g.montant_centimes, fo.raison_sociale FROM ent_cg_lot_paiement_ligne g \
@@ -1176,14 +859,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (ligne, facture, fournisseur, montant, nom) in lignes {
-            let tiers: Uuid = sqlx::query_scalar(
-                "SELECT tiers_id FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(fournisseur)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let tiers: Uuid = sqlx::query_scalar("SELECT tiers_id FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(fournisseur)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             let fait = FaitComptable {
                 type_fait: "paiement_fournisseur".into(),
                 fait_id: ligne,
@@ -1191,22 +872,12 @@ impl PgEnt {
                 date_fait: jour,
                 date_piece: Some(jour),
                 piece_ref: Some(numero.clone()),
-                libelle: format!("Paiement {nom} {numero}")
-                    .chars()
-                    .take(200)
-                    .collect(),
+                libelle: format!("Paiement {nom} {numero}").chars().take(200).collect(),
                 journal_code: None,
                 parallele: false,
-                imputations: vec![ImputationFait {
-                    role: "montant".into(),
-                    montant_centimes: montant,
-                    compte_numero: None,
-                    tiers_id: Some(tiers),
-                }],
+                imputations: vec![ImputationFait { role: "montant".into(), montant_centimes: montant, compte_numero: None, tiers_id: Some(tiers) }],
             };
-            let e = self
-                .cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant)
-                .await?;
+            let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, &fait, false, maintenant).await?;
             valider_une(&mut tx, etab, actor, e.id, maintenant).await?;
             sqlx::query(
                 "INSERT INTO ent_cg_paiement (id, etablissement_id, lot_id, ligne_id, facture_id, fournisseur_id, montant_centimes, date_paiement, ecriture_id, cree_par_user_id, cree_le) \
@@ -1243,64 +914,26 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_remis",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
-        self.cg_avis_paiement_conn(&mut tx, etab, entite, id, maintenant)
-            .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_remis", Some(id), None, maintenant).await?;
+        self.cg_avis_paiement_conn(&mut tx, etab, entite, id, maintenant).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
     /// Annule un lot non remis (les factures redeviennent disponibles) : le préparateur avant validation, le validateur ensuite.
-    pub async fn cg_annuler_lot_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &AnnulerLotBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<LotDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::PaiementsFournisseursPreparer,
-                Action::PaiementsFournisseursValider,
-            ],
-        )
-        .await?;
+    pub async fn cg_annuler_lot_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &AnnulerLotBody, maintenant: DateTime<Utc>) -> Result<LotDetailDto, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::PaiementsFournisseursPreparer, Action::PaiementsFournisseursValider]).await?;
         let motif = motif(&b.motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_lots(&mut tx, entite).await?;
         let (etat, _, _, _) = lot_verrouille(&mut tx, etab, entite, id).await?;
-        let droit = if matches!(etat.as_str(), "brouillon" | "a_valider") {
-            Action::PaiementsFournisseursPreparer
-        } else {
-            Action::PaiementsFournisseursValider
-        };
-        if !self.paiement_a_droit(etab, actor, role, droit).await?
-            && !self
-                .paiement_a_droit(etab, actor, role, Action::PaiementsFournisseursValider)
-                .await?
-        {
+        let droit = if matches!(etat.as_str(), "brouillon" | "a_valider") { Action::PaiementsFournisseursPreparer } else { Action::PaiementsFournisseursValider };
+        if !self.paiement_a_droit(etab, actor, role, droit).await? && !self.paiement_a_droit(etab, actor, role, Action::PaiementsFournisseursValider).await? {
             return Err(EntDbError::Forbidden);
         }
-        if !matches!(
-            etat.as_str(),
-            "brouillon" | "a_valider" | "valide" | "genere"
-        ) {
+        if !matches!(etat.as_str(), "brouillon" | "a_valider" | "valide" | "genere") {
             return Err(conflit("ce lot ne s'annule plus"));
         }
         sqlx::query("UPDATE ent_cg_lot_paiement SET etat = 'annule', annule_motif = $3, annule_par_user_id = $4, annule_le = $5, maj_le = $5 WHERE etablissement_id = $1 AND id = $2")
@@ -1312,16 +945,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "lot_paiement_annule",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "lot_paiement_annule", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1334,10 +958,7 @@ mod tests {
 
     #[test]
     fn texte_sepa_nettoie_les_accents_et_les_caracteres_interdits() {
-        assert_eq!(
-            texte_sepa("Société Générale & Fils – n°5 <test>", 70),
-            "Societe Generale + Fils n 5 test"
-        );
+        assert_eq!(texte_sepa("Société Générale & Fils – n°5 <test>", 70), "Societe Generale + Fils n 5 test");
         assert_eq!(texte_sepa("   a   b   ", 10), "a b");
         assert_eq!(texte_sepa("abcdef", 3), "abc");
     }
@@ -1353,22 +974,8 @@ mod tests {
             debiteur_iban: "FR7630006000011234567890189".into(),
             debiteur_bic: None,
             lignes: vec![
-                LigneVirement {
-                    end_to_end_id: "LP-2026-00001-001".into(),
-                    montant_centimes: 12345,
-                    nom: "Papeterie".into(),
-                    iban: "FR7630006000011234567890189".into(),
-                    bic: Some("AGRIFRPP".into()),
-                    libelle: "Facture A1".into(),
-                },
-                LigneVirement {
-                    end_to_end_id: "LP-2026-00001-002".into(),
-                    montant_centimes: 5,
-                    nom: "X".into(),
-                    iban: "FR7630006000011234567890189".into(),
-                    bic: None,
-                    libelle: "F2".into(),
-                },
+                LigneVirement { end_to_end_id: "LP-2026-00001-001".into(), montant_centimes: 12345, nom: "Papeterie".into(), iban: "FR7630006000011234567890189".into(), bic: Some("AGRIFRPP".into()), libelle: "Facture A1".into() },
+                LigneVirement { end_to_end_id: "LP-2026-00001-002".into(), montant_centimes: 5, nom: "X".into(), iban: "FR7630006000011234567890189".into(), bic: None, libelle: "F2".into() },
             ],
         };
         let a = generer_pain001(&p);
@@ -1382,10 +989,7 @@ mod tests {
     #[test]
     fn le_jour_d_execution_est_un_jour_ouvre() {
         let samedi = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
-        assert_eq!(
-            jour_ouvre(samedi),
-            NaiveDate::from_ymd_opt(2026, 12, 14).unwrap()
-        );
+        assert_eq!(jour_ouvre(samedi), NaiveDate::from_ymd_opt(2026, 12, 14).unwrap());
         let lundi = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
         assert_eq!(jour_ouvre(lundi), lundi);
     }

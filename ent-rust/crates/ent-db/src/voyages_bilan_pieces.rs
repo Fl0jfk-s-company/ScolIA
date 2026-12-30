@@ -79,11 +79,7 @@ fn peut_gerer(acces: &Acces) -> bool {
 }
 
 /// Pièces actives, avec leur état de consentement du moment.
-async fn pieces_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<Vec<(PieceLigne, bool)>, EntDbError> {
+async fn pieces_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<(PieceLigne, bool)>, EntDbError> {
     let lignes: Vec<PieceLigne> = sqlx::query_as(
         "SELECT id, nom, mime, taille, aucun_eleve_identifiable, depose_le FROM ent_sortie_bilan_piece
           WHERE etablissement_id = $1 AND sortie_id = $2 AND retire_le IS NULL ORDER BY depose_le, id LIMIT 100",
@@ -109,22 +105,17 @@ async fn pieces_de(
     let mut eleves: Vec<Uuid> = marques.iter().map(|m| m.1).collect();
     eleves.sort();
     eleves.dedup();
-    let consentis: HashSet<Uuid> =
-        etats_effectifs(conn, etab, &eleves, Some(OBJET_DROIT_IMAGE), None)
-            .await?
-            .into_iter()
-            .filter(|(_, e)| *e == "accepte")
-            .map(|(id, _)| id)
-            .collect();
+    let consentis: HashSet<Uuid> = etats_effectifs(conn, etab, &eleves, Some(OBJET_DROIT_IMAGE), None)
+        .await?
+        .into_iter()
+        .filter(|(_, e)| *e == "accepte")
+        .map(|(id, _)| id)
+        .collect();
     Ok(lignes
         .into_iter()
         .map(|l| {
             let m = par_piece.get(&l.id).map(Vec::as_slice).unwrap_or(&[]);
-            let ok = if l.mime == "application/pdf" {
-                true
-            } else {
-                photo_montrable(m, l.aucun_eleve_identifiable, &consentis)
-            };
+            let ok = if l.mime == "application/pdf" { true } else { photo_montrable(m, l.aucun_eleve_identifiable, &consentis) };
             (l, ok)
         })
         .collect())
@@ -132,11 +123,7 @@ async fn pieces_de(
 
 impl PgEnt {
     /// Les pièces du bilan pédagogique (porteur, direction).
-    pub async fn voyage_bilan_pieces(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<BilanPieces, EntDbError> {
+    pub async fn voyage_bilan_pieces(&self, a: &Acteur<'_>, id: Uuid) -> Result<BilanPieces, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_gerer(&acces) {
@@ -145,37 +132,16 @@ impl PgEnt {
         let pieces = pieces_de(&mut t, a.etablissement_id, id)
             .await?
             .into_iter()
-            .map(|(l, ok)| BilanPieceVue {
-                id: l.id,
-                nom: l.nom,
-                mime: l.mime,
-                taille: l.taille,
-                depose_le: l.depose_le,
-                montrable: ok,
-            })
+            .map(|(l, ok)| BilanPieceVue { id: l.id, nom: l.nom, mime: l.mime, taille: l.taille, depose_le: l.depose_le, montrable: ok })
             .collect();
         t.commit().await.map_err(db)?;
-        Ok(BilanPieces {
-            pieces,
-            peut_deposer: s.etat == "rentree",
-        })
+        Ok(BilanPieces { pieces, peut_deposer: s.etat == "rentree" })
     }
 
     /// Joint une pièce au bilan pédagogique (sortie `rentree`, avant la clôture).
-    pub async fn voyage_bilan_piece_deposer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        saisie: BilanPieceSaisie,
-    ) -> Result<BilanPieces, EntDbError> {
-        if saisie.contenu.is_empty()
-            || saisie.contenu.len() > TAILLE_MAX
-            || saisie.eleves.len() > ELEVES_PAR_PIECE_MAX
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Pièce refusée : vide ou trop volumineuse (8 Mio au plus).",
-            ));
+    pub async fn voyage_bilan_piece_deposer(&self, a: &Acteur<'_>, id: Uuid, saisie: BilanPieceSaisie) -> Result<BilanPieces, EntDbError> {
+        if saisie.contenu.is_empty() || saisie.contenu.len() > TAILLE_MAX || saisie.eleves.len() > ELEVES_PAR_PIECE_MAX {
+            return Err(refus(RefusMetier::Invalide, "Pièce refusée : vide ou trop volumineuse (8 Mio au plus)."));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -183,30 +149,14 @@ impl PgEnt {
             return Err(interdit());
         }
         if s.etat != "rentree" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Les pièces se joignent au bilan une fois la sortie rentrée et avant sa clôture.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Les pièces se joignent au bilan une fois la sortie rentrée et avant sa clôture."));
         }
         let v = self
             .politique_fichiers()
-            .valider(
-                UsageFichier::Document,
-                &saisie.nom,
-                saisie.mime.as_deref(),
-                &saisie.contenu,
-            )
-            .map_err(|_| {
-                refus(
-                    RefusMetier::Invalide,
-                    "Pièce refusée : type non autorisé, contenu illisible ou taille dépassée.",
-                )
-            })?;
+            .valider(UsageFichier::Document, &saisie.nom, saisie.mime.as_deref(), &saisie.contenu)
+            .map_err(|_| refus(RefusMetier::Invalide, "Pièce refusée : type non autorisé, contenu illisible ou taille dépassée."))?;
         if !TYPES_ADMIS.contains(&v.mime) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Seuls les PDF et les images (PNG, JPEG, WebP) se joignent au bilan.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Seuls les PDF et les images (PNG, JPEG, WebP) se joignent au bilan."));
         }
         let image = v.mime != "application/pdf";
         let mut marques = saisie.eleves.clone();
@@ -220,16 +170,10 @@ impl PgEnt {
                 ));
             }
             if !marques.is_empty() && saisie.aucun_eleve_identifiable {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Une image marquée ne peut pas être déclarée sans élève identifiable.",
-                ));
+                return Err(refus(RefusMetier::Invalide, "Une image marquée ne peut pas être déclarée sans élève identifiable."));
             }
         } else if !marques.is_empty() || !saisie.aucun_eleve_identifiable {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Un PDF se joint avec la déclaration qu'il ne contient aucune donnée d'élève.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Un PDF se joint avec la déclaration qu'il ne contient aucune donnée d'élève."));
         }
         if !marques.is_empty() {
             let ok: i64 = sqlx::query_scalar(
@@ -244,24 +188,15 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if ok as usize != marques.len() {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Un élève marqué ne participe pas à la sortie.",
-                ));
+                return Err(refus(RefusMetier::Invalide, "Un élève marqué ne participe pas à la sortie."));
             }
             // Le droit à l'image doit être effectif pour chacun, dès le dépôt.
-            let consentis: HashSet<Uuid> = etats_effectifs(
-                &mut t,
-                a.etablissement_id,
-                &marques,
-                Some(OBJET_DROIT_IMAGE),
-                None,
-            )
-            .await?
-            .into_iter()
-            .filter(|(_, e)| *e == "accepte")
-            .map(|(e, _)| e)
-            .collect();
+            let consentis: HashSet<Uuid> = etats_effectifs(&mut t, a.etablissement_id, &marques, Some(OBJET_DROIT_IMAGE), None)
+                .await?
+                .into_iter()
+                .filter(|(_, e)| *e == "accepte")
+                .map(|(e, _)| e)
+                .collect();
             if !photo_montrable(&marques, false, &consentis) {
                 return Err(refus(RefusMetier::Conflit, "Un élève marqué n'a pas de droit à l'image effectif : l'image ne peut pas être jointe."));
             }
@@ -275,10 +210,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja >= PIECES_MAX {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Le bilan porte déjà 12 pièces : retirez-en avant d'en ajouter.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Le bilan porte déjà 12 pièces : retirez-en avant d'en ajouter."));
         }
         let octets = if image {
             crate::photo_nettoyage::sans_metadonnees(v.mime, &saisie.contenu)
@@ -322,39 +254,21 @@ impl PgEnt {
         let pieces = pieces_de(&mut t, a.etablissement_id, id)
             .await?
             .into_iter()
-            .map(|(l, ok)| BilanPieceVue {
-                id: l.id,
-                nom: l.nom,
-                mime: l.mime,
-                taille: l.taille,
-                depose_le: l.depose_le,
-                montrable: ok,
-            })
+            .map(|(l, ok)| BilanPieceVue { id: l.id, nom: l.nom, mime: l.mime, taille: l.taille, depose_le: l.depose_le, montrable: ok })
             .collect();
         t.commit().await.map_err(db)?;
-        Ok(BilanPieces {
-            pieces,
-            peut_deposer: true,
-        })
+        Ok(BilanPieces { pieces, peut_deposer: true })
     }
 
     /// Retire une pièce du bilan (avant la clôture) : fichier détruit, marquage effacé, la ligne garde qui l'a retirée et quand.
-    pub async fn voyage_bilan_piece_retirer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        piece: Uuid,
-    ) -> Result<BilanPieces, EntDbError> {
+    pub async fn voyage_bilan_piece_retirer(&self, a: &Acteur<'_>, id: Uuid, piece: Uuid) -> Result<BilanPieces, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !peut_gerer(&acces) {
             return Err(interdit());
         }
         if s.etat != "rentree" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Les pièces du bilan ne se retirent qu'avant la clôture de la sortie.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Les pièces du bilan ne se retirent qu'avant la clôture de la sortie."));
         }
         let cle: Option<String> = sqlx::query_scalar(
             "UPDATE ent_sortie_bilan_piece SET retire_le = now(), retire_par_user_id = $4
@@ -378,14 +292,7 @@ impl PgEnt {
         let pieces = pieces_de(&mut t, a.etablissement_id, id)
             .await?
             .into_iter()
-            .map(|(l, ok)| BilanPieceVue {
-                id: l.id,
-                nom: l.nom,
-                mime: l.mime,
-                taille: l.taille,
-                depose_le: l.depose_le,
-                montrable: ok,
-            })
+            .map(|(l, ok)| BilanPieceVue { id: l.id, nom: l.nom, mime: l.mime, taille: l.taille, depose_le: l.depose_le, montrable: ok })
             .collect();
         t.commit().await.map_err(db)?;
         // L'objet n'est dit supprimé qu'une fois le fichier détruit : sinon le passage quotidien (`fichiers_voyages`) le reprend.
@@ -395,40 +302,22 @@ impl PgEnt {
                 crate::objets::marquer_objet_supprime(&mut *t, a.etablissement_id, &cle).await?;
                 t.commit().await.map_err(db)?;
             }
-            Err(e) => {
-                tracing::warn!(erreur = ?std::mem::discriminant(&e), "bilan : fichier retiré non détruit du stockage, repris par le passage quotidien")
-            }
+            Err(e) => tracing::warn!(erreur = ?std::mem::discriminant(&e), "bilan : fichier retiré non détruit du stockage, repris par le passage quotidien"),
         }
-        Ok(BilanPieces {
-            pieces,
-            peut_deposer: true,
-        })
+        Ok(BilanPieces { pieces, peut_deposer: true })
     }
 
     /// Lit une pièce du bilan (porteur, direction) : une image dont un élève marqué n'a plus de droit à l'image n'est pas servie.
-    pub async fn voyage_bilan_piece_lire(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        piece: Uuid,
-    ) -> Result<(String, String, Vec<u8>), EntDbError> {
+    pub async fn voyage_bilan_piece_lire(&self, a: &Acteur<'_>, id: Uuid, piece: Uuid) -> Result<(String, String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_gerer(&acces) {
             return Err(interdit());
         }
-        let cherchee = pieces_de(&mut t, a.etablissement_id, id)
-            .await?
-            .into_iter()
-            .find(|(l, _)| l.id == piece);
-        let Some((l, montrable)) = cherchee else {
-            return Err(introuvable());
-        };
+        let cherchee = pieces_de(&mut t, a.etablissement_id, id).await?.into_iter().find(|(l, _)| l.id == piece);
+        let Some((l, montrable)) = cherchee else { return Err(introuvable()) };
         if !montrable {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Un élève marqué n'a plus de droit à l'image effectif : la pièce est masquée.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Un élève marqué n'a plus de droit à l'image effectif : la pièce est masquée."));
         }
         let (cle, sha): (String, String) =
             sqlx::query_as("SELECT cle_objet, sha256 FROM ent_sortie_bilan_piece WHERE etablissement_id = $1 AND id = $2")
@@ -438,9 +327,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         t.commit().await.map_err(db)?;
-        let octets = self
-            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
-            .await?;
+        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
         Ok((l.nom, l.mime, octets))
     }
 }

@@ -3,9 +3,8 @@
 //! `competences.evaluer`, lire = `competences.lire`, viser et rouvrir = `cahier.viser`.
 //! (Portée « mes élèves » et lecture par la famille : lots suivants.)
 
-use domain_eleve::{
-    appreciation_valide, cycle_niveau, domaine_du_niveau, domaines_livret, livret_complet,
-    maitrise_connue, periode_connue,
+use domain_eleve::{livret_complet, 
+    appreciation_valide, domaine_du_niveau, domaines_livret, maitrise_connue, periode_connue, cycle_niveau,
 };
 use ent_auth::{Action, Role};
 use serde::{Deserialize, Serialize};
@@ -31,9 +30,7 @@ pub struct PositionLivret {
     pub maitrise: String,
 }
 
-pub use ent_types::ecole::{
-    LigneLivretFamilleDto as LigneLivretFamille, LivretFamilleDto as LivretFamille,
-};
+pub use ent_types::ecole::{LigneLivretFamilleDto as LigneLivretFamille, LivretFamilleDto as LivretFamille};
 
 pub(crate) fn libelle_domaine(code: &str) -> &str {
     match code {
@@ -122,9 +119,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if codes.is_empty() {
-            return Err(invalide(
-                "élève sans classe d'école aux niveaux posés cette année-là",
-            ));
+            return Err(invalide("élève sans classe d'école aux niveaux posés cette année-là"));
         }
         Ok(codes)
     }
@@ -183,21 +178,12 @@ impl PgEnt {
             domaines_attendus: Self::attendus(&niveaux),
             positions,
             appreciation: bilan.as_ref().and_then(|b| b.get("appreciation")),
-            vise: bilan.as_ref().is_some_and(|b| {
-                b.get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le")
-                    .is_some()
-            }),
+            vise: bilan.as_ref().is_some_and(|b| b.get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le").is_some()),
             peut_viser: false,
         })
     }
 
-    async fn livret_exiger_ouvert(
-        tx: &mut TenantTx<'_>,
-        etab: Uuid,
-        annee: Uuid,
-        eleve: Uuid,
-        periode: &str,
-    ) -> Result<(), EntDbError> {
+    async fn livret_exiger_ouvert(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid, eleve: Uuid, periode: &str) -> Result<(), EntDbError> {
         let visa: Option<Option<chrono::DateTime<chrono::Utc>>> = sqlx::query_scalar(
             "SELECT visa_le FROM public.ent_ecole_livret_periode
               WHERE etablissement_id = $1 AND annee_id = $2 AND eleve_id = $3 AND periode = $4",
@@ -238,20 +224,9 @@ impl PgEnt {
                 return Err(invalide("niveau de maîtrise inconnu"));
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
-        Self::acces_classe(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            domain_eleve::horloge::jour_paris(),
-            Action::CompetencesEvaluer,
-        )
-        .await?;
+        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe, domain_eleve::horloge::jour_paris(), Action::CompetencesEvaluer).await?;
         let niveaux = Self::livret_niveaux(&mut tx, etablissement_id, annee_id, eleve_id).await?;
         for p in positions {
             if !niveaux.iter().any(|n| domaine_du_niveau(n, &p.domaine)) {
@@ -278,8 +253,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let r =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        let r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -302,20 +276,9 @@ impl PgEnt {
         if !appreciation_valide(appreciation) {
             return Err(invalide("appréciation : 1 à 600 caractères"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
-        Self::acces_classe(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            domain_eleve::horloge::jour_paris(),
-            Action::CompetencesEvaluer,
-        )
-        .await?;
+        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe, domain_eleve::horloge::jour_paris(), Action::CompetencesEvaluer).await?;
         Self::livret_niveaux(&mut tx, etablissement_id, annee_id, eleve_id).await?;
         Self::livret_exiger_ouvert(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         sqlx::query(
@@ -334,8 +297,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let r =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        let r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -354,11 +316,8 @@ impl PgEnt {
         if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
-        self.eva_acces_bulletins(etablissement_id, acteur, role, eleve_id)
-            .await?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        self.eva_acces_bulletins(etablissement_id, acteur, role, eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let periodes: Vec<(Uuid, String, String, Option<String>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
             "SELECT p.annee_id, a.libelle, p.periode, p.appreciation, p.visa_le
                FROM public.ent_ecole_livret_periode p
@@ -373,8 +332,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie = Vec::with_capacity(periodes.len());
         for (annee_id, annee, periode, appreciation, vise_le) in periodes {
-            let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, &periode)
-                .await?;
+            let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, &periode).await?;
             let domaines = l
                 .positions
                 .into_iter()
@@ -407,32 +365,13 @@ impl PgEnt {
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
-        Self::acces_classe(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            domain_eleve::horloge::jour_paris(),
-            Action::CompetencesLire,
-        )
-        .await?;
-        let mut r =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
-        r.peut_viser = Self::exiger_visa_ecole(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            Action::CahierViser,
-        )
-        .await
-        .is_ok();
+        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe, domain_eleve::horloge::jour_paris(), Action::CompetencesLire).await?;
+        let mut r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        r.peut_viser = Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser)
+            .await
+            .is_ok();
         Ok(r)
     }
 
@@ -452,30 +391,17 @@ impl PgEnt {
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
-        Self::exiger_visa_ecole(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            Action::CahierViser,
-        )
-        .await?;
-        let l =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser).await?;
+        let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         if l.vise {
             return Err(conflit("période déjà visée"));
         }
         let niveaux = Self::livret_niveaux(&mut tx, etablissement_id, annee_id, eleve_id).await?;
         let positionnes: Vec<&str> = l.positions.iter().map(|p| p.domaine.as_str()).collect();
         if !livret_complet(&niveaux, &positionnes) {
-            return Err(conflit(
-                "livret incomplet : des domaines ne sont pas positionnés",
-            ));
+            return Err(conflit("livret incomplet : des domaines ne sont pas positionnés"));
         }
         if l.appreciation.is_none() {
             return Err(conflit("livret incomplet : appréciation à rédiger"));
@@ -492,8 +418,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let r =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        let r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -513,21 +438,10 @@ impl PgEnt {
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
-        Self::exiger_visa_ecole(
-            &mut tx,
-            etablissement_id,
-            role,
-            user_id,
-            classe,
-            Action::CahierViser,
-        )
-        .await?;
-        let l =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser).await?;
+        let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         if !l.vise {
             return Err(conflit("période non visée"));
         }
@@ -542,8 +456,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let r =
-            Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        let r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }

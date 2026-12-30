@@ -23,7 +23,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/dispositifs", get(dispositifs))
         .route("/stages/dispositifs/{code}", put(activer_dispositif))
-        .route("/stages/conservation/apercu", get(apercu_purge))
+        .route(
+            "/stages/conservation/apercu",
+            get(apercu_purge),
+        )
         .route(
             "/stages/parametres",
             get(parametres).put(modifier_parametres),
@@ -89,10 +92,7 @@ async fn activer_dispositif(
 }
 
 /// STG-305 : ce que la prochaine purge retirerait.
-async fn apercu_purge(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<ent_types::stages::PurgeStagesDto>> {
+async fn apercu_purge(State(s): State<AppState>, se: EntSession) -> Res<Json<ent_types::stages::PurgeStagesDto>> {
     s.ent
         .stages_purge_simuler_for_actor(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -254,11 +254,7 @@ async fn desactiver_contact(
 }
 
 /// STG-127 : la même période l'année suivante.
-async fn dupliquer_periode(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<PeriodeStageDto>> {
+async fn dupliquer_periode(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<PeriodeStageDto>> {
     s.ent
         .dupliquer_periode_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
         .await

@@ -613,10 +613,7 @@ async fn avis_absence_ouverte(
         .as_deref()
         {
             Some("matin") => (NaiveTime::from_hms_opt(8, 30, 0).expect("heure"), "matin"),
-            Some(_) => (
-                NaiveTime::from_hms_opt(13, 30, 0).expect("heure"),
-                "apres_midi",
-            ),
+            Some(_) => (NaiveTime::from_hms_opt(13, 30, 0).expect("heure"), "apres_midi"),
             None => return Ok(()),
         },
     };
@@ -680,9 +677,7 @@ async fn avis_absence_ouverte(
     let (mut delai_min, _) = reglage_famille(tx, etab, jour).await?;
     // Absence après présence (R-N67) : la famille n'est prévenue qu'après 15 minutes au moins, le temps que la vie
     // scolaire localise l'élève (infirmerie, permanence…).
-    if crate::assiduite_as6::etait_present_plus_tot(tx, etab, eleve_id, jour, heure, Some(appel_id))
-        .await?
-    {
+    if crate::assiduite_as6::etait_present_plus_tot(tx, etab, eleve_id, jour, heure, Some(appel_id)).await? {
         delai_min = crate::assiduite_as6::delai_apres_presence(delai_min);
     }
     let parametres: Vec<Param> = vec![
@@ -710,9 +705,7 @@ async fn avis_absence_ouverte(
     {
         Ok(c) => c,
         // Élève décédé (gel) ou nature désactivée depuis : aucun avis, rien à tracer.
-        Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => {
-            return Ok(())
-        }
+        Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => return Ok(()),
         Err(RefusAvis::Base(e)) => return Err(db(e)),
         Err(_) => {
             return Err(invalide(
@@ -818,11 +811,7 @@ async fn reconcilier_jour(
                 .await
                 {
                     Ok(c) => Some(c.avis_id),
-                    Err(
-                        RefusAvis::SujetGele
-                        | RefusAvis::DiffusionCoupee
-                        | RefusAvis::NatureDesactivee,
-                    ) => None,
+                    Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => None,
                     Err(RefusAvis::Base(e)) => return Err(db(e)),
                     Err(_) => {
                         return Err(invalide("démenti refusé par le moteur de notifications"))
@@ -924,10 +913,7 @@ async fn decision_modifiee(
     )
     .await
     {
-        Ok(_)
-        | Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => {
-            Ok(())
-        }
+        Ok(_) | Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => Ok(()),
         Err(RefusAvis::Base(e)) => Err(db(e)),
         Err(_) => Err(invalide(
             "avis de décision refusé par le moteur de notifications",
@@ -1185,9 +1171,7 @@ impl PgEnt {
         .await?
         {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            let r = reglage_nature(&mut tx, etab, RELANCE_JUSTIFICATIF.code)
-                .await
-                .map_err(db)?;
+            let r = reglage_nature(&mut tx, etab, RELANCE_JUSTIFICATIF.code).await.map_err(db)?;
             tx.commit().await.map_err(db)?;
             if r.via_brique && !r.desactivee {
                 etabs.push((etab,));
@@ -1371,9 +1355,7 @@ impl PgEnt {
         .map_err(db)?;
         drop(tx);
         let ids: Vec<Uuid> = liste.iter().map(|p| p.eleve_id).collect();
-        let caches = self
-            .eleves_caches_au_tiers(etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
         liste.retain(|p| !caches.contains(&p.eleve_id));
         Ok(liste)
     }

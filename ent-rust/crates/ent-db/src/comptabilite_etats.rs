@@ -131,13 +131,7 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
     );
     total_passif += passif("fonds_dedies", "Fonds dédiés", -dedies, false, &mut p);
     total_passif += passif("provisions", "Provisions", -provisions, false, &mut p);
-    total_passif += passif(
-        "emprunts",
-        "Emprunts et dettes assimilées",
-        -emprunts,
-        false,
-        &mut p,
-    );
+    total_passif += passif("emprunts", "Emprunts et dettes assimilées", -emprunts, false, &mut p);
     total_passif += passif("dettes", "Dettes", dettes, true, &mut p);
     total_passif += passif(
         "concours_bancaires",
@@ -316,11 +310,7 @@ impl PgEnt {
             if repris.is_empty() {
                 n1
             } else {
-                calculer(&repris)
-                    .0
-                    .into_iter()
-                    .map(|(t, c, _, m)| (t.to_string(), c, m))
-                    .collect()
+                calculer(&repris).0.into_iter().map(|(t, c, _, m)| (t.to_string(), c, m)).collect()
             }
         } else {
             n1

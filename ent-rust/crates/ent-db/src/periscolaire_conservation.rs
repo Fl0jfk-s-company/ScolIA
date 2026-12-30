@@ -34,8 +34,7 @@ fn regle_de_date(categorie: &str) -> &str {
 /// Suppressions d'une catégorie, enfants d'abord (`$1` établissement, `$2` date limite). La table est écrite en clair
 /// dans chaque ordre (garde des écritures financières) ; l'aperçu compte avec la même condition.
 fn etapes(categorie: &str) -> Vec<String> {
-    let seances =
-        "SELECT s.id FROM ent_per_seance s WHERE s.etablissement_id = $1 AND s.jour <= $2";
+    let seances = "SELECT s.id FROM ent_per_seance s WHERE s.etablissement_id = $1 AND s.jour <= $2";
     let dans_les_seances = |table: &str| {
         format!(
             "seance_id IN ({seances}) AND {}",
@@ -85,15 +84,8 @@ fn etapes(categorie: &str) -> Vec<String> {
 
 impl PgEnt {
     /// Ce que la purge ferait, catégorie par catégorie, sans rien détruire.
-    pub async fn periscolaire_purges_apercu_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<Vec<PurgeInternatDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider)
-            .await?;
+    pub async fn periscolaire_purges_apercu_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<PurgeInternatDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider).await?;
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let mois = self.internat_duree_validee(etab, "vie.pratique").await?;
         let mut sortie = Vec::new();
@@ -125,41 +117,23 @@ impl PgEnt {
     }
 
     /// Exécute la purge d'une catégorie échue (une personne la demande), dans une seule transaction avec sa trace.
-    pub async fn periscolaire_purger_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        categorie: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<PurgeInternatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider)
-            .await?;
-        let Some(categorie) = CATEGORIES_PURGE_PERISCOLAIRE
-            .iter()
-            .copied()
-            .find(|c| *c == categorie)
-        else {
+    pub async fn periscolaire_purger_a(&self, etab: Uuid, actor: Uuid, role: &str, categorie: &str, maintenant: DateTime<Utc>) -> Result<PurgeInternatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ConservationLotsValider).await?;
+        let Some(categorie) = CATEGORIES_PURGE_PERISCOLAIRE.iter().copied().find(|c| *c == categorie) else {
             return Err(refus("catégorie de purge inconnue"));
         };
         let Some(mois) = self.internat_duree_validee(etab, "vie.pratique").await? else {
-            return Err(refus(
-                "aucune règle de conservation validée : rien n'est détruit",
-            ));
+            return Err(refus("aucune règle de conservation validée : rien n'est détruit"));
         };
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let Some(limite) = date_limite(regle_de_date(categorie), jour, mois) else {
             return Err(refus("durée de conservation inexploitable"));
         };
         // Les demandes de droit ouvertes protègent les données de leur élève.
-        self.conservation_synchroniser_gels_demandes(etab, jour)
-            .await?;
+        self.conservation_synchroniser_gels_demandes(etab, jour).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
-        sqlx::query("SELECT set_config('ent.per_purge', 'on', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT set_config('ent.per_purge', 'on', true)").execute(&mut *tx).await.map_err(db)?;
         let mut lignes = 0u64;
         for ordre in etapes(categorie) {
             lignes += sqlx::query(&ordre)
@@ -170,10 +144,7 @@ impl PgEnt {
                 .map_err(db)?
                 .rows_affected();
         }
-        sqlx::query("SELECT set_config('ent.per_purge', 'off', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT set_config('ent.per_purge', 'off', true)").execute(&mut *tx).await.map_err(db)?;
         let lignes = i64::try_from(lignes).unwrap_or(i64::MAX);
         let duree = i32::try_from(mois).unwrap_or(i32::MAX);
         sqlx::query(
@@ -191,11 +162,6 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(PurgeInternatDto {
-            categorie: categorie.to_string(),
-            duree_mois: Some(duree),
-            jusqu_au: Some(limite),
-            lignes,
-        })
+        Ok(PurgeInternatDto { categorie: categorie.to_string(), duree_mois: Some(duree), jusqu_au: Some(limite), lignes })
     }
 }

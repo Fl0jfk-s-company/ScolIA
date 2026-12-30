@@ -20,10 +20,10 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use domain_eleve::{
     date_changement_autorisee, planifier_cloture_scolarisation, planifier_ouverture_scolarisation,
-    prochaine_date_autorisee, AttributKind, ChangeAttribut, CloturePlanifiee, CodeModalite,
-    CutoverOp, DatesChangement, DemandeCloture, DemandeOuverture, DomainError, ElevePeriode,
-    ErreurScolarite, EtablissementScolarite, EtatInscription, MotifDerogationRegime, MotifEntree,
-    MotifSortie, NatureCapacite, PeriodeScolarisation, StatutApprenant, TypeMobilite,
+    prochaine_date_autorisee, AttributKind, ChangeAttribut, CloturePlanifiee, CodeModalite, CutoverOp,
+    DatesChangement, DemandeCloture, DemandeOuverture, DomainError, ElevePeriode, ErreurScolarite,
+    EtablissementScolarite, EtatInscription, MotifDerogationRegime, MotifEntree, MotifSortie,
+    NatureCapacite, PeriodeScolarisation, StatutApprenant, TypeMobilite,
 };
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -49,15 +49,11 @@ fn traduire(e: sqlx::Error) -> EntDbError {
         match d.code().as_deref() {
             // exclusion (chevauchement) et unicité
             Some("23P01") => {
-                return EntDbError::ConflitDossier(
-                    "la période chevauche une période existante de cet élève",
-                )
+                return EntDbError::ConflitDossier("la période chevauche une période existante de cet élève")
             }
             Some("23505") => return EntDbError::ConflitDossier("cet enregistrement existe déjà"),
             Some("23503") => return EntDbError::SaisieInvalide("référence inconnue"),
-            Some("23514") => {
-                return EntDbError::SaisieInvalide("valeur refusée par les règles de scolarité")
-            }
+            Some("23514") => return EntDbError::SaisieInvalide("valeur refusée par les règles de scolarité"),
             Some("42501") => return EntDbError::Forbidden,
             _ => {}
         }
@@ -111,8 +107,7 @@ pub struct InscriptionEleve {
     pub source: String,
 }
 
-const COL_INSC: &str =
-    "id, etablissement_id, eleve_id, scolarisation_id, annee_id, niveau_id, mef_id,
+const COL_INSC: &str = "id, etablissement_id, eleve_id, scolarisation_id, annee_id, niveau_id, mef_id,
     statut_apprenant, etat, redoublement, decision_passage, source";
 
 /// Capacité juridique déclarée.
@@ -287,41 +282,26 @@ impl Repo {
         Ok(j)
     }
 
-    async fn verrouiller_eleve(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<bool, sqlx::Error> {
-        let r: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_optional(&mut *conn)
-        .await?;
+    async fn verrouiller_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<bool, sqlx::Error> {
+        let r: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(eleve)
+                .fetch_optional(&mut *conn)
+                .await?;
         Ok(r.is_some())
     }
 
     /// (statut dérivé en cache, statut texte hérité) de l'élève.
-    async fn statuts(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<(Option<String>, String), sqlx::Error> {
-        sqlx::query_as(
-            "SELECT statut, status FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(&mut *conn)
-        .await
+    async fn statuts(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(Option<String>, String), sqlx::Error> {
+        sqlx::query_as("SELECT statut, status FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *conn)
+            .await
     }
 
-    async fn periodes(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<Vec<PeriodeScolarisation>, sqlx::Error> {
+    async fn periodes(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<PeriodeScolarisation>, sqlx::Error> {
         let l: Vec<(NaiveDate, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
             "SELECT date_entree, date_sortie, motif_sortie FROM ent_eleve_scolarisation
              WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY date_entree",
@@ -339,42 +319,21 @@ impl Repo {
             .collect())
     }
 
-    async fn scolarisation(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<ScolarisationEleve, sqlx::Error> {
+    async fn scolarisation(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ScolarisationEleve, sqlx::Error> {
         let sql = format!("SELECT {COL_SCOL} FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND id = $2");
-        sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *conn)
-            .await
+        sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *conn).await
     }
 
-    async fn ouverte(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<Option<ScolarisationEleve>, sqlx::Error> {
+    async fn ouverte(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Option<ScolarisationEleve>, sqlx::Error> {
         let sql = format!(
             "SELECT {COL_SCOL} FROM ent_eleve_scolarisation
              WHERE etablissement_id = $1 AND eleve_id = $2 AND date_sortie IS NULL FOR UPDATE"
         );
-        sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(eleve)
-            .fetch_optional(&mut *conn)
-            .await
+        sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_optional(&mut *conn).await
     }
 
     /// Document administratif ou familial de CET élève (jamais santé).
-    async fn piece_de_l_eleve(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        eleve: Uuid,
-        doc: Uuid,
-    ) -> Result<bool, sqlx::Error> {
+    async fn piece_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, doc: Uuid) -> Result<bool, sqlx::Error> {
         let r: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_eleve_document
              WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3
@@ -487,24 +446,13 @@ async fn publier_changement_statut(
     Ok((nouveau, change))
 }
 
-fn etab_params(
-    e: &EtablissementScolarite,
-) -> (Option<String>, Option<String>, Option<&'static str>) {
+fn etab_params(e: &EtablissementScolarite) -> (Option<String>, Option<String>, Option<&'static str>) {
     (e.uai.clone(), e.libelle.clone(), e.type_.map(|t| t.code()))
 }
 
 impl PgEnt {
-    async fn exiger_scolarite(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        action: Action,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, action)
-            .await?
-        {
+    async fn exiger_scolarite(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -512,11 +460,7 @@ impl PgEnt {
     }
 
     /// Ouvre la transaction d'une commande et verrouille l'élève.
-    pub(crate) async fn ouvrir_tx_eleve(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-    ) -> Result<TenantTx<'static>, EntDbError> {
+    pub(crate) async fn ouvrir_tx_eleve(&self, etab: Uuid, eleve: Uuid) -> Result<TenantTx<'static>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if !Repo::verrouiller_eleve(&mut tx, etab, eleve).await? {
             return Err(DomainError::NotFound.into());
@@ -573,8 +517,7 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(traduire)?;
-        let (statut, statut_change) =
-            publier_changement_statut(tx, etab, eleve, &avant, cmd.acteur).await?;
+        let (statut, statut_change) = publier_changement_statut(tx, etab, eleve, &avant, cmd.acteur).await?;
         evenement(
             tx,
             etab,
@@ -604,16 +547,8 @@ impl PgEnt {
             tx,
             etab,
             eleve,
-            if reintegration {
-                "eleve_reintegre"
-            } else {
-                "scolarisation_ouverte"
-            },
-            if reintegration {
-                "Ancien élève réintégré"
-            } else {
-                "Scolarisation ouverte"
-            },
+            if reintegration { "eleve_reintegre" } else { "scolarisation_ouverte" },
+            if reintegration { "Ancien élève réintégré" } else { "Scolarisation ouverte" },
             json!({ "scolarisation_id": id, "motif": plan.motif.code() }),
             true,
             cmd.acteur,
@@ -634,13 +569,8 @@ impl PgEnt {
         cmd: OuvertureScolarisation,
     ) -> Result<ResultatScolarisation, EntDbError> {
         let acteur = cmd.acteur.ok_or(EntDbError::Forbidden)?;
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
+        self.exiger_scolarite(cmd.etablissement_id, acteur, role, Action::ElevesScolariteGerer)
+            .await?;
         self.ouverture_commune(cmd, false).await
     }
 
@@ -659,13 +589,8 @@ impl PgEnt {
         mut cmd: OuvertureScolarisation,
     ) -> Result<ResultatScolarisation, EntDbError> {
         let acteur = cmd.acteur.ok_or(EntDbError::Forbidden)?;
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
+        self.exiger_scolarite(cmd.etablissement_id, acteur, role, Action::ElevesScolariteGerer)
+            .await?;
         cmd.motif = MotifEntree::Retour;
         self.ouverture_commune(cmd, true).await
     }
@@ -688,20 +613,13 @@ impl PgEnt {
             cmd.source.as_str(),
             "saisie" | "admission" | "reinscription" | "montee" | "import"
         ) {
-            return Err(EntDbError::SaisieInvalide(
-                "source de scolarisation inconnue",
-            ));
+            return Err(EntDbError::SaisieInvalide("source de scolarisation inconnue"));
         }
-        let mut tx = self
-            .ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id)
-            .await?;
+        let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
         let r = Self::ecrire_ouverture(&mut tx, &cmd, reintegration).await?;
         tx.commit().await?;
         // Élève de retour : ses accès fermés par la sortie se rouvrent (repris par la tâche horaire en cas d'échec).
-        if let Err(e) = self
-            .sortie_constater_retours(cmd.etablissement_id, Some(cmd.eleve_id))
-            .await
-        {
+        if let Err(e) = self.sortie_constater_retours(cmd.etablissement_id, Some(cmd.eleve_id)).await {
             tracing::warn!(error = %e, "retour d'un élève : réouverture des accès à reprendre");
         }
         Ok(r)
@@ -716,12 +634,9 @@ impl PgEnt {
     ) -> Result<(ResultatScolarisation, NaiveDate), EntDbError> {
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let jour = Repo::jour(&mut *tx, etab).await?;
-        let courante =
-            Repo::ouverte(&mut *tx, etab, eleve)
-                .await?
-                .ok_or(EntDbError::ConflitDossier(
-                    "aucune scolarisation ouverte à clôturer",
-                ))?;
+        let courante = Repo::ouverte(&mut *tx, etab, eleve)
+            .await?
+            .ok_or(EntDbError::ConflitDossier("aucune scolarisation ouverte à clôturer"))?;
         let periode = PeriodeScolarisation {
             date_entree: courante.date_entree,
             date_sortie: None,
@@ -740,9 +655,7 @@ impl PgEnt {
         .map_err(erreur)?;
         if let Some(p) = cmd.exeat_document_id {
             if !Repo::piece_de_l_eleve(&mut *tx, etab, eleve, p).await? {
-                return Err(EntDbError::SaisieInvalide(
-                    "pièce inconnue ou non admise pour cet élève",
-                ));
+                return Err(EntDbError::SaisieInvalide("pièce inconnue ou non admise pour cet élève"));
             }
         }
         let avant = Repo::statuts(&mut *tx, etab, eleve).await?;
@@ -794,8 +707,7 @@ impl PgEnt {
         .bind(jour)
         .execute(&mut **tx)
         .await?;
-        let (statut, statut_change) =
-            publier_changement_statut(tx, etab, eleve, &avant, cmd.acteur).await?;
+        let (statut, statut_change) = publier_changement_statut(tx, etab, eleve, &avant, cmd.acteur).await?;
         evenement(
             tx,
             etab,
@@ -826,30 +738,15 @@ impl PgEnt {
         .await?;
         if deces {
             // Aucun détail : les consommateurs (envois, relances, appels…) s'arrêtent seuls (R-E12).
-            evenement(
-                tx,
-                etab,
-                eleve,
-                types::ELEVE_DECEDE,
-                json!({ "scolarisation_id": courante.id }),
-                cmd.acteur,
-            )
-            .await?;
+            evenement(tx, etab, eleve, types::ELEVE_DECEDE, json!({ "scolarisation_id": courante.id }), cmd.acteur)
+                .await?;
         }
         journal(
             tx,
             etab,
             eleve,
-            if deces {
-                "eleve_decede"
-            } else {
-                "scolarisation_close"
-            },
-            if deces {
-                "Décès enregistré"
-            } else {
-                "Scolarisation clôturée"
-            },
+            if deces { "eleve_decede" } else { "scolarisation_close" },
+            if deces { "Décès enregistré" } else { "Scolarisation clôturée" },
             json!({ "scolarisation_id": courante.id, "motif": plan.motif.code() }),
             false,
             cmd.acteur,
@@ -871,9 +768,7 @@ impl PgEnt {
         cmd: ClotureScolarisation,
         deces: bool,
     ) -> Result<ResultatScolarisation, EntDbError> {
-        let mut tx = self
-            .ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id)
-            .await?;
+        let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
         let (r, jour) = Self::ecrire_cloture(&mut tx, &cmd, deces).await?;
         tx.commit().await?;
         // Répercussions transverses (cantine, internat, accès, documents) : idempotentes, une
@@ -888,10 +783,7 @@ impl PgEnt {
             .await?;
         } else if let Some(sortie) = r.scolarisation.date_sortie {
             // Départ annoncé : la famille connaît dès maintenant la date de fermeture de son accès.
-            if let Err(e) = self
-                .sortie_declarer_acces(cmd.etablissement_id, cmd.eleve_id, sortie)
-                .await
-            {
+            if let Err(e) = self.sortie_declarer_acces(cmd.etablissement_id, cmd.eleve_id, sortie).await {
                 tracing::warn!(error = %e, "départ annoncé : accès à traiter le jour de la sortie");
             }
         }
@@ -963,8 +855,7 @@ impl PgEnt {
         date_sortie: NaiveDate,
         par: Option<Uuid>,
     ) -> Result<(), EntDbError> {
-        crate::structure_groupes::groupes::fermer_affectations(conn, etab, eleve, date_sortie, par)
-            .await?;
+        crate::structure_groupes::groupes::fermer_affectations(conn, etab, eleve, date_sortie, par).await?;
         sqlx::query(
             "UPDATE ent_eleve_inscription
                 SET date_fin = greatest($3, coalesce(date_debut, $3)),
@@ -988,12 +879,9 @@ impl PgEnt {
         cmd: ClotureScolarisation,
     ) -> Result<ResultatScolarisation, EntDbError> {
         let acteur = cmd.acteur.ok_or(EntDbError::Forbidden)?;
-        self.exiger_scolarite(cmd.etablissement_id, acteur, role, Action::ElevesSortie)
-            .await?;
+        self.exiger_scolarite(cmd.etablissement_id, acteur, role, Action::ElevesSortie).await?;
         if cmd.motif == MotifSortie::Deces {
-            return Err(EntDbError::SaisieInvalide(
-                "un décès s'enregistre par sa commande dédiée",
-            ));
+            return Err(EntDbError::SaisieInvalide("un décès s'enregistre par sa commande dédiée"));
         }
         self.cloture_commune(cmd, false).await
     }
@@ -1004,9 +892,7 @@ impl PgEnt {
         cmd: ClotureScolarisation,
     ) -> Result<ResultatScolarisation, EntDbError> {
         if cmd.motif == MotifSortie::Deces {
-            return Err(EntDbError::SaisieInvalide(
-                "un décès s'enregistre par sa commande dédiée",
-            ));
+            return Err(EntDbError::SaisieInvalide("un décès s'enregistre par sa commande dédiée"));
         }
         self.cloture_commune(cmd, false).await
     }
@@ -1020,8 +906,7 @@ impl PgEnt {
         date: NaiveDate,
         acteur: Uuid,
     ) -> Result<ResultatScolarisation, EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesSortie)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesSortie).await?;
         self.cloture_commune(
             ClotureScolarisation {
                 etablissement_id: etab,
@@ -1048,13 +933,7 @@ impl PgEnt {
         cmd: InscriptionAnnuelle,
     ) -> Result<InscriptionEleve, EntDbError> {
         let acteur = cmd.acteur.ok_or(EntDbError::Forbidden)?;
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
+        self.exiger_scolarite(cmd.etablissement_id, acteur, role, Action::ElevesScolariteGerer).await?;
         self.inscription_commune(cmd).await
     }
 
@@ -1066,14 +945,8 @@ impl PgEnt {
         self.inscription_commune(cmd).await
     }
 
-    async fn inscription_commune(
-        &self,
-        cmd: InscriptionAnnuelle,
-    ) -> Result<InscriptionEleve, EntDbError> {
-        if !matches!(
-            cmd.source.as_str(),
-            "saisie" | "admission" | "reinscription" | "montee" | "import"
-        ) {
+    async fn inscription_commune(&self, cmd: InscriptionAnnuelle) -> Result<InscriptionEleve, EntDbError> {
+        if !matches!(cmd.source.as_str(), "saisie" | "admission" | "reinscription" | "montee" | "import") {
             return Err(EntDbError::SaisieInvalide("source d'inscription inconnue"));
         }
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
@@ -1117,9 +990,8 @@ impl PgEnt {
         .bind(fin)
         .fetch_optional(&mut *tx)
         .await?;
-        let (scolarisation_id, sortie) = scol.ok_or(EntDbError::ConflitDossier(
-            "l'élève n'est pas scolarisé sur cette année",
-        ))?;
+        let (scolarisation_id, sortie) =
+            scol.ok_or(EntDbError::ConflitDossier("l'élève n'est pas scolarisé sur cette année"))?;
         let existante: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_eleve_inscription WHERE etablissement_id = $1 AND eleve_id = $2
                AND annee_id = $3 AND etat <> 'annulee' FOR UPDATE",
@@ -1197,14 +1069,8 @@ impl PgEnt {
             cmd.acteur,
         )
         .await?;
-        let sql = format!(
-            "SELECT {COL_INSC} FROM ent_eleve_inscription WHERE etablissement_id = $1 AND id = $2"
-        );
-        let r: InscriptionEleve = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let sql = format!("SELECT {COL_INSC} FROM ent_eleve_inscription WHERE etablissement_id = $1 AND id = $2");
+        let r: InscriptionEleve = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await?;
         tx.commit().await?;
         Ok(r)
     }
@@ -1260,10 +1126,7 @@ impl PgEnt {
         )?;
         match &plan.op {
             CutoverOp::Noop => return Ok(()),
-            CutoverOp::ReplaceOpen {
-                period_id,
-                nouvelle_valeur,
-            } => {
+            CutoverOp::ReplaceOpen { period_id, nouvelle_valeur } => {
                 sqlx::query("UPDATE ent_eleve_periode SET valeur = $3 WHERE etablissement_id = $1 AND id = $2 AND date_fin IS NULL")
                     .bind(etab)
                     .bind(period_id)
@@ -1271,11 +1134,7 @@ impl PgEnt {
                     .execute(&mut **tx)
                     .await?;
             }
-            CutoverOp::CloseAndOpen {
-                close_id,
-                close_date_fin,
-                open,
-            } => {
+            CutoverOp::CloseAndOpen { close_id, close_date_fin, open } => {
                 sqlx::query("UPDATE ent_eleve_periode SET date_fin = $3 WHERE etablissement_id = $1 AND id = $2 AND date_fin IS NULL")
                     .bind(etab)
                     .bind(close_id)
@@ -1307,21 +1166,9 @@ impl PgEnt {
     }
 
     /// ELV-09 : change l'élève de classe à une date (période + affectation au référentiel).
-    pub async fn changer_classe(
-        &self,
-        role: &str,
-        cmd: ChangementClasse,
-    ) -> Result<(), EntDbError> {
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            cmd.acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
-        let mut tx = self
-            .ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id)
-            .await?;
+    pub async fn changer_classe(&self, role: &str, cmd: ChangementClasse) -> Result<(), EntDbError> {
+        self.exiger_scolarite(cmd.etablissement_id, cmd.acteur, role, Action::ElevesScolariteGerer).await?;
+        let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
         self.changer_classe_sur(&mut tx, cmd).await?;
         tx.commit().await?;
         Ok(())
@@ -1344,35 +1191,19 @@ impl PgEnt {
         .bind(cmd.classe_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let (code, annee, debut, fin) =
-            classe.ok_or(EntDbError::SaisieInvalide("classe inconnue"))?;
+        let (code, annee, debut, fin) = classe.ok_or(EntDbError::SaisieInvalide("classe inconnue"))?;
         if cmd.date_effet < debut || cmd.date_effet > fin {
-            return Err(EntDbError::SaisieInvalide(
-                "la date d'effet est hors de l'année de cette classe",
-            ));
+            return Err(EntDbError::SaisieInvalide("la date d'effet est hors de l'année de cette classe"));
         }
         let jour = Repo::jour(tx, etab).await?;
         if Repo::statuts(tx, etab, eleve).await?.0.as_deref() == Some("sorti")
-            && Repo::periodes(tx, etab, eleve)
-                .await?
-                .iter()
-                .all(|p| !p.couvre(cmd.date_effet))
+            && Repo::periodes(tx, etab, eleve).await?.iter().all(|p| !p.couvre(cmd.date_effet))
             && cmd.date_effet <= jour
         {
-            return Err(EntDbError::ConflitDossier(
-                "l'élève n'est pas scolarisé à cette date",
-            ));
+            return Err(EntDbError::ConflitDossier("l'élève n'est pas scolarisé à cette date"));
         }
-        Self::ecrire_changement_attribut(
-            tx,
-            etab,
-            eleve,
-            AttributKind::Classe,
-            &code,
-            cmd.date_effet,
-            cmd.acteur,
-        )
-        .await?;
+        Self::ecrire_changement_attribut(tx, etab, eleve, AttributKind::Classe, &code, cmd.date_effet, cmd.acteur)
+            .await?;
         // Affectation de classe de l'année : l'ouverte est close la veille (ou remplacée si elle
         // démarre le jour même), puis la nouvelle est ouverte.
         let remplacee = sqlx::query(
@@ -1440,22 +1271,10 @@ impl PgEnt {
     }
 
     /// ELV-09 : ajoute et retire des options (= groupes du référentiel) à une date.
-    pub async fn changer_options(
-        &self,
-        role: &str,
-        cmd: ChangementOptions,
-    ) -> Result<(), EntDbError> {
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            cmd.acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
+    pub async fn changer_options(&self, role: &str, cmd: ChangementOptions) -> Result<(), EntDbError> {
+        self.exiger_scolarite(cmd.etablissement_id, cmd.acteur, role, Action::ElevesScolariteGerer).await?;
         if cmd.ajouter.is_empty() && cmd.retirer.is_empty() {
-            return Err(EntDbError::SaisieInvalide(
-                "aucune option à ajouter ni à retirer",
-            ));
+            return Err(EntDbError::SaisieInvalide("aucune option à ajouter ni à retirer"));
         }
         if cmd.ajouter.len() + cmd.retirer.len() > 30 {
             return Err(EntDbError::SaisieInvalide("trop d'options en une fois"));
@@ -1470,9 +1289,7 @@ impl PgEnt {
                 .await?;
         let (debut, fin) = an.ok_or(EntDbError::SaisieInvalide("année scolaire inconnue"))?;
         if cmd.date_effet < debut || cmd.date_effet > fin {
-            return Err(EntDbError::SaisieInvalide(
-                "la date d'effet est hors de l'année",
-            ));
+            return Err(EntDbError::SaisieInvalide("la date d'effet est hors de l'année"));
         }
         for groupe in cmd.ajouter.iter().chain(cmd.retirer.iter()) {
             let ok: Option<(Uuid,)> = sqlx::query_as(
@@ -1483,9 +1300,7 @@ impl PgEnt {
             .bind(groupe)
             .fetch_optional(&mut *tx)
             .await?;
-            ok.ok_or(EntDbError::SaisieInvalide(
-                "groupe inconnu pour cette année",
-            ))?;
+            ok.ok_or(EntDbError::SaisieInvalide("groupe inconnu pour cette année"))?;
         }
         for groupe in &cmd.ajouter {
             let deja: Option<(Uuid,)> = sqlx::query_as(
@@ -1501,14 +1316,8 @@ impl PgEnt {
             if deja.is_some() {
                 continue;
             }
-            crate::postbac_pba10::atelier_exiger_tx(
-                &mut tx,
-                etab,
-                crate::postbac_pba10::CibleAtelier::Groupe(*groupe),
-                eleve,
-                cmd.date_effet,
-            )
-            .await?;
+            crate::postbac_pba10::atelier_exiger_tx(&mut tx, etab, crate::postbac_pba10::CibleAtelier::Groupe(*groupe), eleve, cmd.date_effet)
+                .await?;
             sqlx::query(
                 "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, date_fin, source)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,'saisie')",
@@ -1576,20 +1385,14 @@ impl PgEnt {
     // ───────────────────── ELV-10 : régime et site, dates autorisées ─────────────────────
 
     /// Réglage des dates de changement de régime de l'établissement (R-E5).
-    pub async fn regle_dates_changement_regime(
-        &self,
-        etab: Uuid,
-        annee_jour: NaiveDate,
-    ) -> Result<DatesChangement, EntDbError> {
+    pub async fn regle_dates_changement_regime(&self, etab: Uuid, annee_jour: NaiveDate) -> Result<DatesChangement, EntDbError> {
         let p: Option<(String, Vec<NaiveDate>)> = sqlx::query_as(
             "SELECT dates_changement, dates FROM ent_param_eleve_regime WHERE etablissement_id = $1",
         )
         .bind(etab)
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
-        let Some((mode, dates)) = p else {
-            return Ok(DatesChangement::Libre);
-        };
+        let Some((mode, dates)) = p else { return Ok(DatesChangement::Libre) };
         let fins = |kind: Option<&str>| {
             let kind = kind.map(String::from);
             let pool = self.pool().clone();
@@ -1619,45 +1422,25 @@ impl PgEnt {
     }
 
     /// Prochaine date de changement de régime autorisée à partir de `depuis` (proposée à l'écran).
-    pub async fn prochaine_date_changement_regime(
-        &self,
-        etab: Uuid,
-        depuis: NaiveDate,
-    ) -> Result<Option<NaiveDate>, EntDbError> {
+    pub async fn prochaine_date_changement_regime(&self, etab: Uuid, depuis: NaiveDate) -> Result<Option<NaiveDate>, EntDbError> {
         let regle = self.regle_dates_changement_regime(etab, depuis).await?;
         Ok(prochaine_date_autorisee(&regle, depuis))
     }
 
     /// ELV-10 : change le régime ou le site à une date. Régime : la date doit être une date
     /// autorisée par l'établissement, sinon une dérogation motivée (motif codé, tracée).
-    pub async fn changer_regime_ou_site(
-        &self,
-        role: &str,
-        cmd: ChangementRegimeSite,
-    ) -> Result<(), EntDbError> {
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            cmd.acteur,
-            role,
-            Action::ElevesScolariteGerer,
-        )
-        .await?;
+    pub async fn changer_regime_ou_site(&self, role: &str, cmd: ChangementRegimeSite) -> Result<(), EntDbError> {
+        self.exiger_scolarite(cmd.etablissement_id, cmd.acteur, role, Action::ElevesScolariteGerer).await?;
         if !matches!(cmd.kind, AttributKind::Regime | AttributKind::Site) {
-            return Err(EntDbError::SaisieInvalide(
-                "seuls le régime et le site se changent ici",
-            ));
+            return Err(EntDbError::SaisieInvalide("seuls le régime et le site se changent ici"));
         }
         let valeur = cmd.valeur.trim();
         if valeur.is_empty() || valeur.chars().count() > 60 {
-            return Err(EntDbError::SaisieInvalide(
-                "valeur invalide (1 à 60 caractères)",
-            ));
+            return Err(EntDbError::SaisieInvalide("valeur invalide (1 à 60 caractères)"));
         }
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let derogation = if cmd.kind == AttributKind::Regime {
-            let regle = self
-                .regle_dates_changement_regime(etab, cmd.date_effet)
-                .await?;
+            let regle = self.regle_dates_changement_regime(etab, cmd.date_effet).await?;
             if date_changement_autorisee(&regle, cmd.date_effet) {
                 None
             } else if let Some(m) = cmd.derogation {
@@ -1672,16 +1455,7 @@ impl PgEnt {
         };
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         Self::refuser_apres_depart(&mut tx, etab, eleve, cmd.date_effet).await?;
-        Self::ecrire_changement_attribut(
-            &mut tx,
-            etab,
-            eleve,
-            cmd.kind,
-            valeur,
-            cmd.date_effet,
-            cmd.acteur,
-        )
-        .await?;
+        Self::ecrire_changement_attribut(&mut tx, etab, eleve, cmd.kind, valeur, cmd.date_effet, cmd.acteur).await?;
         if let Some(m) = derogation {
             // Dérogation tracée : motif codé, jamais de détail libre (raison médicale sans détail).
             journal(
@@ -1703,33 +1477,15 @@ impl PgEnt {
     // ───────────────────── ELV-13 : capacité juridique ─────────────────────
 
     /// ELV-13 ★ : déclare une capacité (émancipation, mesure de protection) — pièce obligatoire.
-    pub async fn declarer_capacite(
-        &self,
-        role: &str,
-        cmd: DeclarationCapacite,
-    ) -> Result<CapaciteEleve, EntDbError> {
-        self.exiger_scolarite(
-            cmd.etablissement_id,
-            cmd.acteur,
-            role,
-            Action::ElevesIdentiteModifier,
-        )
-        .await?;
-        if cmd
-            .motif
-            .as_deref()
-            .is_some_and(|m| m.chars().count() > 500)
-        {
-            return Err(EntDbError::SaisieInvalide(
-                "motif trop long (500 caractères)",
-            ));
+    pub async fn declarer_capacite(&self, role: &str, cmd: DeclarationCapacite) -> Result<CapaciteEleve, EntDbError> {
+        self.exiger_scolarite(cmd.etablissement_id, cmd.acteur, role, Action::ElevesIdentiteModifier).await?;
+        if cmd.motif.as_deref().is_some_and(|m| m.chars().count() > 500) {
+            return Err(EntDbError::SaisieInvalide("motif trop long (500 caractères)"));
         }
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         if !Repo::piece_de_l_eleve(&mut tx, etab, eleve, cmd.piece_document_id).await? {
-            return Err(EntDbError::SaisieInvalide(
-                "pièce justificative inconnue ou non admise pour cet élève",
-            ));
+            return Err(EntDbError::SaisieInvalide("pièce justificative inconnue ou non admise pour cet élève"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1756,27 +1512,14 @@ impl PgEnt {
             Some(cmd.acteur),
         )
         .await?;
-        journal(
-            &mut tx,
-            etab,
-            eleve,
-            "capacite_declaree",
-            "Capacité juridique déclarée",
-            json!({ "capacite_id": id, "nature": cmd.nature.code() }),
-            false,
-            Some(cmd.acteur),
-        )
-        .await?;
+        journal(&mut tx, etab, eleve, "capacite_declaree", "Capacité juridique déclarée",
+            json!({ "capacite_id": id, "nature": cmd.nature.code() }), false, Some(cmd.acteur)).await?;
         let c = Self::capacite(&mut tx, etab, id).await?;
         tx.commit().await?;
         Ok(c)
     }
 
-    async fn capacite(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<CapaciteEleve, sqlx::Error> {
+    async fn capacite(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CapaciteEleve, sqlx::Error> {
         sqlx::query_as(
             "SELECT id, etablissement_id, eleve_id, nature, du, au, piece_document_id, motif, saisi_le, levee_le
              FROM ent_eleve_capacite WHERE etablissement_id = $1 AND id = $2",
@@ -1797,8 +1540,7 @@ impl PgEnt {
         au: Option<NaiveDate>,
         acteur: Uuid,
     ) -> Result<CapaciteEleve, EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesIdentiteModifier)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesIdentiteModifier).await?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         let c: CapaciteEleve = sqlx::query_as(
             "SELECT id, etablissement_id, eleve_id, nature, du, au, piece_document_id, motif, saisi_le, levee_le
@@ -1835,17 +1577,8 @@ impl PgEnt {
             Some(acteur),
         )
         .await?;
-        journal(
-            &mut tx,
-            etab,
-            eleve,
-            "capacite_levee",
-            "Capacité juridique levée",
-            json!({ "capacite_id": capacite, "nature": c.nature }),
-            false,
-            Some(acteur),
-        )
-        .await?;
+        journal(&mut tx, etab, eleve, "capacite_levee", "Capacité juridique levée",
+            json!({ "capacite_id": capacite, "nature": c.nature }), false, Some(acteur)).await?;
         let c = Self::capacite(&mut tx, etab, capacite).await?;
         tx.commit().await?;
         Ok(c)
@@ -1864,17 +1597,10 @@ impl PgEnt {
         retour_prevu: Option<NaiveDate>,
         acteur: Uuid,
     ) -> Result<MobiliteEleve, EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer).await?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
-        if Repo::periodes(&mut tx, etab, eleve)
-            .await?
-            .iter()
-            .all(|p| !p.couvre(du))
-        {
-            return Err(EntDbError::ConflitDossier(
-                "l'élève n'est pas scolarisé à cette date",
-            ));
+        if Repo::periodes(&mut tx, etab, eleve).await?.iter().all(|p| !p.couvre(du)) {
+            return Err(EntDbError::ConflitDossier("l'élève n'est pas scolarisé à cette date"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1891,26 +1617,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(traduire)?;
-        evenement(
-            &mut tx,
-            etab,
-            eleve,
-            types::SCOLARITE_MOBILITE_OUVERTE,
-            json!({ "mobilite_id": id, "type": type_.code() }),
-            Some(acteur),
-        )
-        .await?;
-        journal(
-            &mut tx,
-            etab,
-            eleve,
-            "mobilite_ouverte",
-            "Période de mobilité ouverte",
-            json!({ "mobilite_id": id, "type": type_.code() }),
-            false,
-            Some(acteur),
-        )
-        .await?;
+        evenement(&mut tx, etab, eleve, types::SCOLARITE_MOBILITE_OUVERTE,
+            json!({ "mobilite_id": id, "type": type_.code() }), Some(acteur)).await?;
+        journal(&mut tx, etab, eleve, "mobilite_ouverte", "Période de mobilité ouverte",
+            json!({ "mobilite_id": id, "type": type_.code() }), false, Some(acteur)).await?;
         let m = sqlx::query_as::<_, MobiliteEleve>(
             "SELECT id, eleve_id, du, au, type AS type_, retour_prevu FROM ent_eleve_mobilite
              WHERE etablissement_id = $1 AND id = $2",
@@ -1933,8 +1643,7 @@ impl PgEnt {
         au: NaiveDate,
         acteur: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer).await?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         let r = sqlx::query(
             "UPDATE ent_eleve_mobilite SET au = greatest(du, $4), ferme_le = now(), ferme_par = $5
@@ -1949,30 +1658,11 @@ impl PgEnt {
         .await
         .map_err(traduire)?;
         if r.rows_affected() != 1 {
-            return Err(EntDbError::ConflitDossier(
-                "mobilité inconnue ou déjà fermée",
-            ));
+            return Err(EntDbError::ConflitDossier("mobilité inconnue ou déjà fermée"));
         }
-        evenement(
-            &mut tx,
-            etab,
-            eleve,
-            types::SCOLARITE_MOBILITE_FERMEE,
-            json!({ "mobilite_id": mobilite }),
-            Some(acteur),
-        )
-        .await?;
-        journal(
-            &mut tx,
-            etab,
-            eleve,
-            "mobilite_fermee",
-            "Période de mobilité fermée",
-            json!({ "mobilite_id": mobilite }),
-            false,
-            Some(acteur),
-        )
-        .await?;
+        evenement(&mut tx, etab, eleve, types::SCOLARITE_MOBILITE_FERMEE, json!({ "mobilite_id": mobilite }), Some(acteur)).await?;
+        journal(&mut tx, etab, eleve, "mobilite_fermee", "Période de mobilité fermée",
+            json!({ "mobilite_id": mobilite }), false, Some(acteur)).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1989,14 +1679,11 @@ impl PgEnt {
         piece_document_id: Option<Uuid>,
         acteur: Uuid,
     ) -> Result<ModaliteEleve, EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer).await?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         if let Some(p) = piece_document_id {
             if !Repo::piece_de_l_eleve(&mut tx, etab, eleve, p).await? {
-                return Err(EntDbError::SaisieInvalide(
-                    "pièce inconnue ou non admise pour cet élève",
-                ));
+                return Err(EntDbError::SaisieInvalide("pièce inconnue ou non admise pour cet élève"));
             }
         }
         let id = Uuid::new_v4();
@@ -2016,26 +1703,10 @@ impl PgEnt {
         .await
         .map_err(traduire)?;
         // « sans détail » : la modalité n'apparaît ni dans l'événement ni dans le journal.
-        evenement(
-            &mut tx,
-            etab,
-            eleve,
-            types::SCOLARITE_MODALITE_CHANGEE,
-            json!({ "modalite_id": id, "action": "enregistree" }),
-            Some(acteur),
-        )
-        .await?;
-        journal(
-            &mut tx,
-            etab,
-            eleve,
-            "modalite_enregistree",
-            "Modalité de scolarisation enregistrée",
-            json!({ "modalite_id": id }),
-            false,
-            Some(acteur),
-        )
-        .await?;
+        evenement(&mut tx, etab, eleve, types::SCOLARITE_MODALITE_CHANGEE,
+            json!({ "modalite_id": id, "action": "enregistree" }), Some(acteur)).await?;
+        journal(&mut tx, etab, eleve, "modalite_enregistree", "Modalité de scolarisation enregistrée",
+            json!({ "modalite_id": id }), false, Some(acteur)).await?;
         let m = sqlx::query_as::<_, ModaliteEleve>(
             "SELECT id, eleve_id, code, du, au, source FROM ent_eleve_modalite WHERE etablissement_id = $1 AND id = $2",
         )
@@ -2057,8 +1728,7 @@ impl PgEnt {
         au: NaiveDate,
         acteur: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer)
-            .await?;
+        self.exiger_scolarite(etab, acteur, role, Action::ElevesScolariteGerer).await?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         let r = sqlx::query(
             "UPDATE ent_eleve_modalite SET au = greatest(du, $4)
@@ -2072,19 +1742,10 @@ impl PgEnt {
         .await
         .map_err(traduire)?;
         if r.rows_affected() != 1 {
-            return Err(EntDbError::ConflitDossier(
-                "modalité inconnue ou déjà terminée",
-            ));
+            return Err(EntDbError::ConflitDossier("modalité inconnue ou déjà terminée"));
         }
-        evenement(
-            &mut tx,
-            etab,
-            eleve,
-            types::SCOLARITE_MODALITE_CHANGEE,
-            json!({ "modalite_id": modalite, "action": "terminee" }),
-            Some(acteur),
-        )
-        .await?;
+        evenement(&mut tx, etab, eleve, types::SCOLARITE_MODALITE_CHANGEE,
+            json!({ "modalite_id": modalite, "action": "terminee" }), Some(acteur)).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -2100,10 +1761,7 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<(String, Vec<ScolarisationEleve>, Vec<InscriptionEleve>), EntDbError> {
-        if !self
-            .autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve)
-            .await?
-        {
+        if !self.autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve).await? {
             return Err(EntDbError::Forbidden);
         }
         // E7 : un élève protégé est invisible d'un tiers, même avec G1.
@@ -2127,32 +1785,16 @@ impl PgEnt {
             "SELECT {COL_SCOL} FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2
              ORDER BY date_entree DESC"
         );
-        let scol: Vec<ScolarisationEleve> = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(&mut *conn)
-            .await?;
+        let scol: Vec<ScolarisationEleve> = sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await?;
         drop(conn);
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            Some(eleve),
-            "scolarite",
-            "Consultation de la scolarité de l'élève",
-            false,
-        )
-        .await?;
+        self.tracer_consultation(etab, acteur, role, Some(eleve), "scolarite",
+            "Consultation de la scolarité de l'élève", false).await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let sql = format!(
             "SELECT {COL_INSC} FROM ent_eleve_inscription WHERE etablissement_id = $1 AND eleve_id = $2
              ORDER BY date_debut DESC NULLS LAST"
         );
-        let insc: Vec<InscriptionEleve> = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(&mut *conn)
-            .await?;
+        let insc: Vec<InscriptionEleve> = sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await?;
         Ok((statut, scol, insc))
     }
 
@@ -2167,33 +1809,18 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<SituationsScolarite, EntDbError> {
-        if !self
-            .autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve)
-            .await?
-        {
+        if !self.autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve).await? {
             return Err(EntDbError::Forbidden);
         }
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
-        let gerer = self
-            .a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer)
-            .await?;
-        let identite = self
-            .a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier)
-            .await?;
+        let gerer = self.a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer).await?;
+        let identite = self.a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier).await?;
         let mut r = SituationsScolarite::default();
         if !gerer && !identite {
             return Ok(r);
         }
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            Some(eleve),
-            "scolarite",
-            "Consultation des situations de scolarité de l'élève",
-            false,
-        )
-        .await?;
+        self.tracer_consultation(etab, acteur, role, Some(eleve), "scolarite",
+            "Consultation des situations de scolarité de l'élève", false).await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let existe: Option<(Uuid,)> =
             sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
@@ -2286,15 +1913,7 @@ impl PgEnt {
         etab: Uuid,
         parent: Uuid,
         eleve: Uuid,
-    ) -> Result<
-        (
-            String,
-            Vec<ScolarisationEleve>,
-            Vec<InscriptionEleve>,
-            Vec<(Uuid, String)>,
-        ),
-        EntDbError,
-    > {
+    ) -> Result<(String, Vec<ScolarisationEleve>, Vec<InscriptionEleve>, Vec<(Uuid, String)>), EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let lien: Option<(Uuid,)> = sqlx::query_as(
             "SELECT personne_id FROM ent_eleve_lien_famille
@@ -2308,9 +1927,7 @@ impl PgEnt {
         let Some((personne_id,)) = lien else {
             return Err(EntDbError::Forbidden);
         };
-        if crate::dossier_personnes::personne_ne_pas_solliciter_tx(&mut conn, etab, personne_id)
-            .await?
-        {
+        if crate::dossier_personnes::personne_ne_pas_solliciter_tx(&mut conn, etab, personne_id).await? {
             return Err(EntDbError::Forbidden);
         }
         let jour = Repo::jour(&mut conn, etab).await?;
@@ -2324,11 +1941,8 @@ impl PgEnt {
             "SELECT {COL_SCOL} FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2
              ORDER BY date_entree DESC"
         );
-        let mut scol: Vec<ScolarisationEleve> = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(&mut *conn)
-            .await?;
+        let mut scol: Vec<ScolarisationEleve> =
+            sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await?;
         for s in &mut scol {
             s.origine_uai = None;
             s.origine_libelle = None;
@@ -2344,11 +1958,8 @@ impl PgEnt {
             "SELECT {COL_INSC} FROM ent_eleve_inscription WHERE etablissement_id = $1 AND eleve_id = $2
              ORDER BY date_debut DESC NULLS LAST"
         );
-        let mut insc: Vec<InscriptionEleve> = sqlx::query_as(&sql)
-            .bind(etab)
-            .bind(eleve)
-            .fetch_all(&mut *conn)
-            .await?;
+        let mut insc: Vec<InscriptionEleve> =
+            sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await?;
         for i in &mut insc {
             i.decision_passage = None;
         }
@@ -2364,12 +1975,7 @@ impl PgEnt {
     }
 
     /// Statut dérivé d'un élève à un jour (usage interne : autres domaines, socle 3).
-    pub async fn statut_eleve_a(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-        jour: NaiveDate,
-    ) -> Result<String, EntDbError> {
+    pub async fn statut_eleve_a(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<String, EntDbError> {
         let (s,): (String,) = sqlx::query_as("SELECT ent_eleve_statut_a($1, $2, $3)")
             .bind(etab)
             .bind(eleve)
@@ -2409,8 +2015,7 @@ impl PgEnt {
             // Un échec sur un élève ne bloque ni les autres ni les autres établissements.
             let r: Result<(), EntDbError> = async {
                 let mut tx = TenantTx::begin(self.pool(), etab).await?;
-                let (_, legacy): (Option<String>, String) =
-                    Repo::statuts(&mut tx, etab, eleve).await?;
+                let (_, legacy): (Option<String>, String) = Repo::statuts(&mut tx, etab, eleve).await?;
                 evenement(
                     &mut tx,
                     etab,
@@ -2431,9 +2036,7 @@ impl PgEnt {
             .await;
             match r {
                 Ok(()) => bilan.statuts_changes += 1,
-                Err(e) => {
-                    tracing::warn!(error = %e, "tâche quotidienne : événement de statut non publié")
-                }
+                Err(e) => tracing::warn!(error = %e, "tâche quotidienne : événement de statut non publié"),
             }
         }
         // Répercussions de sortie (idempotentes) : on rejoue les sorties des 3 derniers jours, pour
@@ -2451,14 +2054,9 @@ impl PgEnt {
         )
         .await?;
         for (etab, eleve, date) in sorties {
-            match self
-                .appliquer_repercussions_sortie(etab, eleve, date, None)
-                .await
-            {
+            match self.appliquer_repercussions_sortie(etab, eleve, date, None).await {
                 Ok(()) => bilan.repercussions_sortie += 1,
-                Err(e) => {
-                    tracing::warn!(error = %e, "tâche quotidienne : répercussions de sortie à rejouer")
-                }
+                Err(e) => tracing::warn!(error = %e, "tâche quotidienne : répercussions de sortie à rejouer"),
             }
         }
         // — Majorité —
@@ -2513,11 +2111,7 @@ impl PgEnt {
 impl PgEnt {
     /// Inscrit pour l'année courante les étudiants rattachés à une classe de BTS ou de prépa et encore sans
     /// inscription (jeu de démonstration). Rejouable ; rend le nombre d'inscriptions créées.
-    pub async fn inscrire_etudiants_postbac_systeme(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<usize, EntDbError> {
+    pub async fn inscrire_etudiants_postbac_systeme(&self, etab: Uuid, acteur: Uuid) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let etudiants: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT e.id, c.annee_id, c.niveau_id FROM ent_classe c

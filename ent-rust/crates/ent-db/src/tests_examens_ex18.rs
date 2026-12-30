@@ -88,25 +88,15 @@ const TABLES_ATTENDUES: &[&str] = &[
 fn tables_des_migrations() -> BTreeSet<String> {
     let dossier = format!("{}/../../migrations", env!("CARGO_MANIFEST_DIR"));
     let mut tables = BTreeSet::new();
-    for entree in std::fs::read_dir(dossier)
-        .expect("dossier des migrations")
-        .flatten()
-    {
+    for entree in std::fs::read_dir(dossier).expect("dossier des migrations").flatten() {
         let nom = entree.file_name().to_string_lossy().into_owned();
-        let numero: u32 = nom
-            .split('_')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(0);
+        let numero: u32 = nom.split('_').next().and_then(|n| n.parse().ok()).unwrap_or(0);
         if !(2760..=2778).contains(&numero) && ![8351, 8353, 8355].contains(&numero) {
             continue;
         }
         let sql = std::fs::read_to_string(entree.path()).expect("migration");
         for morceau in sql.split("CREATE TABLE IF NOT EXISTS public.").skip(1) {
-            let t: String = morceau
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
+            let t: String = morceau.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
             if t.starts_with("ent_exa_") {
                 tables.insert(t);
             }
@@ -121,11 +111,7 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let des_migrations = tables_des_migrations();
-    let absentes: Vec<&str> = TABLES_ATTENDUES
-        .iter()
-        .copied()
-        .filter(|t| !des_migrations.contains(*t))
-        .collect();
+    let absentes: Vec<&str> = TABLES_ATTENDUES.iter().copied().filter(|t| !des_migrations.contains(*t)).collect();
     assert!(absentes.is_empty(), "tables d'examens attendues, absentes des migrations 2760 à 2778, 8351, 8353 et 8355 : {absentes:?}");
     // Les tables de la base, sans RLS ou non listées, sont détectées dans les deux sens.
     let en_base: Vec<(String,)> = sqlx::query_as(
@@ -136,10 +122,7 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
     .await
     .unwrap();
     let en_base: BTreeSet<String> = en_base.into_iter().map(|(t,)| t).collect();
-    assert_eq!(
-        en_base, des_migrations,
-        "tables ent_exa_* de la base contre celles des migrations 2760 à 2778, 8351, 8353 et 8355"
-    );
+    assert_eq!(en_base, des_migrations, "tables ent_exa_* de la base contre celles des migrations 2760 à 2778, 8351, 8353 et 8355");
     let tables: Vec<&str> = des_migrations.iter().map(String::as_str).collect();
     verifier_tables(&tables).await;
 }

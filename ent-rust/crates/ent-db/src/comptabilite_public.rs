@@ -13,12 +13,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// Seuil en vigueur à la date : la valeur de l'établissement si elle existe, sinon celle de la plateforme (R-CG33).
-async fn seuil(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    cle: &str,
-    jour: NaiveDate,
-) -> Result<i64, EntDbError> {
+async fn seuil(conn: &mut PgConnection, etab: Uuid, cle: &str, jour: NaiveDate) -> Result<i64, EntDbError> {
     let propre: Option<i64> = sqlx::query_scalar(
         "SELECT valeur_centimes FROM ent_cg_parametre WHERE etablissement_id = $1 AND cle = $2 AND valide_du <= $3 \
           ORDER BY valide_du DESC LIMIT 1",
@@ -38,16 +33,11 @@ async fn seuil(
         .filter(|p| p.cle == cle)
         .flat_map(|p| p.defauts.iter())
         .filter_map(|d| match d.valeur {
-            Valeur::Centimes(c) => {
-                NaiveDate::from_ymd_opt(d.valide_du.0, d.valide_du.1, d.valide_du.2).map(|j| (j, c))
-            }
+            Valeur::Centimes(c) => NaiveDate::from_ymd_opt(d.valide_du.0, d.valide_du.1, d.valide_du.2).map(|j| (j, c)),
             _ => None,
         })
         .collect();
-    en_vigueur(&versions, jour)
-        .0
-        .map(|v| v.1)
-        .ok_or_else(|| refus("aucun seuil de commande publique à cette date"))
+    en_vigueur(&versions, jour).0.map(|v| v.1).ok_or_else(|| refus("aucun seuil de commande publique à cette date"))
 }
 
 async fn actif(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<bool, EntDbError> {
@@ -67,19 +57,12 @@ async fn exercice_ouvert(
     entite: Uuid,
     maintenant: DateTime<Utc>,
 ) -> Result<(NaiveDate, NaiveDate), EntDbError> {
-    exercice_courant(conn, etab, entite, maintenant)
-        .await?
-        .map(|x| (x.1, x.2))
-        .ok_or_else(|| refus("aucun exercice ouvert"))
+    exercice_courant(conn, etab, entite, maintenant).await?.map(|x| (x.1, x.2)).ok_or_else(|| refus("aucun exercice ouvert"))
 }
 
 /// Champ CSV entre guillemets, sans formule interprétable par un tableur.
 fn champ(v: &str) -> String {
-    let prefixe = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        "'"
-    } else {
-        ""
-    };
+    let prefixe = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { "'" } else { "" };
     format!("\"{prefixe}{}\"", v.replace('"', "\"\""))
 }
 
@@ -88,21 +71,11 @@ fn montant(c: i64) -> String {
 }
 
 impl PgEnt {
-    async fn cg_lit_commande_publique(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::AchatsCommander)
-            .await
-            .is_ok()
-        {
+    async fn cg_lit_commande_publique(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::AchatsCommander).await.is_ok() {
             return Ok(());
         }
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
-            .await
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await
     }
 
     /// Besoin engagé par famille sur l'exercice ouvert (commandes et pré-engagements). Jamais de blocage.
@@ -118,10 +91,7 @@ impl PgEnt {
         let entite = entite_id(&mut tx, etab).await?;
         if !actif(&mut tx, etab, entite).await? {
             tx.commit().await.map_err(db)?;
-            return Ok(CompteurCommandeDto {
-                actif: false,
-                familles: Vec::new(),
-            });
+            return Ok(CompteurCommandeDto { actif: false, familles: Vec::new() });
         }
         let jour = crate::comptabilite_fournisseurs::jour_paris_db(&mut tx, maintenant).await?;
         let (du, au) = exercice_ouvert(&mut tx, etab, entite, maintenant).await?;
@@ -148,23 +118,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let fournitures = seuil(
-            &mut tx,
-            etab,
-            "seuil_commande_publique_fournitures_services_ht",
-            jour,
-        )
-        .await?;
+        let fournitures = seuil(&mut tx, etab, "seuil_commande_publique_fournitures_services_ht", jour).await?;
         let travaux = seuil(&mut tx, etab, "seuil_commande_publique_travaux_ht", jour).await?;
         tx.commit().await.map_err(db)?;
         let familles = rows
             .into_iter()
             .map(|(code, famille, total, nb_fournisseurs)| {
-                let seuil_ht = if code.contains("TRAVAUX") {
-                    travaux
-                } else {
-                    fournitures
-                };
+                let seuil_ht = if code.contains("TRAVAUX") { travaux } else { fournitures };
                 let etat = if total >= seuil_ht {
                     "depasse"
                 } else if total.saturating_mul(5) >= seuil_ht.saturating_mul(4) {
@@ -181,10 +141,7 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(CompteurCommandeDto {
-            actif: true,
-            familles,
-        })
+        Ok(CompteurCommandeDto { actif: true, familles })
     }
 
     /// Case cochée par l'établissement (`comptabilite.parametrer`).
@@ -195,8 +152,7 @@ impl PgEnt {
         role: &str,
         b: &ReglerCompteurBody,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         sqlx::query("UPDATE ent_cg_entite SET compteur_commande_publique = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -210,15 +166,8 @@ impl PgEnt {
     }
 
     /// Engagements de l'exercice ouvert, une ligne par commande et par compte, à saisir dans Op@le (`achats.commander`).
-    pub async fn cg_export_engagements_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<ExportEngagementsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsCommander)
-            .await?;
+    pub async fn cg_export_engagements_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<ExportEngagementsDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AchatsCommander).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (du, au) = exercice_ouvert(&mut tx, etab, entite, maintenant).await?;
@@ -241,8 +190,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut contenu =
-            String::from("Commande;Date;Fournisseur;Objet;Compte;HT;TVA;TTC;État\r\n");
+        let mut contenu = String::from("Commande;Date;Fournisseur;Objet;Compte;HT;TVA;TTC;État\r\n");
         for (numero, date, fournisseur, objet, compte, ht, tva, etat) in &rows {
             contenu.push_str(&format!(
                 "{};{};{};{};{};{};{};{};{}\r\n",
@@ -257,11 +205,7 @@ impl PgEnt {
                 champ(etat),
             ));
         }
-        Ok(ExportEngagementsDto {
-            nom: format!("engagements-{}.csv", du.format("%Y")),
-            contenu,
-            nb_lignes: rows.len() as i64,
-        })
+        Ok(ExportEngagementsDto { nom: format!("engagements-{}.csv", du.format("%Y")), contenu, nb_lignes: rows.len() as i64 })
     }
 
     /// Attestation de service fait d'une commande réceptionnée : ce qui a été reçu, quand, et les écarts.
@@ -279,57 +223,29 @@ impl PgEnt {
         let c = &d.commande;
         let mut lignes = vec![
             "Attestation de service fait".to_string(),
-            format!(
-                "Commande {} du {} : {}",
-                c.numero,
-                c.cree_le.format("%d/%m/%Y"),
-                c.objet
-            ),
+            format!("Commande {} du {} : {}", c.numero, c.cree_le.format("%d/%m/%Y"), c.objet),
             format!("Fournisseur : {}", c.fournisseur_nom),
         ];
         for r in &d.receptions {
             lignes.push(String::new());
-            let nature = if r.nature == "service_fait" {
-                "Service fait"
-            } else {
-                "Livraison"
-            };
-            let bon = r
-                .bon_livraison_reference
-                .as_deref()
-                .map(|b| format!(", bon {b}"))
-                .unwrap_or_default();
-            lignes.push(format!(
-                "{} {} le {}{bon}",
-                nature,
-                r.numero,
-                r.date_reception.format("%d/%m/%Y")
-            ));
+            let nature = if r.nature == "service_fait" { "Service fait" } else { "Livraison" };
+            let bon = r.bon_livraison_reference.as_deref().map(|b| format!(", bon {b}")).unwrap_or_default();
+            lignes.push(format!("{} {} le {}{bon}", nature, r.numero, r.date_reception.format("%d/%m/%Y")));
             for l in &r.lignes {
                 let ecart = match (l.quantite_ecart, l.ecart_nature.as_deref()) {
                     (0, _) => String::new(),
                     (n, nature) => format!(" ; {n} en écart ({})", nature.unwrap_or("non précisé")),
                 };
-                lignes.push(format!(
-                    "  {} : {} conforme(s){ecart}",
-                    l.designation, l.quantite_conforme
-                ));
+                lignes.push(format!("  {} : {} conforme(s){ecart}", l.designation, l.quantite_conforme));
             }
         }
         lignes.push(String::new());
         lignes.push("Certifié exact par l'ordonnateur (date et signature) :".to_string());
         let pdf = ent_pdf::rendre_lignes(
-            ent_pdf::Meta {
-                titre: "Attestation de service fait".into(),
-                auteur: "ScolIA".into(),
-                creation: None,
-            },
+            ent_pdf::Meta { titre: "Attestation de service fait".into(), auteur: "ScolIA".into(), creation: None },
             &c.numero,
             &lignes,
         );
-        Ok(FichierBudgetDto {
-            nom: format!("service-fait-{}.pdf", c.numero),
-            contenu_base64: crate::droits_remise::base64_encoder(&pdf),
-        })
+        Ok(FichierBudgetDto { nom: format!("service-fait-{}.pdf", c.numero), contenu_base64: crate::droits_remise::base64_encoder(&pdf) })
     }
 }

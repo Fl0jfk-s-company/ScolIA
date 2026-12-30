@@ -70,8 +70,7 @@ async fn eleve_majeur_ferme_et_rouvre_ses_choix_seulement() {
     naissance(&ent, etab, eleve, 19).await;
     // Un parent n'est pas l'élève.
     assert!(matches!(
-        ent.mes_parents_for_user(etab, cast.parent_lea.user_id)
-            .await,
+        ent.mes_parents_for_user(etab, cast.parent_lea.user_id).await,
         Err(EntDbError::Forbidden)
     ));
     let parents = ent.mes_parents_for_user(etab, user).await.unwrap();

@@ -3,11 +3,11 @@
 //! La présence au CDI est une **localisation** : aucune de ces écritures ne touche l'assiduité (R-CDI28). Les règles
 //! d'accueil (ouverture, fermeture, responsable présent, jauge) vivent dans `domain-eleve::cdi::lieu`.
 
-use crate::cdi::journaliser_exemplaire;
-use crate::cdi_pret::fait_pret;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use domain_eleve::lieu::{verifier_accueil, Creneau, Fermeture};
 use ent_auth::Action;
+use crate::cdi::journaliser_exemplaire;
+use crate::cdi_pret::fait_pret;
 use ent_types::cdi_lieu::*;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -32,21 +32,11 @@ async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiD
     .await
     .map_err(db)?;
     Ok(l.iter()
-        .map(|r| CreneauCdiDto {
-            id: r.get(0),
-            jour_semaine: r.get(1),
-            debut: r.get(2),
-            fin: r.get(3),
-            jauge: r.get(4),
-        })
+        .map(|r| CreneauCdiDto { id: r.get(0), jour_semaine: r.get(1), debut: r.get(2), fin: r.get(3), jauge: r.get(4) })
         .collect())
 }
 
-async fn fermetures_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<FermetureCdiDto>, EntDbError> {
+async fn fermetures_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<FermetureCdiDto>, EntDbError> {
     let l = sqlx::query("SELECT id, jour, debut, fin, motif FROM ent_cdi_fermeture WHERE etablissement_id = $1 AND jour = $2 AND annulee_le IS NULL ORDER BY debut")
         .bind(etab)
         .bind(jour)
@@ -54,21 +44,11 @@ async fn fermetures_tx(
         .await
         .map_err(db)?;
     Ok(l.iter()
-        .map(|r| FermetureCdiDto {
-            id: r.get(0),
-            jour: r.get(1),
-            debut: r.get(2),
-            fin: r.get(3),
-            motif: r.get(4),
-        })
+        .map(|r| FermetureCdiDto { id: r.get(0), jour: r.get(1), debut: r.get(2), fin: r.get(3), motif: r.get(4) })
         .collect())
 }
 
-async fn responsables_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<ResponsableCdiDto>, EntDbError> {
+async fn responsables_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<ResponsableCdiDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT COALESCE(NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), ''), 'Agent'), r.debut, r.fin, r.id
            FROM ent_cdi_responsable r
@@ -80,21 +60,10 @@ async fn responsables_tx(
     .fetch_all(c)
     .await
     .map_err(db)?;
-    Ok(l.iter()
-        .map(|r| ResponsableCdiDto {
-            id: r.get(3),
-            nom: r.get(0),
-            debut: r.get(1),
-            fin: r.get(2),
-        })
-        .collect())
+    Ok(l.iter().map(|r| ResponsableCdiDto { id: r.get(3), nom: r.get(0), debut: r.get(1), fin: r.get(2) }).collect())
 }
 
-async fn venues_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<VenueCdiDto>, EntDbError> {
+async fn venues_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<VenueCdiDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT v.id, v.eleve_id, trim(concat_ws(' ', e.prenom, e.nom)), v.debut, v.fin, v.source, v.statut, v.arrivee, v.depart
            FROM ent_cdi_venue v JOIN ent_eleve e ON e.etablissement_id = v.etablissement_id AND e.id = v.eleve_id
@@ -123,18 +92,9 @@ async fn venues_tx(
 
 impl PgEnt {
     /// Le comptoir (documentaliste, AED) ou la vie scolaire.
-    async fn cdi_lieu_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::CdiPreter)
-            .await?
-            || self
-                .a_action_etablissement(etab, acteur, role, Action::AssiduiteSuivre)
-                .await?
+    async fn cdi_lieu_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, Action::CdiPreter).await?
+            || self.a_action_etablissement(etab, acteur, role, Action::AssiduiteSuivre).await?
         {
             Ok(())
         } else {
@@ -142,23 +102,13 @@ impl PgEnt {
         }
     }
 
-    pub async fn cdi_journee_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: NaiveDate,
-    ) -> Result<JourneeCdiDto, EntDbError> {
+    pub async fn cdi_journee_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<JourneeCdiDto, EntDbError> {
         self.cdi_lieu_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let semaine = jour.weekday().number_from_monday() as i16;
         let j = JourneeCdiDto {
             jour,
-            creneaux: creneaux_tx(&mut tx, etab)
-                .await?
-                .into_iter()
-                .filter(|c| c.jour_semaine == semaine)
-                .collect(),
+            creneaux: creneaux_tx(&mut tx, etab).await?.into_iter().filter(|c| c.jour_semaine == semaine).collect(),
             fermetures: fermetures_tx(&mut tx, etab, jour).await?,
             responsables: responsables_tx(&mut tx, etab, jour).await?,
             venues: venues_tx(&mut tx, etab, jour).await?,
@@ -167,12 +117,7 @@ impl PgEnt {
         Ok(j)
     }
 
-    pub async fn cdi_creneaux_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CreneauCdiDto>, EntDbError> {
+    pub async fn cdi_creneaux_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CreneauCdiDto>, EntDbError> {
         self.cdi_lieu_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = creneaux_tx(&mut tx, etab).await?;
@@ -180,24 +125,13 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_creneau_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauCreneauCdi,
-    ) -> Result<CreneauCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
-            .await?;
+    pub async fn cdi_creneau_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauCreneauCdi) -> Result<CreneauCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         if !(1..=7).contains(&n.jour_semaine) || n.fin <= n.debut || !(1..=500).contains(&n.jauge) {
             return Err(conflit("créneau invalide : jour, heures ou jauge"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if creneaux_tx(&mut tx, etab)
-            .await?
-            .iter()
-            .any(|c| c.jour_semaine == n.jour_semaine && c.debut < n.fin && n.debut < c.fin)
-        {
+        if creneaux_tx(&mut tx, etab).await?.iter().any(|c| c.jour_semaine == n.jour_semaine && c.debut < n.fin && n.debut < c.fin) {
             return Err(conflit("un créneau d'ouverture couvre déjà ces heures"));
         }
         let id = Uuid::new_v4();
@@ -213,24 +147,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(CreneauCdiDto {
-            id,
-            jour_semaine: n.jour_semaine,
-            debut: n.debut,
-            fin: n.fin,
-            jauge: n.jauge,
-        })
+        Ok(CreneauCdiDto { id, jour_semaine: n.jour_semaine, debut: n.debut, fin: n.fin, jauge: n.jauge })
     }
 
-    pub async fn cdi_creneau_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
-            .await?;
+    pub async fn cdi_creneau_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_cdi_creneau SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
             .bind(etab)
@@ -247,24 +168,11 @@ impl PgEnt {
     }
 
     /// CDI-108 : ferme le CDI (journée ou plage). Les venues attendues sur la plage sont annulées.
-    pub async fn cdi_fermeture_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleFermetureCdi,
-    ) -> Result<FermetureCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_fermeture_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleFermetureCdi) -> Result<FermetureCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let motif = n.motif.trim();
-        if motif.is_empty()
-            || motif.chars().count() > 200
-            || n.debut.is_some() != n.fin.is_some()
-            || matches!((n.debut, n.fin), (Some(d), Some(f)) if f <= d)
-        {
-            return Err(conflit(
-                "fermeture invalide : motif et, le cas échéant, deux heures dans l'ordre",
-            ));
+        if motif.is_empty() || motif.chars().count() > 200 || n.debut.is_some() != n.fin.is_some() || matches!((n.debut, n.fin), (Some(d), Some(f)) if f <= d) {
+            return Err(conflit("fermeture invalide : motif et, le cas échéant, deux heures dans l'ordre"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -293,26 +201,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(FermetureCdiDto {
-            id,
-            jour: n.jour,
-            debut: n.debut,
-            fin: n.fin,
-            motif: motif.to_string(),
-        })
+        Ok(FermetureCdiDto { id, jour: n.jour, debut: n.debut, fin: n.fin, motif: motif.to_string() })
     }
 
     /// Fermeture saisie par erreur : elle est annulée (l'historique reste) et les venues qu'elle avait retirées
     /// redeviennent attendues, sauf si une autre fermeture les couvre encore.
-    pub async fn cdi_fermeture_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_fermeture_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_cdi_fermeture SET annulee_le = now(), annulee_par = $3 WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
             .bind(etab)
@@ -352,24 +247,16 @@ impl PgEnt {
     }
 
     /// Présence déclarée par erreur : on la retire (l'accueil se juge ensuite sans elle).
-    pub async fn cdi_responsable_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_responsable_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n =
-            sqlx::query("DELETE FROM ent_cdi_responsable WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?
-                .rows_affected();
+        let n = sqlx::query("DELETE FROM ent_cdi_responsable WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
         tx.commit().await.map_err(db)?;
         if n == 0 {
             return Err(introuvable());
@@ -378,15 +265,8 @@ impl PgEnt {
     }
 
     /// CDI-107 : l'agent de la session se déclare responsable présent.
-    pub async fn cdi_responsable_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        d: DeclarerResponsableCdi,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_responsable_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DeclarerResponsableCdi) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         if d.fin <= d.debut {
             return Err(conflit("la fin doit être après le début"));
         }
@@ -417,13 +297,7 @@ impl PgEnt {
     }
 
     /// CDI-194 et 197 : envoi d'élèves (vie scolaire) ou arrivée spontanée pointée au CDI. Tout ou rien.
-    pub async fn cdi_venues_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleVenueCdi,
-    ) -> Result<Vec<VenueCdiDto>, EntDbError> {
+    pub async fn cdi_venues_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleVenueCdi) -> Result<Vec<VenueCdiDto>, EntDbError> {
         self.cdi_lieu_exiger(etab, acteur, role).await?;
         let mut eleves = n.eleve_ids.clone();
         eleves.sort();
@@ -440,62 +314,33 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let connus: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
-        )
-        .bind(etab)
-        .bind(&eleves)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let connus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab)
+            .bind(&eleves)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if connus != eleves.len() as i64 {
             return Err(introuvable());
         }
         let creneaux: Vec<Creneau> = creneaux_tx(&mut tx, etab)
             .await?
             .iter()
-            .map(|c| Creneau {
-                jour: c.jour_semaine,
-                debut: c.debut,
-                fin: c.fin,
-                jauge: c.jauge,
-            })
+            .map(|c| Creneau { jour: c.jour_semaine, debut: c.debut, fin: c.fin, jauge: c.jauge })
             .collect();
         let fermetures: Vec<Fermeture> = fermetures_tx(&mut tx, etab, n.jour)
             .await?
             .iter()
-            .map(|f| Fermeture {
-                heures: f.debut.zip(f.fin),
-            })
+            .map(|f| Fermeture { heures: f.debut.zip(f.fin) })
             .collect();
-        let responsables: Vec<(NaiveTime, NaiveTime)> = responsables_tx(&mut tx, etab, n.jour)
-            .await?
-            .iter()
-            .map(|r| (r.debut, r.fin))
-            .collect();
+        let responsables: Vec<(NaiveTime, NaiveTime)> = responsables_tx(&mut tx, etab, n.jour).await?.iter().map(|r| (r.debut, r.fin)).collect();
         let venues = venues_tx(&mut tx, etab, n.jour).await?;
-        if venues.iter().any(|v| {
-            eleves.contains(&v.eleve_id) && matches!(v.statut.as_str(), "attendu" | "present")
-        }) {
-            return Err(conflit(
-                "un des élèves choisis est déjà attendu ou présent au CDI ce jour",
-            ));
+        if venues.iter().any(|v| eleves.contains(&v.eleve_id) && matches!(v.statut.as_str(), "attendu" | "present")) {
+            return Err(conflit("un des élèves choisis est déjà attendu ou présent au CDI ce jour"));
         }
-        let occupants: Vec<(NaiveTime, NaiveTime)> = venues
-            .iter()
-            .filter(|v| matches!(v.statut.as_str(), "attendu" | "present"))
-            .map(|v| (v.debut, v.fin))
-            .collect();
-        verifier_accueil(
-            &creneaux,
-            &fermetures,
-            &responsables,
-            &occupants,
-            n.jour,
-            (n.debut, n.fin),
-            eleves.len(),
-        )
-        .map_err(conflit)?;
+        let occupants: Vec<(NaiveTime, NaiveTime)> =
+            venues.iter().filter(|v| matches!(v.statut.as_str(), "attendu" | "present")).map(|v| (v.debut, v.fin)).collect();
+        verifier_accueil(&creneaux, &fermetures, &responsables, &occupants, n.jour, (n.debut, n.fin), eleves.len()).map_err(conflit)?;
         for eleve in &eleves {
             sqlx::query(
                 "INSERT INTO ent_cdi_venue (id, etablissement_id, eleve_id, jour, debut, fin, source, statut, envoye_par, arrivee)
@@ -521,14 +366,7 @@ impl PgEnt {
     }
 
     /// CDI-197 : arrivée, départ ou annulation d'une venue.
-    pub async fn cdi_venue_pointer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        p: PointageVenueCdi,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_venue_pointer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, p: PointageVenueCdi) -> Result<(), EntDbError> {
         self.cdi_lieu_exiger(etab, acteur, role).await?;
         let (depuis, vers): (&[&str], &str) = match p.geste.as_str() {
             "arrivee" => (&["attendu"], "present"),
@@ -554,9 +392,7 @@ impl PgEnt {
         .rows_affected();
         tx.commit().await.map_err(db)?;
         if n == 0 {
-            return Err(conflit(
-                "cette venue n'est plus dans l'état attendu : actualisez la page",
-            ));
+            return Err(conflit("cette venue n'est plus dans l'état attendu : actualisez la page"));
         }
         Ok(())
     }
@@ -564,11 +400,7 @@ impl PgEnt {
 
 // ── Pertes et dégradations (CDI-174, 177 à 180), sans facturation ──
 
-async fn pertes_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Option<Uuid>,
-) -> Result<Vec<PerteCdiDto>, EntDbError> {
+async fn pertes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<PerteCdiDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT x.id, n.titre, e.code_barres, x.nature, x.note, (x.constate_le AT TIME ZONE 'Europe/Paris')::date,
                 CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom)) END, x.issue, x.issue_motif, x.montant_centimes, x.reference_externe
@@ -616,14 +448,8 @@ async fn bareme_tx(c: &mut sqlx::PgConnection, etab: Uuid) -> Result<BaremeCdiDt
 }
 
 impl PgEnt {
-    pub async fn cdi_pertes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<PerteCdiDto>, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_pertes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<PerteCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = pertes_tx(&mut tx, etab, None).await?;
         tx.commit().await.map_err(db)?;
@@ -632,15 +458,8 @@ impl PgEnt {
 
     /// Perte : le prêt ouvert passe « perdu », l'exemplaire aussi. Dégradation : l'exemplaire est marqué abîmé (et, s'il
     /// était disponible, part en réparation).
-    pub async fn cdi_perte_constater_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvellePerteCdi,
-    ) -> Result<PerteCdiDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_perte_constater_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvellePerteCdi) -> Result<PerteCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let perte = match n.nature.as_str() {
             "perte" => true,
             "degradation" => false,
@@ -684,14 +503,7 @@ impl PgEnt {
         let (nouveau, etat) = if perte {
             ("perdu", None)
         } else {
-            (
-                if statut == "disponible" {
-                    "en_reparation"
-                } else {
-                    statut.as_str()
-                },
-                Some("abime"),
-            )
+            (if statut == "disponible" { "en_reparation" } else { statut.as_str() }, Some("abime"))
         };
         if perte {
             if let Some(p) = pret {
@@ -713,17 +525,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_exemplaire(
-            &mut tx,
-            etab,
-            exemplaire,
-            "statut",
-            Some(&statut),
-            Some(nouveau),
-            acteur,
-            None,
-        )
-        .await?;
+        journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&statut), Some(nouveau), acteur, None).await?;
         let id = Uuid::new_v4();
         let bareme = bareme_tx(&mut tx, etab).await?;
         let prix: Option<i64> = sqlx::query_scalar(
@@ -755,10 +557,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let v = pertes_tx(&mut tx, etab, Some(id))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+        let v = pertes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -841,19 +640,8 @@ impl PgEnt {
 
     /// Clôture : remplacé, retrouvé, remise gracieuse (motif, réservée à qui paramètre le CDI), sans suite ou réparé. Le
     /// lien nominatif du prêt perdu est délié à ce moment (R-CDI2).
-    pub async fn cdi_perte_clore_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        i: IssuePerteCdi,
-    ) -> Result<(), EntDbError> {
-        let action = if i.issue == "remise" || i.issue == "sans_suite" {
-            Action::CdiParametrer
-        } else {
-            Action::CdiPreter
-        };
+    pub async fn cdi_perte_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, i: IssuePerteCdi) -> Result<(), EntDbError> {
+        let action = if i.issue == "remise" || i.issue == "sans_suite" { Action::CdiParametrer } else { Action::CdiPreter };
         self.pret_exiger(etab, acteur, role, action).await?;
         let motif = i.motif.trim();
         if (i.issue == "remise" || i.issue == "sans_suite") && motif.is_empty() {
@@ -871,14 +659,8 @@ impl PgEnt {
         let pret: Option<Uuid> = p.get(1);
         let nature: String = p.get(2);
         let valide = match nature.as_str() {
-            "perte" => matches!(
-                i.issue.as_str(),
-                "remplace" | "retrouve" | "remise" | "sans_suite"
-            ),
-            _ => matches!(
-                i.issue.as_str(),
-                "repare" | "remplace" | "remise" | "sans_suite"
-            ),
+            "perte" => matches!(i.issue.as_str(), "remplace" | "retrouve" | "remise" | "sans_suite"),
+            _ => matches!(i.issue.as_str(), "repare" | "remplace" | "remise" | "sans_suite"),
         };
         if !valide {
             return Err(conflit("cette issue ne correspond pas au constat"));
@@ -919,25 +701,8 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                journaliser_exemplaire(
-                    &mut tx,
-                    etab,
-                    exemplaire,
-                    "statut",
-                    Some(&av),
-                    Some("disponible"),
-                    acteur,
-                    None,
-                )
-                .await?;
-                crate::cdi_reservation::mettre_a_la_file(
-                    &mut tx,
-                    etab,
-                    exemplaire,
-                    acteur,
-                    chrono::Utc::now(),
-                )
-                .await?;
+                journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&av), Some("disponible"), acteur, None).await?;
+                crate::cdi_reservation::mettre_a_la_file(&mut tx, etab, exemplaire, acteur, chrono::Utc::now()).await?;
             }
         }
         tx.commit().await.map_err(db)?;

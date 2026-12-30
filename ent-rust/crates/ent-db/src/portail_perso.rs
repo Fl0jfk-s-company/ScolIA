@@ -293,11 +293,7 @@ impl PgEnt {
             tuiles: liste_reglable(profil, &modele, &choix),
             mode_discret: discret.unwrap_or(profil == ProfilPortail::Accueil),
             langue: langue_du_profil(profil, &langue),
-            langues: if traduisible(profil) {
-                langues()
-            } else {
-                vec![]
-            },
+            langues: if traduisible(profil) { langues() } else { vec![] },
             ia_exclue,
             mesure_refusee,
         })
@@ -382,11 +378,7 @@ impl PgEnt {
     }
 
     /// La personne a-t-elle demandé que l'assistant ne lise pas son accueil ?
-    pub(crate) async fn portail_ia_exclue(
-        &self,
-        etab: Uuid,
-        compte: Uuid,
-    ) -> Result<bool, EntDbError> {
+    pub(crate) async fn portail_ia_exclue(&self, etab: Uuid, compte: Uuid) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let x: Option<bool> = sqlx::query_scalar(
             "SELECT ia_exclue FROM ent_portail_reglage WHERE etablissement_id = $1 AND compte_id = $2",
@@ -443,9 +435,7 @@ impl PgEnt {
         let mut chemins = HashSet::new();
         for r in &b.raccourcis {
             if !chemin_accepte(&r.chemin) || !chemins.insert(r.chemin.as_str()) {
-                return Err(refus(
-                    "un raccourci mène à un écran de l'application, une seule fois",
-                ));
+                return Err(refus("un raccourci mène à un écran de l'application, une seule fois"));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -484,11 +474,7 @@ impl PgEnt {
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(code_profil(profil))
-            .bind(texte_net(
-                &r.libelle,
-                60,
-                "le nom d'un raccourci tient en 60 caractères",
-            )?)
+            .bind(texte_net(&r.libelle, 60, "le nom d'un raccourci tient en 60 caractères")?)
             .bind(&r.chemin)
             .bind(i as i16)
             .bind(acteur)
@@ -504,11 +490,7 @@ impl PgEnt {
             &format!(
                 "Accueil « {} » : {}, {} raccourci(s)",
                 libelle_profil(profil),
-                if b.ordre.is_empty() {
-                    "ordre d'origine"
-                } else {
-                    "ordre choisi"
-                },
+                if b.ordre.is_empty() { "ordre d'origine" } else { "ordre choisi" },
                 b.raccourcis.len()
             ),
         )
@@ -544,9 +526,7 @@ impl PgEnt {
             return Err(refus("douze liens au plus"));
         }
         if b.liens.iter().any(|l| !url_acceptee(&l.url)) {
-            return Err(refus(
-                "une adresse doit commencer par https:// et ne contenir ni espace ni identifiant",
-            ));
+            return Err(refus("une adresse doit commencer par https:// et ne contenir ni espace ni identifiant"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("DELETE FROM ent_portail_lien WHERE etablissement_id = $1")
@@ -569,12 +549,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            for p in l
-                .profils
-                .iter()
-                .map(|p| code_profil(*p))
-                .collect::<HashSet<_>>()
-            {
+            for p in l.profils.iter().map(|p| code_profil(*p)).collect::<HashSet<_>>() {
                 sqlx::query(
                     "INSERT INTO ent_portail_lien_public (etablissement_id, lien_id, profil_code) VALUES ($1,$2,$3)",
                 )
@@ -739,14 +714,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journal(
-            &mut tx,
-            etab,
-            acteur,
-            "poste",
-            &format!("Poste partagé déclaré : {libelle}"),
-        )
-        .await?;
+        journal(&mut tx, etab, acteur, "poste", &format!("Poste partagé déclaré : {libelle}")).await?;
         tx.commit().await.map_err(db)?;
         Ok((
             PostePartage {
@@ -781,14 +749,7 @@ impl PgEnt {
         let Some(l) = l else {
             return Err(DomainError::NotFound.into());
         };
-        journal(
-            &mut tx,
-            etab,
-            acteur,
-            "poste",
-            &format!("Poste partagé retiré : {l}"),
-        )
-        .await?;
+        journal(&mut tx, etab, acteur, "poste", &format!("Poste partagé retiré : {l}")).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -819,11 +780,7 @@ impl PgEnt {
     }
 
     /// Sur un poste partagé, la session s'éteint côté serveur après le délai de l'établissement : fermer l'onglet ne la garde pas.
-    pub async fn portail_poste_borner(
-        &self,
-        session: Uuid,
-        minutes: i16,
-    ) -> Result<(), EntDbError> {
+    pub async fn portail_poste_borner(&self, session: Uuid, minutes: i16) -> Result<(), EntDbError> {
         self.auth
             .borner_inactivite(session, i32::from(minutes.max(1)) * 60)
             .await?;
@@ -910,10 +867,7 @@ impl PgEnt {
         for (id, texte, echeance_le, eleve_id, fait, nom) in l {
             // L'élève a pu quitter la portée de l'auteur : le rappel reste, le nom disparaît.
             let visible = match eleve_id {
-                Some(e) => self
-                    .rappel_eleve_permis(etab, compte, role, e)
-                    .await
-                    .is_ok(),
+                Some(e) => self.rappel_eleve_permis(etab, compte, role, e).await.is_ok(),
                 None => false,
             };
             v.push(RappelPersonnel {
@@ -993,15 +947,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= RAPPELS_MAX {
-            return Err(conflit(
-                "vous avez déjà 200 rappels : supprimez ceux qui sont faits",
-            ));
+            return Err(conflit("vous avez déjà 200 rappels : supprimez ceux qui sont faits"));
         }
         let expire = fin_annee(&mut tx, etab, jour).await?;
         if b.echeance_le.is_some_and(|d| d > expire) {
-            return Err(refus(
-                "les rappels s'effacent à la fin de l'année scolaire : choisissez une date avant",
-            ));
+            return Err(refus("les rappels s'effacent à la fin de l'année scolaire : choisissez une date avant"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1058,12 +1008,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn rappel_supprimer(
-        &self,
-        etab: Uuid,
-        compte: Uuid,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn rappel_supprimer(&self, etab: Uuid, compte: Uuid, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         poser_auteur(&mut tx, compte).await?;
         let n = sqlx::query(
@@ -1086,15 +1031,13 @@ impl PgEnt {
     /// Passage quotidien d'un établissement (S-2904, CNIL) : rappels de l'année passée et nombres trop anciens.
     pub async fn portail_nettoyer(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let a = sqlx::query(
-            "DELETE FROM ent_rappel_personnel WHERE etablissement_id = $1 AND expire_le < $2",
-        )
-        .bind(etab)
-        .bind(jour)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?
-        .rows_affected();
+        let a = sqlx::query("DELETE FROM ent_rappel_personnel WHERE etablissement_id = $1 AND expire_le < $2")
+            .bind(etab)
+            .bind(jour)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
         let b = sqlx::query(
             "DELETE FROM ent_portail_audience
               WHERE etablissement_id = $1 AND jour < ($2 - make_interval(months => $3))::date",
@@ -1112,11 +1055,7 @@ impl PgEnt {
 
     /// Le même passage, pour tous les établissements.
     pub async fn portail_nettoyer_partout(&self) -> Result<i64, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("portail_nettoyage"),
-        )
-        .await?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("portail_nettoyage")).await?;
         let jour = Self::maintenant_local().date();
         let mut n = 0;
         for etab in etabs {
@@ -1137,9 +1076,7 @@ impl PgEnt {
         b: &EnvoyerRetour,
     ) -> Result<Uuid, EntDbError> {
         if !NATURES_RETOUR.iter().any(|(c, _)| *c == b.nature) {
-            return Err(refus(
-                "choisissez un problème, une idée ou un défaut d'accessibilité",
-            ));
+            return Err(refus("choisissez un problème, une idée ou un défaut d'accessibilité"));
         }
         let texte = b.texte.trim();
         if !(5..=2000).contains(&texte.chars().count()) || texte.contains('\0') {
@@ -1178,11 +1115,7 @@ impl PgEnt {
     }
 
     /// Mes signalements, avec la réponse.
-    pub async fn retours_miens(
-        &self,
-        etab: Uuid,
-        compte: Uuid,
-    ) -> Result<Vec<RetourDto>, EntDbError> {
+    pub async fn retours_miens(&self, etab: Uuid, compte: Uuid) -> Result<Vec<RetourDto>, EntDbError> {
         self.retours(etab, Some(compte)).await
     }
 
@@ -1197,21 +1130,8 @@ impl PgEnt {
         self.retours(etab, None).await
     }
 
-    async fn retours(
-        &self,
-        etab: Uuid,
-        auteur: Option<Uuid>,
-    ) -> Result<Vec<RetourDto>, EntDbError> {
-        type L = (
-            Uuid,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            DateTime<Utc>,
-            String,
-        );
+    async fn retours(&self, etab: Uuid, auteur: Option<Uuid>) -> Result<Vec<RetourDto>, EntDbError> {
+        type L = (Uuid, String, String, String, String, Option<String>, DateTime<Utc>, String);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<L> = sqlx::query_as(
             "SELECT r.id, r.nature, r.ecran_code, r.texte, r.etat, r.reponse, r.cree_le,
@@ -1226,18 +1146,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, nature, ecran, texte, etat, reponse, cree_le, nom)| RetourDto {
-                    id,
-                    nature,
-                    ecran,
-                    texte,
-                    etat,
-                    reponse,
-                    cree_le,
-                    auteur: auteur.is_none().then_some(nom),
-                },
-            )
+            .map(|(id, nature, ecran, texte, etat, reponse, cree_le, nom)| RetourDto {
+                id,
+                nature,
+                ecran,
+                texte,
+                etat,
+                reponse,
+                cree_le,
+                auteur: auteur.is_none().then_some(nom),
+            })
             .collect())
     }
 
@@ -1254,11 +1172,7 @@ impl PgEnt {
         if b.etat == "recu" || !ETATS_RETOUR.iter().any(|(c, _)| *c == b.etat) {
             return Err(refus("état inconnu"));
         }
-        let reponse = b
-            .reponse
-            .as_deref()
-            .map(str::trim)
-            .filter(|r| !r.is_empty());
+        let reponse = b.reponse.as_deref().map(str::trim).filter(|r| !r.is_empty());
         if reponse.is_some_and(|r| r.chars().count() > 1000) {
             return Err(refus("la réponse tient en 1 000 caractères"));
         }
@@ -1326,11 +1240,7 @@ impl PgEnt {
     }
 
     /// Vrai si les ouvertures d'écran de cette personne sont comptées (sans jamais dire qui).
-    pub async fn portail_mesure_permise(
-        &self,
-        etab: Uuid,
-        compte: Uuid,
-    ) -> Result<bool, EntDbError> {
+    pub async fn portail_mesure_permise(&self, etab: Uuid, compte: Uuid) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar(
             "SELECT coalesce((SELECT mesure_active FROM ent_portail_reglage_etab WHERE etablissement_id = $1), true)
@@ -1370,13 +1280,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut effectif_par_profil: std::collections::HashMap<&'static str, i64> =
-            Default::default();
+        let mut effectif_par_profil: std::collections::HashMap<&'static str, i64> = Default::default();
         for (role, n) in &effectifs {
             if let Ok(base) = base_de(role) {
-                *effectif_par_profil
-                    .entry(code_profil(profil_du_role(base)))
-                    .or_default() += n;
+                *effectif_par_profil.entry(code_profil(profil_du_role(base))).or_default() += n;
             }
         }
         let l: Vec<(String, String, String, i64)> = sqlx::query_as(
@@ -1391,9 +1298,7 @@ impl PgEnt {
         .map_err(db)?;
         let l: Vec<_> = l
             .into_iter()
-            .filter(|x| {
-                effectif_par_profil.get(x.0.as_str()).copied().unwrap_or(0) >= AUDIENCE_SEUIL
-            })
+            .filter(|x| effectif_par_profil.get(x.0.as_str()).copied().unwrap_or(0) >= AUDIENCE_SEUIL)
             .collect();
         let par = |cle: &dyn Fn(&(String, String, String, i64)) -> String, max: usize| {
             let mut m: Vec<(String, i64)> = Vec::new();
@@ -1423,24 +1328,14 @@ impl PgEnt {
             ),
             par_ecran: par(&|x| x.2.clone(), 25),
             par_support: par(
-                &|x| {
-                    if x.1 == "mobile" {
-                        "Appli mobile"
-                    } else {
-                        "Site"
-                    }
-                    .to_string()
-                },
+                &|x| if x.1 == "mobile" { "Appli mobile" } else { "Site" }.to_string(),
                 2,
             ),
         })
     }
 }
 
-async fn reglage_etab(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ReglagePortailEtab, EntDbError> {
+async fn reglage_etab(conn: &mut PgConnection, etab: Uuid) -> Result<ReglagePortailEtab, EntDbError> {
     let r: Option<(bool, bool)> = sqlx::query_as(
         "SELECT mesure_active, alerte_familles FROM ent_portail_reglage_etab WHERE etablissement_id = $1",
     )
@@ -1448,21 +1343,16 @@ async fn reglage_etab(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map_or_else(
-        ReglagePortailEtab::default,
-        |(mesure_active, alerte_familles)| ReglagePortailEtab {
+    Ok(r.map_or_else(ReglagePortailEtab::default, |(mesure_active, alerte_familles)| {
+        ReglagePortailEtab {
             mesure_active,
             alerte_familles,
-        },
-    ))
+        }
+    }))
 }
 
 /// Fin de l'année scolaire du jour ; à défaut d'année, le 31 août qui suit.
-async fn fin_annee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<NaiveDate, EntDbError> {
+async fn fin_annee(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<NaiveDate, EntDbError> {
     let d: Option<NaiveDate> = sqlx::query_scalar(
         "SELECT date_fin FROM ent_annee_scolaire
           WHERE etablissement_id = $1 AND date_fin >= $2 ORDER BY date_fin LIMIT 1",
@@ -1474,11 +1364,7 @@ async fn fin_annee(
     .map_err(db)?;
     Ok(d.unwrap_or_else(|| {
         use chrono::Datelike;
-        let an = if jour.month() >= 9 {
-            jour.year() + 1
-        } else {
-            jour.year()
-        };
+        let an = if jour.month() >= 9 { jour.year() + 1 } else { jour.year() };
         NaiveDate::from_ymd_opt(an, 8, 31).unwrap_or(jour)
     }))
 }
@@ -1518,15 +1404,7 @@ mod tests {
     #[test]
     fn un_raccourci_reste_dans_l_application() {
         assert!(chemin_accepte("/web/edt/semaine"));
-        for c in [
-            "/web",
-            "/web/",
-            "/web//x",
-            "/app",
-            "https://x.fr",
-            "/web/../x",
-            "/web/x?y=1",
-        ] {
+        for c in ["/web", "/web/", "/web//x", "/app", "https://x.fr", "/web/../x", "/web/x?y=1"] {
             assert!(!chemin_accepte(c), "{c}");
         }
     }

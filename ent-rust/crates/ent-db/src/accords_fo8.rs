@@ -42,11 +42,7 @@ pub const STATUT_REFUSE: &str = "refuse";
 
 /// Année de début de l'année scolaire que vise une campagne ouverte le `jour` : août appartient déjà à la rentrée.
 pub fn annee_de_rentree(jour: NaiveDate) -> i16 {
-    let a = if jour.month() >= 8 {
-        jour.year()
-    } else {
-        jour.year() - 1
-    };
+    let a = if jour.month() >= 8 { jour.year() } else { jour.year() - 1 };
     i16::try_from(a).unwrap_or(2000)
 }
 
@@ -94,11 +90,7 @@ pub fn statut_usage(
 }
 
 /// Un objet « jusqu'à une date » dont la date est passée ne se renouvelle pas : la nouvelle décision naîtrait expirée.
-pub fn echeance_objet_passee(
-    validite: &str,
-    valide_jusqu_au: Option<NaiveDate>,
-    jour: NaiveDate,
-) -> bool {
+pub fn echeance_objet_passee(validite: &str, valide_jusqu_au: Option<NaiveDate>, jour: NaiveDate) -> bool {
     // Même jour d'évaluation que le statut (1er septembre pendant août), sinon l'accord serait reproposé sans fin.
     validite == "jusqu_a" && valide_jusqu_au.is_some_and(|fin| fin < jour_d_evaluation(jour))
 }
@@ -227,11 +219,7 @@ pub struct RevueObjet {
 impl PgEnt {
     /// Plan de renouvellement de **ma** famille : par sujet et par accord, les usages à reprendre, les usages nouveaux et
     /// les refus maintenus. Seuls les accords qui ont au moins un usage à reprendre y figurent.
-    pub async fn accords_renouvellement_plan(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<PlanRenouvellement, EntDbError> {
+    pub async fn accords_renouvellement_plan(&self, etab: Uuid, user: Uuid) -> Result<PlanRenouvellement, EntDbError> {
         let mes = self.accords_mes_accords(etab, user).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let maintenant = Utc::now();
@@ -248,22 +236,13 @@ impl PgEnt {
         for s in mes {
             let mut accords = Vec::new();
             for a in s.accords {
-                let Some(o) = objet_par_code(&mut tx, etab, &a.objet_code).await? else {
-                    continue;
-                };
-                if !o.actif
-                    || o.validite == "evenement"
-                    || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour)
-                {
+                let Some(o) = objet_par_code(&mut tx, etab, &a.objet_code).await? else { continue };
+                if !o.actif || o.validite == "evenement" || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour) {
                     continue;
                 }
                 // Un titulaire visé par une interdiction ne peut plus que retirer ses accords (D-342) : rien à reprendre.
                 if let Some(e) = s.eleve_id {
-                    if self
-                        .qualite_decideur(&mut tx, etab, user, e, &o, jour, false)
-                        .await?
-                        .is_none()
-                    {
+                    if self.qualite_decideur(&mut tx, etab, user, e, &o, jour, false).await?.is_none() {
                         continue;
                     }
                 }
@@ -273,15 +252,8 @@ impl PgEnt {
                     .map(|u| RenouvellementUsage {
                         code: u.code.clone(),
                         libelle: u.libelle.clone(),
-                        statut: statut_usage(
-                            &o.validite,
-                            o.valide_jusqu_au,
-                            u.ma_decision,
-                            u.decide_le,
-                            jour,
-                            maintenant,
-                        )
-                        .to_string(),
+                        statut: statut_usage(&o.validite, o.valide_jusqu_au, u.ma_decision, u.decide_le, jour, maintenant)
+                            .to_string(),
                         ma_decision: u.ma_decision,
                         decide_le: u.decide_le,
                     })
@@ -317,11 +289,7 @@ impl PgEnt {
                 });
             }
             if !accords.is_empty() {
-                sujets.push(RenouvellementSujet {
-                    eleve_id: s.eleve_id,
-                    prenom: s.prenom,
-                    accords,
-                });
+                sujets.push(RenouvellementSujet { eleve_id: s.eleve_id, prenom: s.prenom, accords });
             }
         }
         Ok(PlanRenouvellement { campagne, sujets })
@@ -330,38 +298,21 @@ impl PgEnt {
     /// « Reprendre mes choix de l'an dernier » : réécrit, avec une date neuve, les usages accordés que la famille a relus
     /// sur la version en vigueur. Le décideur et sa qualité sont calculés ; un usage qui n'est pas **accordé et expiré**
     /// pour ce décideur est refusé (jamais un usage nouveau, jamais un refus repris à sa place).
-    pub async fn accords_renouveler(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        d: ReprendreSaisie,
-    ) -> Result<MaDecision, EntDbError> {
+    pub async fn accords_renouveler(&self, etab: Uuid, user: Uuid, d: ReprendreSaisie) -> Result<MaDecision, EntDbError> {
         if d.usages.is_empty() || d.usages.len() > 40 {
-            return Err(EntDbError::SaisieInvalide(
-                "au moins un usage à reprendre (40 au plus)",
-            ));
+            return Err(EntDbError::SaisieInvalide("au moins un usage à reprendre (40 au plus)"));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, &d.objet_code)
-            .await?
-            .ok_or_else(introuvable)?;
-        if !o.actif
-            || o.validite == "evenement"
-            || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour)
-        {
-            return Err(EntDbError::ConflitDossier(
-                "cet accord ne se renouvelle pas à la rentrée",
-            ));
+        let o = objet_par_code(&mut tx, etab, &d.objet_code).await?.ok_or_else(introuvable)?;
+        if !o.actif || o.validite == "evenement" || echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour) {
+            return Err(EntDbError::ConflitDossier("cet accord ne se renouvelle pas à la rentrée"));
         }
-        let (_, numero, _, _, _) = version_en_cours(&mut tx, etab, o.id)
-            .await?
-            .ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
+        let (_, numero, _, _, _) =
+            version_en_cours(&mut tx, etab, o.id).await?.ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
         if numero != d.version_vue {
-            return Err(EntDbError::ConflitDossier(
-                "le texte a changé depuis votre lecture : relisez-le avant de reprendre",
-            ));
+            return Err(EntDbError::ConflitDossier("le texte a changé depuis votre lecture : relisez-le avant de reprendre"));
         }
         let sujet = self.sujet_de(&mut tx, etab, user, &o, d.eleve_id).await?;
         let dernieres: Vec<(String, bool, DateTime<Utc>)> = sqlx::query_as(
@@ -386,47 +337,18 @@ impl PgEnt {
             if choix.iter().any(|c| &c.code == code) {
                 return Err(EntDbError::SaisieInvalide("usage en double"));
             }
-            let a_reprendre =
-                dernieres
-                    .iter()
-                    .find(|(c, _, _)| c == code)
-                    .is_some_and(|(_, acc, le)| {
-                        statut_usage(
-                            &o.validite,
-                            o.valide_jusqu_au,
-                            Some(*acc),
-                            Some(*le),
-                            jour,
-                            maintenant,
-                        ) == STATUT_A_REPRENDRE
-                    });
-            if !a_reprendre {
-                return Err(EntDbError::ConflitDossier(
-                    "seul un accord donné et expiré se reprend : décidez les autres usages à part",
-                ));
-            }
-            choix.push(ChoixUsage {
-                code: code.clone(),
-                accorde: true,
+            let a_reprendre = dernieres.iter().find(|(c, _, _)| c == code).is_some_and(|(_, acc, le)| {
+                statut_usage(&o.validite, o.valide_jusqu_au, Some(*acc), Some(*le), jour, maintenant) == STATUT_A_REPRENDRE
             });
+            if !a_reprendre {
+                return Err(EntDbError::ConflitDossier("seul un accord donné et expiré se reprend : décidez les autres usages à part"));
+            }
+            choix.push(ChoixUsage { code: code.clone(), accorde: true });
         }
-        let saisie = DecisionSaisie {
-            objet_code: d.objet_code,
-            eleve_id: d.eleve_id,
-            usages: choix,
-        };
+        let saisie = DecisionSaisie { objet_code: d.objet_code, eleve_id: d.eleve_id, usages: choix };
         let (objet, eleve) = (saisie.objet_code.clone(), saisie.eleve_id);
         let (tx, m) = self
-            .decider_dans_tx_ex(
-                tx,
-                etab,
-                user,
-                saisie,
-                Preuve::Port(&SignatureAbsente),
-                false,
-                None,
-                true,
-            )
+            .decider_dans_tx_ex(tx, etab, user, saisie, Preuve::Port(&SignatureAbsente), false, None, true)
             .await?;
         tx.commit().await.map_err(db)?;
         self.accords_reverifier(etab, &objet, eleve).await;
@@ -441,15 +363,10 @@ impl PgEnt {
         role: &str,
         message: Option<String>,
     ) -> Result<CampagneVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
-        let message = message
-            .map(|m| m.trim().to_string())
-            .filter(|m| !m.is_empty());
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
+        let message = message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
         if message.as_ref().is_some_and(|m| m.chars().count() > 500) {
-            return Err(EntDbError::SaisieInvalide(
-                "message trop long (500 caractères au plus)",
-            ));
+            return Err(EntDbError::SaisieInvalide("message trop long (500 caractères au plus)"));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let annee = annee_de_rentree(jour);
@@ -459,18 +376,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let existe: Option<(i32,)> = sqlx::query_as(
-            "SELECT 1 FROM ent_acc_campagne WHERE etablissement_id = $1 AND annee_scolaire = $2",
-        )
-        .bind(etab)
-        .bind(annee)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existe: Option<(i32,)> =
+            sqlx::query_as("SELECT 1 FROM ent_acc_campagne WHERE etablissement_id = $1 AND annee_scolaire = $2")
+                .bind(etab)
+                .bind(annee)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if existe.is_some() {
-            return Err(EntDbError::ConflitDossier(
-                "la campagne de cette rentrée existe déjà",
-            ));
+            return Err(EntDbError::ConflitDossier("la campagne de cette rentrée existe déjà"));
         }
         let v: CampagneVue = sqlx::query_as(
             "INSERT INTO ent_acc_campagne (id, etablissement_id, annee_scolaire, message, ouverte_par_user_id)
@@ -489,14 +403,8 @@ impl PgEnt {
     }
 
     /// Clôt la campagne ouverte.
-    pub async fn accords_campagne_cloturer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<CampagneVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+    pub async fn accords_campagne_cloturer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<CampagneVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v: Option<CampagneVue> = sqlx::query_as(
             "UPDATE ent_acc_campagne SET cloturee_le = now(), cloturee_par_user_id = $2
@@ -521,8 +429,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Option<SuiviCampagne>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -534,9 +441,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some(campagne) = campagne else {
-            return Ok(None);
-        };
+        let Some(campagne) = campagne else { return Ok(None) };
         let objets: Vec<(Uuid, String, String, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, code, libelle, validite, valide_jusqu_au FROM ent_acc_objet
               WHERE etablissement_id = $1 AND actif AND validite <> 'evenement' ORDER BY libelle",
@@ -561,21 +466,12 @@ impl PgEnt {
         .map_err(db)?;
         let mut comptes: HashMap<Uuid, (i64, i64)> = HashMap::new();
         for (objet_id, accorde, le) in &lignes {
-            let Some((_, _, _, validite, jusqu)) = objets.iter().find(|o| o.0 == *objet_id) else {
-                continue;
-            };
+            let Some((_, _, _, validite, jusqu)) = objets.iter().find(|o| o.0 == *objet_id) else { continue };
             if echeance_objet_passee(validite, *jusqu, jour) {
                 continue;
             }
             let c = comptes.entry(*objet_id).or_default();
-            match statut_usage(
-                validite,
-                *jusqu,
-                Some(*accorde),
-                Some(*le),
-                jour,
-                maintenant,
-            ) {
+            match statut_usage(validite, *jusqu, Some(*accorde), Some(*le), jour, maintenant) {
                 STATUT_A_REPRENDRE => c.0 += 1,
                 STATUT_VALIDE if *accorde && *le >= campagne.ouverte_le => c.1 += 1,
                 _ => {}
@@ -590,30 +486,11 @@ impl PgEnt {
             }
             total_a += a;
             total_r += r;
-            sortie.push(SuiviObjet {
-                objet_code: code.clone(),
-                libelle: libelle.clone(),
-                a_reprendre: a,
-                renouveles: r,
-            });
+            sortie.push(SuiviObjet { objet_code: code.clone(), libelle: libelle.clone(), a_reprendre: a, renouveles: r });
         }
-        journaliser(
-            &mut tx,
-            etab,
-            "lecture_detaillee",
-            None,
-            None,
-            None,
-            None,
-            acteur,
-            Some(i32::try_from(lignes.len()).unwrap_or(i32::MAX)),
-            Some("campagne_suivi"),
-        )
-        .await?;
-        let a_relancer = self
-            .comptes_a_relancer(&mut tx, etab, jour, maintenant)
-            .await?
-            .len();
+        journaliser(&mut tx, etab, "lecture_detaillee", None, None, None, None, acteur, Some(i32::try_from(lignes.len()).unwrap_or(i32::MAX)), Some("campagne_suivi"))
+            .await?;
+        let a_relancer = self.comptes_a_relancer(&mut tx, etab, jour, maintenant).await?.len();
         let derniere_relance: Option<NaiveDate> =
             sqlx::query_scalar("SELECT max(jour) FROM ent_acc_relance WHERE etablissement_id = $1 AND campagne_id = $2")
                 .bind(etab)
@@ -664,27 +541,15 @@ impl PgEnt {
             if comptes.contains(&user) {
                 continue;
             }
-            let Some(o) = objet_par_code(&mut *conn, etab, &code).await? else {
-                continue;
-            };
+            let Some(o) = objet_par_code(&mut *conn, etab, &code).await? else { continue };
             if echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour)
-                || statut_usage(
-                    &o.validite,
-                    o.valide_jusqu_au,
-                    Some(accorde),
-                    Some(le),
-                    jour,
-                    maintenant,
-                ) != STATUT_A_REPRENDRE
+                || statut_usage(&o.validite, o.valide_jusqu_au, Some(accorde), Some(le), jour, maintenant)
+                    != STATUT_A_REPRENDRE
             {
                 continue;
             }
             if let Some(e) = eleve {
-                if self
-                    .qualite_decideur(&mut *conn, etab, user, e, &o, jour, false)
-                    .await?
-                    .is_none()
-                {
+                if self.qualite_decideur(&mut *conn, etab, user, e, &o, jour, false).await?.is_none() {
                     continue;
                 }
             }
@@ -700,8 +565,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<RelanceBilan, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -714,9 +578,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(EntDbError::ConflitDossier("aucune campagne ouverte"))?;
-        let comptes = self
-            .comptes_a_relancer(&mut tx, etab, jour, maintenant)
-            .await?;
+        let comptes = self.comptes_a_relancer(&mut tx, etab, jour, maintenant).await?;
         if comptes.is_empty() {
             return Err(EntDbError::ConflitDossier("personne à relancer"));
         }
@@ -737,9 +599,7 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if inseree == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "une relance a déjà été envoyée aujourd'hui",
-            ));
+            return Err(EntDbError::ConflitDossier("une relance a déjà été envoyée aujourd'hui"));
         }
         let evt = publier_evt(
             &mut tx,
@@ -775,20 +635,12 @@ impl PgEnt {
             .await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(RelanceBilan {
-            destinataires: i64::from(nb),
-        })
+        Ok(RelanceBilan { destinataires: i64::from(nb) })
     }
 
     /// Revue du catalogue avant la rentrée : pour chaque objet actif, la version en vigueur et ce qui est à revoir.
-    pub async fn accords_revue_catalogue(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<RevueObjet>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
-            .await?;
+    pub async fn accords_revue_catalogue(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<RevueObjet>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
@@ -814,51 +666,22 @@ impl PgEnt {
             .map_err(db)?;
         let sortie: Vec<RevueObjet> = lignes
             .into_iter()
-            .map(
-                |(
-                    code,
-                    libelle,
-                    nature,
-                    validite,
-                    version,
-                    publiee_le,
-                    relue,
-                    nb_usages,
-                    brouillon,
-                )| RevueObjet {
-                    raisons: raisons_revue(
-                        version.is_some(),
-                        relue.unwrap_or(false),
-                        publiee_le,
-                        brouillon,
-                        maintenant,
-                    )
+            .map(|(code, libelle, nature, validite, version, publiee_le, relue, nb_usages, brouillon)| RevueObjet {
+                raisons: raisons_revue(version.is_some(), relue.unwrap_or(false), publiee_le, brouillon, maintenant)
                     .into_iter()
                     .map(String::from)
                     .collect(),
-                    objet_code: code,
-                    libelle,
-                    nature,
-                    validite,
-                    version,
-                    publiee_le,
-                    nb_usages,
-                },
-            )
+                objet_code: code,
+                libelle,
+                nature,
+                validite,
+                version,
+                publiee_le,
+                nb_usages,
+            })
             .collect();
-        journaliser(
-            &mut tx,
-            etab,
-            "lecture_detaillee",
-            None,
-            None,
-            None,
-            None,
-            acteur,
-            Some(i32::try_from(sortie.len()).unwrap_or(i32::MAX)),
-            Some("revue_catalogue"),
-        )
-        .await?;
+        journaliser(&mut tx, etab, "lecture_detaillee", None, None, None, None, acteur, Some(i32::try_from(sortie.len()).unwrap_or(i32::MAX)), Some("revue_catalogue"))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
@@ -888,91 +711,18 @@ mod tests {
     fn statut_d_un_usage() {
         let m = t(2027, 9, 1);
         // Jamais décidé : nouveau, jamais repris.
-        assert_eq!(
-            statut_usage("annee_scolaire", None, None, None, j(2027, 9, 10), m),
-            STATUT_NOUVEAU
-        );
+        assert_eq!(statut_usage("annee_scolaire", None, None, None, j(2027, 9, 10), m), STATUT_NOUVEAU);
         // Un refus protège et ne se reprend pas.
-        assert_eq!(
-            statut_usage(
-                "annee_scolaire",
-                None,
-                Some(false),
-                Some(t(2026, 10, 1)),
-                j(2027, 9, 10),
-                m
-            ),
-            STATUT_REFUSE
-        );
+        assert_eq!(statut_usage("annee_scolaire", None, Some(false), Some(t(2026, 10, 1)), j(2027, 9, 10), m), STATUT_REFUSE);
         // Accordé l'an dernier, septembre : à reprendre. Accordé cette année : valide.
-        assert_eq!(
-            statut_usage(
-                "annee_scolaire",
-                None,
-                Some(true),
-                Some(t(2026, 10, 1)),
-                j(2027, 9, 10),
-                m
-            ),
-            STATUT_A_REPRENDRE
-        );
-        assert_eq!(
-            statut_usage(
-                "annee_scolaire",
-                None,
-                Some(true),
-                Some(t(2027, 9, 5)),
-                j(2027, 9, 10),
-                m
-            ),
-            STATUT_VALIDE
-        );
+        assert_eq!(statut_usage("annee_scolaire", None, Some(true), Some(t(2026, 10, 1)), j(2027, 9, 10), m), STATUT_A_REPRENDRE);
+        assert_eq!(statut_usage("annee_scolaire", None, Some(true), Some(t(2027, 9, 5)), j(2027, 9, 10), m), STATUT_VALIDE);
         // En août, la validité qui s'achève est déjà proposée ; un renouvellement d'août vaut pour l'année qui commence.
-        assert_eq!(
-            statut_usage(
-                "annee_scolaire",
-                None,
-                Some(true),
-                Some(t(2027, 3, 1)),
-                j(2027, 8, 20),
-                m
-            ),
-            STATUT_A_REPRENDRE
-        );
-        assert_eq!(
-            statut_usage(
-                "annee_scolaire",
-                None,
-                Some(true),
-                Some(t(2027, 8, 10)),
-                j(2027, 8, 20),
-                m
-            ),
-            STATUT_VALIDE
-        );
+        assert_eq!(statut_usage("annee_scolaire", None, Some(true), Some(t(2027, 3, 1)), j(2027, 8, 20), m), STATUT_A_REPRENDRE);
+        assert_eq!(statut_usage("annee_scolaire", None, Some(true), Some(t(2027, 8, 10)), j(2027, 8, 20), m), STATUT_VALIDE);
         // Sans terme : jamais expiré. Événement : hors renouvellement de rentrée.
-        assert_eq!(
-            statut_usage(
-                "sans_terme",
-                None,
-                Some(true),
-                Some(t(2020, 1, 1)),
-                j(2027, 9, 10),
-                m
-            ),
-            STATUT_VALIDE
-        );
-        assert_eq!(
-            statut_usage(
-                "evenement",
-                None,
-                Some(true),
-                Some(t(2020, 1, 1)),
-                j(2027, 9, 10),
-                m
-            ),
-            STATUT_VALIDE
-        );
+        assert_eq!(statut_usage("sans_terme", None, Some(true), Some(t(2020, 1, 1)), j(2027, 9, 10), m), STATUT_VALIDE);
+        assert_eq!(statut_usage("evenement", None, Some(true), Some(t(2020, 1, 1)), j(2027, 9, 10), m), STATUT_VALIDE);
     }
 
     #[test]
@@ -981,11 +731,7 @@ mod tests {
         assert!(echeance_objet_passee("jusqu_a", Some(j(2026, 8, 31)), jour));
         assert!(!echeance_objet_passee("jusqu_a", Some(jour), jour));
         assert!(!echeance_objet_passee("jusqu_a", None, jour));
-        assert!(!echeance_objet_passee(
-            "annee_scolaire",
-            Some(j(2026, 8, 31)),
-            jour
-        ));
+        assert!(!echeance_objet_passee("annee_scolaire", Some(j(2026, 8, 31)), jour));
         // Le 20 août, on juge au 1er septembre.
         let aout = j(2026, 8, 20);
         assert!(echeance_objet_passee("jusqu_a", Some(j(2026, 8, 31)), aout));
@@ -995,18 +741,9 @@ mod tests {
     #[test]
     fn raisons_de_revue() {
         let m = t(2027, 8, 1);
-        assert_eq!(
-            raisons_revue(false, false, None, false, m),
-            vec!["sans_version_publiee"]
-        );
-        assert_eq!(
-            raisons_revue(true, false, Some(t(2027, 6, 1)), false, m),
-            vec!["texte_provisoire"]
-        );
-        assert_eq!(
-            raisons_revue(true, true, Some(t(2026, 6, 1)), true, m),
-            vec!["texte_ancien", "brouillon_en_attente"]
-        );
+        assert_eq!(raisons_revue(false, false, None, false, m), vec!["sans_version_publiee"]);
+        assert_eq!(raisons_revue(true, false, Some(t(2027, 6, 1)), false, m), vec!["texte_provisoire"]);
+        assert_eq!(raisons_revue(true, true, Some(t(2026, 6, 1)), true, m), vec!["texte_ancien", "brouillon_en_attente"]);
         assert!(raisons_revue(true, true, Some(t(2027, 6, 1)), false, m).is_empty());
     }
 }

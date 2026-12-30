@@ -461,13 +461,9 @@ async fn choix_de_montee_garde_par_le_reimport() {
     let ids = classes(&ent, etab, &["6R", "6S", "6T"]).await;
     let (main, auto) = (nom(), nom());
     let lot = apercu(&ent, &c, &main, "").await;
-    let e_main = appliquer(&ent, &c, lot.id).await.lignes[0]
-        .eleve_id
-        .unwrap();
+    let e_main = appliquer(&ent, &c, lot.id).await.lignes[0].eleve_id.unwrap();
     let lot = apercu(&ent, &c, &auto, "").await;
-    let e_auto = appliquer(&ent, &c, lot.id).await.lignes[0]
-        .eleve_id
-        .unwrap();
+    let e_auto = appliquer(&ent, &c, lot.id).await.lignes[0].eleve_id.unwrap();
     let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_classe WHERE id = $1")
         .bind(ids[0])
         .fetch_one(ent.pool_verif())
@@ -502,9 +498,7 @@ async fn choix_de_montee_garde_par_le_reimport() {
 
     // Remplacée à la demande, l'affectation vient du fichier : le fichier suivant peut la suivre.
     let lot = apercu(&ent, &c, &main, "6S").await;
-    choisir(&ent, &c, lot.lignes[0].id, "classe_appliquer", None)
-        .await
-        .unwrap();
+    choisir(&ent, &c, lot.lignes[0].id, "classe_appliquer", None).await.unwrap();
     appliquer(&ent, &c, lot.id).await;
     let lot = apercu(&ent, &c, &main, "6T").await;
     assert!(!lot.lignes[0].changement_classe.as_ref().unwrap().a_la_main);
@@ -527,24 +521,15 @@ async fn ligne_corrigee_reprend_la_separation_du_couple() {
             "{ENTETE_PARENTS}{s};Lou;02/05/2014;F;;;{parents}\n{s};Max;31/02/2012;M;;;{parents}\n{s};Zoé;31/02/2010;F;;;{parents}\n"
         ),
     };
-    let lot = ent
-        .previsualiser_import_for_actor(etab, a, ar, &body)
-        .await
-        .unwrap();
-    choisir(&ent, &c, lot.lignes[0].id, "parents_separer", None)
-        .await
-        .unwrap();
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &body).await.unwrap();
+    choisir(&ent, &c, lot.lignes[0].id, "parents_separer", None).await.unwrap();
     let corriger = |ligne: Uuid, date: &str| {
         let b = TraiterLigneBody {
             action: "corriger".into(),
             corrections: [("date_naissance".to_string(), date.to_string())].into(),
         };
         let ent = &ent;
-        async move {
-            ent.traiter_ligne_import_for_actor(etab, a, ar, ligne, &b)
-                .await
-                .unwrap()
-        }
+        async move { ent.traiter_ligne_import_for_actor(etab, a, ar, ligne, &b).await.unwrap() }
     };
     // Corrigée avant validation.
     let l = corriger(lot.lignes[1].id, "03/06/2012").await;

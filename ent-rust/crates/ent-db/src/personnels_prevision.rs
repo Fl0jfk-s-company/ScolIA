@@ -25,9 +25,7 @@ use uuid::Uuid;
 use crate::acces_controle::comptes_avec_action;
 use crate::dossier_personnes::aujourdhui_tx;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
-use crate::personnels::{
-    agent_du_user_tx, conflit, db, ecriture, introuvable, invalide, journal_tx,
-};
+use crate::personnels::{agent_du_user_tx, conflit, db, ecriture, introuvable, invalide, journal_tx};
 use crate::personnels_repartition::{agent_disponible_tx, annee_tx};
 use crate::personnels_services::{inserer_intervention_tx, publier_service_tx};
 use crate::service::{EntDbError, PgEnt};
@@ -44,14 +42,8 @@ enum Regard {
     Coordinateur(Uuid, Vec<String>),
 }
 
-pub(crate) fn texte(
-    s: Option<&str>,
-    max: usize,
-    trop_long: &'static str,
-) -> Result<Option<String>, EntDbError> {
-    let Some(t) = s.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
+pub(crate) fn texte(s: Option<&str>, max: usize, trop_long: &'static str) -> Result<Option<String>, EntDbError> {
+    let Some(t) = s.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(None) };
     if t.chars().count() > max {
         return Err(invalide(trop_long));
     }
@@ -60,35 +52,23 @@ pub(crate) fn texte(
 
 pub(crate) fn nombre(h: Option<f64>, max: f64) -> Result<(), EntDbError> {
     match h {
-        Some(v) if !v.is_finite() || v < 0.0 || v > max => {
-            Err(invalide("Nombre d'heures hors limites."))
-        }
+        Some(v) if !v.is_finite() || v < 0.0 || v > max => Err(invalide("Nombre d'heures hors limites.")),
         _ => Ok(()),
     }
 }
 
-pub(crate) async fn nom_annee_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-) -> Result<String, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(annee)
-    .fetch_optional(conn)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)
+pub(crate) async fn nom_annee_tx(conn: &mut PgConnection, etab: Uuid, annee: Uuid) -> Result<String, EntDbError> {
+    sqlx::query_scalar("SELECT libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 /// Une année clôturée ne se prépare plus.
-async fn annee_ouverte_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-) -> Result<crate::personnels_repartition::Annee, EntDbError> {
+async fn annee_ouverte_tx(conn: &mut PgConnection, etab: Uuid, annee: Uuid) -> Result<crate::personnels_repartition::Annee, EntDbError> {
     let a = annee_tx(conn, etab, annee).await?;
     if a.statut == "cloturee" {
         return Err(conflit("Cette année est clôturée."));
@@ -97,12 +77,7 @@ async fn annee_ouverte_tx(
 }
 
 /// Disciplines que l'agent coordonne au jour dit (mission « Coordinateur de discipline »).
-async fn disciplines_coordonnees_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    agent: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<String>, EntDbError> {
+async fn disciplines_coordonnees_tx(conn: &mut PgConnection, etab: Uuid, agent: Uuid, jour: NaiveDate) -> Result<Vec<String>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT p.discipline_code
            FROM ent_mission m
@@ -121,11 +96,7 @@ async fn disciplines_coordonnees_tx(
 }
 
 /// Matières d'une discipline : code, libellé, famille ou matière mère portant ce code, ou rattachement par les fiches.
-async fn matieres_des_disciplines_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    codes: &[String],
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn matieres_des_disciplines_tx(conn: &mut PgConnection, etab: Uuid, codes: &[String]) -> Result<Vec<Uuid>, EntDbError> {
     let l: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<String>, Vec<String>)> = sqlx::query_as(
         "SELECT m.id, m.code, m.libelle, m.famille, mere.code, mere.libelle,
                 coalesce((SELECT array_agg(DISTINCT d.code_discipline_poste) FROM ent_agent_discipline d
@@ -152,12 +123,7 @@ async fn matieres_des_disciplines_tx(
 }
 
 /// Enseignants en poste au jour dit ; bornés à des matières si elles sont données.
-async fn enseignants_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-    matieres: Option<&[Uuid]>,
-) -> Result<Vec<ReferenceDto>, EntDbError> {
+async fn enseignants_tx(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate, matieres: Option<&[Uuid]>) -> Result<Vec<ReferenceDto>, EntDbError> {
     let l: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT a.id, btrim(coalesce(p.prenom || ' ', '') || p.nom)
            FROM ent_agent a
@@ -182,20 +148,11 @@ async fn enseignants_tx(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter()
-        .map(|(id, libelle)| ReferenceDto { id, libelle })
-        .collect())
+    Ok(l.into_iter().map(|(id, libelle)| ReferenceDto { id, libelle }).collect())
 }
 
-async fn niveaux_et_matieres_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<(Vec<ReferenceDto>, Vec<ReferenceDto>), EntDbError> {
-    let r = |l: Vec<(Uuid, String)>| {
-        l.into_iter()
-            .map(|(id, libelle)| ReferenceDto { id, libelle })
-            .collect()
-    };
+async fn niveaux_et_matieres_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(Vec<ReferenceDto>, Vec<ReferenceDto>), EntDbError> {
+    let r = |l: Vec<(Uuid, String)>| l.into_iter().map(|(id, libelle)| ReferenceDto { id, libelle }).collect();
     let n: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, libelle FROM ent_niveau WHERE etablissement_id = $1 ORDER BY ordre, libelle, id")
         .bind(etab)
         .fetch_all(&mut *conn)
@@ -226,9 +183,7 @@ struct LigneCampagne {
 impl LigneCampagne {
     fn dto(self, jour: NaiveDate) -> CampagneVoeuxDto {
         CampagneVoeuxDto {
-            ouverte: self.statut != "cloturee"
-                && self.ouverte_du <= jour
-                && jour <= self.ouverte_au,
+            ouverte: self.statut != "cloturee" && self.ouverte_du <= jour && jour <= self.ouverte_au,
             annee_id: self.annee_id,
             annee: self.annee,
             ouverte_du: self.ouverte_du,
@@ -238,11 +193,7 @@ impl LigneCampagne {
     }
 }
 
-async fn campagnes_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-) -> Result<Vec<LigneCampagne>, EntDbError> {
+async fn campagnes_tx(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -> Result<Vec<LigneCampagne>, EntDbError> {
     sqlx::query_as(
         "SELECT c.annee_id, y.libelle AS annee, c.ouverte_du, c.ouverte_au, c.consigne, y.statut
            FROM ent_voeu_campagne c
@@ -272,13 +223,7 @@ struct LigneVoeu {
 
 impl LigneVoeu {
     fn dto(self, niveaux: &[ReferenceDto], matieres: &[ReferenceDto]) -> VoeuDto {
-        let choisir = |ids: &[Uuid], liste: &[ReferenceDto]| {
-            liste
-                .iter()
-                .filter(|r| ids.contains(&r.id))
-                .cloned()
-                .collect()
-        };
+        let choisir = |ids: &[Uuid], liste: &[ReferenceDto]| liste.iter().filter(|r| ids.contains(&r.id)).cloned().collect();
         VoeuDto {
             niveaux: choisir(&self.niveau_ids, niveaux),
             matieres: choisir(&self.matiere_ids, matieres),
@@ -292,12 +237,7 @@ impl LigneVoeu {
     }
 }
 
-async fn voeux_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-    agents: Option<&[Uuid]>,
-) -> Result<Vec<LigneVoeu>, EntDbError> {
+async fn voeux_tx(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>, agents: Option<&[Uuid]>) -> Result<Vec<LigneVoeu>, EntDbError> {
     sqlx::query_as(
         "SELECT v.annee_id, v.agent_id, btrim(coalesce(p.prenom || ' ', '') || p.nom) AS agent, v.niveau_ids, v.matiere_ids,
                 v.options, v.heures_sup_acceptees::float8 AS heures_sup_acceptees, v.commentaire, v.depose_le
@@ -317,23 +257,13 @@ async fn voeux_tx(
 }
 
 impl PgEnt {
-    async fn regard_repartition(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Regard, EntDbError> {
-        if self
-            .a_action_etablissement(etab, actor, role, Action::ServicesVoeux)
-            .await?
-        {
+    async fn regard_repartition(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Regard, EntDbError> {
+        if self.a_action_etablissement(etab, actor, role, Action::ServicesVoeux).await? {
             return Ok(Regard::Direction);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
-        let Some(agent) = agent_du_user_tx(&mut tx, etab, actor).await? else {
-            return Err(EntDbError::Forbidden);
-        };
+        let Some(agent) = agent_du_user_tx(&mut tx, etab, actor).await? else { return Err(EntDbError::Forbidden) };
         let codes = disciplines_coordonnees_tx(&mut tx, etab, agent, jour).await?;
         if codes.is_empty() {
             return Err(EntDbError::Forbidden);
@@ -350,19 +280,14 @@ impl PgEnt {
         annee: Uuid,
         b: &OuvrirCampagneBody,
     ) -> Result<CampagneVoeuxDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux).await?;
         if b.ouverte_au < b.ouverte_du {
             return Err(invalide("La fin précède le début."));
         }
         if (b.ouverte_au - b.ouverte_du).num_days() > 200 {
             return Err(invalide("Une campagne dure 200 jours au plus."));
         }
-        let consigne = texte(
-            b.consigne.as_deref(),
-            1000,
-            "La consigne dépasse 1 000 caractères.",
-        )?;
+        let consigne = texte(b.consigne.as_deref(), 1000, "La consigne dépasse 1 000 caractères.")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_ouverte_tx(&mut tx, etab, annee).await?;
         sqlx::query(
@@ -392,29 +317,16 @@ impl PgEnt {
         )
         .await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
-        let c = campagnes_tx(&mut tx, etab, Some(annee))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?
-            .dto(jour);
+        let c = campagnes_tx(&mut tx, etab, Some(annee)).await?.pop().ok_or_else(introuvable)?.dto(jour);
         tx.commit().await.map_err(db)?;
         Ok(c)
     }
 
     /// PRS-127 : mes campagnes et ma réponse. Rien sur les autres.
-    pub async fn mes_voeux_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-    ) -> Result<MesVoeuxDto, EntDbError> {
+    pub async fn mes_voeux_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<MesVoeuxDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let Some(agent) = agent_du_user_tx(&mut tx, etab, actor).await? else {
-            return Ok(MesVoeuxDto {
-                campagnes: Vec::new(),
-                disciplines: Vec::new(),
-                niveaux: Vec::new(),
-                matieres: Vec::new(),
-            });
+            return Ok(MesVoeuxDto { campagnes: Vec::new(), disciplines: Vec::new(), niveaux: Vec::new(), matieres: Vec::new() });
         };
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let (niveaux, matieres) = niveaux_et_matieres_tx(&mut tx, etab).await?;
@@ -424,76 +336,38 @@ impl PgEnt {
             .into_iter()
             .filter(|c| c.statut != "cloturee")
             .map(|c| {
-                let mon_voeu = miens
-                    .iter()
-                    .position(|v| v.annee_id == c.annee_id)
-                    .map(|i| miens.remove(i).dto(&niveaux, &matieres));
-                MaCampagneDto {
-                    campagne: c.dto(jour),
-                    mon_voeu,
-                }
+                let mon_voeu = miens.iter().position(|v| v.annee_id == c.annee_id).map(|i| miens.remove(i).dto(&niveaux, &matieres));
+                MaCampagneDto { campagne: c.dto(jour), mon_voeu }
             })
             // Fermée sans réponse : plus rien à y faire ni à y lire.
             .filter(|c| c.mon_voeu.is_some() || c.campagne.ouverte_au >= jour)
             .collect();
         let disciplines = disciplines_coordonnees_tx(&mut tx, etab, agent, jour).await?;
-        Ok(MesVoeuxDto {
-            campagnes,
-            disciplines,
-            niveaux,
-            matieres,
-        })
+        Ok(MesVoeuxDto { campagnes, disciplines, niveaux, matieres })
     }
 
     /// PRS-127 : dépose ou remplace mes vœux, tant que la campagne est ouverte.
-    pub async fn deposer_voeux_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        annee: Uuid,
-        b: &DeposerVoeuxBody,
-    ) -> Result<VoeuDto, EntDbError> {
+    pub async fn deposer_voeux_for_actor(&self, etab: Uuid, actor: Uuid, annee: Uuid, b: &DeposerVoeuxBody) -> Result<VoeuDto, EntDbError> {
         nombre(b.heures_sup_acceptees, 20.0)?;
-        let options = texte(
-            b.options.as_deref(),
-            500,
-            "Les options dépassent 500 caractères.",
-        )?;
-        let commentaire = texte(
-            b.commentaire.as_deref(),
-            500,
-            "Le commentaire dépasse 500 caractères.",
-        )?;
+        let options = texte(b.options.as_deref(), 500, "Les options dépassent 500 caractères.")?;
+        let commentaire = texte(b.commentaire.as_deref(), 500, "Le commentaire dépasse 500 caractères.")?;
         let sans_doublon = |ids: &[Uuid]| ids.iter().copied().collect::<HashSet<_>>();
         let (sn, sm) = (sans_doublon(&b.niveau_ids), sans_doublon(&b.matiere_ids));
         if sn.len() > 30 || sm.len() > 30 {
             return Err(invalide("Choisissez 30 niveaux et 30 matières au plus."));
         }
-        if sn.is_empty()
-            && sm.is_empty()
-            && options.is_none()
-            && commentaire.is_none()
-            && b.heures_sup_acceptees.is_none()
-        {
+        if sn.is_empty() && sm.is_empty() && options.is_none() && commentaire.is_none() && b.heures_sup_acceptees.is_none() {
             return Err(invalide("Indiquez au moins un vœu."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let agent = agent_du_user_tx(&mut tx, etab, actor)
-            .await?
-            .ok_or(EntDbError::Forbidden)?;
+        let agent = agent_du_user_tx(&mut tx, etab, actor).await?.ok_or(EntDbError::Forbidden)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
-        let campagne = campagnes_tx(&mut tx, etab, Some(annee))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?
-            .dto(jour);
+        let campagne = campagnes_tx(&mut tx, etab, Some(annee)).await?.pop().ok_or_else(introuvable)?.dto(jour);
         if !campagne.ouverte {
             return Err(conflit("La campagne de vœux n'est pas ouverte."));
         }
         let (niveaux, matieres) = niveaux_et_matieres_tx(&mut tx, etab).await?;
-        if !sn.iter().all(|i| niveaux.iter().any(|r| r.id == *i))
-            || !sm.iter().all(|i| matieres.iter().any(|r| r.id == *i))
-        {
+        if !sn.iter().all(|i| niveaux.iter().any(|r| r.id == *i)) || !sm.iter().all(|i| matieres.iter().any(|r| r.id == *i)) {
             return Err(invalide("Niveau ou matière inconnu."));
         }
         let id: Uuid = sqlx::query_scalar(
@@ -517,32 +391,14 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(ecriture)?;
-        publier_service_tx(
-            &mut tx,
-            etab,
-            types::SERVICE_VOEUX_DEPOSES,
-            id,
-            json!({ "annee_id": annee, "agent_id": agent }),
-            actor,
-        )
-        .await?;
-        let v = voeux_tx(&mut tx, etab, Some(annee), Some(&[agent]))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?
-            .dto(&niveaux, &matieres);
+        publier_service_tx(&mut tx, etab, types::SERVICE_VOEUX_DEPOSES, id, json!({ "annee_id": annee, "agent_id": agent }), actor).await?;
+        let v = voeux_tx(&mut tx, etab, Some(annee), Some(&[agent])).await?.pop().ok_or_else(introuvable)?.dto(&niveaux, &matieres);
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// PRS-127 : les vœux que l'appelant peut lire, et qui n'a pas répondu.
-    pub async fn voeux_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        annee: Uuid,
-    ) -> Result<VoeuxDto, EntDbError> {
+    pub async fn voeux_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, annee: Uuid) -> Result<VoeuxDto, EntDbError> {
         let regard = self.regard_repartition(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_tx(&mut tx, etab, annee).await?;
@@ -557,29 +413,15 @@ impl PgEnt {
         let ids: Vec<Uuid> = equipe.iter().map(|a| a.id).collect();
         let borne = (regard != Regard::Direction).then_some(ids.as_slice());
         let (niveaux, matieres) = niveaux_et_matieres_tx(&mut tx, etab).await?;
-        let voeux: Vec<VoeuDto> = voeux_tx(&mut tx, etab, Some(annee), borne)
-            .await?
-            .into_iter()
-            .map(|v| v.dto(&niveaux, &matieres))
-            .collect();
-        let campagne = campagnes_tx(&mut tx, etab, Some(annee))
-            .await?
-            .pop()
-            .map(|c| c.dto(jour));
+        let voeux: Vec<VoeuDto> =
+            voeux_tx(&mut tx, etab, Some(annee), borne).await?.into_iter().map(|v| v.dto(&niveaux, &matieres)).collect();
+        let campagne = campagnes_tx(&mut tx, etab, Some(annee)).await?.pop().map(|c| c.dto(jour));
         let sans_reponse = if campagne.is_some() {
-            equipe
-                .into_iter()
-                .filter(|a| !voeux.iter().any(|v| v.agent_id == a.id))
-                .collect()
+            equipe.into_iter().filter(|a| !voeux.iter().any(|v| v.agent_id == a.id)).collect()
         } else {
             Vec::new()
         };
-        Ok(VoeuxDto {
-            campagne,
-            voeux,
-            sans_reponse,
-            peut_ouvrir: regard == Regard::Direction,
-        })
+        Ok(VoeuxDto { campagne, voeux, sans_reponse, peut_ouvrir: regard == Regard::Direction })
     }
 }
 
@@ -605,10 +447,7 @@ impl LigneScenario {
     fn visible(&self, r: &Regard) -> bool {
         match r {
             Regard::Direction => self.discipline_code.is_none() || self.etat != "brouillon",
-            Regard::Coordinateur(_, codes) => self
-                .discipline_code
-                .as_ref()
-                .is_some_and(|c| codes.contains(c)),
+            Regard::Coordinateur(_, codes) => self.discipline_code.as_ref().is_some_and(|c| codes.contains(c)),
         }
     }
 
@@ -636,12 +475,7 @@ impl LigneScenario {
     }
 }
 
-async fn scenarios_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-    id: Option<Uuid>,
-) -> Result<Vec<LigneScenario>, EntDbError> {
+async fn scenarios_tx(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>, id: Option<Uuid>) -> Result<Vec<LigneScenario>, EntDbError> {
     sqlx::query_as(
         "SELECT x.id, x.annee_id, x.nom, x.note, x.discipline_code, x.propose_par_agent_id,
                 CASE WHEN p.id IS NULL THEN NULL ELSE btrim(coalesce(p.prenom || ' ', '') || p.nom) END AS propose_par,
@@ -665,25 +499,14 @@ async fn scenarios_tx(
 }
 
 /// Le scénario, verrouillé ; introuvable s'il n'est pas visible de l'appelant.
-async fn scenario_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    r: &Regard,
-) -> Result<LigneScenario, EntDbError> {
-    sqlx::query(
-        "SELECT 1 FROM ent_repartition_scenario WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-    )
-    .bind(etab)
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
-    scenarios_tx(conn, etab, None, Some(id))
-        .await?
-        .pop()
-        .filter(|s| s.visible(r))
-        .ok_or_else(introuvable)
+async fn scenario_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, r: &Regard) -> Result<LigneScenario, EntDbError> {
+    sqlx::query("SELECT 1 FROM ent_repartition_scenario WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    scenarios_tx(conn, etab, None, Some(id)).await?.pop().filter(|s| s.visible(r)).ok_or_else(introuvable)
 }
 
 #[derive(sqlx::FromRow)]
@@ -695,12 +518,7 @@ struct TitulairePrevu {
 }
 
 /// Services `prevu` de l'année et leur titulaire actuel ; bornés à des matières si elles sont données.
-async fn titulaires_prevus_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-    matieres: Option<&[Uuid]>,
-) -> Result<Vec<TitulairePrevu>, EntDbError> {
+async fn titulaires_prevus_tx(conn: &mut PgConnection, etab: Uuid, annee: Uuid, matieres: Option<&[Uuid]>) -> Result<Vec<TitulairePrevu>, EntDbError> {
     sqlx::query_as(
         "SELECT s.id AS service_id, t.id AS intervention_id, t.agent_id, t.heures_hebdo::float8 AS heures
            FROM ent_service_enseignement s
@@ -721,11 +539,7 @@ async fn titulaires_prevus_tx(
     .map_err(db)
 }
 
-async fn compte_agent_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    agent: Uuid,
-) -> Result<Option<Uuid>, EntDbError> {
+async fn compte_agent_tx(conn: &mut PgConnection, etab: Uuid, agent: Uuid) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Option<Uuid>,)> = sqlx::query_as(
         "SELECT p.user_id FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
           WHERE a.etablissement_id = $1 AND a.id = $2",
@@ -748,9 +562,7 @@ pub(crate) async fn prevenir_agent_tx(
     titre: &str,
     corps: &str,
 ) -> Result<bool, EntDbError> {
-    let Some(user) = compte_agent_tx(conn, etab, agent).await? else {
-        return Ok(false);
-    };
+    let Some(user) = compte_agent_tx(conn, etab, agent).await? else { return Ok(false) };
     prevenir_compte_tx(conn, etab, user, source, cle, titre, corps).await?;
     Ok(true)
 }
@@ -765,10 +577,8 @@ async fn prevenir_compte_tx(
     corps: &str,
 ) -> Result<(), EntDbError> {
     // Identifiant dérivé de la clé : l'avis à l'écran se dédoublonne comme l'envoi.
-    let empreinte =
-        crate::documents_signature::sha256_hex(format!("{etab}:{user}:{cle}").as_bytes());
-    let avis = Uuid::parse_str(&empreinte[..32])
-        .map_err(|_| EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
+    let empreinte = crate::documents_signature::sha256_hex(format!("{etab}:{user}:{cle}").as_bytes());
+    let avis = Uuid::parse_str(&empreinte[..32]).map_err(|_| EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?;
     notifier_personne(
         conn,
         EnvoiAPlanifier {
@@ -794,22 +604,12 @@ async fn prevenir_compte_tx(
 }
 
 impl PgEnt {
-    pub async fn scenarios_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        annee: Uuid,
-    ) -> Result<ScenariosDto, EntDbError> {
+    pub async fn scenarios_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, annee: Uuid) -> Result<ScenariosDto, EntDbError> {
         let r = self.regard_repartition(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nom = nom_annee_tx(&mut tx, etab, annee).await?;
-        let scenarios = scenarios_tx(&mut tx, etab, Some(annee), None)
-            .await?
-            .into_iter()
-            .filter(|s| s.visible(&r))
-            .map(|s| s.dto(&r))
-            .collect();
+        let scenarios =
+            scenarios_tx(&mut tx, etab, Some(annee), None).await?.into_iter().filter(|s| s.visible(&r)).map(|s| s.dto(&r)).collect();
         Ok(ScenariosDto {
             annee: nom,
             scenarios,
@@ -831,43 +631,28 @@ impl PgEnt {
         b: &CreerScenarioBody,
     ) -> Result<Uuid, EntDbError> {
         let r = self.regard_repartition(etab, actor, role).await?;
-        let nom = texte(Some(&b.nom), 80, "Le nom dépasse 80 caractères.")?
-            .ok_or_else(|| invalide("Donnez un nom au scénario."))?;
+        let nom = texte(Some(&b.nom), 80, "Le nom dépasse 80 caractères.")?.ok_or_else(|| invalide("Donnez un nom au scénario."))?;
         let note = texte(b.note.as_deref(), 1000, "La note dépasse 1 000 caractères.")?;
         let (discipline, auteur) = match (&r, b.discipline_code.as_deref()) {
             (Regard::Direction, None) => (None, None),
-            (Regard::Direction, Some(_)) => {
-                return Err(invalide(
-                    "Une proposition de discipline vient de son coordinateur.",
-                ))
-            }
-            (Regard::Coordinateur(agent, codes), Some(c)) if codes.iter().any(|x| x == c) => {
-                (Some(c.to_string()), Some(*agent))
-            }
-            (Regard::Coordinateur(agent, codes), None) if codes.len() == 1 => {
-                (codes.first().cloned(), Some(*agent))
-            }
+            (Regard::Direction, Some(_)) => return Err(invalide("Une proposition de discipline vient de son coordinateur.")),
+            (Regard::Coordinateur(agent, codes), Some(c)) if codes.iter().any(|x| x == c) => (Some(c.to_string()), Some(*agent)),
+            (Regard::Coordinateur(agent, codes), None) if codes.len() == 1 => (codes.first().cloned(), Some(*agent)),
             (Regard::Coordinateur(..), None) => return Err(invalide("Précisez la discipline.")),
             (Regard::Coordinateur(..), Some(_)) => return Err(EntDbError::Forbidden),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_ouverte_tx(&mut tx, etab, annee).await?;
         if scenarios_tx(&mut tx, etab, Some(annee), None).await?.len() as i64 >= SCENARIOS_MAX {
-            return Err(conflit(
-                "Trop de scénarios pour cette année : supprimez des brouillons.",
-            ));
+            return Err(conflit("Trop de scénarios pour cette année : supprimez des brouillons."));
         }
         let matieres = match &discipline {
-            Some(c) => {
-                Some(matieres_des_disciplines_tx(&mut tx, etab, std::slice::from_ref(c)).await?)
-            }
+            Some(c) => Some(matieres_des_disciplines_tx(&mut tx, etab, std::slice::from_ref(c)).await?),
             None => None,
         };
         let base = titulaires_prevus_tx(&mut tx, etab, annee, matieres.as_deref()).await?;
         if base.is_empty() {
-            return Err(conflit(
-                "Aucun service prévu à répartir : reconduisez d'abord la répartition.",
-            ));
+            return Err(conflit("Aucun service prévu à répartir : reconduisez d'abord la répartition."));
         }
         let copie: HashMap<Uuid, (Option<Uuid>, Option<f64>)> = match b.copie_de {
             Some(source) => {
@@ -909,10 +694,7 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (mut services, mut agents, mut heures) = (Vec::new(), Vec::new(), Vec::new());
         for l in &base {
-            let (a, h) = copie
-                .get(&l.service_id)
-                .copied()
-                .unwrap_or((l.agent_id, l.heures));
+            let (a, h) = copie.get(&l.service_id).copied().unwrap_or((l.agent_id, l.heures));
             services.push(l.service_id);
             agents.push(a);
             heures.push(h);
@@ -934,13 +716,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn scenario_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ScenarioDto, EntDbError> {
+    pub async fn scenario_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<ScenarioDto, EntDbError> {
         let r = self.regard_repartition(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = scenario_tx(&mut tx, etab, id, &r).await?;
@@ -989,24 +765,14 @@ impl PgEnt {
         let mut charges: BTreeMap<Uuid, (String, f64)> = BTreeMap::new();
         for l in &lignes {
             if let (Some(a), Some(nom)) = (l.agent_id, l.agent.as_ref()) {
-                charges.entry(a).or_insert_with(|| (nom.clone(), 0.0)).1 +=
-                    l.heures_hebdo.or(l.heures_service).unwrap_or(0.0);
+                charges.entry(a).or_insert_with(|| (nom.clone(), 0.0)).1 += l.heures_hebdo.or(l.heures_service).unwrap_or(0.0);
             }
         }
         let ids: Vec<Uuid> = charges.keys().copied().collect();
-        let dues: HashMap<Uuid, Option<f64>> = crate::personnels_prevision_service::heures_dues_tx(
-            &mut tx,
-            etab,
-            s.annee_id,
-            annee.date_debut,
-            &ids,
-        )
-        .await?;
-        let sup: HashMap<Uuid, Option<f64>> = voeux_tx(&mut tx, etab, Some(s.annee_id), Some(&ids))
-            .await?
-            .into_iter()
-            .map(|v| (v.agent_id, v.heures_sup_acceptees))
-            .collect();
+        let dues: HashMap<Uuid, Option<f64>> =
+            crate::personnels_prevision_service::heures_dues_tx(&mut tx, etab, s.annee_id, annee.date_debut, &ids).await?;
+        let sup: HashMap<Uuid, Option<f64>> =
+            voeux_tx(&mut tx, etab, Some(s.annee_id), Some(&ids)).await?.into_iter().map(|v| (v.agent_id, v.heures_sup_acceptees)).collect();
         let mut charges: Vec<ChargeScenarioDto> = charges
             .into_iter()
             .map(|(agent_id, (agent, heures))| ChargeScenarioDto {
@@ -1019,9 +785,7 @@ impl PgEnt {
             .collect();
         charges.sort_by_key(|a| a.agent.to_lowercase());
         let matieres = match &s.discipline_code {
-            Some(c) => {
-                Some(matieres_des_disciplines_tx(&mut tx, etab, std::slice::from_ref(c)).await?)
-            }
+            Some(c) => Some(matieres_des_disciplines_tx(&mut tx, etab, std::slice::from_ref(c)).await?),
             None => None,
         };
         let agents = enseignants_tx(&mut tx, etab, annee.date_debut, matieres.as_deref()).await?;
@@ -1030,11 +794,7 @@ impl PgEnt {
             lignes: lignes
                 .into_iter()
                 .map(|l| LigneScenarioDto {
-                    titulaire_actuel: if l.actuel_id == l.agent_id {
-                        None
-                    } else {
-                        l.actuel
-                    },
+                    titulaire_actuel: if l.actuel_id == l.agent_id { None } else { l.actuel },
                     service_id: l.service_id,
                     cible: l.cible,
                     matiere: l.matiere,
@@ -1061,9 +821,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = scenario_tx(&mut tx, etab, id, &r).await?;
         if !s.modifiable(&r) {
-            return Err(conflit(
-                "Ce scénario n'est plus un brouillon : copiez-le pour le reprendre.",
-            ));
+            return Err(conflit("Ce scénario n'est plus un brouillon : copiez-le pour le reprendre."));
         }
         let annee = annee_ouverte_tx(&mut tx, etab, s.annee_id).await?;
         for l in &b.lignes {
@@ -1100,13 +858,7 @@ impl PgEnt {
     }
 
     /// Un brouillon se supprime ; ce qui a été proposé ou arbitré reste.
-    pub async fn scenario_supprimer_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn scenario_supprimer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let r = self.regard_repartition(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !scenario_tx(&mut tx, etab, id, &r).await?.modifiable(&r) {
@@ -1122,13 +874,7 @@ impl PgEnt {
     }
 
     /// PRS-128 : le coordinateur envoie sa proposition ; elle ne se modifie plus.
-    pub async fn scenario_proposer_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn scenario_proposer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let r = self.regard_repartition(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = scenario_tx(&mut tx, etab, id, &r).await?;
@@ -1181,29 +927,19 @@ impl PgEnt {
         id: Uuid,
         b: &ArbitrerScenarioBody,
     ) -> Result<ArbitrageDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux).await?;
         let motif = texte(b.motif.as_deref(), 500, "Le motif dépasse 500 caractères.")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = scenario_tx(&mut tx, etab, id, &Regard::Direction).await?;
-        let attendu = if s.discipline_code.is_some() {
-            "propose"
-        } else {
-            "brouillon"
-        };
+        let attendu = if s.discipline_code.is_some() { "propose" } else { "brouillon" };
         if s.etat != attendu {
             return Err(conflit("Ce scénario est déjà arbitré."));
         }
         if !b.retenir && s.discipline_code.is_some() && motif.is_none() {
-            return Err(invalide(
-                "Dites au coordinateur pourquoi sa proposition est écartée.",
-            ));
+            return Err(invalide("Dites au coordinateur pourquoi sa proposition est écartée."));
         }
         let annee = annee_ouverte_tx(&mut tx, etab, s.annee_id).await?;
-        let mut out = ArbitrageDto {
-            etat: if b.retenir { "retenu" } else { "ecarte" }.into(),
-            ..Default::default()
-        };
+        let mut out = ArbitrageDto { etat: if b.retenir { "retenu" } else { "ecarte" }.into(), ..Default::default() };
         if b.retenir {
             sqlx::query(
                 "UPDATE ent_repartition_scenario SET etat = 'ecarte', motif_arbitrage = 'Remplacé par un autre scénario',
@@ -1232,29 +968,20 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         if b.retenir {
-            self.appliquer_scenario_tx(&mut tx, etab, actor, &s, annee.date_debut, &mut out)
-                .await?;
+            self.appliquer_scenario_tx(&mut tx, etab, actor, &s, annee.date_debut, &mut out).await?;
         }
         journal_tx(
             &mut tx,
             etab,
             "repartition_arbitree",
-            if b.retenir {
-                "Scénario de répartition retenu"
-            } else {
-                "Scénario de répartition écarté"
-            },
+            if b.retenir { "Scénario de répartition retenu" } else { "Scénario de répartition écarté" },
             json!({ "scenario_id": id, "annee_id": s.annee_id, "discipline_code": s.discipline_code,
                     "poses": out.titulaires_poses, "retires": out.titulaires_retires }),
             actor,
         )
         .await?;
         if let Some(agent) = s.propose_par_agent_id {
-            let titre = if b.retenir {
-                "Votre proposition de répartition est retenue"
-            } else {
-                "Votre proposition de répartition n'est pas retenue"
-            };
+            let titre = if b.retenir { "Votre proposition de répartition est retenue" } else { "Votre proposition de répartition n'est pas retenue" };
             prevenir_agent_tx(
                 &mut tx,
                 etab,
@@ -1279,10 +1006,7 @@ impl PgEnt {
         rentree: NaiveDate,
         out: &mut ArbitrageDto,
     ) -> Result<(), EntDbError> {
-        let lignes: HashMap<Uuid, (Option<Uuid>, Option<f64>)> = sqlx::query_as::<
-            _,
-            (Uuid, Option<Uuid>, Option<f64>),
-        >(
+        let lignes: HashMap<Uuid, (Option<Uuid>, Option<f64>)> = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<f64>)>(
             "SELECT service_id, agent_id, heures_hebdo::float8 FROM ent_repartition_scenario_ligne
               WHERE etablissement_id = $1 AND scenario_id = $2",
         )
@@ -1301,9 +1025,7 @@ impl PgEnt {
         }
         // Un service ouvert ou annulé depuis n'est plus touché : seule la répartition prévue suit le scénario.
         for t in titulaires_prevus_tx(conn, etab, s.annee_id, None).await? {
-            let Some((agent, heures)) = lignes.get(&t.service_id).copied() else {
-                continue;
-            };
+            let Some((agent, heures)) = lignes.get(&t.service_id).copied() else { continue };
             if agent == t.agent_id && (agent.is_none() || heures == t.heures) {
                 out.inchanges += 1;
                 continue;
@@ -1323,19 +1045,7 @@ impl PgEnt {
             }
             if let Some(a) = agent {
                 inserer_intervention_tx(
-                    conn,
-                    etab,
-                    actor,
-                    t.service_id,
-                    a,
-                    "titulaire",
-                    rentree,
-                    None,
-                    heures,
-                    None,
-                    "saisie",
-                    Some(s.id),
-                    t.intervention_id,
+                    conn, etab, actor, t.service_id, a, "titulaire", rentree, None, heures, None, "saisie", Some(s.id), t.intervention_id,
                 )
                 .await?;
                 out.titulaires_poses += 1;
@@ -1365,13 +1075,7 @@ struct CoursPrevu {
 }
 
 /// Cours `prevu` d'une année par enseignant. Aucun élève.
-async fn cours_prevus_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-    agent: Option<Uuid>,
-    service: Option<Uuid>,
-) -> Result<Vec<CoursPrevu>, EntDbError> {
+async fn cours_prevus_tx(conn: &mut PgConnection, etab: Uuid, annee: Uuid, agent: Option<Uuid>, service: Option<Uuid>) -> Result<Vec<CoursPrevu>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT ON (i.agent_id, s.id) i.agent_id, s.id AS service_id,
                 left(concat_ws(' : ', coalesce(c.code, g.code), coalesce(nullif(s.matiere_libelle, ''), m.libelle)), 300) AS libelle,
@@ -1395,13 +1099,7 @@ async fn cours_prevus_tx(
     .map_err(db)
 }
 
-async fn cours_annonces_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Uuid,
-    agent: Option<Uuid>,
-    service: Option<Uuid>,
-) -> Result<Vec<CoursPrevu>, EntDbError> {
+async fn cours_annonces_tx(conn: &mut PgConnection, etab: Uuid, annee: Uuid, agent: Option<Uuid>, service: Option<Uuid>) -> Result<Vec<CoursPrevu>, EntDbError> {
     sqlx::query_as(
         "SELECT agent_id, service_id, libelle, heures_hebdo::float8 AS heures FROM ent_annee_repartition_annonce
           WHERE etablissement_id = $1 AND annee_id = $2 AND ($3::uuid IS NULL OR agent_id = $3) AND ($4::uuid IS NULL OR service_id = $4)
@@ -1432,32 +1130,19 @@ fn comparer(annonces: &[CoursPrevu], prevus: &[CoursPrevu]) -> Vec<CoursPrevuDto
             .into(),
         })
         .collect();
-    out.extend(
-        annonces
-            .iter()
-            .filter(|a| !prevus.iter().any(|p| p.service_id == a.service_id))
-            .map(|a| CoursPrevuDto {
-                service_id: a.service_id,
-                libelle: a.libelle.clone(),
-                heures_hebdo: a.heures,
-                changement: "retire".into(),
-            }),
-    );
-    out.sort_by(|a, b| {
-        a.libelle
-            .cmp(&b.libelle)
-            .then(a.service_id.cmp(&b.service_id))
-    });
+    out.extend(annonces.iter().filter(|a| !prevus.iter().any(|p| p.service_id == a.service_id)).map(|a| CoursPrevuDto {
+        service_id: a.service_id,
+        libelle: a.libelle.clone(),
+        heures_hebdo: a.heures,
+        changement: "retire".into(),
+    }));
+    out.sort_by(|a, b| a.libelle.cmp(&b.libelle).then(a.service_id.cmp(&b.service_id)));
     out
 }
 
 /// R-P17 : un service d'une répartition déjà publiée a changé ; les intéressés sont prévenus, une fois par jour au plus.
 /// Appelé après chaque écriture sur un service (`publier_service_tx`) ; sans effet hors d'une année publiée.
-pub(crate) async fn signaler_changement_prevision_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    service: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn signaler_changement_prevision_tx(conn: &mut PgConnection, etab: Uuid, service: Uuid) -> Result<(), EntDbError> {
     let annee: Option<Uuid> = sqlx::query_scalar(
         "SELECT s.annee_id FROM ent_service_enseignement s
            JOIN ent_annee_repartition_publication p ON p.etablissement_id = s.etablissement_id AND p.annee_id = s.annee_id
@@ -1475,16 +1160,8 @@ pub(crate) async fn signaler_changement_prevision_tx(
     let agents: HashSet<Uuid> = annonces.iter().chain(&prevus).map(|c| c.agent_id).collect();
     let jour = aujourdhui_tx(conn, etab).await?;
     for agent in agents {
-        let de = |l: &[CoursPrevu]| {
-            l.iter()
-                .filter(|c| c.agent_id == agent)
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        if comparer(&de(&annonces), &de(&prevus))
-            .iter()
-            .any(|c| c.changement != "inchange")
-        {
+        let de = |l: &[CoursPrevu]| l.iter().filter(|c| c.agent_id == agent).cloned().collect::<Vec<_>>();
+        if comparer(&de(&annonces), &de(&prevus)).iter().any(|c| c.changement != "inchange") {
             prevenir_agent_tx(
                 conn,
                 etab,
@@ -1501,15 +1178,8 @@ pub(crate) async fn signaler_changement_prevision_tx(
 }
 
 impl PgEnt {
-    pub async fn publication_prevision_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        annee: Uuid,
-    ) -> Result<PublicationPrevisionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux)
-            .await?;
+    pub async fn publication_prevision_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, annee: Uuid) -> Result<PublicationPrevisionDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_tx(&mut tx, etab, annee).await?;
         let publiee_le: Option<DateTime<Utc>> =
@@ -1519,39 +1189,20 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-        let agents: HashSet<Uuid> = cours_prevus_tx(&mut tx, etab, annee, None, None)
-            .await?
-            .into_iter()
-            .map(|c| c.agent_id)
-            .collect();
-        Ok(PublicationPrevisionDto {
-            annee_id: annee,
-            publiee_le,
-            enseignants: agents.len() as i64,
-        })
+        let agents: HashSet<Uuid> = cours_prevus_tx(&mut tx, etab, annee, None, None).await?.into_iter().map(|c| c.agent_id).collect();
+        Ok(PublicationPrevisionDto { annee_id: annee, publiee_le, enseignants: agents.len() as i64 })
     }
 
     /// PRS-129 : publie (ou republie) la répartition prévisionnelle et prévient chacun de ceux que cela concerne.
-    pub async fn publier_prevision_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        annee: Uuid,
-    ) -> Result<PublicationPrevisionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux)
-            .await?;
+    pub async fn publier_prevision_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, annee: Uuid) -> Result<PublicationPrevisionDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::ServicesVoeux).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if annee_ouverte_tx(&mut tx, etab, annee).await?.statut != "preparation" {
-            return Err(conflit(
-                "L'année est commencée : ouvrez les services plutôt que de publier une prévision.",
-            ));
+            return Err(conflit("L'année est commencée : ouvrez les services plutôt que de publier une prévision."));
         }
         let prevus = cours_prevus_tx(&mut tx, etab, annee, None, None).await?;
         if prevus.is_empty() {
-            return Err(conflit(
-                "Aucun enseignant n'a de cours prévu : retenez d'abord une répartition.",
-            ));
+            return Err(conflit("Aucun enseignant n'a de cours prévu : retenez d'abord une répartition."));
         }
         let publiee_le: DateTime<Utc> = sqlx::query_scalar(
             "INSERT INTO ent_annee_repartition_publication (etablissement_id, annee_id, publiee_par_user_id) VALUES ($1,$2,$3)
@@ -1600,42 +1251,16 @@ impl PgEnt {
             .await?;
         }
         let faits = json!({ "annee_id": annee, "enseignants": agents.len() });
-        journal_tx(
-            &mut tx,
-            etab,
-            "repartition_publiee",
-            "Répartition prévisionnelle publiée",
-            faits.clone(),
-            actor,
-        )
-        .await?;
-        publier_service_tx(
-            &mut tx,
-            etab,
-            types::SERVICE_REPARTITION_PUBLIEE,
-            annee,
-            faits,
-            actor,
-        )
-        .await?;
+        journal_tx(&mut tx, etab, "repartition_publiee", "Répartition prévisionnelle publiée", faits.clone(), actor).await?;
+        publier_service_tx(&mut tx, etab, types::SERVICE_REPARTITION_PUBLIEE, annee, faits, actor).await?;
         tx.commit().await.map_err(db)?;
-        Ok(PublicationPrevisionDto {
-            annee_id: annee,
-            publiee_le: Some(publiee_le),
-            enseignants: agents.len() as i64,
-        })
+        Ok(PublicationPrevisionDto { annee_id: annee, publiee_le: Some(publiee_le), enseignants: agents.len() as i64 })
     }
 
     /// PRS-129 : mes cours des années publiées, avec ce qui a changé depuis.
-    pub async fn ma_prevision_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-    ) -> Result<Vec<MaPrevisionDto>, EntDbError> {
+    pub async fn ma_prevision_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<Vec<MaPrevisionDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let Some(agent) = agent_du_user_tx(&mut tx, etab, actor).await? else {
-            return Ok(Vec::new());
-        };
+        let Some(agent) = agent_du_user_tx(&mut tx, etab, actor).await? else { return Ok(Vec::new()) };
         let annees: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT y.id, y.libelle, p.publiee_le FROM ent_annee_repartition_publication p
                JOIN ent_annee_scolaire y ON y.etablissement_id = p.etablissement_id AND y.id = p.annee_id
@@ -1653,13 +1278,7 @@ impl PgEnt {
                 continue;
             }
             let heures = prevus.iter().filter_map(|c| c.heures).sum();
-            out.push(MaPrevisionDto {
-                annee_id,
-                annee,
-                publiee_le,
-                cours: comparer(&annonces, &prevus),
-                heures,
-            });
+            out.push(MaPrevisionDto { annee_id, annee, publiee_le, cours: comparer(&annonces, &prevus), heures });
         }
         Ok(out)
     }
@@ -1670,36 +1289,15 @@ mod tests {
     use super::*;
 
     fn c(service: u128, libelle: &str, heures: f64) -> CoursPrevu {
-        CoursPrevu {
-            agent_id: Uuid::nil(),
-            service_id: Uuid::from_u128(service),
-            libelle: libelle.into(),
-            heures: Some(heures),
-        }
+        CoursPrevu { agent_id: Uuid::nil(), service_id: Uuid::from_u128(service), libelle: libelle.into(), heures: Some(heures) }
     }
 
     #[test]
     fn la_comparaison_dit_ce_qui_a_change_depuis_la_publication() {
-        let annonces = [
-            c(1, "4A : Maths", 3.5),
-            c(2, "5B : Maths", 3.5),
-            c(3, "6C : Maths", 4.5),
-        ];
-        let prevus = [
-            c(1, "4A : Maths", 3.5),
-            c(2, "5B : Maths", 4.0),
-            c(4, "3D : Maths", 3.5),
-        ];
-        let l: Vec<(String, String)> = comparer(&annonces, &prevus)
-            .into_iter()
-            .map(|x| (x.libelle, x.changement))
-            .collect();
-        let attendu = [
-            ("3D : Maths", "ajoute"),
-            ("4A : Maths", "inchange"),
-            ("5B : Maths", "modifie"),
-            ("6C : Maths", "retire"),
-        ];
+        let annonces = [c(1, "4A : Maths", 3.5), c(2, "5B : Maths", 3.5), c(3, "6C : Maths", 4.5)];
+        let prevus = [c(1, "4A : Maths", 3.5), c(2, "5B : Maths", 4.0), c(4, "3D : Maths", 3.5)];
+        let l: Vec<(String, String)> = comparer(&annonces, &prevus).into_iter().map(|x| (x.libelle, x.changement)).collect();
+        let attendu = [("3D : Maths", "ajoute"), ("4A : Maths", "inchange"), ("5B : Maths", "modifie"), ("6C : Maths", "retire")];
         assert_eq!(l, attendu.map(|(a, b)| (a.to_string(), b.to_string())));
         assert!(comparer(&[], &[]).is_empty());
     }
@@ -1722,21 +1320,10 @@ mod tests {
         let d = Regard::Direction;
         let maths = Regard::Coordinateur(Uuid::nil(), vec!["maths".into()]);
         assert!(s(None, "brouillon").visible(&d) && s(None, "brouillon").modifiable(&d));
-        assert!(
-            !s(None, "brouillon").visible(&maths),
-            "les hypothèses de la direction restent à la direction"
-        );
-        assert!(
-            !s(Some("maths"), "brouillon").visible(&d),
-            "un brouillon de coordinateur n'est pas encore envoyé"
-        );
-        assert!(
-            s(Some("maths"), "propose").visible(&d) && !s(Some("maths"), "propose").modifiable(&d)
-        );
-        assert!(
-            s(Some("maths"), "brouillon").modifiable(&maths)
-                && !s(Some("maths"), "propose").modifiable(&maths)
-        );
+        assert!(!s(None, "brouillon").visible(&maths), "les hypothèses de la direction restent à la direction");
+        assert!(!s(Some("maths"), "brouillon").visible(&d), "un brouillon de coordinateur n'est pas encore envoyé");
+        assert!(s(Some("maths"), "propose").visible(&d) && !s(Some("maths"), "propose").modifiable(&d));
+        assert!(s(Some("maths"), "brouillon").modifiable(&maths) && !s(Some("maths"), "propose").modifiable(&maths));
         assert!(!s(Some("svt"), "propose").visible(&maths));
     }
 }

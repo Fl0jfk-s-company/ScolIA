@@ -27,10 +27,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/suivis", get(suivis))
-        .route(
-            "/stages/periodes/{id}/message-tuteurs",
-            post(message_tuteurs),
-        )
+        .route("/stages/periodes/{id}/message-tuteurs", post(message_tuteurs))
         .route("/stages/periodes/{id}/referent", post(affecter_referent))
         .route("/stages/dossiers/{id}/suivi", get(suivi))
         .route("/stages/dossiers/{id}/suivi/lien", post(envoyer_lien))
@@ -42,10 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dossiers/{id}/evaluation/demande", post(demander))
         .route("/stages/dossiers/{id}/evaluation/validation", post(valider))
         .route("/stages/mes-conventions/{id}/alerte", post(alerter))
-        .route(
-            "/stages/dossiers/{id}/abri",
-            get(abri).post(abri_declencher),
-        )
+        .route("/stages/dossiers/{id}/abri", get(abri).post(abri_declencher))
         .route("/stages/dossiers/{id}/abri/message", post(abri_prevenir))
         .route("/stages/dossiers/{id}/abri/levee", post(abri_lever))
         .route("/stages/abri/reglages", get(abri_reglages).put(abri_regler))
@@ -313,8 +307,7 @@ async fn affecter_referent(
     se: crate::auth::EntSession,
     axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
     axum::Json(r): axum::Json<Referent>,
-) -> Result<axum::Json<ent_db::stages_alertes::ReferentsAffectes>, (axum::http::StatusCode, String)>
-{
+) -> Result<axum::Json<ent_db::stages_alertes::ReferentsAffectes>, (axum::http::StatusCode, String)> {
     s.ent
         .stages_affecter_referent_for_actor(&acteur(&se), id, r.referent_personne_id)
         .await

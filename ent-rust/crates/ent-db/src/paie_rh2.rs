@@ -998,13 +998,10 @@ impl PgEnt {
             ));
         }
         // R-RH43 et R-RH49 : protection et délégation.
-        crate::paie_rh_garanties::exiger_hors_protection(
-            &mut tx, etab, salarie, &s.motif, jour, s.fin_le,
-        )
-        .await?;
+        crate::paie_rh_garanties::exiger_hors_protection(&mut tx, etab, salarie, &s.motif, jour, s.fin_le)
+            .await?;
         if matches!(s.motif.as_str(), "licenciement" | "rupture_conventionnelle") {
-            crate::paie_rh_garanties::exiger_delegation(&mut tx, etab, None, "ruptures", jour)
-                .await?;
+            crate::paie_rh_garanties::exiger_delegation(&mut tx, etab, None, "ruptures", jour).await?;
         }
         let echeance = s.motif == "echeance_terme";
         // Préavis : une fin à venir est ANNONCÉE, le contrat reste en cours jusqu'à la date de fin.
@@ -1133,8 +1130,7 @@ impl PgEnt {
     ) -> Result<(i32, i32), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
-        self.rh_actualiser_contrats_interne(etab, actor, jour, maintenant)
-            .await
+        self.rh_actualiser_contrats_interne(etab, actor, jour, maintenant).await
     }
 
     pub(crate) async fn rh_actualiser_contrats_interne(

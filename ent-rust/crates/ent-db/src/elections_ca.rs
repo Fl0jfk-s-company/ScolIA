@@ -32,24 +32,11 @@ pub mod types {
     pub const RECOURS_DECIDE: &str = "elections.recours_decide";
 }
 
-pub const CATEGORIES: [&str; 6] = [
-    "parents",
-    "personnels_enseignement",
-    "personnels_atss",
-    "eleves_classes",
-    "membres_instance",
-    "libre",
-];
+pub const CATEGORIES: [&str; 6] = ["parents", "personnels_enseignement", "personnels_atss", "eleves_classes", "membres_instance", "libre"];
 pub const PROPORTIONNELLE: &str = "proportionnelle_plus_fort_reste";
 pub const PLURINOMINAL: &str = "plurinominal_1_tour";
-const FAMILLES_ENSEIGNEMENT: [&str; 4] =
-    ["enseignement", "education", "accompagnement", "direction"];
-const FAMILLES_ATSS: [&str; 4] = [
-    "administration",
-    "sante_social",
-    "service_agents",
-    "technique",
-];
+const FAMILLES_ENSEIGNEMENT: [&str; 4] = ["enseignement", "education", "accompagnement", "direction"];
+const FAMILLES_ATSS: [&str; 4] = ["administration", "sante_social", "service_agents", "technique"];
 
 /// Calculs purs (testés sans base).
 pub mod calcul {
@@ -88,14 +75,7 @@ pub mod calcul {
     /// de candidats : les sièges en trop passent aux listes suivantes.
     pub fn proportionnelle(sieges: u32, listes: &[ListeVoix]) -> Resultat {
         let exprimes: u64 = listes.iter().map(|l| u64::from(l.voix)).sum();
-        let mut out: Vec<Sieges> = listes
-            .iter()
-            .map(|l| Sieges {
-                liste_id: l.id,
-                au_quotient: 0,
-                au_reste: 0,
-            })
-            .collect();
+        let mut out: Vec<Sieges> = listes.iter().map(|l| Sieges { liste_id: l.id, au_quotient: 0, au_reste: 0 }).collect();
         if exprimes == 0 || sieges == 0 {
             return Resultat::Calcule(out);
         }
@@ -103,41 +83,24 @@ pub mod calcul {
         let mut pris = 0u32;
         for (i, l) in listes.iter().enumerate() {
             let produit = u64::from(l.voix) * u64::from(sieges);
-            let quotient = u32::try_from(produit / exprimes)
-                .unwrap_or(sieges)
-                .min(l.candidats);
+            let quotient = u32::try_from(produit / exprimes).unwrap_or(sieges).min(l.candidats);
             out[i].au_quotient = quotient;
             pris += quotient;
             restes.push((i, produit % exprimes));
         }
         let mut restants = sieges.saturating_sub(pris);
-        restes.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then(listes[b.0].voix.cmp(&listes[a.0].voix))
-                .then(cle(&listes[a.0]).cmp(&cle(&listes[b.0])))
-        });
+        restes.sort_by(|a, b| b.1.cmp(&a.1).then(listes[b.0].voix.cmp(&listes[a.0].voix)).then(cle(&listes[a.0]).cmp(&cle(&listes[b.0]))));
         while restants > 0 {
-            let ouverts: Vec<(usize, u64)> = restes
-                .iter()
-                .copied()
-                .filter(|(i, _)| out[*i].au_quotient + out[*i].au_reste < listes[*i].candidats)
-                .collect();
+            let ouverts: Vec<(usize, u64)> = restes.iter().copied().filter(|(i, _)| out[*i].au_quotient + out[*i].au_reste < listes[*i].candidats).collect();
             if ouverts.is_empty() {
                 break;
             }
             let n = (restants as usize).min(ouverts.len());
             if n < ouverts.len() {
                 let (d, h) = (ouverts[n - 1], ouverts[n]);
-                if d.1 == h.1
-                    && listes[d.0].voix == listes[h.0].voix
-                    && cle(&listes[d.0]) == cle(&listes[h.0])
-                {
+                if d.1 == h.1 && listes[d.0].voix == listes[h.0].voix && cle(&listes[d.0]) == cle(&listes[h.0]) {
                     return Resultat::Egalite(
-                        ouverts
-                            .iter()
-                            .filter(|(i, r)| *r == d.1 && listes[*i].voix == listes[d.0].voix)
-                            .map(|(i, _)| listes[*i].id)
-                            .collect(),
+                        ouverts.iter().filter(|(i, r)| *r == d.1 && listes[*i].voix == listes[d.0].voix).map(|(i, _)| listes[*i].id).collect(),
                     );
                 }
             }
@@ -158,11 +121,7 @@ pub mod calcul {
         if t.len() > n && n > 0 {
             let (d, h) = (t[n - 1], t[n]);
             if d.voix == h.voix && cle(d) == cle(h) {
-                return Err(t
-                    .iter()
-                    .filter(|l| l.voix == d.voix)
-                    .map(|l| l.id)
-                    .collect());
+                return Err(t.iter().filter(|l| l.voix == d.voix).map(|l| l.id).collect());
             }
         }
         Ok(t.into_iter().take(n).map(|l| l.id).collect())
@@ -371,108 +330,55 @@ pub struct ProcesVerbal {
 // ───────────────────────────── Actions ─────────────────────────────
 
 impl PgEnt {
-    pub(crate) async fn ele_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        action: Action,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, action)
-            .await?
-        {
+    pub(crate) async fn ele_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    pub async fn election_ouvrir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: OuvrirElection,
-    ) -> Result<ElectionVue, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: OuvrirElection) -> Result<ElectionVue, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         if !CATEGORIES.contains(&cmd.categorie.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "catégorie d'élection inconnue",
-            ));
+            return Err(refus(RefusMetier::Invalide, "catégorie d'élection inconnue"));
         }
         let mode = cmd.mode_code.clone().unwrap_or_else(|| {
-            if ["parents", "personnels_enseignement", "personnels_atss"]
-                .contains(&cmd.categorie.as_str())
-            {
-                PROPORTIONNELLE.into()
-            } else {
-                PLURINOMINAL.into()
-            }
+            if ["parents", "personnels_enseignement", "personnels_atss"].contains(&cmd.categorie.as_str()) { PROPORTIONNELLE.into() } else { PLURINOMINAL.into() }
         });
         if ![PROPORTIONNELLE, PLURINOMINAL].contains(&mode.as_str()) {
             return Err(refus(RefusMetier::Invalide, "mode de scrutin inconnu"));
         }
         if !texte_ligne(&cmd.libelle, 1, 160) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "libellé : 1 à 160 caractères, sur une ligne",
-            ));
+            return Err(refus(RefusMetier::Invalide, "libellé : 1 à 160 caractères, sur une ligne"));
         }
         if !(1..=40).contains(&cmd.sieges_titulaires) {
             return Err(refus(RefusMetier::Invalide, "de 1 à 40 sièges titulaires"));
         }
         if (cmd.categorie == "membres_instance") != cmd.source_instance_id.is_some() {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "les membres d'une instance ne votent que si cette instance est désignée",
-            ));
+            return Err(refus(RefusMetier::Invalide, "les membres d'une instance ne votent que si cette instance est désignée"));
         }
-        let liste_le = cmd
-            .liste_le
-            .unwrap_or(cmd.date_scrutin - Duration::days(20));
-        let candidatures_le = cmd
-            .candidatures_le
-            .unwrap_or(cmd.date_scrutin - Duration::days(11));
+        let liste_le = cmd.liste_le.unwrap_or(cmd.date_scrutin - Duration::days(20));
+        let candidatures_le = cmd.candidatures_le.unwrap_or(cmd.date_scrutin - Duration::days(11));
         if liste_le > cmd.date_scrutin || candidatures_le > cmd.date_scrutin {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "les échéances précèdent le scrutin",
-            ));
+            return Err(refus(RefusMetier::Invalide, "les échéances précèdent le scrutin"));
         }
-        let (urne, corresp) = (
-            cmd.urne.unwrap_or(true),
-            cmd.correspondance.unwrap_or(cmd.categorie == "parents"),
-        );
+        let (urne, corresp) = (cmd.urne.unwrap_or(true), cmd.correspondance.unwrap_or(cmd.categorie == "parents"));
         if !urne && !corresp {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "une modalité de vote au moins : urne ou correspondance",
-            ));
+            return Err(refus(RefusMetier::Invalide, "une modalité de vote au moins : urne ou correspondance"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         instance_ouverte(&mut tx, etab, cmd.instance_id).await?;
         if let Some(s) = cmd.source_instance_id {
-            let (_,) = sqlx::query_as::<_, (Uuid,)>(
-                "SELECT id FROM ent_instance WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(s)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+            let (_,) = sqlx::query_as::<_, (Uuid,)>("SELECT id FROM ent_instance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(s)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or_else(introuvable)?;
         }
-        let college = college_de(
-            &mut tx,
-            etab,
-            cmd.instance_id,
-            &cmd.categorie,
-            cmd.college_code.as_deref(),
-        )
-        .await?;
+        let college = college_de(&mut tx, etab, cmd.instance_id, &cmd.categorie, cmd.college_code.as_deref()).await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_election (id, etablissement_id, instance_id, categorie, libelle, college_code, mode_code, sieges_titulaires,
@@ -520,15 +426,8 @@ impl PgEnt {
     }
 
     /// Calcule (ou recalcule, tant que la liste n'est pas figée) le corps électoral.
-    pub async fn election_corps_calculer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<ElecteurVue>, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_corps_calculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<ElecteurVue>, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
         exiger(&e, &["ouverte"], "le corps électoral est figé")?;
@@ -545,19 +444,9 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn election_electeurs_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<ElecteurVue>, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::ElectionsBureau)
-            .await?
-        {
-            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-                .await?;
+    pub async fn election_electeurs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<ElecteurVue>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::ElectionsBureau).await? {
+            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         vue(&mut tx, etab, id).await?;
@@ -565,54 +454,21 @@ impl PgEnt {
     }
 
     /// Ajout manuel (corps « libre » ou correction avant figement).
-    pub async fn election_electeur_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        personne_id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_electeur_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, personne_id: Uuid) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["ouverte"],
-            "le corps électoral est figé : passer par une réclamation",
-        )?;
-        inscrire(
-            &mut tx,
-            etab,
-            id,
-            personne_id,
-            "saisie_manuelle",
-            None,
-            "manuel",
-        )
-        .await?;
+        exiger(&e, &["ouverte"], "le corps électoral est figé : passer par une réclamation")?;
+        inscrire(&mut tx, etab, id, personne_id, "saisie_manuelle", None, "manuel").await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn election_electeur_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        electeur_id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_electeur_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, electeur_id: Uuid) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["ouverte"],
-            "le corps électoral est figé : passer par une réclamation",
-        )?;
+        exiger(&e, &["ouverte"], "le corps électoral est figé : passer par une réclamation")?;
         let n = sqlx::query("UPDATE ent_election_electeur SET retire_le = now() WHERE etablissement_id = $1 AND election_id = $2 AND id = $3 AND retire_le IS NULL")
             .bind(etab)
             .bind(id)
@@ -627,15 +483,8 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn election_figer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ElectionVue, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_figer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ElectionVue, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
         exiger(&e, &["ouverte"], "la liste est déjà figée")?;
@@ -648,20 +497,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ids.is_empty() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "liste électorale vide : calculer le corps électoral d'abord",
-            ));
+            return Err(refus(RefusMetier::Conflit, "liste électorale vide : calculer le corps électoral d'abord"));
         }
         let mut h = Sha256::new();
         for (p,) in &ids {
             h.update(p.as_bytes());
         }
-        let empreinte = h
-            .finalize()
-            .iter()
-            .map(|o| format!("{o:02x}"))
-            .collect::<String>();
+        let empreinte = h.finalize().iter().map(|o| format!("{o:02x}")).collect::<String>();
         sqlx::query("UPDATE ent_election SET etat = 'liste_figee', liste_figee_le = now(), empreinte = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -676,39 +518,17 @@ impl PgEnt {
     }
 
     /// Réclamation sur la liste, déposée par l'intéressé (sa propre personne) ou par l'organisateur pour quelqu'un.
-    pub async fn election_reclamer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        objet: &str,
-        personne_id: Option<Uuid>,
-    ) -> Result<(), EntDbError> {
+    pub async fn election_reclamer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, objet: &str, personne_id: Option<Uuid>) -> Result<(), EntDbError> {
         if objet.trim().is_empty() || objet.chars().count() > 500 {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "objet de la réclamation : 1 à 500 caractères",
-            ));
+            return Err(refus(RefusMetier::Invalide, "objet de la réclamation : 1 à 500 caractères"));
         }
-        let organisateur = self
-            .a_action_etablissement(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+        let organisateur = self.a_action_etablissement(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["liste_figee", "candidatures_arretees", "ouverte"],
-            "le délai des réclamations est passé",
-        )?;
+        exiger(&e, &["liste_figee", "candidatures_arretees", "ouverte"], "le délai des réclamations est passé")?;
         let personne = match personne_id {
             Some(p) if organisateur => p,
-            _ => ma_personne(&mut tx, etab, acteur).await?.ok_or_else(|| {
-                refus(
-                    RefusMetier::Invalide,
-                    "aucune fiche personne liée à ce compte",
-                )
-            })?,
+            _ => ma_personne(&mut tx, etab, acteur).await?.ok_or_else(|| refus(RefusMetier::Invalide, "aucune fiche personne liée à ce compte"))?,
         };
         sqlx::query("INSERT INTO ent_election_reclamation (id, etablissement_id, election_id, personne_id, objet, depose_par) SELECT $1,$2,$3,p.id,$5,$6 FROM ent_personne p WHERE p.etablissement_id = $2 AND p.id = $4")
             .bind(Uuid::new_v4())
@@ -727,18 +547,8 @@ impl PgEnt {
     /// Décision sur une réclamation (R-IVD7) : acceptée, elle inscrit la personne si elle est absente. Elle ne **retire**
     /// une personne inscrite que si `retirer` est demandé : un électeur qui signale une erreur ne perd pas son vote.
     #[allow(clippy::too_many_arguments)]
-    pub async fn election_reclamation_decider_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        reclamation_id: Uuid,
-        acceptee: bool,
-        retirer: bool,
-        motif: Option<String>,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_reclamation_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, reclamation_id: Uuid, acceptee: bool, retirer: bool, motif: Option<String>) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Uuid, Uuid, Option<String>) = sqlx::query_as("SELECT election_id, personne_id, decision FROM ent_election_reclamation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -751,11 +561,7 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "réclamation déjà tranchée"));
         }
         let e = verrouiller(&mut tx, etab, r.0).await?;
-        exiger(
-            &e,
-            &["ouverte", "liste_figee", "candidatures_arretees"],
-            "le vote est clos",
-        )?;
+        exiger(&e, &["ouverte", "liste_figee", "candidatures_arretees"], "le vote est clos")?;
         if acceptee && !retirer {
             inscrire(&mut tx, etab, r.0, r.1, "reclamation", None, "reclamation").await?;
         } else if acceptee {
@@ -782,10 +588,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if n.rows_affected() == 0 {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "cette personne n'est pas sur la liste électorale",
-                ));
+                return Err(refus(RefusMetier::Conflit, "cette personne n'est pas sur la liste électorale"));
             }
         }
         sqlx::query("UPDATE ent_election_reclamation SET decision = $3, motif = $4, decide_par = $5, decide_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -801,59 +604,27 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn election_liste_deposer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: DeposerListe,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_liste_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: DeposerListe) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         if !texte_ligne(&cmd.libelle, 1, 120) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "nom de la liste : 1 à 120 caractères, sur une ligne",
-            ));
+            return Err(refus(RefusMetier::Invalide, "nom de la liste : 1 à 120 caractères, sur une ligne"));
         }
-        if cmd
-            .profession_foi
-            .as_ref()
-            .is_some_and(|p| p.chars().count() > 6000)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "profession de foi : 6 000 caractères au plus",
-            ));
+        if cmd.profession_foi.as_ref().is_some_and(|p| p.chars().count() > 6000) {
+            return Err(refus(RefusMetier::Invalide, "profession de foi : 6 000 caractères au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["liste_figee"],
-            "les candidatures se déposent après le figement de la liste et avant leur arrêt",
-        )?;
+        exiger(&e, &["liste_figee"], "les candidatures se déposent après le figement de la liste et avant leur arrêt")?;
         if domain_eleve::horloge::jour_paris() > e.candidatures_le {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "la date limite des candidatures est passée",
-            ));
+            return Err(refus(RefusMetier::Conflit, "la date limite des candidatures est passée"));
         }
-        let (min, max) = if e.mode_code == PROPORTIONNELLE {
-            (2, 2 * e.sieges as usize)
-        } else {
-            (1, 2)
-        };
+        let (min, max) = if e.mode_code == PROPORTIONNELLE { (2, 2 * e.sieges as usize) } else { (1, 2) };
         if !(min..=max).contains(&cmd.candidats.len()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                if e.mode_code == PROPORTIONNELLE {
-                    "une liste compte au moins 2 noms et au plus le double des sièges"
-                } else {
-                    "une candidature compte un titulaire et, au plus, un suppléant"
-                },
-            ));
+            return Err(refus(RefusMetier::Invalide, if e.mode_code == PROPORTIONNELLE {
+                "une liste compte au moins 2 noms et au plus le double des sièges"
+            } else {
+                "une candidature compte un titulaire et, au plus, un suppléant"
+            }));
         }
         let mut distincts = cmd.candidats.clone();
         distincts.sort();
@@ -870,16 +641,10 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if !ok {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "chaque candidat doit figurer sur la liste électorale",
-                ));
+                return Err(refus(RefusMetier::Invalide, "chaque candidat doit figurer sur la liste électorale"));
             }
             if ailleurs(&mut tx, etab, id, None, *p).await? {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "un candidat figure déjà sur une autre liste",
-                ));
+                return Err(refus(RefusMetier::Conflit, "un candidat figure déjà sur une autre liste"));
             }
         }
         let (numero,): (i16,) = sqlx::query_as("SELECT (COALESCE(max(numero), 0) + 1)::int2 FROM ent_election_liste WHERE etablissement_id = $1 AND election_id = $2")
@@ -917,36 +682,22 @@ impl PgEnt {
     }
 
     /// `etat` : `recevable`, `irrecevable` (motif obligatoire) ou `retiree`.
-    pub async fn election_liste_statuer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        liste_id: Uuid,
-        etat: &str,
-        motif: Option<String>,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_liste_statuer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, liste_id: Uuid, etat: &str, motif: Option<String>) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         if !["recevable", "irrecevable", "retiree"].contains(&etat) {
             return Err(refus(RefusMetier::Invalide, "décision inconnue"));
         }
         if etat == "irrecevable" && motif.as_ref().is_none_or(|m| m.trim().is_empty()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "une candidature refusée est motivée",
-            ));
+            return Err(refus(RefusMetier::Invalide, "une candidature refusée est motivée"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (election,): (Uuid,) = sqlx::query_as(
-            "SELECT election_id FROM ent_election_liste WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(liste_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let (election,): (Uuid,) = sqlx::query_as("SELECT election_id FROM ent_election_liste WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(liste_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
         let e = verrouiller(&mut tx, etab, election).await?;
         exiger(&e, &["liste_figee"], "les candidatures sont arrêtées")?;
         if etat == "recevable" {
@@ -958,10 +709,7 @@ impl PgEnt {
                 .map_err(db)?;
             for (p,) in candidats {
                 if ailleurs(&mut tx, etab, election, Some(liste_id), p).await? {
-                    return Err(refus(
-                        RefusMetier::Conflit,
-                        "un candidat figure déjà sur une autre liste",
-                    ));
+                    return Err(refus(RefusMetier::Conflit, "un candidat figure déjà sur une autre liste"));
                 }
             }
         }
@@ -978,30 +726,15 @@ impl PgEnt {
     }
 
     /// Arrête les candidatures (les listes non examinées deviennent recevables), clôt le vote, ou annule l'élection.
-    pub async fn election_etape_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        etape: &str,
-    ) -> Result<ElectionVue, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_etape_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, etape: &str) -> Result<ElectionVue, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
         let nouvel = match etape {
             "arreter_candidatures" => {
-                exiger(
-                    &e,
-                    &["liste_figee"],
-                    "les candidatures ne s'arrêtent qu'après le figement de la liste",
-                )?;
+                exiger(&e, &["liste_figee"], "les candidatures ne s'arrêtent qu'après le figement de la liste")?;
                 if domain_eleve::horloge::jour_paris() < e.candidatures_le {
-                    return Err(refus(
-                        RefusMetier::Conflit,
-                        "les candidatures restent ouvertes jusqu'à la date annoncée",
-                    ));
+                    return Err(refus(RefusMetier::Conflit, "les candidatures restent ouvertes jusqu'à la date annoncée"));
                 }
                 sqlx::query("UPDATE ent_election_liste SET etat = 'recevable' WHERE etablissement_id = $1 AND election_id = $2 AND etat = 'deposee'")
                     .bind(etab)
@@ -1012,34 +745,14 @@ impl PgEnt {
                 "candidatures_arretees"
             }
             "clore" => {
-                exiger(
-                    &e,
-                    &["candidatures_arretees"],
-                    "le vote se clôt après l'arrêt des candidatures",
-                )?;
+                exiger(&e, &["candidatures_arretees"], "le vote se clôt après l'arrêt des candidatures")?;
                 if domain_eleve::horloge::jour_paris() < e.date_scrutin {
-                    return Err(refus(
-                        RefusMetier::Conflit,
-                        "le vote ne se clôt pas avant le jour du scrutin",
-                    ));
+                    return Err(refus(RefusMetier::Conflit, "le vote ne se clôt pas avant le jour du scrutin"));
                 }
                 "close"
             }
             "annuler" => {
-                exiger(
-                    &e,
-                    &[
-                        "ouverte",
-                        "liste_figee",
-                        "candidatures_arretees",
-                        "close",
-                        "saisie",
-                        "ecart",
-                        "departage_requis",
-                        "calculee",
-                    ],
-                    "une élection proclamée s'annule par un recours",
-                )?;
+                exiger(&e, &["ouverte", "liste_figee", "candidatures_arretees", "close", "saisie", "ecart", "departage_requis", "calculee"], "une élection proclamée s'annule par un recours")?;
                 "annulee"
             }
             _ => return Err(refus(RefusMetier::Invalide, "étape inconnue")),
@@ -1057,29 +770,13 @@ impl PgEnt {
     }
 
     /// R-IVD6 : une personne n'émarge qu'une fois.
-    pub async fn election_emarger_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        electeur_id: Uuid,
-        modalite: &str,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau)
-            .await?;
+    pub async fn election_emarger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, electeur_id: Uuid, modalite: &str) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["candidatures_arretees", "close"],
-            "l'émargement se fait pendant le vote",
-        )?;
+        exiger(&e, &["candidatures_arretees", "close"], "l'émargement se fait pendant le vote")?;
         if !((modalite == "urne" && e.urne) || (modalite == "correspondance" && e.correspondance)) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "modalité non ouverte pour ce scrutin",
-            ));
+            return Err(refus(RefusMetier::Invalide, "modalité non ouverte pour ce scrutin"));
         }
         let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_election_electeur WHERE etablissement_id = $1 AND election_id = $2 AND id = $3 AND retire_le IS NULL)")
             .bind(etab)
@@ -1109,35 +806,17 @@ impl PgEnt {
     }
 
     /// R-IVD10 : saisie n° 1 et saisie n° 2 par deux personnes différentes. Un écart bloque le calcul.
-    pub async fn election_saisir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        no: i16,
-        cmd: SaisirElection,
-    ) -> Result<ElectionVue, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau)
-            .await?;
+    pub async fn election_saisir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, no: i16, cmd: SaisirElection) -> Result<ElectionVue, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
         if ![1, 2].contains(&no) {
             return Err(refus(RefusMetier::Invalide, "saisie n° 1 ou n° 2"));
         }
-        if cmd.votants > cmd.inscrits
-            || u64::from(cmd.blancs) + u64::from(cmd.nuls) > u64::from(cmd.votants)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "chiffres incohérents (votants, blancs, nuls)",
-            ));
+        if cmd.votants > cmd.inscrits || u64::from(cmd.blancs) + u64::from(cmd.nuls) > u64::from(cmd.votants) {
+            return Err(refus(RefusMetier::Invalide, "chiffres incohérents (votants, blancs, nuls)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["close", "saisie", "ecart"],
-            "les résultats se saisissent après la clôture du vote",
-        )?;
+        exiger(&e, &["close", "saisie", "ecart"], "les résultats se saisissent après la clôture du vote")?;
         let (inscrits,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_election_electeur WHERE etablissement_id = $1 AND election_id = $2 AND retire_le IS NULL")
             .bind(etab)
             .bind(id)
@@ -1145,10 +824,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if i64::from(cmd.inscrits) != inscrits {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "le nombre d'inscrits ne correspond pas à la liste électorale",
-            ));
+            return Err(refus(RefusMetier::Invalide, "le nombre d'inscrits ne correspond pas à la liste électorale"));
         }
         let listes: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_election_liste WHERE etablissement_id = $1 AND election_id = $2 AND etat = 'recevable'")
             .bind(etab)
@@ -1157,27 +833,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let saisies: HashMap<Uuid, u32> = cmd.voix.iter().map(|v| (v.liste_id, v.voix)).collect();
-        if saisies.len() != cmd.voix.len()
-            || saisies.len() != listes.len()
-            || listes.iter().any(|(l,)| !saisies.contains_key(l))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "les voix de chaque liste recevable, une fois chacune",
-            ));
+        if saisies.len() != cmd.voix.len() || saisies.len() != listes.len() || listes.iter().any(|(l,)| !saisies.contains_key(l)) {
+            return Err(refus(RefusMetier::Invalide, "les voix de chaque liste recevable, une fois chacune"));
         }
         let exprimes = cmd.votants - cmd.blancs - cmd.nuls;
         let total: u64 = saisies.values().map(|v| u64::from(*v)).sum();
-        let plafond = if e.mode_code == PROPORTIONNELLE {
-            u64::from(exprimes)
-        } else {
-            u64::from(exprimes) * u64::from(e.sieges)
-        };
+        let plafond = if e.mode_code == PROPORTIONNELLE { u64::from(exprimes) } else { u64::from(exprimes) * u64::from(e.sieges) };
         if total > plafond || (e.mode_code == PROPORTIONNELLE && total != u64::from(exprimes)) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "le total des voix ne correspond pas aux suffrages exprimés",
-            ));
+            return Err(refus(RefusMetier::Invalide, "le total des voix ne correspond pas aux suffrages exprimés"));
         }
         let autre: Option<(Uuid,)> = sqlx::query_as("SELECT saisi_par FROM ent_election_saisie WHERE etablissement_id = $1 AND election_id = $2 AND saisie_no = $3")
             .bind(etab)
@@ -1187,10 +850,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if autre.is_some_and(|(p,)| p == acteur) {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "les deux saisies sont faites par deux personnes différentes",
-            ));
+            return Err(refus(RefusMetier::Conflit, "les deux saisies sont faites par deux personnes différentes"));
         }
         sqlx::query("DELETE FROM ent_election_saisie WHERE etablissement_id = $1 AND election_id = $2 AND saisie_no = $3")
             .bind(etab)
@@ -1239,48 +899,23 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn election_calculer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ElectionDetail, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau)
-            .await?;
+    pub async fn election_calculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ElectionDetail, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["saisie", "departage_requis"],
-            "il faut deux saisies concordantes",
-        )?;
+        exiger(&e, &["saisie", "departage_requis"], "il faut deux saisies concordantes")?;
         if concordance(&mut tx, etab, id).await? != Some(true) {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "il faut deux saisies concordantes",
-            ));
+            return Err(refus(RefusMetier::Conflit, "il faut deux saisies concordantes"));
         }
         attribuer(&mut tx, etab, &e).await?;
         tx.commit().await.map_err(db)?;
         self.election_detail_for_actor(etab, acteur, role, id).await
     }
 
-    pub async fn election_departager_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: Departager,
-    ) -> Result<ElectionDetail, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau)
-            .await?;
+    pub async fn election_departager_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: Departager) -> Result<ElectionDetail, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
         if cmd.motif.trim().is_empty() || cmd.motif.chars().count() > 300 {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "le départage est motivé (300 caractères au plus)",
-            ));
+            return Err(refus(RefusMetier::Invalide, "le départage est motivé (300 caractères au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
@@ -1291,10 +926,7 @@ impl PgEnt {
         let mut b = attendu.clone();
         b.sort();
         if a != b {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "classer exactement les listes à égalité",
-            ));
+            return Err(refus(RefusMetier::Invalide, "classer exactement les listes à égalité"));
         }
         let (deja,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_election_departage WHERE etablissement_id = $1 AND election_id = $2")
             .bind(etab)
@@ -1321,15 +953,8 @@ impl PgEnt {
     }
 
     /// Proclame : sièges et mandats créés dans l'instance, délai de recours ouvert (5 jours ouvrés, R421-30).
-    pub async fn election_proclamer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ElectionDetail, EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_proclamer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ElectionDetail, EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
         exiger(&e, &["calculee"], "seule une élection calculée se proclame")?;
@@ -1349,34 +974,14 @@ impl PgEnt {
         self.election_detail_for_actor(etab, acteur, role, id).await
     }
 
-    pub async fn election_recours_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        depose_par: &str,
-        objet: &str,
-        depose_le: NaiveDate,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
-        if !texte_ligne(depose_par, 1, 160)
-            || objet.trim().is_empty()
-            || objet.chars().count() > 500
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "auteur et objet du recours obligatoires",
-            ));
+    pub async fn election_recours_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, depose_par: &str, objet: &str, depose_le: NaiveDate) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
+        if !texte_ligne(depose_par, 1, 160) || objet.trim().is_empty() || objet.chars().count() > 500 {
+            return Err(refus(RefusMetier::Invalide, "auteur et objet du recours obligatoires"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
-        exiger(
-            &e,
-            &["proclamee"],
-            "un recours porte sur une élection proclamée",
-        )?;
+        exiger(&e, &["proclamee"], "un recours porte sur une élection proclamée")?;
         sqlx::query("INSERT INTO ent_election_recours (id, etablissement_id, election_id, depose_par_texte, objet, depose_le, saisi_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(Uuid::new_v4())
             .bind(etab)
@@ -1393,16 +998,8 @@ impl PgEnt {
     }
 
     /// `annulation` : les mandats issus de l'élection sont clos (motif `annulation`), l'élection est annulée.
-    pub async fn election_recours_decider_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        recours_id: Uuid,
-        annulation: bool,
-    ) -> Result<(), EntDbError> {
-        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-            .await?;
+    pub async fn election_recours_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, recours_id: Uuid, annulation: bool) -> Result<(), EntDbError> {
+        self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (election, decision): (Uuid, Option<String>) = sqlx::query_as("SELECT election_id, decision FROM ent_election_recours WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -1436,33 +1033,21 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            sqlx::query(
-                "UPDATE ent_election SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(election)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+            sqlx::query("UPDATE ent_election SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(election)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
         }
         evenement(&mut tx, etab, types::RECOURS_DECIDE, e.instance_id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn elections_liste_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        instance_id: Option<Uuid>,
-    ) -> Result<Vec<ElectionVue>, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::ElectionsBureau)
-            .await?
-        {
-            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-                .await?;
+    pub async fn elections_liste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, instance_id: Option<Uuid>) -> Result<Vec<ElectionVue>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::ElectionsBureau).await? {
+            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_election WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR instance_id = $2) ORDER BY date_scrutin DESC, libelle")
@@ -1478,19 +1063,9 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn election_detail_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ElectionDetail, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::ElectionsBureau)
-            .await?
-        {
-            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser)
-                .await?;
+    pub async fn election_detail_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ElectionDetail, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::ElectionsBureau).await? {
+            self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let election = vue(&mut tx, etab, id).await?;
@@ -1513,11 +1088,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let a_dep = if election.etat == "departage_requis" {
-            a_departager(&mut tx, etab, &e).await?
-        } else {
-            Vec::new()
-        };
+        let a_dep = if election.etat == "departage_requis" { a_departager(&mut tx, etab, &e).await? } else { Vec::new() };
         let reclamations = sqlx::query(
             "SELECT r.id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, r.objet, r.decision, r.motif FROM ent_election_reclamation r
                JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.id = r.personne_id
@@ -1557,27 +1128,13 @@ impl PgEnt {
     }
 
     /// Procès-verbal en texte, à relire, imprimer et faire signer par le bureau.
-    pub async fn election_pv_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ProcesVerbal, EntDbError> {
-        let d = self
-            .election_detail_for_actor(etab, acteur, role, id)
-            .await?;
-        Ok(ProcesVerbal {
-            texte: rediger_pv(&d),
-        })
+    pub async fn election_pv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ProcesVerbal, EntDbError> {
+        let d = self.election_detail_for_actor(etab, acteur, role, id).await?;
+        Ok(ProcesVerbal { texte: rediger_pv(&d) })
     }
 
     /// Les élections où le compte est électeur : listes, professions de foi, élus. Jamais la liste électorale.
-    pub async fn mes_elections_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<Vec<MonElection>, EntDbError> {
+    pub async fn mes_elections_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<MonElection>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT e.id FROM ent_election e
@@ -1613,14 +1170,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
             l.retain(|x| x.etat == "recevable");
-            l.iter_mut()
-                .flat_map(|x| x.candidats.iter_mut())
-                .for_each(|c| c.accord_le = None);
-            let dep = if proclamee {
-                depouillement(&mut tx, etab, id).await?
-            } else {
-                None
-            };
+            l.iter_mut().flat_map(|x| x.candidats.iter_mut()).for_each(|c| c.accord_le = None);
+            let dep = if proclamee { depouillement(&mut tx, etab, id).await? } else { None };
             let detail = dep.as_ref().is_some_and(|d| d.votants >= 10);
             if !detail {
                 for x in &mut l {
@@ -1631,8 +1182,7 @@ impl PgEnt {
             }
             election.empreinte = None;
             // Les étapes du dépouillement (écart entre saisies, égalité, calcul) restent au bureau jusqu'à la proclamation.
-            if ["saisie", "ecart", "departage_requis", "calculee"].contains(&election.etat.as_str())
-            {
+            if ["saisie", "ecart", "departage_requis", "calculee"].contains(&election.etat.as_str()) {
                 election.etat = "close".into();
             }
             let ma: Option<(Option<String>,)> = sqlx::query_as(
@@ -1646,11 +1196,7 @@ impl PgEnt {
             .map_err(db)?;
             out.push(MonElection {
                 listes: l,
-                elus: if proclamee {
-                    elus(&mut tx, etab, id).await?
-                } else {
-                    Vec::new()
-                },
+                elus: if proclamee { elus(&mut tx, etab, id).await? } else { Vec::new() },
                 depouillement: if detail { dep } else { None },
                 ma_reclamation: ma.map(|(d,)| d.unwrap_or_else(|| "en attente".into())),
                 accord_attendu,
@@ -1681,11 +1227,7 @@ pub(crate) struct Election {
     etat: String,
 }
 
-pub(crate) async fn verrouiller(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Election, EntDbError> {
+pub(crate) async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Election, EntDbError> {
     let r = sqlx::query(
         "SELECT id, instance_id, categorie, mode_code, sieges_titulaires, suppleants, college_code, source_instance_id, source_college_code,
                 date_reference, candidatures_le, date_scrutin, urne, correspondance, etat
@@ -1716,11 +1258,7 @@ pub(crate) async fn verrouiller(
     })
 }
 
-pub(crate) fn exiger(
-    e: &Election,
-    etats: &[&str],
-    message: &'static str,
-) -> Result<(), EntDbError> {
+pub(crate) fn exiger(e: &Election, etats: &[&str], message: &'static str) -> Result<(), EntDbError> {
     if etats.contains(&e.etat.as_str()) {
         Ok(())
     } else {
@@ -1767,13 +1305,7 @@ async fn vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ElectionVu
 
 /// Collège des sièges à pourvoir : celui qui est demandé (il doit exister pour ce type d'instance), sinon celui qui
 /// correspond aux électeurs. Un collège inconnu créerait des sièges hors de la composition de l'instance.
-async fn college_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    instance: Uuid,
-    categorie: &str,
-    demande: Option<&str>,
-) -> Result<Option<String>, EntDbError> {
+async fn college_de(conn: &mut PgConnection, etab: Uuid, instance: Uuid, categorie: &str, demande: Option<&str>) -> Result<Option<String>, EntDbError> {
     let connus: Vec<String> = sqlx::query_scalar(
         "SELECT c.code FROM ent_instance i JOIN ref_instance_college c ON c.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2 ORDER BY c.ordre",
     )
@@ -1784,10 +1316,7 @@ async fn college_de(
     .map_err(db)?;
     if let Some(d) = demande.map(str::trim).filter(|d| !d.is_empty()) {
         if !connus.is_empty() && !connus.iter().any(|c| c == d) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "collège inconnu pour ce type d'instance",
-            ));
+            return Err(refus(RefusMetier::Invalide, "collège inconnu pour ce type d'instance"));
         }
         return Ok(Some(d.to_string()));
     }
@@ -1798,17 +1327,10 @@ async fn college_de(
         "eleves_classes" => &["eleves"],
         _ => &[],
     };
-    Ok(voulus
-        .iter()
-        .find(|v| connus.iter().any(|c| c == *v))
-        .map(|v| (*v).to_string()))
+    Ok(voulus.iter().find(|v| connus.iter().any(|c| c == *v)).map(|v| (*v).to_string()))
 }
 
-async fn ma_personne(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-) -> Result<Option<Uuid>, EntDbError> {
+async fn ma_personne(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT p.id FROM ent_personne p WHERE p.etablissement_id = $1 AND (p.user_id = $2
              OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2))
@@ -1823,13 +1345,7 @@ async fn ma_personne(
 }
 
 /// La personne figure-t-elle sur une autre liste déposée ou recevable ? (L'élection est verrouillée par l'appelant.)
-async fn ailleurs(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    election: Uuid,
-    sauf: Option<Uuid>,
-    personne: Uuid,
-) -> Result<bool, EntDbError> {
+async fn ailleurs(conn: &mut PgConnection, etab: Uuid, election: Uuid, sauf: Option<Uuid>, personne: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_election_candidat c JOIN ent_election_liste l ON l.etablissement_id = c.etablissement_id AND l.id = c.liste_id
                          WHERE c.etablissement_id = $1 AND c.election_id = $2 AND c.personne_id = $3 AND l.etat IN ('deposee', 'recevable')
@@ -1844,15 +1360,7 @@ async fn ailleurs(
     .map_err(db)
 }
 
-async fn inscrire(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    election: Uuid,
-    personne: Uuid,
-    raison: &str,
-    anomalie: Option<&str>,
-    par: &str,
-) -> Result<(), EntDbError> {
+async fn inscrire(conn: &mut PgConnection, etab: Uuid, election: Uuid, personne: Uuid, raison: &str, anomalie: Option<&str>, par: &str) -> Result<(), EntDbError> {
     let n = sqlx::query(
         "INSERT INTO ent_election_electeur (id, etablissement_id, election_id, personne_id, raison_code, anomalie, inscrit_par)
          SELECT $1, $2, $3, p.id, $5, $6, $7 FROM ent_personne p WHERE p.etablissement_id = $2 AND p.id = $4
@@ -1885,18 +1393,13 @@ async fn inscrire(
     Ok(())
 }
 
-async fn calculer_corps(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    e: &Election,
-) -> Result<(), EntDbError> {
-    let annee: (Uuid,) =
-        sqlx::query_as("SELECT annee_id FROM ent_instance WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(e.instance_id)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+async fn calculer_corps(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<(), EntDbError> {
+    let annee: (Uuid,) = sqlx::query_as("SELECT annee_id FROM ent_instance WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(e.instance_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
     // (personne, raison, anomalie)
     let mut corps: BTreeMap<Uuid, (&'static str, Option<String>)> = BTreeMap::new();
     match e.categorie.as_str() {
@@ -1918,24 +1421,14 @@ async fn calculer_corps(
             .map_err(db)?;
             for r in rows {
                 let sans: bool = r.get("sans_adresse");
-                corps.insert(
-                    r.get("id"),
-                    (
-                        "autorite_parentale",
-                        sans.then(|| "adresse postale absente".to_string()),
-                    ),
-                );
+                corps.insert(r.get("id"), ("autorite_parentale", sans.then(|| "adresse postale absente".to_string())));
             }
         }
         "personnels_enseignement" | "personnels_atss" => {
-            let familles: Vec<String> = if e.categorie == "personnels_atss" {
-                FAMILLES_ATSS.as_slice()
-            } else {
-                FAMILLES_ENSEIGNEMENT.as_slice()
-            }
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
+            let familles: Vec<String> = if e.categorie == "personnels_atss" { FAMILLES_ATSS.as_slice() } else { FAMILLES_ENSEIGNEMENT.as_slice() }
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect();
             let rows = sqlx::query(
                 "SELECT DISTINCT ag.personne_id,
                         bool_or(g.nature NOT IN ('titulaire', 'stagiaire', 'maitre_contractuel', 'maitre_agree')) AS non_titulaire,
@@ -1994,14 +1487,12 @@ async fn calculer_corps(
                 .execute(&mut *conn)
                 .await
                 .map_err(db)?;
-                let p: Option<(Uuid,)> = sqlx::query_as(
-                    "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2",
-                )
-                .bind(etab)
-                .bind(eleve)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(db)?;
+                let p: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2")
+                    .bind(etab)
+                    .bind(eleve)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(db)?;
                 if let Some((p,)) = p {
                     corps.insert(p, ("eleve", None));
                 }
@@ -2025,33 +1516,15 @@ async fn calculer_corps(
                 corps.insert(p, ("mandat", None));
             }
         }
-        _ => {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "corps électoral libre : ajouter les électeurs à la main",
-            ))
-        }
+        _ => return Err(refus(RefusMetier::Invalide, "corps électoral libre : ajouter les électeurs à la main")),
     }
     for (personne, (raison, anomalie)) in &corps {
-        inscrire(
-            conn,
-            etab,
-            e.id,
-            *personne,
-            raison,
-            anomalie.as_deref(),
-            "calcul",
-        )
-        .await?;
+        inscrire(conn, etab, e.id, *personne, raison, anomalie.as_deref(), "calcul").await?;
     }
     Ok(())
 }
 
-async fn electeurs(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<ElecteurVue>, EntDbError> {
+async fn electeurs(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<ElecteurVue>, EntDbError> {
     Ok(sqlx::query(
         "SELECT el.id, el.personne_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, el.raison_code, el.anomalie, el.inscrit_par,
                 el.retire_le IS NOT NULL AS retire,
@@ -2078,11 +1551,7 @@ async fn electeurs(
     .collect())
 }
 
-async fn listes(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    election: Uuid,
-) -> Result<Vec<ListeElectionVue>, EntDbError> {
+async fn listes(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<Vec<ListeElectionVue>, EntDbError> {
     let concorde = concordance(&mut *conn, etab, election).await? == Some(true);
     let rows = sqlx::query(
         "SELECT l.id, l.numero, l.libelle, l.profession_foi, l.etat, l.motif,
@@ -2119,12 +1588,7 @@ async fn listes(
                 candidats: candidats
                     .iter()
                     .filter(|c| c.get::<Uuid, _>("liste_id") == id)
-                    .map(|c| CandidatElection {
-                        personne_id: c.get("personne_id"),
-                        nom: c.get("nom"),
-                        rang: c.get("rang"),
-                        accord_le: c.get("accord_le"),
-                    })
+                    .map(|c| CandidatElection { personne_id: c.get("personne_id"), nom: c.get("nom"), rang: c.get("rang"), accord_le: c.get("accord_le") })
                     .collect(),
                 voix: if concorde { r.get("voix") } else { None },
             }
@@ -2133,11 +1597,7 @@ async fn listes(
 }
 
 /// `None` : il manque une saisie ; `Some(false)` : écart.
-async fn concordance(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Option<bool>, EntDbError> {
+async fn concordance(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<bool>, EntDbError> {
     let rows: Vec<(i32, i32, i32, i32, String)> = sqlx::query_as(
         "SELECT s.inscrits, s.votants, s.blancs, s.nuls,
                 COALESCE((SELECT string_agg(v.liste_id::text || ':' || v.voix::text, ',' ORDER BY v.liste_id) FROM ent_election_voix v
@@ -2149,18 +1609,10 @@ async fn concordance(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(if rows.len() < 2 {
-        None
-    } else {
-        Some(rows[0] == rows[1])
-    })
+    Ok(if rows.len() < 2 { None } else { Some(rows[0] == rows[1]) })
 }
 
-async fn depouillement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Option<Depouillement>, EntDbError> {
+async fn depouillement(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<Depouillement>, EntDbError> {
     if concordance(&mut *conn, etab, id).await? != Some(true) {
         return Ok(None);
     }
@@ -2170,20 +1622,10 @@ async fn depouillement(
         .fetch_one(conn)
         .await
         .map_err(db)?;
-    Ok(Some(Depouillement {
-        inscrits: r.0,
-        votants: r.1,
-        blancs: r.2,
-        nuls: r.3,
-        exprimes: r.1 - r.2 - r.3,
-    }))
+    Ok(Some(Depouillement { inscrits: r.0, votants: r.1, blancs: r.2, nuls: r.3, exprimes: r.1 - r.2 - r.3 }))
 }
 
-async fn entree_calcul(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<calcul::ListeVoix>, EntDbError> {
+async fn entree_calcul(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<calcul::ListeVoix>, EntDbError> {
     let rows = sqlx::query(
         "SELECT l.id, v.voix,
                 (SELECT count(*) FROM ent_election_candidat c WHERE c.etablissement_id = l.etablissement_id AND c.liste_id = l.id) AS n,
@@ -2209,11 +1651,7 @@ async fn entree_calcul(
         .collect())
 }
 
-async fn a_departager(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    e: &Election,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn a_departager(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<Vec<Uuid>, EntDbError> {
     let l = entree_calcul(conn, etab, e.id).await?;
     Ok(if e.mode_code == PROPORTIONNELLE {
         match calcul::proportionnelle(e.sieges, &l) {
@@ -2242,26 +1680,10 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
         let mut rang_sup = 0;
         for (i, (l, s)) in entree.iter().zip(&res).enumerate() {
             let k = s.au_quotient + s.au_reste;
-            explication.push(format!(
-                "Liste {} : {} voix, {} siège(s) au quotient, {} au plus fort reste.",
-                i + 1,
-                l.voix,
-                s.au_quotient,
-                s.au_reste
-            ));
+            explication.push(format!("Liste {} : {} voix, {} siège(s) au quotient, {} au plus fort reste.", i + 1, l.voix, s.au_quotient, s.au_reste));
             for n in 1..=k {
                 rang_tit += 1;
-                sieges.push((
-                    l.id,
-                    n as i16,
-                    "titulaire",
-                    rang_tit,
-                    if n <= s.au_quotient {
-                        "quotient"
-                    } else {
-                        "reste"
-                    },
-                ));
+                sieges.push((l.id, n as i16, "titulaire", rang_tit, if n <= s.au_quotient { "quotient" } else { "reste" }));
             }
             if e.suppleants {
                 for n in (k + 1)..=(2 * k).min(l.candidats) {
@@ -2276,23 +1698,12 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
             Err(_) => return etat_departage(conn, etab, e.id).await,
             Ok(x) => x,
         };
-        explication.push(format!(
-            "Scrutin plurinominal à un tour : les {} candidatures qui ont le plus de voix.",
-            e.sieges
-        ));
+        explication.push(format!("Scrutin plurinominal à un tour : les {} candidatures qui ont le plus de voix.", e.sieges));
         for (i, id) in elus.iter().enumerate() {
             let l = entree.iter().find(|l| l.id == *id);
-            let (voix, cands, departage) = l.map_or((0, 0, false), |l| {
-                (l.voix, l.candidats, l.departage.is_some())
-            });
+            let (voix, cands, departage) = l.map_or((0, 0, false), |l| (l.voix, l.candidats, l.departage.is_some()));
             let rang = i as u32 + 1;
-            sieges.push((
-                *id,
-                1,
-                "titulaire",
-                rang,
-                if departage { "departage" } else { "majorite" },
-            ));
+            sieges.push((*id, 1, "titulaire", rang, if departage { "departage" } else { "majorite" }));
             explication.push(format!("Siège {rang} : {voix} voix."));
             if e.suppleants && cands >= 2 {
                 sieges.push((*id, 2, "suppleant", rang, "suppleance"));
@@ -2301,10 +1712,7 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
         elus.len() as u32
     };
     if pourvus < e.sieges {
-        explication.push(format!(
-            "Carence : {} siège(s) restent vacants.",
-            e.sieges - pourvus
-        ));
+        explication.push(format!("Carence : {} siège(s) restent vacants.", e.sieges - pourvus));
     }
     sqlx::query("DELETE FROM ent_election_siege WHERE etablissement_id = $1 AND election_id = $2 AND mandat_id IS NULL")
         .bind(etab)
@@ -2340,24 +1748,17 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
 }
 
 async fn etat_departage(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
-    sqlx::query(
-        "UPDATE ent_election SET etat = 'departage_requis' WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(id)
-    .execute(conn)
-    .await
-    .map_err(db)?;
+    sqlx::query("UPDATE ent_election SET etat = 'departage_requis' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .execute(conn)
+        .await
+        .map_err(db)?;
     Ok(())
 }
 
 /// Un siège vacant du collège (créé au besoin) pour chaque élu, puis son mandat.
-async fn creer_mandats(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    e: &Election,
-) -> Result<(), EntDbError> {
+async fn creer_mandats(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, e: &Election) -> Result<(), EntDbError> {
     let jour = domain_eleve::horloge::jour_paris();
     let (au_prevu,): (NaiveDate,) = sqlx::query_as(
         "SELECT GREATEST(
@@ -2422,27 +1823,18 @@ async fn creer_mandats(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        sqlx::query(
-            "UPDATE ent_election_siege SET mandat_id = $3 WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(r.get::<Uuid, _>("id"))
-        .bind(mandat)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_election_siege SET mandat_id = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(r.get::<Uuid, _>("id"))
+            .bind(mandat)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
     }
     Ok(())
 }
 
-async fn siege_libre(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    e: &Election,
-    qualite: &str,
-    titulaire: Option<Uuid>,
-    jour: NaiveDate,
-) -> Result<Uuid, EntDbError> {
+async fn siege_libre(conn: &mut PgConnection, etab: Uuid, e: &Election, qualite: &str, titulaire: Option<Uuid>, jour: NaiveDate) -> Result<Uuid, EntDbError> {
     let libre: Option<(Uuid,)> = sqlx::query_as(
         "SELECT s.id FROM ent_instance_siege s
           WHERE s.etablissement_id = $1 AND s.instance_id = $2 AND s.college_code IS NOT DISTINCT FROM $3 AND s.qualite = $4
@@ -2502,11 +1894,7 @@ async fn siege_libre(
     Ok(id)
 }
 
-async fn elus(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    election: Uuid,
-) -> Result<Vec<SiegeElu>, EntDbError> {
+async fn elus(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<Vec<SiegeElu>, EntDbError> {
     Ok(sqlx::query(
         "SELECT s.qualite, s.rang, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, l.libelle, s.attribution
            FROM ent_election_siege s
@@ -2531,11 +1919,7 @@ fn rediger_pv(d: &ElectionDetail) -> String {
     let mut t = vec![
         "PROCÈS-VERBAL".to_string(),
         format!("{} ({})", e.libelle, e.instance_libelle),
-        format!(
-            "Scrutin du {}. Sièges titulaires à pourvoir : {}.",
-            jj(e.date_scrutin),
-            e.sieges_titulaires
-        ),
+        format!("Scrutin du {}. Sièges titulaires à pourvoir : {}.", jj(e.date_scrutin), e.sieges_titulaires),
     ];
     match &d.depouillement {
         Some(x) => t.push(format!(
@@ -2546,12 +1930,7 @@ fn rediger_pv(d: &ElectionDetail) -> String {
     }
     t.push("Candidatures :".to_string());
     for l in d.listes.iter().filter(|l| l.etat == "recevable") {
-        let noms = l
-            .candidats
-            .iter()
-            .map(|c| c.nom.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let noms = l.candidats.iter().map(|c| c.nom.as_str()).collect::<Vec<_>>().join(", ");
         let voix = l.voix.map_or_else(String::new, |v| format!(" : {v} voix"));
         t.push(format!("- {} {}{voix} ({noms})", l.numero, l.libelle));
     }
@@ -2560,17 +1939,7 @@ fn rediger_pv(d: &ElectionDetail) -> String {
         t.push(x.clone());
     }
     for s in &d.elus {
-        t.push(format!(
-            "- {} {} : {} ({})",
-            if s.qualite == "titulaire" {
-                "Titulaire"
-            } else {
-                "Suppléant"
-            },
-            s.rang,
-            s.nom,
-            s.liste_libelle
-        ));
+        t.push(format!("- {} {} : {} ({})", if s.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, s.rang, s.nom, s.liste_libelle));
     }
     // Au procès-verbal : les incidents, les reports et les candidats remplacés. Les envois et les dépôts restent au journal.
     for x in &d.journal {
@@ -2581,11 +1950,7 @@ fn rediger_pv(d: &ElectionDetail) -> String {
         }
     }
     if let Some(r) = e.recours_jusqu_au {
-        t.push(format!(
-            "Résultats proclamés le {}. Contestation possible jusqu'au {}.",
-            e.proclamee_le.map_or_else(String::new, jj),
-            jj(r)
-        ));
+        t.push(format!("Résultats proclamés le {}. Contestation possible jusqu'au {}.", e.proclamee_le.map_or_else(String::new, jj), jj(r)));
     }
     t.push("Signatures du président et des membres du bureau :".to_string());
     t.join("\n")
@@ -2597,79 +1962,41 @@ mod tests {
     use super::*;
 
     fn l(n: u128, voix: u32, candidats: u32) -> ListeVoix {
-        ListeVoix {
-            id: Uuid::from_u128(n),
-            voix,
-            candidats,
-            departage: None,
-        }
+        ListeVoix { id: Uuid::from_u128(n), voix, candidats, departage: None }
     }
 
     #[test]
     fn plus_fort_reste_reparti_au_quotient_puis_aux_restes() {
         // 100 exprimés, 5 sièges, quotient 20 : 47 → 2 (reste 7), 33 → 1 (reste 13), 20 → 1 (reste 0).
         let r = proportionnelle(5, &[l(1, 47, 10), l(2, 33, 10), l(3, 20, 10)]);
-        let Resultat::Calcule(s) = r else {
-            panic!("égalité inattendue")
-        };
-        assert_eq!(
-            s.iter()
-                .map(|x| x.au_quotient + x.au_reste)
-                .collect::<Vec<_>>(),
-            vec![2, 2, 1]
-        );
+        let Resultat::Calcule(s) = r else { panic!("égalité inattendue") };
+        assert_eq!(s.iter().map(|x| x.au_quotient + x.au_reste).collect::<Vec<_>>(), vec![2, 2, 1]);
     }
 
     #[test]
     fn egalite_de_restes_la_liste_aux_plus_de_voix_puis_departage() {
         let r = proportionnelle(2, &[l(1, 75, 4), l(2, 25, 4)]);
-        let Resultat::Calcule(s) = r else {
-            panic!("les voix départagent")
-        };
-        assert_eq!(
-            (
-                s[0].au_quotient + s[0].au_reste,
-                s[1].au_quotient + s[1].au_reste
-            ),
-            (2, 0)
-        );
-        assert!(
-            matches!(proportionnelle(1, &[l(1, 50, 2), l(2, 50, 2)]), Resultat::Egalite(x) if x.len() == 2)
-        );
+        let Resultat::Calcule(s) = r else { panic!("les voix départagent") };
+        assert_eq!((s[0].au_quotient + s[0].au_reste, s[1].au_quotient + s[1].au_reste), (2, 0));
+        assert!(matches!(proportionnelle(1, &[l(1, 50, 2), l(2, 50, 2)]), Resultat::Egalite(x) if x.len() == 2));
         let mut b = l(2, 50, 2);
         b.departage = Some(1);
-        let Resultat::Calcule(s) = proportionnelle(1, &[l(1, 50, 2), b]) else {
-            panic!()
-        };
+        let Resultat::Calcule(s) = proportionnelle(1, &[l(1, 50, 2), b]) else { panic!() };
         assert_eq!(s[1].au_reste, 1);
     }
 
     #[test]
     fn une_liste_courte_cede_ses_sieges() {
-        let Resultat::Calcule(s) = proportionnelle(4, &[l(1, 90, 2), l(2, 10, 4)]) else {
-            panic!()
-        };
-        assert_eq!(
-            (
-                s[0].au_quotient + s[0].au_reste,
-                s[1].au_quotient + s[1].au_reste
-            ),
-            (2, 2)
-        );
+        let Resultat::Calcule(s) = proportionnelle(4, &[l(1, 90, 2), l(2, 10, 4)]) else { panic!() };
+        assert_eq!((s[0].au_quotient + s[0].au_reste, s[1].au_quotient + s[1].au_reste), (2, 2));
     }
 
     #[test]
     fn plurinominal_egalite_et_jours_ouvres() {
-        assert_eq!(
-            plurinominal(1, &[l(1, 3, 1), l(2, 5, 1)]),
-            Ok(vec![Uuid::from_u128(2)])
-        );
+        assert_eq!(plurinominal(1, &[l(1, 3, 1), l(2, 5, 1)]), Ok(vec![Uuid::from_u128(2)]));
         assert!(plurinominal(1, &[l(1, 5, 1), l(2, 5, 1)]).is_err());
         assert_eq!(plurinominal(3, &[l(1, 0, 1)]), Ok(vec![]));
         // vendredi 9 octobre 2026 + 5 jours ouvrés = vendredi 16.
-        assert_eq!(
-            apres_jours_ouvres(NaiveDate::from_ymd_opt(2026, 10, 9).unwrap(), 5),
-            NaiveDate::from_ymd_opt(2026, 10, 16).unwrap()
-        );
+        assert_eq!(apres_jours_ouvres(NaiveDate::from_ymd_opt(2026, 10, 9).unwrap(), 5), NaiveDate::from_ymd_opt(2026, 10, 16).unwrap());
     }
 }

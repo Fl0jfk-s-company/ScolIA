@@ -239,12 +239,7 @@ fn naissance(a: &IdentiteDoublon, b: &IdentiteDoublon) -> Naissance {
 fn ine_normalise(i: &IdentiteDoublon) -> Option<String> {
     i.ine
         .as_ref()
-        .map(|s| {
-            s.chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect::<String>()
-                .to_uppercase()
-        })
+        .map(|s| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase())
         .filter(|s| !s.is_empty())
 }
 
@@ -333,12 +328,7 @@ pub fn paire_ordonnee(x: Uuid, y: Uuid) -> (Uuid, Uuid) {
 mod tests {
     use super::*;
 
-    fn el(
-        nom: &str,
-        prenom: &str,
-        naiss: Option<(i32, u32, u32)>,
-        ine: Option<&str>,
-    ) -> IdentiteDoublon {
+    fn el(nom: &str, prenom: &str, naiss: Option<(i32, u32, u32)>, ine: Option<&str>) -> IdentiteDoublon {
         IdentiteDoublon {
             id: Uuid::new_v4(),
             nom: nom.into(),
@@ -383,10 +373,7 @@ mod tests {
     fn jumeaux_jamais_proposes() {
         let lea = el("Martin", "Léa", Some((2012, 5, 6)), None);
         let leo = el("Martin", "Léo", Some((2012, 5, 6)), None);
-        assert!(
-            evaluer(&lea, &leo).is_none(),
-            "Léa / Léo : prénoms trop courts pour une faute"
-        );
+        assert!(evaluer(&lea, &leo).is_none(), "Léa / Léo : prénoms trop courts pour une faute");
         let noa = el("Martin", "Noa", Some((2012, 5, 6)), None);
         let noe = el("Martin", "Noé", Some((2012, 5, 6)), None);
         assert!(evaluer(&noa, &noe).is_none());
@@ -424,10 +411,7 @@ mod tests {
     fn nom_et_prenom_inverses() {
         let a = el("Dupont", "Jean", Some((2012, 3, 4)), None);
         let b = el("Jean", "Dupont", Some((2012, 3, 4)), None);
-        assert_eq!(
-            evaluer(&a, &b).unwrap().raisons[0],
-            RaisonDoublon::NomEtPrenomInverses
-        );
+        assert_eq!(evaluer(&a, &b).unwrap().raisons[0], RaisonDoublon::NomEtPrenomInverses);
     }
 
     #[test]
@@ -446,11 +430,7 @@ mod tests {
         assert_eq!(evaluer(&a, &b).unwrap().score, 70);
         let mut c = el("Dupont", "Jean", Some((2010, 1, 1)), None);
         c.statut_date = "contestee".into();
-        assert_eq!(
-            evaluer(&c, &b).unwrap().score,
-            70,
-            "date contestée = inconnue"
-        );
+        assert_eq!(evaluer(&c, &b).unwrap().score, 70, "date contestée = inconnue");
         // Année seule en désaccord : ce sont deux élèves.
         let mut d = el("Dupont", "Jean", Some((2009, 1, 1)), None);
         d.precision = "annee".into();
@@ -474,10 +454,7 @@ mod tests {
         assert_eq!(paire_ordonnee(x, y), paire_ordonnee(y, x));
         let a = el("Dupont", "Jean", Some((2012, 3, 4)), None);
         let b = el("Dupont", "Jean", Some((2012, 3, 4)), None);
-        assert_eq!(
-            evaluer(&a, &b).map(|s| s.score),
-            evaluer(&b, &a).map(|s| s.score)
-        );
+        assert_eq!(evaluer(&a, &b).map(|s| s.score), evaluer(&b, &a).map(|s| s.score));
         assert!(evaluer(&a, &a).is_none());
     }
 }

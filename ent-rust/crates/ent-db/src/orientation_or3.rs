@@ -140,10 +140,7 @@ pub struct Cloture {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "L'état actuel ne permet plus cette action.",
-            );
+            return refus(RefusMetier::Conflit, "L'état actuel ne permet plus cette action.");
         }
         if d.is_unique_violation() {
             return refus(RefusMetier::Conflit, "Déjà présent.");
@@ -155,40 +152,12 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-type LigneEntretien = (
-    Uuid,
-    Uuid,
-    String,
-    String,
-    String,
-    Option<Uuid>,
-    Option<DateTime<Utc>>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    bool,
-    Option<DateTime<Utc>>,
-    i32,
-);
+type LigneEntretien = (Uuid, Uuid, String, String, String, Option<Uuid>, Option<DateTime<Utc>>, Option<String>, Option<String>, Option<String>, bool, Option<DateTime<Utc>>, i32);
 
 const SELECT_ENTRETIEN: &str = "SELECT id, eleve_id, demande_origine, motif, etat, responsable_user_id, prevu_le, lieu, points_abordes, suites_convenues, suites_publiees, tenu_le, version FROM ent_ori_entretien";
 
 fn vue_entretien(l: LigneEntretien, famille: bool) -> EntretienVue {
-    let (
-        id,
-        eleve_id,
-        demande_origine,
-        motif,
-        etat,
-        responsable_user_id,
-        prevu_le,
-        lieu,
-        points,
-        suites,
-        suites_publiees,
-        tenu_le,
-        version,
-    ) = l;
+    let (id, eleve_id, demande_origine, motif, etat, responsable_user_id, prevu_le, lieu, points, suites, suites_publiees, tenu_le, version) = l;
     EntretienVue {
         id,
         eleve_id,
@@ -199,11 +168,7 @@ fn vue_entretien(l: LigneEntretien, famille: bool) -> EntretienVue {
         prevu_le,
         lieu,
         points_abordes: if famille { None } else { points },
-        suites_convenues: if famille && !suites_publiees {
-            None
-        } else {
-            suites
-        },
+        suites_convenues: if famille && !suites_publiees { None } else { suites },
         suites_publiees,
         tenu_le,
         version,
@@ -212,22 +177,11 @@ fn vue_entretien(l: LigneEntretien, famille: bool) -> EntretienVue {
 
 impl PgEnt {
     /// Droit d'agir sur un élève : gestionnaire, professeur principal de l'élève, ou responsable légal ; sinon refus.
-    pub(crate) async fn ori_acces_eleve(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Acces, EntDbError> {
+    pub(crate) async fn ori_acces_eleve(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Acces, EntDbError> {
         if Role::parse(role) == Some(Role::Parent) {
             let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)")
                 .bind(etab).bind(acteur).bind(eleve).fetch_one(&mut *conn).await.map_err(db)?;
-            return if ok {
-                Ok(Acces::Famille)
-            } else {
-                Err(introuvable())
-            };
+            return if ok { Ok(Acces::Famille) } else { Err(introuvable()) };
         }
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let pp: bool = !gestion && sqlx::query_scalar(
@@ -244,33 +198,17 @@ impl PgEnt {
         if !gestion && !pp {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve)
-            .await?;
-        Ok(if gestion {
-            Acces::Gestion
-        } else {
-            Acces::ProfPrincipal
-        })
+        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve).await?;
+        Ok(if gestion { Acces::Gestion } else { Acces::ProfPrincipal })
     }
 
     /// Lecture des rencontres et entretiens : l'élève lit les siens (vue famille : seules les suites publiées,
     /// ORI-153) ; les autres passent par [`Self::ori_acces_eleve`].
-    async fn ori_acces_lecture(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Acces, EntDbError> {
+    async fn ori_acces_lecture(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Acces, EntDbError> {
         if Role::parse(role) == Some(Role::Eleve) {
             let soi: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3)")
                 .bind(etab).bind(acteur).bind(eleve).fetch_one(&mut *conn).await.map_err(db)?;
-            return if soi {
-                Ok(Acces::Famille)
-            } else {
-                Err(introuvable())
-            };
+            return if soi { Ok(Acces::Famille) } else { Err(introuvable()) };
         }
         self.ori_acces_eleve(conn, etab, acteur, role, eleve).await
     }
@@ -278,38 +216,20 @@ impl PgEnt {
     // ── Entretiens (ORI-150 à 153) ──
 
     /// Demande un entretien d'orientation : la famille (pour son enfant) ou un personnel habilité. Rend l'identifiant.
-    pub async fn orientation_entretien_demander_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        d: DemandeEntretien,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_entretien_demander_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DemandeEntretien) -> Result<Uuid, EntDbError> {
         if !texte_libre(&d.motif, 500) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le motif est obligatoire (500 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le motif est obligatoire (500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, d.eleve_id)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, d.eleve_id).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let en_cours: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_entretien WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 AND etat IN ('demande', 'planifie') AND demande_par = $4)")
             .bind(etab).bind(d.eleve_id).bind(annee).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
         if en_cours {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Une demande d'entretien est déjà en cours pour cet élève.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Une demande d'entretien est déjà en cours pour cet élève."));
         }
         let id = Uuid::new_v4();
-        let origine = if acces == Acces::Famille {
-            "famille"
-        } else {
-            "personnel"
-        };
+        let origine = if acces == Acces::Famille { "famille" } else { "personnel" };
         sqlx::query("INSERT INTO ent_ori_entretien (id, etablissement_id, annee_id, eleve_id, demande_par, demande_origine, motif) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(id).bind(etab).bind(annee).bind(d.eleve_id).bind(acteur).bind(origine).bind(d.motif.trim()).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::ENTRETIEN_DEMANDE, id, acteur).await?;
@@ -318,44 +238,23 @@ impl PgEnt {
     }
 
     /// Charge l'entretien (verrouillé) : (élève, état, responsable).
-    async fn entretien_charge(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<(Uuid, String, Option<Uuid>), EntDbError> {
+    async fn entretien_charge(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid, String, Option<Uuid>), EntDbError> {
         sqlx::query_as("SELECT eleve_id, etat, responsable_user_id FROM ent_ori_entretien WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
     }
 
     /// Fixe le responsable, la date et le lieu : la demande devient un rendez-vous (ORI-151). Le responsable est un personnel de l'établissement.
-    pub async fn orientation_entretien_planifier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        p: PlanEntretien,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_entretien_planifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, p: PlanEntretien) -> Result<(), EntDbError> {
         if p.lieu.as_deref().is_some_and(|l| !texte_ligne(l, 1, 300)) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Lieu de 300 caractères au plus.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Lieu de 300 caractères au plus."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat, _) = Self::entretien_charge(&mut tx, etab, id).await?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            == Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? == Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         if etat != "demande" && etat != "planifie" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Cet entretien n'est plus planifiable.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Cet entretien n'est plus planifiable."));
         }
         let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
             .bind(etab).bind(p.responsable_user_id).fetch_one(&mut *tx).await.map_err(db)?;
@@ -371,37 +270,18 @@ impl PgEnt {
     }
 
     /// Tient l'entretien et consigne le compte rendu minimal (ORI-152) : le responsable désigné ou un gestionnaire.
-    pub async fn orientation_entretien_tenir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        c: CompteRendu,
-    ) -> Result<(), EntDbError> {
-        if !texte_libre(&c.points_abordes, 1500)
-            || c.suites_convenues
-                .as_deref()
-                .is_some_and(|s| !texte_libre(s, 1500))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Points abordés obligatoires ; 1 500 caractères au plus par champ.",
-            ));
+    pub async fn orientation_entretien_tenir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: CompteRendu) -> Result<(), EntDbError> {
+        if !texte_libre(&c.points_abordes, 1500) || c.suites_convenues.as_deref().is_some_and(|s| !texte_libre(s, 1500)) {
+            return Err(refus(RefusMetier::Invalide, "Points abordés obligatoires ; 1 500 caractères au plus par champ."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat, responsable) = Self::entretien_charge(&mut tx, etab, id).await?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if acces == Acces::Famille || (acces != Acces::Gestion && responsable != Some(acteur)) {
             return Err(EntDbError::Forbidden);
         }
         if etat != "planifie" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Seul un entretien planifié se tient.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Seul un entretien planifié se tient."));
         }
         sqlx::query("UPDATE ent_ori_entretien SET etat = 'tenu', tenu_le = now(), points_abordes = $3, suites_convenues = $4, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(c.points_abordes.trim()).bind(c.suites_convenues.as_deref().map(str::trim)).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -411,74 +291,35 @@ impl PgEnt {
     }
 
     /// Publie les suites convenues à la famille (ORI-153) : une fois, jamais retirées ; le responsable ou un gestionnaire.
-    pub async fn orientation_entretien_publier_suites_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_entretien_publier_suites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat, responsable) = Self::entretien_charge(&mut tx, etab, id).await?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if acces == Acces::Famille || (acces != Acces::Gestion && responsable != Some(acteur)) {
             return Err(EntDbError::Forbidden);
         }
         let suites: Option<String> = sqlx::query_scalar("SELECT suites_convenues FROM ent_ori_entretien WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         if etat != "tenu" || suites.is_none() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Il faut un entretien tenu avec des suites convenues.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Il faut un entretien tenu avec des suites convenues."));
         }
         sqlx::query("UPDATE ent_ori_entretien SET suites_publiees = true, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2 AND NOT suites_publiees")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
-        crate::orientation_avis::prevenir_famille(
-            &mut tx,
-            etab,
-            eleve,
-            "orientation.suites",
-            "Un compte rendu d'orientation est disponible",
-            "Ouvrez ScolIA pour le lire.",
-            id,
-            format!("orientation.suites:{id}"),
-        )
-        .await?;
+        crate::orientation_avis::prevenir_famille(&mut tx, etab, eleve, "orientation.suites", "Un compte rendu d'orientation est disponible", "Ouvrez ScolIA pour le lire.", id, format!("orientation.suites:{id}")).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Annule une demande ou un rendez-vous : le demandeur lui-même (famille comprise) ou un gestionnaire ou le PP.
-    pub async fn orientation_entretien_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_entretien_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat, _) = Self::entretien_charge(&mut tx, etab, id).await?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
-        let demandeur: Uuid = sqlx::query_scalar(
-            "SELECT demande_par FROM ent_ori_entretien WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        let demandeur: Uuid = sqlx::query_scalar("SELECT demande_par FROM ent_ori_entretien WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         if acces == Acces::Famille && demandeur != acteur {
             return Err(EntDbError::Forbidden);
         }
         if etat != "demande" && etat != "planifie" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Cet entretien ne s'annule plus.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Cet entretien ne s'annule plus."));
         }
         sqlx::query("UPDATE ent_ori_entretien SET etat = 'annule', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -488,32 +329,17 @@ impl PgEnt {
     }
 
     /// Entretiens d'un élève : tout pour le personnel habilité ; pour la famille, sans les points abordés et seulement les suites publiées.
-    pub async fn orientation_entretiens_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<EntretienVue>, EntDbError> {
+    pub async fn orientation_entretiens_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<EntretienVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let acces = self
-            .ori_acces_lecture(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_lecture(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<LigneEntretien> = sqlx::query_as(&format!("{SELECT_ENTRETIEN} WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id LIMIT 200"))
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|x| vue_entretien(x, acces == Acces::Famille))
-            .collect())
+        Ok(l.into_iter().map(|x| vue_entretien(x, acces == Acces::Famille)).collect())
     }
 
     /// File des entretiens à traiter (demandés ou planifiés) de l'année : gestionnaires.
-    pub async fn orientation_entretiens_a_traiter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<EntretienVue>, EntDbError> {
+    pub async fn orientation_entretiens_a_traiter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EntretienVue>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -526,19 +352,10 @@ impl PgEnt {
     // ── Rencontres obligatoires (ORI-154 à 158) ──
 
     /// Ouvre la campagne d'un niveau : une rencontre attendue par élève actif du niveau (affectation du jour). Une campagne par niveau et par année.
-    pub async fn orientation_rencontres_ouvrir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        o: OuvertureRencontres,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_rencontres_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvertureRencontres) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if o.periode_fin < o.periode_debut {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La période doit finir après son début.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La période doit finir après son début."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, o.annee_id).await?;
@@ -552,13 +369,7 @@ impl PgEnt {
     }
 
     /// Ajoute les élèves arrivés dans le niveau depuis l'ouverture (rejouable) ; rend le nombre de rencontres ajoutées.
-    pub async fn orientation_rencontres_completer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn orientation_rencontres_completer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let niveau: Uuid = sqlx::query_scalar("SELECT niveau_id FROM ent_ori_rencontre_campagne WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(campagne)
@@ -569,29 +380,11 @@ impl PgEnt {
     }
 
     /// Campagnes de l'année avec leurs effectifs par état (gestionnaires).
-    pub async fn orientation_rencontres_campagnes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Option<Uuid>,
-    ) -> Result<Vec<CampagneRencontres>, EntDbError> {
+    pub async fn orientation_rencontres_campagnes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<CampagneRencontres>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
-        type L = (
-            Uuid,
-            Uuid,
-            String,
-            NaiveDate,
-            NaiveDate,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-        );
+        type L = (Uuid, Uuid, String, NaiveDate, NaiveDate, i64, i64, i64, i64, i64, i64);
         let l: Vec<L> = sqlx::query_as(
             "SELECT c.id, c.niveau_id, n.libelle, c.periode_debut, c.periode_fin,
                     count(*) FILTER (WHERE r.etat = 'attendue'), count(*) FILTER (WHERE r.etat = 'proposee'), count(*) FILTER (WHERE r.etat = 'confirmee'),
@@ -603,68 +396,17 @@ impl PgEnt {
               GROUP BY c.id, c.niveau_id, n.libelle, c.periode_debut, c.periode_fin ORDER BY n.libelle, c.id LIMIT 100")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    niveau_id,
-                    niveau,
-                    periode_debut,
-                    periode_fin,
-                    attendues,
-                    proposees,
-                    confirmees,
-                    faites,
-                    refusees,
-                    impossibles,
-                )| CampagneRencontres {
-                    id,
-                    niveau_id,
-                    niveau,
-                    periode_debut,
-                    periode_fin,
-                    attendues,
-                    proposees,
-                    confirmees,
-                    faites,
-                    refusees,
-                    impossibles,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, niveau_id, niveau, periode_debut, periode_fin, attendues, proposees, confirmees, faites, refusees, impossibles)| CampagneRencontres {
+            id, niveau_id, niveau, periode_debut, periode_fin, attendues, proposees, confirmees, faites, refusees, impossibles }).collect())
     }
 
     /// Tableau des rencontres d'une campagne : tous les élèves pour un gestionnaire, seulement les élèves de ses classes pour un professeur principal.
-    pub async fn orientation_rencontres_tableau_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: Uuid,
-    ) -> Result<Vec<RencontreVue>, EntDbError> {
+    pub async fn orientation_rencontres_tableau_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<Vec<RencontreVue>, EntDbError> {
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM ent_ori_rencontre_campagne WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(campagne)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        type L = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            String,
-            Option<DateTime<Utc>>,
-            Option<NaiveDate>,
-            Option<String>,
-            i32,
-        );
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM ent_ori_rencontre_campagne WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(campagne)
+            .fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        type L = (Uuid, Uuid, String, String, Option<String>, String, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, i32);
         let l: Vec<L> = sqlx::query_as(
             "SELECT r.id, e.id, e.nom, e.prenom, cl.libelle, r.etat, r.prevue_le, r.faite_le, r.motif, r.version
                FROM ent_ori_rencontre r
@@ -683,60 +425,25 @@ impl PgEnt {
               ORDER BY cl.libelle NULLS LAST, e.nom, e.prenom, r.id LIMIT 1000")
             .bind(etab).bind(campagne).bind(acteur).bind(gestion).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|x| x.1).collect();
-        let caches = self
-            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
         if !gestion && l.is_empty() {
             // Ni gestionnaire ni professeur principal d'un élève de la campagne.
             return Err(EntDbError::Forbidden);
         }
-        Ok(l.into_iter()
-            .filter(|x| !caches.contains(&x.1))
-            .map(
-                |(id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version)| {
-                    RencontreVue {
-                        id,
-                        eleve_id,
-                        nom,
-                        prenom,
-                        classe,
-                        etat,
-                        prevue_le,
-                        faite_le,
-                        motif,
-                        version,
-                    }
-                },
-            )
-            .collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.1)).map(|(id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version)| RencontreVue { id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version }).collect())
     }
 
-    async fn rencontre_chargee(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<(Uuid, String), EntDbError> {
+    async fn rencontre_chargee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {
         sqlx::query_as("SELECT eleve_id, etat FROM ent_ori_rencontre WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
     }
 
     /// Propose une date à la famille (ORI-155) : professeur principal ou gestionnaire.
-    pub async fn orientation_rencontre_proposer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        p: Proposition,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_rencontre_proposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, p: Proposition) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat) = Self::rencontre_chargee(&mut tx, etab, id).await?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            == Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? == Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         if !["attendue", "proposee", "confirmee"].contains(&etat.as_str()) {
@@ -745,37 +452,16 @@ impl PgEnt {
         sqlx::query("UPDATE ent_ori_rencontre SET etat = 'proposee', prevue_le = $3, responsable_user_id = $4, motif = NULL, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(p.prevue_le).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::RENCONTRE_PROPOSEE, id, acteur).await?;
-        crate::orientation_avis::prevenir_famille(
-            &mut tx,
-            etab,
-            eleve,
-            "orientation.rencontre",
-            "Une rencontre d'orientation vous est proposée",
-            "Ouvrez ScolIA pour répondre.",
-            id,
-            format!("orientation.rencontre:{id}:{}", p.prevue_le),
-        )
-        .await?;
+        crate::orientation_avis::prevenir_famille(&mut tx, etab, eleve, "orientation.rencontre", "Une rencontre d'orientation vous est proposée", "Ouvrez ScolIA pour répondre.", id, format!("orientation.rencontre:{id}:{}", p.prevue_le)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Réponse de la famille (ORI-156) : accepter la date proposée, ou décliner avec un motif (la rencontre est alors « refusée par la famille »).
-    pub async fn orientation_rencontre_repondre_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        r: ReponseFamille,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_rencontre_repondre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, r: ReponseFamille) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, etat) = Self::rencontre_chargee(&mut tx, etab, id).await?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            != Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? != Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         if etat != "proposee" {
@@ -785,17 +471,8 @@ impl PgEnt {
             sqlx::query("UPDATE ent_ori_rencontre SET etat = 'confirmee', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         } else {
-            let motif = r
-                .motif
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| texte_libre(m, 500));
-            let Some(motif) = motif else {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Un refus porte un motif (500 caractères au plus).",
-                ));
-            };
+            let motif = r.motif.as_deref().map(str::trim).filter(|m| texte_libre(m, 500));
+            let Some(motif) = motif else { return Err(refus(RefusMetier::Invalide, "Un refus porte un motif (500 caractères au plus).")) };
             sqlx::query("UPDATE ent_ori_rencontre SET etat = 'refusee', motif = $3, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(id).bind(motif).execute(&mut *tx).await.map_err(erreur_garde)?;
         }
@@ -805,38 +482,19 @@ impl PgEnt {
     }
 
     /// Clôt la rencontre (ORI-157) : faite (date), refusée par la famille ou impossible (motif obligatoire). Professeur principal ou gestionnaire.
-    pub async fn orientation_rencontre_clore_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        c: Cloture,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_rencontre_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: Cloture) -> Result<(), EntDbError> {
         let motif = c.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
         if motif.is_some_and(|m| !texte_libre(m, 500)) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Motif de 500 caractères au plus.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Motif de 500 caractères au plus."));
         }
         match c.issue.as_str() {
             "faite" if c.faite_le.is_some() => {}
             "refusee" | "impossible" if motif.is_some() => {}
-            _ => {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "Faite : une date ; refusée ou impossible : un motif.",
-                ))
-            }
+            _ => return Err(refus(RefusMetier::Invalide, "Faite : une date ; refusée ou impossible : un motif.")),
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, _) = Self::rencontre_chargee(&mut tx, etab, id).await?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            == Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? == Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         let faite = (c.issue == "faite").then_some(c.faite_le).flatten();
@@ -848,61 +506,22 @@ impl PgEnt {
     }
 
     /// Rencontres d'un élève (famille : les siennes seulement, avec la date proposée et l'état).
-    pub async fn orientation_rencontres_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<RencontreVue>, EntDbError> {
+    pub async fn orientation_rencontres_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<RencontreVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.ori_acces_lecture(&mut tx, etab, acteur, role, eleve)
-            .await?;
-        type L = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            String,
-            Option<DateTime<Utc>>,
-            Option<NaiveDate>,
-            Option<String>,
-            i32,
-        );
+        self.ori_acces_lecture(&mut tx, etab, acteur, role, eleve).await?;
+        type L = (Uuid, Uuid, String, String, String, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, i32);
         let l: Vec<L> = sqlx::query_as(
             "SELECT r.id, e.id, e.nom, e.prenom, r.etat, r.prevue_le, r.faite_le, r.motif, r.version
                FROM ent_ori_rencontre r JOIN ent_eleve e ON e.etablissement_id = r.etablissement_id AND e.id = r.eleve_id
               WHERE r.etablissement_id = $1 AND r.eleve_id = $2 ORDER BY r.cree_le DESC, r.id LIMIT 20")
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(id, eleve_id, nom, prenom, etat, prevue_le, faite_le, motif, version)| {
-                    RencontreVue {
-                        id,
-                        eleve_id,
-                        nom,
-                        prenom,
-                        classe: None,
-                        etat,
-                        prevue_le,
-                        faite_le,
-                        motif,
-                        version,
-                    }
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, eleve_id, nom, prenom, etat, prevue_le, faite_le, motif, version)| RencontreVue { id, eleve_id, nom, prenom, classe: None, etat, prevue_le, faite_le, motif, version }).collect())
     }
 }
 
 /// Crée la rencontre attendue de chaque élève actif du niveau (affectation du jour) qui n'en a pas encore dans la campagne.
-async fn completer_rencontres(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-    niveau: Uuid,
-) -> Result<i64, EntDbError> {
+async fn completer_rencontres(conn: &mut PgConnection, etab: Uuid, campagne: Uuid, niveau: Uuid) -> Result<i64, EntDbError> {
     let n = sqlx::query(
         "INSERT INTO ent_ori_rencontre (id, etablissement_id, campagne_id, eleve_id)
          SELECT gen_random_uuid(), $1, $2, x.id FROM (

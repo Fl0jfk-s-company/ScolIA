@@ -1089,27 +1089,12 @@ async fn jamais_sur_son_propre_contrat() {
     let signataire = salarie(&ent, &c, agent_de(&ent, c.etab, c.valid).await).await;
     let gestionnaire = salarie(&ent, &c, agent_de(&ent, c.etab, c.gest).await).await;
     let k = ent
-        .rh_preparer_contrat_a(
-            c.etab,
-            c.gest,
-            SEC,
-            signataire.id,
-            &cdi(jour(9, 1)),
-            t(7, 9),
-        )
+        .rh_preparer_contrat_a(c.etab, c.gest, SEC, signataire.id, &cdi(jour(9, 1)), t(7, 9))
         .await
         .unwrap();
     interdit(
-        ent.rh_signer_contrat_a(
-            c.etab,
-            c.valid,
-            COMPTA,
-            k.id,
-            &signature(),
-            t(7, 10),
-            jour(12, 7),
-        )
-        .await,
+        ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, k.id, &signature(), t(7, 10), jour(12, 7))
+            .await,
     );
     ent.rh_signer_contrat_a(
         c.etab,
@@ -1140,16 +1125,8 @@ async fn jamais_sur_son_propre_contrat() {
         .await
         .unwrap();
     interdit(
-        ent.rh_signer_avenant_a(
-            c.etab,
-            c.valid,
-            COMPTA,
-            av.id,
-            jour(10, 20),
-            t(7, 12),
-            jour(12, 7),
-        )
-        .await,
+        ent.rh_signer_avenant_a(c.etab, c.valid, COMPTA, av.id, jour(10, 20), t(7, 12), jour(12, 7))
+            .await,
     );
     let mien = ent
         .rh_preparer_contrat_a(
@@ -1165,17 +1142,9 @@ async fn jamais_sur_son_propre_contrat() {
         )
         .await
         .unwrap();
-    ent.rh_signer_contrat_a(
-        c.etab,
-        c.valid,
-        COMPTA,
-        mien.id,
-        &signature(),
-        t(7, 10),
-        jour(12, 7),
-    )
-    .await
-    .unwrap();
+    ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, mien.id, &signature(), t(7, 10), jour(12, 7))
+        .await
+        .unwrap();
     interdit(
         ent.rh_renouveler_essai_a(
             c.etab,

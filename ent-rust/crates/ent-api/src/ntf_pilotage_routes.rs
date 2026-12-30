@@ -324,44 +324,29 @@ async fn retour(
 mod tests_contrat_mobile {
     use chrono::TimeZone;
     use ent_db::ntf::pilotage::{APrevenir, Bilan, SmsEntrantVu};
-    use std::path::PathBuf;
     use uuid::Uuid;
+    use std::path::PathBuf;
 
     /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
     /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
     fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
         let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../../contrat/mobile/familles_a_prevenir/{nom}.json"
-        ));
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/familles_a_prevenir/{nom}.json"));
         if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
         }
-        let lu: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
-        )
-        .unwrap();
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 
     #[test]
     fn fixtures_familles_identiques_aux_types() {
-        let le = chrono::Utc
-            .with_ymd_and_hms(2026, 12, 14, 8, 30, 0)
-            .unwrap();
-        let bilan = Bilan {
-            prevenues: 12,
-            lues: 9,
-            a_verifier: 2,
-            non_jointes: 1,
-        };
-        verifier(
-            "bilan",
-            "GET /notifications/bilan",
-            200,
-            serde_json::to_value(bilan).unwrap(),
-        );
+        let le = chrono::Utc.with_ymd_and_hms(2026, 12, 14, 8, 30, 0).unwrap();
+        let bilan = Bilan { prevenues: 12, lues: 9, a_verifier: 2, non_jointes: 1 };
+        verifier("bilan", "GET /notifications/bilan", 200, serde_json::to_value(bilan).unwrap());
         let a = APrevenir {
             id: Uuid::from_u128(1),
             avis_id: Uuid::from_u128(2),
@@ -372,18 +357,8 @@ mod tests_contrat_mobile {
             echeance: le,
             en_retard: true,
         };
-        verifier(
-            "a_prevenir",
-            "GET /notifications/a-prevenir",
-            200,
-            serde_json::to_value(vec![a]).unwrap(),
-        );
-        verifier(
-            "resultat",
-            "POST /notifications/a-prevenir/{id}/resultat",
-            204,
-            serde_json::Value::Null,
-        );
+        verifier("a_prevenir", "GET /notifications/a-prevenir", 200, serde_json::to_value(vec![a]).unwrap());
+        verifier("resultat", "POST /notifications/a-prevenir/{id}/resultat", 204, serde_json::Value::Null);
         let s = SmsEntrantVu {
             id: Uuid::from_u128(4),
             recu_le: le,
@@ -394,17 +369,7 @@ mod tests_contrat_mobile {
             classement: "autre".into(),
             traite: false,
         };
-        verifier(
-            "sms",
-            "GET /notifications/sms-recus",
-            200,
-            serde_json::to_value(vec![s]).unwrap(),
-        );
-        verifier(
-            "traiter",
-            "POST /notifications/sms-recus/{id}/traiter",
-            204,
-            serde_json::Value::Null,
-        );
+        verifier("sms", "GET /notifications/sms-recus", 200, serde_json::to_value(vec![s]).unwrap());
+        verifier("traiter", "POST /notifications/sms-recus/{id}/traiter", 204, serde_json::Value::Null);
     }
 }

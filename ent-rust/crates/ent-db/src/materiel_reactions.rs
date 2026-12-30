@@ -28,11 +28,7 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     let e = evt.event();
     let texte = |x: sqlx::Error| x.to_string();
     // La demande a toujours un auteur ; sans lui, rien à ouvrir.
-    let Some(demandeur) = e
-        .actor_user_id
-        .as_deref()
-        .and_then(|u| Uuid::parse_str(u).ok())
-    else {
+    let Some(demandeur) = e.actor_user_id.as_deref().and_then(|u| Uuid::parse_str(u).ok()) else {
         tracing::warn!(evenement = %e.id, "demande d'intervention d'internat sans auteur : ignorée");
         return Ok(());
     };
@@ -41,12 +37,7 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .execute(&mut *tx)
         .await
         .map_err(texte)?;
-    let id_de = |cle: &str| {
-        e.payload
-            .get(cle)
-            .and_then(|v| v.as_str())
-            .and_then(|s| Uuid::parse_str(s).ok())
-    };
+    let id_de = |cle: &str| e.payload.get(cle).and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok());
     let chambre: Option<String> = sqlx::query_scalar(
         "SELECT 'chambre ' || code || ' (' || batiment || ')' FROM ent_internat_chambre WHERE etablissement_id = $1 AND id = $2",
     )
@@ -55,21 +46,16 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     .fetch_optional(&mut *tx)
     .await
     .map_err(texte)?;
-    let zone: Option<String> = sqlx::query_scalar(
-        "SELECT libelle FROM ent_internat_zone WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(id_de("zone_id"))
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(texte)?;
-    let lieu: String = format!(
-        "Internat, {}",
-        chambre.or(zone).unwrap_or_else(|| "lieu à préciser".into())
-    )
-    .chars()
-    .take(120)
-    .collect();
+    let zone: Option<String> = sqlx::query_scalar("SELECT libelle FROM ent_internat_zone WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id_de("zone_id"))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(texte)?;
+    let lieu: String = format!("Internat, {}", chambre.or(zone).unwrap_or_else(|| "lieu à préciser".into()))
+        .chars()
+        .take(120)
+        .collect();
     let cree = sqlx::query(
         "INSERT INTO ent_materiel_intervention (id, etablissement_id, lieu_libelle, demandeur_user_id, nature, urgence, description)
          VALUES ($1, $2, $3, $4, 'panne', 'normale', 'Intervention demandée par l''internat.')
@@ -112,11 +98,7 @@ impl Consommateur for InterventionInternat {
         TYPES
     }
 
-    fn traiter<'a>(
-        &'a self,
-        tx: &'a mut PgConnection,
-        evt: &'a EvenementDistribue,
-    ) -> FutureTraitement<'a> {
+    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
         Box::pin(traiter(tx, evt))
     }
 }

@@ -5,8 +5,7 @@
 use chrono::{NaiveDate, TimeZone, Utc};
 use ent_db::sante_s2b::Joignable;
 use ent_db::sante_s2c::{
-    ConsigneVue, FicheUrgenceV2, TrousseCourte, CONDUITE_DANS_LA_TROUSSE, CONSIGNE_GENERALE,
-    NUMEROS_URGENCE,
+    ConsigneVue, FicheUrgenceV2, TrousseCourte, CONDUITE_DANS_LA_TROUSSE, CONSIGNE_GENERALE, NUMEROS_URGENCE,
 };
 use ent_db::sante_s7::{FichesHorsLigne, RecapSortie, NOTE_PAYS_VERIFIER};
 use ent_db::sante_s7_pays::numeros;
@@ -16,9 +15,8 @@ use uuid::Uuid;
 
 fn verifier(nom: &str, route: &str, corps: Value) {
     let attendu = json!({ "route": route, "statut": 200, "corps": corps });
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../contrat/mobile/sante_fiches_sortie/{nom}.json"
-    ));
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../contrat/mobile/sante_fiches_sortie/{nom}.json"));
     if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
@@ -97,11 +95,7 @@ fn fixtures_identiques_aux_types() {
         numeros_pays: numeros("Maroc"),
         fiches: vec![fiche()],
     };
-    verifier(
-        "fiches",
-        "POST /sante/sorties/{id}/fiches-hors-ligne",
-        serde_json::to_value(fiches).unwrap(),
-    );
+    verifier("fiches", "POST /sante/sorties/{id}/fiches-hors-ligne", serde_json::to_value(fiches).unwrap());
     let volet = RecapSortie {
         sortie_id: id(1),
         titre: "Voyage à Marrakech".into(),
@@ -115,9 +109,5 @@ fn fixtures_identiques_aux_types() {
         numeros_pays: None,
         volet_clos: true,
     };
-    verifier(
-        "volet",
-        "GET /sante/sorties/{id}/recapitulatif",
-        serde_json::to_value(volet).unwrap(),
-    );
+    verifier("volet", "GET /sante/sorties/{id}/recapitulatif", serde_json::to_value(volet).unwrap());
 }

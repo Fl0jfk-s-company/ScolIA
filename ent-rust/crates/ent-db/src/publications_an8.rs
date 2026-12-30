@@ -10,8 +10,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use domain_eleve::publication::{
-    empreinte_diffusion, plan_creer_publication, plan_motif, CreerPublication, CritereAudience,
-    NaturePublication, PublicVise, SensCritere, TypeCritere,
+    empreinte_diffusion, plan_creer_publication, plan_motif, CreerPublication, CritereAudience, NaturePublication,
+    PublicVise, SensCritere, TypeCritere,
 };
 use ent_types::publications_an8::{
     ApercuRepresentantDto, MandatBody, MandatDto, PartenaireBody, PublicationRepresentantDto,
@@ -20,8 +20,8 @@ use ent_types::publications_an8::{
 use uuid::Uuid;
 
 use crate::publications::{
-    charger, criteres_de, diffuser, ecrire_criteres, introuvable, journal_pub, refus,
-    resoudre_audience_pub, ConfirmationPublication, PublicationVue,
+    charger, criteres_de, diffuser, ecrire_criteres, introuvable, journal_pub, refus, resoudre_audience_pub,
+    ConfirmationPublication, PublicationVue,
 };
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -112,8 +112,7 @@ async fn audience_rep(
     type_mandat: &str,
     criteres: &[CritereAudience],
 ) -> Result<crate::publications::Audience, EntDbError> {
-    let mut a =
-        resoudre_audience_pub(conn, etab, criteres, PublicVise::Responsables, &None).await?;
+    let mut a = resoudre_audience_pub(conn, etab, criteres, PublicVise::Responsables, &None).await?;
     let eleves = std::mem::take(&mut a.comptes_eleves);
     a.destinataires.retain(|(u, _)| !eleves.contains(u));
     if type_mandat == "representant_classe" {
@@ -138,12 +137,7 @@ async fn audience_rep(
 }
 
 impl PgEnt {
-    async fn exiger_direction_mandats(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    async fn exiger_direction_mandats(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(), EntDbError> {
         if !role_direction(role) || self.limite_publieur(etab, user, role).await?.is_some() {
             return Err(EntDbError::Forbidden);
         }
@@ -152,29 +146,16 @@ impl PgEnt {
 
     // ───────────── Mandats ─────────────
 
-    pub async fn pub_mandats_miens_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<Vec<MandatDto>, EntDbError> {
+    pub async fn pub_mandats_miens_for_actor(&self, etab: Uuid, user: Uuid) -> Result<Vec<MandatDto>, EntDbError> {
         self.mandats(etab, Some(user)).await
     }
 
-    pub async fn pub_mandats_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<MandatDto>, EntDbError> {
+    pub async fn pub_mandats_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<MandatDto>, EntDbError> {
         self.exiger_direction_mandats(etab, user, role).await?;
         self.mandats(etab, None).await
     }
 
-    async fn mandats(
-        &self,
-        etab: Uuid,
-        titulaire: Option<Uuid>,
-    ) -> Result<Vec<MandatDto>, EntDbError> {
+    async fn mandats(&self, etab: Uuid, titulaire: Option<Uuid>) -> Result<Vec<MandatDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows: Vec<(Uuid, String, Option<Uuid>, Option<String>, String, String)> = sqlx::query_as(
             "SELECT m.id, m.type, m.classe_id, c.libelle, m.organisation, COALESCE(u.display_name, u.email)
@@ -190,16 +171,14 @@ impl PgEnt {
         .await?;
         Ok(rows
             .into_iter()
-            .map(
-                |(id, type_mandat, classe_id, classe, organisation, nom)| MandatDto {
-                    id,
-                    type_mandat,
-                    classe_id,
-                    classe,
-                    organisation,
-                    titulaire: titulaire.is_none().then_some(nom),
-                },
-            )
+            .map(|(id, type_mandat, classe_id, classe, organisation, nom)| MandatDto {
+                id,
+                type_mandat,
+                classe_id,
+                classe,
+                organisation,
+                titulaire: titulaire.is_none().then_some(nom),
+            })
             .collect())
     }
 
@@ -213,15 +192,10 @@ impl PgEnt {
         self.exiger_direction_mandats(etab, user, role).await?;
         let organisation = plan_motif(&b.organisation).map_err(refus)?;
         if organisation.chars().count() > 80 {
-            return Err(EntDbError::SaisieInvalide(
-                "organisation : 80 caractères au plus",
-            ));
+            return Err(EntDbError::SaisieInvalide("organisation : 80 caractères au plus"));
         }
         let classe = match b.type_mandat.as_str() {
-            "representant_classe" => Some(
-                b.classe_id
-                    .ok_or(EntDbError::SaisieInvalide("choisir la classe"))?,
-            ),
+            "representant_classe" => Some(b.classe_id.ok_or(EntDbError::SaisieInvalide("choisir la classe"))?),
             "bureau_association" => None,
             _ => return Err(EntDbError::SaisieInvalide("type de mandat inconnu")),
         };
@@ -234,16 +208,13 @@ impl PgEnt {
         .bind(&b.email)
         .fetch_optional(&mut *tx)
         .await?;
-        let (cible,) = cible.ok_or(EntDbError::SaisieInvalide(
-            "aucun compte parent avec cette adresse",
-        ))?;
+        let (cible,) = cible.ok_or(EntDbError::SaisieInvalide("aucun compte parent avec cette adresse"))?;
         if let Some(c) = classe {
-            let ok: Option<(Uuid,)> =
-                sqlx::query_as("SELECT id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(c)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+            let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(c)
+                .fetch_optional(&mut *tx)
+                .await?;
             ok.ok_or_else(introuvable)?;
         }
         let (existe,): (bool,) = sqlx::query_as(
@@ -310,15 +281,10 @@ impl PgEnt {
         b: RedactionRepresentantBody,
     ) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (type_mandat, classe, organisation) =
-            mandat_actif(&mut tx, etab, user, b.mandat_id).await?;
+        let (type_mandat, classe, organisation) = mandat_actif(&mut tx, etab, user, b.mandat_id).await?;
         let critere = CritereAudience {
             sens: SensCritere::Inclure,
-            type_: if type_mandat == "representant_classe" {
-                TypeCritere::Classe
-            } else {
-                TypeCritere::Etablissement
-            },
+            type_: if type_mandat == "representant_classe" { TypeCritere::Classe } else { TypeCritere::Etablissement },
             cible_id: classe,
         };
         // La forme est validée comme une annonce ; la nature et la trame sont celles des représentants.
@@ -328,9 +294,7 @@ impl PgEnt {
             nature: "annonce".into(),
             rubrique_code: None,
             titre: b.titre,
-            chapeau: Some(format!(
-                "Publication de {organisation}, sous sa responsabilité"
-            )),
+            chapeau: Some(format!("Publication de {organisation}, sous sa responsabilité")),
             corps: b.corps,
             public_vise: "responsables".into(),
             importance: "normale".into(),
@@ -367,9 +331,7 @@ impl PgEnt {
         .bind(etab)
         .fetch_optional(&mut *tx)
         .await?;
-        let (annee,) = annee.ok_or(EntDbError::ConflitDossier(
-            "aucune année scolaire dans l'établissement",
-        ))?;
+        let (annee,) = annee.ok_or(EntDbError::ConflitDossier("aucune année scolaire dans l'établissement"))?;
         sqlx::query(
             "INSERT INTO ent_pub_publication
                 (id, etablissement_id, nature, trame_code, auteur_user_id, statut, public_vise, annee_scolaire_id)
@@ -425,9 +387,7 @@ impl PgEnt {
             return Err(introuvable());
         }
         if b.statut != "brouillon" {
-            return Err(EntDbError::ConflitDossier(
-                "cette publication n'est plus un brouillon",
-            ));
+            return Err(EntDbError::ConflitDossier("cette publication n'est plus un brouillon"));
         }
         let mandat: Option<(Uuid,)> = sqlx::query_as(
             "SELECT mandat_id FROM ent_pub_signature_mandat WHERE etablissement_id = $1 AND publication_id = $2",
@@ -440,16 +400,9 @@ impl PgEnt {
         let (type_mandat, ..) = mandat_actif(&mut tx, etab, user, mandat).await?;
         let criteres = criteres_de(&mut tx, etab, id).await?;
         let a = audience_rep(&mut tx, etab, &type_mandat, &criteres).await?;
-        let nb = a
-            .destinataires
-            .iter()
-            .map(|(u, _)| *u)
-            .collect::<BTreeSet<Uuid>>()
-            .len();
+        let nb = a.destinataires.iter().map(|(u, _)| *u).collect::<BTreeSet<Uuid>>().len();
         if nb == 0 {
-            return Err(EntDbError::SaisieInvalide(
-                "aucun destinataire : aucun parent concerné ou ayant accepté",
-            ));
+            return Err(EntDbError::SaisieInvalide("aucun destinataire : aucun parent concerné ou ayant accepté"));
         }
         let empreinte = empreinte_diffusion(&b.empreinte, &criteres, &a.destinataires);
         if let Some(c) = conf {
@@ -464,9 +417,7 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await?;
             if parties >= PLAFOND_HEBDOMADAIRE {
-                return Err(EntDbError::ConflitDossier(
-                    "dix publications au plus par semaine et par mandat",
-                ));
+                return Err(EntDbError::ConflitDossier("dix publications au plus par semaine et par mandat"));
             }
             if c.empreinte != empreinte || c.nb_destinataires != nb {
                 return Err(EntDbError::ConflitDossier(
@@ -484,19 +435,14 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await?;
             if recentes >= PLAFOND_HEBDOMADAIRE {
-                return Err(EntDbError::ConflitDossier(
-                    "dix publications au plus par semaine et par mandat",
-                ));
+                return Err(EntDbError::ConflitDossier("dix publications au plus par semaine et par mandat"));
             }
             diffuser(&mut tx, etab, id, b.version, user, &a).await?;
         } else {
             journal_pub(&mut tx, etab, id, "apercu", user, None).await?;
         }
         tx.commit().await?;
-        Ok(ApercuRepresentantDto {
-            nb_destinataires: nb,
-            empreinte,
-        })
+        Ok(ApercuRepresentantDto { nb_destinataires: nb, empreinte })
     }
 
     pub async fn pub_rep_apercu_for_actor(
@@ -590,9 +536,7 @@ impl PgEnt {
             b.limite.as_str(),
             "injure" | "diffamation" | "vie_privee" | "commercial" | "politique" | "laicite"
         ) {
-            return Err(EntDbError::SaisieInvalide(
-                "une suspension invoque une limite légale",
-            ));
+            return Err(EntDbError::SaisieInvalide("une suspension invoque une limite légale"));
         }
         let motif = plan_motif(&b.motif).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -658,16 +602,9 @@ impl PgEnt {
             _ => return Err(EntDbError::SaisieInvalide("suite inconnue")),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let n = sqlx::query(sql)
-            .bind(etab)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+        let n = sqlx::query(sql).bind(etab).bind(id).execute(&mut *tx).await?.rows_affected();
         if n == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "cette suite n'est pas possible dans l'état de la suspension",
-            ));
+            return Err(EntDbError::ConflitDossier("cette suite n'est pas possible dans l'état de la suspension"));
         }
         journal_pub(&mut tx, etab, id, acte, user, None).await?;
         tx.commit().await?;
@@ -684,16 +621,13 @@ impl PgEnt {
         role: &str,
         b: PartenaireBody,
     ) -> Result<PublicationVue, EntDbError> {
-        if !(role_direction(role) || role == "administratif")
-            || self.limite_publieur(etab, user, role).await?.is_some()
+        if !(role_direction(role) || role == "administratif") || self.limite_publieur(etab, user, role).await?.is_some()
         {
             return Err(EntDbError::Forbidden);
         }
         let nom = plan_motif(&b.partenaire).map_err(refus)?;
         if nom.chars().count() > 80 {
-            return Err(EntDbError::SaisieInvalide(
-                "nom du partenaire : 80 caractères au plus",
-            ));
+            return Err(EntDbError::SaisieInvalide("nom du partenaire : 80 caractères au plus"));
         }
         if b.offre_commerciale && !(b.avantage_collectif && role_direction(role)) {
             return Err(EntDbError::SaisieInvalide(
@@ -708,12 +642,7 @@ impl PgEnt {
             titre: b.titre,
             chapeau: Some(format!("Information de {nom}")),
             corps: b.corps,
-            public_vise: if b.avec_eleves {
-                "responsables_et_eleves"
-            } else {
-                "responsables"
-            }
-            .into(),
+            public_vise: if b.avec_eleves { "responsables_et_eleves" } else { "responsables" }.into(),
             importance: "normale".into(),
             justification_importance: None,
             criteres: vec![CritereAudience {
@@ -733,9 +662,7 @@ impl PgEnt {
         .bind(etab)
         .fetch_optional(&mut *tx)
         .await?;
-        let (annee,) = annee.ok_or(EntDbError::ConflitDossier(
-            "aucune année scolaire dans l'établissement",
-        ))?;
+        let (annee,) = annee.ok_or(EntDbError::ConflitDossier("aucune année scolaire dans l'établissement"))?;
         sqlx::query(
             "INSERT INTO ent_pub_publication
                 (id, etablissement_id, nature, trame_code, auteur_user_id, statut, public_vise, annee_scolaire_id)
@@ -797,23 +724,16 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if public {
-            return Err(EntDbError::ConflitDossier(
-                "rubrique pastorale indisponible dans un établissement public",
-            ));
+            return Err(EntDbError::ConflitDossier("rubrique pastorale indisponible dans un établissement public"));
         }
         drop(tx);
-        self.pub_rubrique_creer_for_actor(etab, user, role, "pastorale", "Pastorale", 90)
-            .await?;
+        self.pub_rubrique_creer_for_actor(etab, user, role, "pastorale", "Pastorale", 90).await?;
         Ok(())
     }
 }
 
 /// Annule ce qui n'est pas encore parti et efface les avis non lus.
-async fn annuler_avis(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<(), EntDbError> {
+async fn annuler_avis(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
     sqlx::query(
         "DELETE FROM ent_notification WHERE etablissement_id = $1 AND lu_le IS NULL
             AND id IN (SELECT notification_id FROM ent_notification_envoi

@@ -318,10 +318,7 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         if sortie_anticipee {
-            if let Err(e) = self
-                .rafraichir_appels_ouverts_eleve(etab, b.eleve_id, jour)
-                .await
-            {
+            if let Err(e) = self.rafraichir_appels_ouverts_eleve(etab, b.eleve_id, jour).await {
                 tracing::warn!(error = %e, "appels ouverts non rafraîchis après une sortie anticipée");
             }
         }
@@ -390,18 +387,7 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(
-                |(
-                    id,
-                    eleve_id,
-                    personne_id,
-                    issue,
-                    verdict,
-                    relation,
-                    motif,
-                    a,
-                    eleve_nom,
-                    personne_nom,
-                )| RemiseDto {
+                |(id, eleve_id, personne_id, issue, verdict, relation, motif, a, eleve_nom, personne_nom)| RemiseDto {
                     eleve_nom,
                     personne_nom,
                     id,

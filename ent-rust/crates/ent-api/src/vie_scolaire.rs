@@ -325,12 +325,7 @@ async fn proposer_signalements(
     Json(b): Json<MoisBody>,
 ) -> Res<Json<Vec<SignalementAssiduite>>> {
     ent(&state)
-        .proposer_signalements(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            b.mois,
-        )
+        .proposer_signalements(session.etablissement_id, session.user_id, &session.role, b.mois)
         .await
         .map(Json)
         .map_err(map_db)
@@ -350,10 +345,7 @@ async fn decider_signalement(
 ) -> Res<Json<SignalementAssiduite>> {
     // AS-181 : valider un signalement au rectorat est un acte de la direction, sous passkey.
     if b.action == "valider" && session.assurance != ent_db::AssuranceSession::Passkey {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "La validation d'un signalement demande une connexion par passkey.".into(),
-        ));
+        return Err((StatusCode::FORBIDDEN, "La validation d'un signalement demande une connexion par passkey.".into()));
     }
     ent(&state)
         .decider_signalement(

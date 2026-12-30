@@ -16,8 +16,7 @@ use domain_eleve::DomainError;
 use ent_auth::Action;
 use uuid::Uuid;
 
-pub const QUALITES_PARTICIPANT: [&str; 4] =
-    ["representant_ufa", "enseignant", "direction", "autre"];
+pub const QUALITES_PARTICIPANT: [&str; 4] = ["representant_ufa", "enseignant", "direction", "autre"];
 pub const PRESENCES: [&str; 3] = ["present", "excuse", "absent"];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -59,8 +58,7 @@ pub struct VersementTaxe {
 impl VersementTaxe {
     /// Reçu moins annoncé ; `None` tant que le versement n'est pas reçu.
     pub fn ecart_centimes(&self) -> Option<i64> {
-        self.montant_recu_centimes
-            .map(|r| r - self.montant_annonce_centimes)
+        self.montant_recu_centimes.map(|r| r - self.montant_annonce_centimes)
     }
 }
 
@@ -103,18 +101,10 @@ fn introuvable() -> EntDbError {
 
 fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
     match &e {
-        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => {
-            conflit("cet enregistrement existe déjà")
-        }
+        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => conflit("cet enregistrement existe déjà"),
         sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") => introuvable(),
-        sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") => {
-            refus("valeur refusée (format, montant ou dates)")
-        }
-        sqlx::Error::Database(d)
-            if d.message().contains("ne se ")
-                || d.message().contains("définitive")
-                || d.message().contains("déjà") =>
-        {
+        sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") => refus("valeur refusée (format, montant ou dates)"),
+        sqlx::Error::Database(d) if d.message().contains("ne se ") || d.message().contains("définitive") || d.message().contains("déjà") => {
             conflit("enregistrement figé : cette étape est déjà passée")
         }
         _ => db(e),
@@ -129,11 +119,7 @@ fn texte(v: &str, max: usize, msg: &'static str) -> Result<String, EntDbError> {
     Ok(t.to_string())
 }
 
-fn facultatif(
-    v: &Option<String>,
-    max: usize,
-    msg: &'static str,
-) -> Result<Option<String>, EntDbError> {
+fn facultatif(v: &Option<String>, max: usize, msg: &'static str) -> Result<Option<String>, EntDbError> {
     match v.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         None => Ok(None),
         Some(t) if t.chars().count() <= max => Ok(Some(t.to_string())),
@@ -151,10 +137,7 @@ fn campagne_valide(c: i16) -> Result<(), EntDbError> {
 
 impl PgEnt {
     async fn qualite_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacUnites)
-            .await?
-        {
+        if self.a_action_etablissement(etab, acteur, role, Action::PostbacUnites).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -164,13 +147,7 @@ impl PgEnt {
     // ───────────── Taxe d'apprentissage ─────────────
 
     /// Ouvre la campagne d'une année (état « à déposer »). Une seule par année.
-    pub async fn taxe_habilitation_ouvrir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: i16,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn taxe_habilitation_ouvrir(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: i16) -> Result<Uuid, EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         campagne_valide(campagne)?;
         let id = Uuid::new_v4();
@@ -202,11 +179,7 @@ impl PgEnt {
         preuve_objet: Option<Uuid>,
     ) -> Result<(), EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
-        let reference = facultatif(
-            &reference,
-            80,
-            "référence trop longue (80 caractères au plus)",
-        )?;
+        let reference = facultatif(&reference, 80, "référence trop longue (80 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_taxe_apprentissage_habilitation SET statut = 'deposee', deposee_le = $3, reference = $4, preuve_objet_id = $5, deposee_par_user_id = $6 \
@@ -223,9 +196,7 @@ impl PgEnt {
         .map_err(erreur_ecriture)?
         .rows_affected();
         if n == 0 {
-            return Err(self
-                .etat_habilitation_refus(&mut tx, etab, campagne, "a_deposer")
-                .await);
+            return Err(self.etat_habilitation_refus(&mut tx, etab, campagne, "a_deposer").await);
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -257,21 +228,13 @@ impl PgEnt {
         .map_err(erreur_ecriture)?
         .rows_affected();
         if n == 0 {
-            return Err(self
-                .etat_habilitation_refus(&mut tx, etab, campagne, "deposee")
-                .await);
+            return Err(self.etat_habilitation_refus(&mut tx, etab, campagne, "deposee").await);
         }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    async fn etat_habilitation_refus(
-        &self,
-        tx: &mut TenantTx<'static>,
-        etab: Uuid,
-        campagne: i16,
-        attendu: &str,
-    ) -> EntDbError {
+    async fn etat_habilitation_refus(&self, tx: &mut TenantTx<'static>, etab: Uuid, campagne: i16, attendu: &str) -> EntDbError {
         let r: Result<Option<(String,)>, _> =
             sqlx::query_as("SELECT statut FROM ent_taxe_apprentissage_habilitation WHERE etablissement_id = $1 AND campagne = $2")
                 .bind(etab)
@@ -280,20 +243,13 @@ impl PgEnt {
                 .await;
         match r {
             Ok(None) => introuvable(),
-            Ok(Some((s,))) if s != attendu => {
-                conflit("l'habilitation n'est pas dans l'état attendu pour cette étape")
-            }
+            Ok(Some((s,))) if s != attendu => conflit("l'habilitation n'est pas dans l'état attendu pour cette étape"),
             Ok(Some(_)) => conflit("étape déjà enregistrée"),
             Err(e) => db(e),
         }
     }
 
-    pub async fn taxe_habilitations(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<HabilitationTaxe>, EntDbError> {
+    pub async fn taxe_habilitations(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<HabilitationTaxe>, EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, HabilitationTaxe>(
@@ -309,20 +265,10 @@ impl PgEnt {
     }
 
     /// Annonce un versement. Refusé si la campagne est refusée ; le verseur est une entreprise (jamais un apprenant).
-    pub async fn taxe_versement_annoncer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouveauVersement,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn taxe_versement_annoncer(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouveauVersement) -> Result<Uuid, EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         campagne_valide(n.campagne)?;
-        let verseur = texte(
-            &n.verseur_libelle,
-            200,
-            "verseur requis (200 caractères au plus)",
-        )?;
+        let verseur = texte(&n.verseur_libelle, 200, "verseur requis (200 caractères au plus)")?;
         let siret = facultatif(&n.verseur_siret, 14, "SIRET invalide")?;
         if let Some(s) = &siret {
             if !siret_valide(s) {
@@ -332,11 +278,7 @@ impl PgEnt {
         if n.montant_centimes <= 0 || n.montant_centimes >= 100_000_000_000 {
             return Err(refus("montant invalide (strictement positif)"));
         }
-        let reference = facultatif(
-            &n.reference,
-            80,
-            "référence trop longue (80 caractères au plus)",
-        )?;
+        let reference = facultatif(&n.reference, 80, "référence trop longue (80 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let statut: Option<(String,)> =
             sqlx::query_as("SELECT statut FROM ent_taxe_apprentissage_habilitation WHERE etablissement_id = $1 AND campagne = $2")
@@ -347,11 +289,7 @@ impl PgEnt {
                 .map_err(db)?;
         match statut {
             None => return Err(refus("ouvrir d'abord la campagne de cette année")),
-            Some((s,)) if s == "refusee" => {
-                return Err(refus(
-                    "l'habilitation de cette campagne est refusée : aucun versement à annoncer",
-                ))
-            }
+            Some((s,)) if s == "refusee" => return Err(refus("l'habilitation de cette campagne est refusée : aucun versement à annoncer")),
             Some(_) => {}
         }
         let id = Uuid::new_v4();
@@ -414,23 +352,13 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            return Err(if existe {
-                conflit("versement déjà reçu")
-            } else {
-                introuvable()
-            });
+            return Err(if existe { conflit("versement déjà reçu") } else { introuvable() });
         }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn taxe_versements(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: i16,
-    ) -> Result<Vec<VersementTaxe>, EntDbError> {
+    pub async fn taxe_versements(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: i16) -> Result<Vec<VersementTaxe>, EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, VersementTaxe>(
@@ -448,22 +376,9 @@ impl PgEnt {
     }
 
     /// Bilan d'une campagne : annoncé, reçu (avec l'annoncé correspondant), en attente.
-    pub async fn taxe_bilan(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        campagne: i16,
-    ) -> Result<BilanTaxe, EntDbError> {
+    pub async fn taxe_bilan(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: i16) -> Result<BilanTaxe, EntDbError> {
         let v = self.taxe_versements(etab, acteur, role, campagne).await?;
-        let mut b = BilanTaxe {
-            campagne,
-            annonce_centimes: 0,
-            annonce_recus_centimes: 0,
-            recu_centimes: 0,
-            en_attente: 0,
-            en_attente_centimes: 0,
-        };
+        let mut b = BilanTaxe { campagne, annonce_centimes: 0, annonce_recus_centimes: 0, recu_centimes: 0, en_attente: 0, en_attente_centimes: 0 };
         for x in &v {
             b.annonce_centimes += x.montant_annonce_centimes;
             match x.montant_recu_centimes {
@@ -506,9 +421,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !lie {
-            return Err(refus(
-                "ce CFA n'est pas un CFA partenaire actif d'une UFA de l'établissement",
-            ));
+            return Err(refus("ce CFA n'est pas un CFA partenaire actif d'une UFA de l'établissement"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -561,14 +474,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn perfectionnement_reunion_annuler(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        reunion: Uuid,
-        le: NaiveDate,
-    ) -> Result<(), EntDbError> {
+    pub async fn perfectionnement_reunion_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, reunion: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_perfectionnement_reunion SET annulee_le = $3, annulee_par_user_id = $4 WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
@@ -587,12 +493,7 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn reunion_refus(
-        &self,
-        tx: &mut TenantTx<'static>,
-        etab: Uuid,
-        reunion: Uuid,
-    ) -> EntDbError {
+    async fn reunion_refus(&self, tx: &mut TenantTx<'static>, etab: Uuid, reunion: Uuid) -> EntDbError {
         let r: Result<Option<(bool,)>, _> = sqlx::query_as(
             "SELECT annulee_le IS NOT NULL FROM ent_perfectionnement_reunion WHERE etablissement_id = $1 AND id = $2",
         )
@@ -619,9 +520,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         if !QUALITES_PARTICIPANT.contains(&qualite) {
-            return Err(refus(
-                "qualité inconnue (représentant de l'UFA, enseignant, direction, autre)",
-            ));
+            return Err(refus("qualité inconnue (représentant de l'UFA, enseignant, direction, autre)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (ouverte,): (bool,) = sqlx::query_as(
@@ -647,9 +546,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !eligible {
-            return Err(refus(
-                "cette personne ne peut pas être convoquée (personnel de l'établissement attendu)",
-            ));
+            return Err(refus("cette personne ne peut pas être convoquée (personnel de l'établissement attendu)"));
         }
         sqlx::query(
             "INSERT INTO ent_perfectionnement_participant (etablissement_id, reunion_id, personne_id, qualite, cree_par_user_id) VALUES ($1,$2,$3,$4,$5)",
@@ -682,9 +579,7 @@ impl PgEnt {
     ) -> Result<(usize, usize), EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         if !QUALITES_PARTICIPANT.contains(&qualite) {
-            return Err(refus(
-                "qualité inconnue (représentant de l'UFA, enseignant, direction, autre)",
-            ));
+            return Err(refus("qualité inconnue (représentant de l'UFA, enseignant, direction, autre)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Option<Uuid>, NaiveDate, bool)> = sqlx::query_as(
@@ -700,8 +595,7 @@ impl PgEnt {
         if annulee {
             return Err(conflit("réunion annulée"));
         }
-        let instance =
-            instance.ok_or_else(|| refus("cette réunion n'est rattachée à aucune instance"))?;
+        let instance = instance.ok_or_else(|| refus("cette réunion n'est rattachée à aucune instance"))?;
         let composition = self.instances_composition(etab, instance, le).await?;
         let mut vus: Vec<Uuid> = Vec::new();
         let (mut convoquees, mut ignorees) = (0usize, 0usize);
@@ -710,10 +604,7 @@ impl PgEnt {
                 continue;
             }
             vus.push(p);
-            match self
-                .perfectionnement_convoquer(etab, acteur, role, reunion, p, qualite)
-                .await
-            {
+            match self.perfectionnement_convoquer(etab, acteur, role, reunion, p, qualite).await {
                 Ok(()) => convoquees += 1,
                 Err(EntDbError::Forbidden) => return Err(EntDbError::Forbidden),
                 Err(_) => ignorees += 1,

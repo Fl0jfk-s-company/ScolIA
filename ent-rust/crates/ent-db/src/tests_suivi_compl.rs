@@ -96,14 +96,7 @@ async fn le_service_social_exige_le_cercle_social() {
     ent.social_entretien_saisir(etab, ass, "psy", cast.eleve_lea_id, jour, 30, nature)
         .await
         .unwrap();
-    assert_eq!(
-        ent.social_suivi(etab, ass, "psy")
-            .await
-            .unwrap()
-            .entretiens
-            .len(),
-        1
-    );
+    assert_eq!(ent.social_suivi(etab, ass, "psy").await.unwrap().entretiens.len(), 1);
     let dossier = ent
         .social_accompagnement_ouvrir(etab, ass, "psy", cast.eleve_lea_id)
         .await
@@ -151,10 +144,7 @@ async fn mesure_connue_et_perimetre_de_fuite() {
         .await
         .unwrap();
     let fuite = |acteur| ent.fuite_perimetre(etab, acteur, "direction", cpe, jour, jour);
-    assert!(
-        fuite(dir).await.unwrap().eleves.contains(&lea),
-        "la mesure saisie compte dans le périmètre"
-    );
+    assert!(fuite(dir).await.unwrap().eleves.contains(&lea), "la mesure saisie compte dans le périmètre");
     // La direction devient responsable de l'élève : ni périmètre nominatif, ni clôture.
     sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, lien) VALUES (gen_random_uuid(), $1, $2, $3, 'mere')")
         .bind(etab)
@@ -164,18 +154,9 @@ async fn mesure_connue_et_perimetre_de_fuite() {
         .await
         .unwrap();
     assert!(!fuite(dir).await.unwrap().eleves.contains(&lea));
-    assert!(ent
-        .mesure_connue_clore(etab, dir, "direction", mesure)
-        .await
-        .is_err());
-    ent.mesure_connue_clore(etab, cpe, "cpe", mesure)
-        .await
-        .unwrap();
-    assert!(ent
-        .mesures_connues(etab, cpe, "cpe")
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(ent.mesure_connue_clore(etab, dir, "direction", mesure).await.is_err());
+    ent.mesure_connue_clore(etab, cpe, "cpe", mesure).await.unwrap();
+    assert!(ent.mesures_connues(etab, cpe, "cpe").await.unwrap().is_empty());
 }
 
 /// SOC-183 : une note héritée se détruit au dossier, à son instantané et à l'entretien ; il en reste un procès-verbal.
@@ -200,24 +181,11 @@ async fn note_heritee_detruite_partout() {
     .unwrap();
     // Contenu d'avant le gel : posé sans les déclencheurs, comme une reprise.
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query(
-        "DELETE FROM ent_psy_dossier_instantane WHERE etablissement_id = $1 AND eleve_id = $2",
-    )
-    .bind(etab)
-    .bind(lea)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM ent_psy_dossier_instantane WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(lea).execute(&mut *tx).await.unwrap();
     sqlx::query("DELETE FROM ent_psy_dossier WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab)
-        .bind(lea)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .bind(etab).bind(lea).execute(&mut *tx).await.unwrap();
     let dossier: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO ent_psy_dossier (id, etablissement_id, eleve_id, note_confidentielle, updated_by_user_id) \
          VALUES (gen_random_uuid(), $1, $2, 'Note ancienne', $3) RETURNING id",
@@ -229,16 +197,9 @@ async fn note_heritee_detruite_partout() {
     )
     .bind(etab).bind(lea).bind(psy).fetch_one(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert!(ent
-        .heritage_decider(etab, cast.cpe.user_id, "cpe", "dossier", dossier, true)
-        .await
-        .is_err());
-    ent.heritage_decider(etab, psy, "psy", "dossier", dossier, true)
-        .await
-        .unwrap();
-    ent.heritage_decider(etab, psy, "psy", "entretien", entretien, true)
-        .await
-        .unwrap();
+    assert!(ent.heritage_decider(etab, cast.cpe.user_id, "cpe", "dossier", dossier, true).await.is_err());
+    ent.heritage_decider(etab, psy, "psy", "dossier", dossier, true).await.unwrap();
+    ent.heritage_decider(etab, psy, "psy", "entretien", entretien, true).await.unwrap();
     let restes: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM ent_psy_dossier WHERE id = $1 AND note_confidentielle <> '') \
               + (SELECT count(*) FROM ent_psy_dossier_instantane WHERE dossier_id = $1 AND note_confidentielle <> '') \

@@ -234,7 +234,9 @@ pub fn valeur_au(periodes: &[ElevePeriode], kind: AttributKind, jour: NaiveDate)
     periodes
         .iter()
         .filter(|p| p.kind == kind)
-        .find(|p| p.date_debut <= jour && p.date_fin.map(|f| jour <= f).unwrap_or(true))
+        .find(|p| {
+            p.date_debut <= jour && p.date_fin.map(|f| jour <= f).unwrap_or(true)
+        })
         .map(|p| p.valeur.as_str())
 }
 
@@ -496,10 +498,7 @@ mod tests {
             open: new_p,
         } = &planned.op
         {
-            hist.iter_mut()
-                .find(|p| p.id == *close_id)
-                .unwrap()
-                .date_fin = Some(*close_date_fin);
+            hist.iter_mut().find(|p| p.id == *close_id).unwrap().date_fin = Some(*close_date_fin);
             hist.push(new_p.clone());
         }
         assert_eq!(valeur_au(&hist, AttributKind::Classe, mardi), Some("6A"));

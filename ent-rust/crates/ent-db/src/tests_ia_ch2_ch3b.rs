@@ -742,7 +742,11 @@ async fn la_liste_des_classes_compte_les_presents_et_suit_le_perimetre() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, admin, prof) = (cast.etablissement_id, cast.admin.user_id, cast.prof.user_id);
+    let (etab, admin, prof) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.prof.user_id,
+    );
     donner(&ent, etab, admin, &["ia.parametrer", "ia.utiliser"]).await;
     donner(&ent, etab, prof, &["ia.utiliser"]).await;
     ouvrir_ia(&ent, etab, admin).await;
@@ -777,30 +781,15 @@ async fn la_liste_des_classes_compte_les_presents_et_suit_le_perimetre() {
         .await
         .unwrap();
     assert!(!siennes.texte.contains(&ligne(&ailleurs, n)), "{siennes:?}");
-    assert!(
-        siennes.texte.starts_with("Classes de votre périmètre"),
-        "{siennes:?}"
-    );
+    assert!(siennes.texte.starts_with("Classes de votre périmètre"), "{siennes:?}");
     let etat = ent
         .ia_taches_etat(etab, admin, "admin", Profil::Personnel)
         .await
         .unwrap();
-    assert!(etat
-        .iter()
-        .any(|(c, _, ouverte)| *c == "classes.lister" && *ouverte));
-    assert!(etat
-        .iter()
-        .all(|(c, _, _)| !ent_ia::TACHES_A_VENIR.contains(c)));
+    assert!(etat.iter().any(|(c, _, ouverte)| *c == "classes.lister" && *ouverte));
+    assert!(etat.iter().all(|(c, _, _)| !ent_ia::TACHES_A_VENIR.contains(c)));
     assert!(ent
-        .ia_tache_ouvrir(
-            etab,
-            admin,
-            "admin",
-            "paiements.preparer_relance",
-            Profil::Personnel,
-            true,
-            None
-        )
+        .ia_tache_ouvrir(etab, admin, "admin", "paiements.preparer_relance", Profil::Personnel, true, None)
         .await
         .is_err());
 }

@@ -31,40 +31,17 @@ struct Filtre {
     annee_id: Option<Uuid>,
 }
 
-async fn tableau(
-    State(s): State<AppState>,
-    session: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<RentreeTableauDto>> {
-    Ok(Json(
-        s.ent
-            .rentree_tableau(&acteur(&session), f.annee_id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn tableau(State(s): State<AppState>, session: EntSession, Query(f): Query<Filtre>) -> Res<Json<RentreeTableauDto>> {
+    Ok(Json(s.ent.rentree_tableau(&acteur(&session), f.annee_id).await.map_err(map_db)?))
 }
 
-async fn regler(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RentreeReglageDto>,
-) -> Res<StatusCode> {
-    s.ent
-        .rentree_regler(&acteur(&session), b)
-        .await
-        .map_err(map_db)?;
+async fn regler(State(s): State<AppState>, session: EntSession, Json(b): Json<RentreeReglageDto>) -> Res<StatusCode> {
+    s.ent.rentree_regler(&acteur(&session), b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn besoin_creer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RentreeBesoinSaisieDto>,
-) -> Res<StatusCode> {
-    s.ent
-        .rentree_besoin_creer(&acteur(&session), b)
-        .await
-        .map_err(map_db)?;
+async fn besoin_creer(State(s): State<AppState>, session: EntSession, Json(b): Json<RentreeBesoinSaisieDto>) -> Res<StatusCode> {
+    s.ent.rentree_besoin_creer(&acteur(&session), b).await.map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
@@ -74,34 +51,17 @@ async fn besoin_modifier(
     Path(id): Path<Uuid>,
     Json(b): Json<RentreeBesoinModifDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .rentree_besoin_modifier(&acteur(&session), id, b)
-        .await
-        .map_err(map_db)?;
+    s.ent.rentree_besoin_modifier(&acteur(&session), id, b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn tache_creer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RentreeTacheSaisieDto>,
-) -> Res<StatusCode> {
-    s.ent
-        .rentree_tache_creer(&acteur(&session), b)
-        .await
-        .map_err(map_db)?;
+async fn tache_creer(State(s): State<AppState>, session: EntSession, Json(b): Json<RentreeTacheSaisieDto>) -> Res<StatusCode> {
+    s.ent.rentree_tache_creer(&acteur(&session), b).await.map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
-async fn preparer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RentreePreparerDto>,
-) -> Res<StatusCode> {
-    s.ent
-        .rentree_preparer(&acteur(&session), b.annee_id)
-        .await
-        .map_err(map_db)?;
+async fn preparer(State(s): State<AppState>, session: EntSession, Json(b): Json<RentreePreparerDto>) -> Res<StatusCode> {
+    s.ent.rentree_preparer(&acteur(&session), b.annee_id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -111,9 +71,6 @@ async fn fait(
     Path(id): Path<Uuid>,
     Json(b): Json<RentreeFaitDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .rentree_tache_fait(&acteur(&session), id, b.fait)
-        .await
-        .map_err(map_db)?;
+    s.ent.rentree_tache_fait(&acteur(&session), id, b.fait).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

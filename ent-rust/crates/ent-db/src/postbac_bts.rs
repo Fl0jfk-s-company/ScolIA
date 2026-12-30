@@ -25,8 +25,8 @@ pub(crate) fn introuvable() -> EntDbError {
 }
 
 mod suite;
-pub use suite::*;
 use suite::{bts_evt, bts_notifier};
+pub use suite::*;
 
 /// Erreur d'écriture : les gardes de la base parlent français ; on traduit les plus courantes en refus lisibles.
 pub(crate) fn erreur_bts(e: sqlx::Error) -> EntDbError {
@@ -35,9 +35,7 @@ pub(crate) fn erreur_bts(e: sqlx::Error) -> EntDbError {
         match d.code().as_deref() {
             Some("23505") => return conflit("cet enregistrement existe déjà"),
             Some("23503") => return conflit("référence absente ou encore utilisée"),
-            Some("23P01") => {
-                return conflit("une habilitation couvre déjà cette période pour cette voie")
-            }
+            Some("23P01") => return conflit("une habilitation couvre déjà cette période pour cette voie"),
             Some("23514") => {
                 let t = if m.contains("crédits au lieu de 120") {
                     "les épreuves obligatoires doivent porter exactement 120 crédits"
@@ -57,10 +55,7 @@ pub(crate) fn erreur_bts(e: sqlx::Error) -> EntDbError {
                     "la renonciation est définitive"
                 } else if m.contains("toutes les épreuves en ponctuel") {
                     "cette voie passe toutes les épreuves en ponctuel"
-                } else if m.contains("n'est plus en brouillon")
-                    || m.contains("figée")
-                    || m.contains("une version remplacée")
-                {
+                } else if m.contains("n'est plus en brouillon") || m.contains("figée") || m.contains("une version remplacée") {
                     "ce référentiel est publié : il ne se modifie plus (créez une nouvelle version)"
                 } else if m.contains("section de BTS ou une UFA") {
                     "l'unité doit être une section de BTS ou une UFA"
@@ -335,26 +330,15 @@ const SELECT_REF: &str = "SELECT r.id, r.unite_id, r.specialite_code, r.libelle,
 
 impl PgEnt {
     async fn bts_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacBts)
-            .await?
-        {
+        if self.a_action_etablissement(etab, acteur, role, Action::PostbacBts).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    async fn bts_unites_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacUnites)
-            .await?
-        {
+    async fn bts_unites_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, Action::PostbacUnites).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -363,13 +347,7 @@ impl PgEnt {
 
     // ───────────── Référentiel (PBA-110) ─────────────
 
-    pub async fn bts_referentiel_creer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouveauReferentiel,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_referentiel_creer(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouveauReferentiel) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let code = n.specialite_code.trim().to_uppercase();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -403,13 +381,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn bts_referentiels(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        unite: Option<Uuid>,
-    ) -> Result<Vec<ReferentielVue>, EntDbError> {
+    pub async fn bts_referentiels(&self, etab: Uuid, acteur: Uuid, role: &str, unite: Option<Uuid>) -> Result<Vec<ReferentielVue>, EntDbError> {
         self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(&format!(
@@ -424,24 +396,16 @@ impl PgEnt {
         Ok(rows.iter().map(ref_depuis).collect())
     }
 
-    pub async fn bts_referentiel_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ReferentielDetail, EntDbError> {
+    pub async fn bts_referentiel_lire(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ReferentielDetail, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = sqlx::query(&format!(
-            "{SELECT_REF} WHERE r.etablissement_id = $1 AND r.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let r = sqlx::query(&format!("{SELECT_REF} WHERE r.etablissement_id = $1 AND r.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
         let epreuves = sqlx::query(
             "SELECT id, code, unite_code, libelle, (coefficient * 100)::int4 AS coef, credits, facultative, forme_voies_ccf, nature, discipline, annee_formation, ordre
                FROM ent_bts_epreuve WHERE etablissement_id = $1 AND referentiel_id = $2 ORDER BY ordre, code",
@@ -487,11 +451,7 @@ impl PgEnt {
         })
         .collect();
         tx.commit().await.map_err(db)?;
-        Ok(ReferentielDetail {
-            referentiel: ref_depuis(&r),
-            epreuves,
-            stages,
-        })
+        Ok(ReferentielDetail { referentiel: ref_depuis(&r), epreuves, stages })
     }
 
     fn valider_epreuve(n: &NouvelleEpreuveBts) -> Result<(), EntDbError> {
@@ -504,12 +464,8 @@ impl PgEnt {
         if n.facultative && n.credits != 0 {
             return Err(refus("une épreuve facultative ne porte pas de crédits"));
         }
-        if !matches!(n.forme_voies_ccf.as_str(), "ccf" | "ponctuel")
-            || !matches!(n.nature.as_str(), "ecrit" | "oral" | "pratique")
-        {
-            return Err(refus(
-                "forme (ccf, ponctuel) ou nature (ecrit, oral, pratique) inconnue",
-            ));
+        if !matches!(n.forme_voies_ccf.as_str(), "ccf" | "ponctuel") || !matches!(n.nature.as_str(), "ecrit" | "oral" | "pratique") {
+            return Err(refus("forme (ccf, ponctuel) ou nature (ecrit, oral, pratique) inconnue"));
         }
         if n.annee_formation.is_some_and(|a| !(1..=2).contains(&a)) {
             return Err(refus("année de formation : 1 ou 2"));
@@ -517,14 +473,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn bts_epreuve_ajouter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        referentiel: Uuid,
-        n: &NouvelleEpreuveBts,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_epreuve_ajouter(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Uuid, n: &NouvelleEpreuveBts) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         Self::valider_epreuve(n)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -555,14 +504,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn bts_epreuve_modifier(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        epreuve: Uuid,
-        n: &NouvelleEpreuveBts,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_epreuve_modifier(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, n: &NouvelleEpreuveBts) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         Self::valider_epreuve(n)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -594,13 +536,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn bts_epreuve_supprimer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        epreuve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_epreuve_supprimer(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("DELETE FROM ent_bts_epreuve WHERE etablissement_id = $1 AND id = $2")
@@ -616,19 +552,10 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn bts_stage_exigence_ajouter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        referentiel: Uuid,
-        n: &NouvelleExigenceStage,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_stage_exigence_ajouter(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Uuid, n: &NouvelleExigenceStage) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !matches!(n.voie.as_str(), "scolaire" | "formation_continue") {
-            return Err(refus(
-                "l'apprentissage est sans objet : la période en entreprise tient lieu de stage",
-            ));
+            return Err(refus("l'apprentissage est sans objet : la période en entreprise tient lieu de stage"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -652,13 +579,7 @@ impl PgEnt {
     }
 
     /// Publie un brouillon : refus sous ou au-dessus de 120 crédits obligatoires ; la version publiée précédente passe à `remplace`.
-    pub async fn bts_referentiel_publier(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<PublicationVue, EntDbError> {
+    pub async fn bts_referentiel_publier(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<PublicationVue, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("SELECT unite_id, specialite_code, etat FROM ent_bts_referentiel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -677,14 +598,10 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let pour_regle: Vec<(i32, bool)> =
-            epreuves.iter().map(|(c, f, _)| (*c as i32, *f)).collect();
+        let pour_regle: Vec<(i32, bool)> = epreuves.iter().map(|(c, f, _)| (*c as i32, *f)).collect();
         regles::publication_possible(&pour_regle).map_err(|_| refus("les épreuves obligatoires doivent porter exactement 120 crédits (et au plus deux facultatives)"))?;
         let obligatoires = epreuves.iter().filter(|(_, f, _)| !*f).count();
-        let en_ccf = epreuves
-            .iter()
-            .filter(|(_, f, forme)| !*f && forme == "ccf")
-            .count();
+        let en_ccf = epreuves.iter().filter(|(_, f, forme)| !*f && forme == "ccf").count();
         sqlx::query(
             "UPDATE ent_bts_referentiel SET etat = 'remplace' WHERE etablissement_id = $1 AND unite_id = $2 AND specialite_code = $3 AND etat = 'publie'",
         )
@@ -701,23 +618,9 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_bts)?;
-        bts_evt(
-            &mut tx,
-            etab,
-            "postbac.bts_referentiel_publie",
-            id,
-            None,
-            acteur,
-        )
-        .await?;
+        bts_evt(&mut tx, etab, "postbac.bts_referentiel_publie", id, None, acteur).await?;
         tx.commit().await.map_err(db)?;
-        Ok(PublicationVue {
-            referentiel_id: id,
-            avertissement_moins_de_la_moitie_en_ccf: regles::moins_de_la_moitie_en_ccf(
-                obligatoires,
-                en_ccf,
-            ),
-        })
+        Ok(PublicationVue { referentiel_id: id, avertissement_moins_de_la_moitie_en_ccf: regles::moins_de_la_moitie_en_ccf(obligatoires, en_ccf) })
     }
 
     /// Copie une version (publiée ou non) en nouveau brouillon, épreuves et exigences de stage comprises.
@@ -808,13 +711,7 @@ impl PgEnt {
 
     // ───────────── Classes ─────────────
 
-    pub async fn bts_classe_rattacher(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouvelleClasseBts,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_classe_rattacher(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouvelleClasseBts) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !(1..=2).contains(&n.annee_formation) {
             return Err(refus("année de formation : 1 ou 2"));
@@ -840,13 +737,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn bts_classes(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        unite: Option<Uuid>,
-    ) -> Result<Vec<ClasseBtsVue>, EntDbError> {
+    pub async fn bts_classes(&self, etab: Uuid, acteur: Uuid, role: &str, unite: Option<Uuid>) -> Result<Vec<ClasseBtsVue>, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -874,13 +765,7 @@ impl PgEnt {
             .collect())
     }
 
-    pub async fn bts_classe_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_classe_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("DELETE FROM ent_bts_classe WHERE etablissement_id = $1 AND id = $2")
@@ -898,27 +783,15 @@ impl PgEnt {
 
     // ───────────── Habilitations de la formation (PBA-113) ─────────────
 
-    pub async fn bts_habilitation_declarer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouvelleHabilitationBts,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_habilitation_declarer(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouvelleHabilitationBts) -> Result<Uuid, EntDbError> {
         self.bts_unites_exiger(etab, acteur, role).await?;
-        if !matches!(
-            n.voie.as_str(),
-            "scolaire" | "apprentissage" | "formation_continue"
-        ) || !matches!(
-            n.fondement.as_str(),
-            "plein_droit_contrat" | "plein_droit_cfa_public" | "arrete_recteur"
-        ) {
+        if !matches!(n.voie.as_str(), "scolaire" | "apprentissage" | "formation_continue")
+            || !matches!(n.fondement.as_str(), "plein_droit_contrat" | "plein_droit_cfa_public" | "arrete_recteur")
+        {
             return Err(refus("voie ou fondement inconnu"));
         }
         if n.fondement == "arrete_recteur" && (n.arrete_objet_id.is_none() || n.au.is_none()) {
-            return Err(refus(
-                "un arrêté du recteur exige sa pièce et sa date de fin (5 ans au plus)",
-            ));
+            return Err(refus("un arrêté du recteur exige sa pièce et sa date de fin (5 ans au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -949,13 +822,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn bts_habilitations(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        unite: Option<Uuid>,
-    ) -> Result<Vec<HabilitationVue>, EntDbError> {
+    pub async fn bts_habilitations(&self, etab: Uuid, acteur: Uuid, role: &str, unite: Option<Uuid>) -> Result<Vec<HabilitationVue>, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -986,21 +853,11 @@ impl PgEnt {
     }
 
     /// Retire une habilitation (une fois, avec motif). Les modes déjà évalués en CCF ne bougent pas : c'est au certificateur de trancher.
-    pub async fn bts_habilitation_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        le: NaiveDate,
-        motif: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_habilitation_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, le: NaiveDate, motif: &str) -> Result<(), EntDbError> {
         self.bts_unites_exiger(etab, acteur, role).await?;
         let motif = motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
-            return Err(refus(
-                "motif du retrait obligatoire (300 caractères au plus)",
-            ));
+            return Err(refus("motif du retrait obligatoire (300 caractères au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_bts_habilitation SET retire_le = $3, retrait_motif = $4 WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
@@ -1021,13 +878,7 @@ impl PgEnt {
 
     // ───────────── Candidats ─────────────
 
-    pub async fn bts_candidat_creer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouveauCandidatBts,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_candidat_creer(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouveauCandidatBts) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !regles::voie_valide(&n.voie) {
             return Err(refus("voie inconnue"));
@@ -1036,10 +887,7 @@ impl PgEnt {
         if !matches!(forme.as_str(), "globale" | "progressive") {
             return Err(refus("forme : globale ou progressive"));
         }
-        if forme == "progressive"
-            && !regles::forme_progressive_libre(&n.voie)
-            && n.derogation_forme_objet_id.is_none()
-        {
+        if forme == "progressive" && !regles::forme_progressive_libre(&n.voie) && n.derogation_forme_objet_id.is_none() {
             return Err(refus("la forme progressive hors formation continue, distance ou candidat individuel exige la dérogation du recteur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1066,18 +914,11 @@ impl PgEnt {
     }
 
     /// Voie proposée par le statut daté de l'étudiant (PBA1) : apprenti → apprentissage, sinon scolaire. Jamais appliquée seule.
-    pub async fn bts_voie_proposee(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-        jour: NaiveDate,
-    ) -> Result<String, EntDbError> {
-        Ok(
-            match self.statut_apprenant_a(etab, eleve, jour).await?.as_deref() {
-                Some("apprenti") => "apprentissage".to_string(),
-                _ => "scolaire".to_string(),
-            },
-        )
+    pub async fn bts_voie_proposee(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<String, EntDbError> {
+        Ok(match self.statut_apprenant_a(etab, eleve, jour).await?.as_deref() {
+            Some("apprenti") => "apprentissage".to_string(),
+            _ => "scolaire".to_string(),
+        })
     }
 
     /// Une classe entière : les étudiants de la classe à `jour` deviennent candidats de la session. `appliquer = false` : aperçu.
@@ -1128,34 +969,14 @@ impl PgEnt {
                 v
             };
             if appliquer && !deja {
-                self.bts_candidat_creer(
-                    etab,
-                    acteur,
-                    role,
-                    &NouveauCandidatBts {
-                        eleve_id: eleve,
-                        referentiel_id: referentiel,
-                        session,
-                        voie: voie.clone(),
-                        forme: None,
-                        derogation_forme_objet_id: None,
-                    },
-                )
-                .await?;
+                self.bts_candidat_creer(etab, acteur, role, &NouveauCandidatBts { eleve_id: eleve, referentiel_id: referentiel, session, voie: voie.clone(), forme: None, derogation_forme_objet_id: None }).await?;
             }
             out.push((eleve, voie, deja));
         }
         Ok(out)
     }
 
-    pub async fn bts_candidats(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        referentiel: Option<Uuid>,
-        session: Option<i16>,
-    ) -> Result<Vec<CandidatBtsVue>, EntDbError> {
+    pub async fn bts_candidats(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Option<Uuid>, session: Option<i16>) -> Result<Vec<CandidatBtsVue>, EntDbError> {
         self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -1174,20 +995,11 @@ impl PgEnt {
         Ok(rows.iter().map(candidat_depuis).collect())
     }
 
-    pub async fn bts_candidat_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        motif: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_candidat_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, motif: &str) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let motif = motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
-            return Err(refus(
-                "motif du retrait obligatoire (300 caractères au plus)",
-            ));
+            return Err(refus("motif du retrait obligatoire (300 caractères au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_bts_candidat SET etat = 'retire', retire_le = now(), retrait_motif = $3 WHERE etablissement_id = $1 AND id = $2 AND etat = 'actif'")
@@ -1220,21 +1032,13 @@ impl PgEnt {
     // ───────────── Bénéfices de notes ─────────────
 
     /// Saisie depuis le relevé officiel (pièce obligatoire). Un bénéfice saisi vaut demande de l'étudiant ; il ne s'applique jamais d'office.
-    pub async fn bts_benefice_saisir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: &NouveauBenefice,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_benefice_saisir(&self, etab: Uuid, acteur: Uuid, role: &str, n: &NouveauBenefice) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !matches!(n.forme_origine.as_str(), "globale" | "progressive") {
             return Err(refus("forme d'origine : globale ou progressive"));
         }
         if !regles::note_conservable(n.note_centiemes, &n.forme_origine) {
-            return Err(refus(
-                "seule une note d'au moins 10 se conserve en forme globale",
-            ));
+            return Err(refus("seule une note d'au moins 10 se conserve en forme globale"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -1258,26 +1062,12 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_bts)?;
-        bts_evt(
-            &mut tx,
-            etab,
-            "postbac.bts_benefice",
-            id,
-            Some(n.eleve_id),
-            acteur,
-        )
-        .await?;
+        bts_evt(&mut tx, etab, "postbac.bts_benefice", id, Some(n.eleve_id), acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn bts_benefices(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-    ) -> Result<Vec<BeneficeVue>, EntDbError> {
+    pub async fn bts_benefices(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<BeneficeVue>, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -1295,19 +1085,10 @@ impl PgEnt {
     }
 
     /// Renonciation définitive : exige la confirmation explicite.
-    pub async fn bts_benefice_renoncer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        definitif: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_benefice_renoncer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, definitif: bool) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !definitif {
-            return Err(refus(
-                "la renonciation est définitive : confirmez-la explicitement",
-            ));
+            return Err(refus("la renonciation est définitive : confirmez-la explicitement"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE ent_bts_benefice SET renonce_le = now(), renonce_par = $3 WHERE etablissement_id = $1 AND id = $2 AND renonce_le IS NULL")
@@ -1327,13 +1108,7 @@ impl PgEnt {
 
     // ───────────── Modes d'épreuve (PBA-114) ─────────────
 
-    async fn modes_apercu_tx(
-        &self,
-        tx: &mut sqlx::PgConnection,
-        etab: Uuid,
-        candidat: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<ModeApercu>, EntDbError> {
+    async fn modes_apercu_tx(&self, tx: &mut sqlx::PgConnection, etab: Uuid, candidat: Uuid, jour: NaiveDate) -> Result<Vec<ModeApercu>, EntDbError> {
         let c = sqlx::query(
             "SELECT c.eleve_id, c.referentiel_id, c.session, c.voie, c.etat, r.unite_id, r.specialite_code
                FROM ent_bts_candidat c JOIN ent_bts_referentiel r ON r.etablissement_id = c.etablissement_id AND r.id = c.referentiel_id
@@ -1345,13 +1120,8 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let (eleve, referentiel, voie, spec, unite): (Uuid, Uuid, String, String, Uuid) = (
-            c.get("eleve_id"),
-            c.get("referentiel_id"),
-            c.get("voie"),
-            c.get("specialite_code"),
-            c.get("unite_id"),
-        );
+        let (eleve, referentiel, voie, spec, unite): (Uuid, Uuid, String, String, Uuid) =
+            (c.get("eleve_id"), c.get("referentiel_id"), c.get("voie"), c.get("specialite_code"), c.get("unite_id"));
         let session: i16 = c.get("session");
         let habilitee: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_bts_habilitation WHERE etablissement_id = $1 AND unite_id = $2 AND specialite_code = $3 AND voie = $4
@@ -1401,17 +1171,12 @@ impl PgEnt {
                 let actuel: Option<String> = r.get("actuel");
                 let verrouille: bool = r.get("verrouille");
                 // Une décision humaine motivée corrige la déduction : « appliquer » ne la réécrit jamais.
-                let decidee =
-                    r.get::<Option<String>, _>("origine_actuelle").as_deref() == Some("decision");
+                let decidee = r.get::<Option<String>, _>("origine_actuelle").as_deref() == Some("decision");
                 ModeApercu {
                     epreuve_id: r.get("id"),
                     epreuve_code: r.get("code"),
                     change: actuel.as_deref() != Some(propose) && !verrouille && !decidee,
-                    benefice_id: if propose == "benefice" {
-                        benefice
-                    } else {
-                        None
-                    },
+                    benefice_id: if propose == "benefice" { benefice } else { None },
                     actuel,
                     propose: propose.to_string(),
                     verrouille,
@@ -1421,14 +1186,7 @@ impl PgEnt {
     }
 
     /// Aperçu de la déduction des modes à la date de référence `jour` (paramètre, jamais l'horloge). N'écrit rien.
-    pub async fn bts_modes_deduire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        candidat: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<ModeApercu>, EntDbError> {
+    pub async fn bts_modes_deduire(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid, jour: NaiveDate) -> Result<Vec<ModeApercu>, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = self.modes_apercu_tx(&mut tx, etab, candidat, jour).await?;
@@ -1437,14 +1195,7 @@ impl PgEnt {
     }
 
     /// Applique la déduction : une version `deduit` par épreuve dont le mode change et n'est pas verrouillé. Rejouée, elle n'écrit rien.
-    pub async fn bts_modes_appliquer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        candidat: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
+    pub async fn bts_modes_appliquer(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("SELECT id FROM ent_bts_candidat WHERE etablissement_id = $1 AND id = $2 AND etat = 'actif' FOR UPDATE")
@@ -1481,14 +1232,7 @@ impl PgEnt {
     }
 
     /// Décision humaine motivée sur une épreuve (corrige la déduction).
-    pub async fn bts_mode_decider(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        candidat: Uuid,
-        d: &DecisionMode,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_mode_decider(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid, d: &DecisionMode) -> Result<(), EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         if !regles::mode_valide(&d.mode) {
             return Err(refus("mode inconnu"));
@@ -1530,13 +1274,7 @@ impl PgEnt {
     }
 
     /// Dernier mode de chaque épreuve du candidat.
-    pub async fn bts_modes(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        candidat: Uuid,
-    ) -> Result<Vec<ModeVue>, EntDbError> {
+    pub async fn bts_modes(&self, etab: Uuid, acteur: Uuid, role: &str, candidat: Uuid) -> Result<Vec<ModeVue>, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = lire_modes(&mut tx, etab, candidat).await?;
@@ -1548,15 +1286,7 @@ impl PgEnt {
 
     /// Prépare la session d'examens EX2 d'une spécialité : une session (nature `nationale_locale`, gabarit `bts`) et une épreuve par épreuve
     /// du référentiel prévue en CCF. Idempotent : rejouée, elle retrouve la session et les épreuves.
-    pub async fn bts_session_preparer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        referentiel: Uuid,
-        session: i16,
-        annee_id: Uuid,
-    ) -> Result<SessionPrepareeVue, EntDbError> {
+    pub async fn bts_session_preparer(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Uuid, session: i16, annee_id: Uuid) -> Result<SessionPrepareeVue, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("SELECT specialite_code, libelle, etat FROM ent_bts_referentiel WHERE etablissement_id = $1 AND id = $2")
@@ -1602,11 +1332,7 @@ impl PgEnt {
         let session_id = match existante {
             Some(s) => s,
             None => {
-                let titre = format!(
-                    "BTS {} — session {}",
-                    r.get::<String, _>("specialite_code"),
-                    session
-                );
+                let titre = format!("BTS {} — session {}", r.get::<String, _>("specialite_code"), session);
                 let deja: Option<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_exa_session WHERE etablissement_id = $1 AND annee_id = $2 AND lower(btrim(titre)) = lower(btrim($3)) AND etat <> 'annulee'",
                 )
@@ -1658,11 +1384,7 @@ impl PgEnt {
                 continue;
             }
             let exa = Uuid::new_v4();
-            let libelle = format!(
-                "{} — {}",
-                e.get::<String, _>("code"),
-                e.get::<String, _>("libelle")
-            );
+            let libelle = format!("{} — {}", e.get::<String, _>("code"), e.get::<String, _>("libelle"));
             sqlx::query(
                 "INSERT INTO ent_exa_epreuve (id, etablissement_id, session_id, libelle, nature, debut, duree_minutes, cree_par)
                  VALUES ($1,$2,$3,$4,$5,($6::date + time '08:00') AT TIME ZONE 'Europe/Paris',60,$7)",
@@ -1696,21 +1418,11 @@ impl PgEnt {
             .await
             .map_err(erreur_bts)?;
         tx.commit().await.map_err(db)?;
-        Ok(SessionPrepareeVue {
-            exa_session_id: session_id,
-            epreuves_ccf: epreuves.len() as i64,
-        })
+        Ok(SessionPrepareeVue { exa_session_id: session_id, epreuves_ccf: epreuves.len() as i64 })
     }
 
     /// Candidats EX2 : un par candidat dont le mode courant est `ccf` sur l'épreuve ; retire (avant toute évaluation) ceux passés en ponctuel.
-    pub async fn bts_candidats_ccf_synchroniser(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        referentiel: Uuid,
-        session: i16,
-    ) -> Result<SynchroCcfVue, EntDbError> {
+    pub async fn bts_candidats_ccf_synchroniser(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Uuid, session: i16) -> Result<SynchroCcfVue, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ajoutes = sqlx::query(
@@ -1779,9 +1491,7 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             v.ok_or_else(|| conflit("préparez d'abord la session d'examens de cette spécialité"))?
         };
-        let situation = self
-            .examens_ccf_situation_creer_for_actor(etab, acteur, role, exa, n)
-            .await?;
+        let situation = self.examens_ccf_situation_creer_for_actor(etab, acteur, role, exa, n).await?;
         // Le lien est idempotent : si cette étape échouait après la création, la rejouer suffit (aucune note n'est encore saisie).
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("INSERT INTO ent_bts_ccf_lien (etablissement_id, situation_id, epreuve_id, lie_par) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING")
@@ -1811,11 +1521,7 @@ fn candidat_depuis(r: &sqlx::postgres::PgRow) -> CandidatBtsVue {
     }
 }
 
-pub(crate) async fn lire_modes(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    candidat: Uuid,
-) -> Result<Vec<ModeVue>, EntDbError> {
+pub(crate) async fn lire_modes(conn: &mut sqlx::PgConnection, etab: Uuid, candidat: Uuid) -> Result<Vec<ModeVue>, EntDbError> {
     let rows = sqlx::query(
         "SELECT DISTINCT ON (m.epreuve_id) m.epreuve_id, e.code, m.version, m.mode, m.origine, m.motif, m.decide_le
            FROM ent_bts_mode m JOIN ent_bts_epreuve e ON e.etablissement_id = m.etablissement_id AND e.id = m.epreuve_id
@@ -1844,12 +1550,7 @@ pub(crate) async fn lire_modes(
 
 /// Une version sert la session si elle est publiée, ou remplacée et encore en cours : session antérieure à la première session
 /// de la version qui la suit, ou session déjà ouverte sur elle. Aucune version ne sert une session d'avant sa première.
-async fn bts_referentiel_sert_session(
-    tx: &mut sqlx::PgConnection,
-    etab: Uuid,
-    referentiel: Uuid,
-    session: i16,
-) -> Result<(), EntDbError> {
+async fn bts_referentiel_sert_session(tx: &mut sqlx::PgConnection, etab: Uuid, referentiel: Uuid, session: i16) -> Result<(), EntDbError> {
     let r: Option<(String, i16, Option<i16>, bool)> = sqlx::query_as(
         "SELECT r.etat, r.premiere_session,
                 (SELECT s.premiere_session FROM ent_bts_referentiel s WHERE s.etablissement_id = r.etablissement_id AND s.unite_id = r.unite_id
@@ -1865,16 +1566,12 @@ async fn bts_referentiel_sert_session(
     .map_err(db)?;
     let (etat, premiere, suivante, ouverte) = r.ok_or_else(introuvable)?;
     if session < premiere {
-        return Err(conflit(
-            "cette session précède la première session du référentiel",
-        ));
+        return Err(conflit("cette session précède la première session du référentiel"));
     }
     match etat.as_str() {
         "publie" => Ok(()),
         "remplace" if ouverte || suivante.is_some_and(|p| session < p) => Ok(()),
-        "remplace" => Err(conflit(
-            "cette version est remplacée : utilisez la version publiée pour cette session",
-        )),
+        "remplace" => Err(conflit("cette version est remplacée : utilisez la version publiée pour cette session")),
         _ => Err(conflit("le référentiel doit être publié")),
     }
 }
@@ -1895,36 +1592,13 @@ pub(crate) fn benefice_depuis(r: &sqlx::postgres::PgRow) -> BeneficeVue {
 }
 
 /// Événement et avis quand le mode d'au moins une épreuve d'un candidat est fixé.
-async fn modes_annoncer(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    candidat: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
-    let eleve: Uuid = sqlx::query_scalar(
-        "SELECT eleve_id FROM ent_bts_candidat WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(candidat)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
-    let ev = bts_evt(
-        conn,
-        etab,
-        "examens.mode_fixe",
-        candidat,
-        Some(eleve),
-        acteur,
-    )
-    .await?;
-    bts_notifier(
-        conn,
-        etab,
-        eleve,
-        ev,
-        "Épreuves de BTS",
-        "Le mode d'une de vos épreuves de BTS a été fixé. Ouvrez « Mon BTS » pour le voir.",
-    )
-    .await
+async fn modes_annoncer(conn: &mut sqlx::PgConnection, etab: Uuid, candidat: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_bts_candidat WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(candidat)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let ev = bts_evt(conn, etab, "examens.mode_fixe", candidat, Some(eleve), acteur).await?;
+    bts_notifier(conn, etab, eleve, ev, "Épreuves de BTS", "Le mode d'une de vos épreuves de BTS a été fixé. Ouvrez « Mon BTS » pour le voir.").await
 }

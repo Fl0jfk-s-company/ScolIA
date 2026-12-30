@@ -501,11 +501,7 @@ async fn simulateur_taux_scenario_fige_droits_et_version() {
         )
         .await
         .unwrap();
-    let q6 = quinzaine
-        .niveaux
-        .iter()
-        .find(|n| n.niveau_id == six)
-        .unwrap();
+    let q6 = quinzaine.niveaux.iter().find(|n| n.niveau_id == six).unwrap();
     assert_eq!(q6.heures_base_centiemes, 1300);
     ent.simulateur_archiver_for_actor(etab, dir, "direction", quinzaine.resume.id)
         .await
@@ -616,25 +612,12 @@ async fn simulateur_compte_les_bts_et_les_prepas_sans_les_relier_a_la_terminale(
     classe("TA", "Tle").await;
     classe("SIO2", "BTS").await;
     classe("MPSI", "CPGE").await;
-    let a = crate::Acteur {
-        etablissement_id: etab,
-        user_id: dir,
-        role: "direction",
-    };
+    let a = crate::Acteur { etablissement_id: etab, user_id: dir, role: "direction" };
     let (_, liees) = ent.ref_amorcer_niveaux(&a).await.unwrap();
     assert_eq!(liees, 3);
-    let depart = ent
-        .simulateur_depart_for_actor(etab, dir, "direction", Some(an))
-        .await
-        .unwrap();
+    let depart = ent.simulateur_depart_for_actor(etab, dir, "direction", Some(an)).await.unwrap();
     assert_eq!(depart.classes_sans_niveau, 0);
-    let par = |l: &str| {
-        depart
-            .niveaux
-            .iter()
-            .find(|n| n.libelle == l)
-            .unwrap_or_else(|| panic!("{l} : {:?}", depart.niveaux))
-    };
+    let par = |l: &str| depart.niveaux.iter().find(|n| n.libelle == l).unwrap_or_else(|| panic!("{l} : {:?}", depart.niveaux));
     assert_eq!(par("BTS 2e année").divisions_base, 1);
     assert_eq!(par("Prépa 1re année").divisions_base, 1);
     assert_eq!(par("Terminale").niveau_suivant_id, None);
@@ -648,44 +631,16 @@ async fn simulateur_compte_les_bts_et_les_prepas_sans_les_relier_a_la_terminale(
     .execute(ent.pool())
     .await
     .unwrap();
-    assert_eq!(
-        ent.inscrire_etudiants_postbac_systeme(etab, dir)
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        ent.inscrire_etudiants_postbac_systeme(etab, dir)
-            .await
-            .unwrap(),
-        0
-    );
-    let depart = ent
-        .simulateur_depart_for_actor(etab, dir, "direction", Some(an))
-        .await
-        .unwrap();
-    assert_eq!(
-        depart
-            .niveaux
-            .iter()
-            .find(|n| n.libelle == "Prépa 1re année")
-            .unwrap()
-            .effectif_base,
-        1
-    );
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 1);
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 0);
+    let depart = ent.simulateur_depart_for_actor(etab, dir, "direction", Some(an)).await.unwrap();
+    assert_eq!(depart.niveaux.iter().find(|n| n.libelle == "Prépa 1re année").unwrap().effectif_base, 1);
 }
 
 #[test]
 fn annee_postbac_d_apres_le_code() {
     use crate::referentiel_structure::annee_postbac;
-    for (c, a) in [
-        ("SIO1", Some(1)),
-        ("SIO2", Some(2)),
-        ("MPSI", Some(1)),
-        ("PSI", Some(2)),
-        ("MP", Some(2)),
-        ("ATS", None),
-    ] {
+    for (c, a) in [("SIO1", Some(1)), ("SIO2", Some(2)), ("MPSI", Some(1)), ("PSI", Some(2)), ("MP", Some(2)), ("ATS", None)] {
         assert_eq!(annee_postbac(c), a, "{c}");
     }
 }

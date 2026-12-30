@@ -46,11 +46,7 @@ pub fn motif_retard_libelle(code: &str) -> &'static str {
 
 /// Année scolaire (`AAAA-AAAA`) d'un jour : la rentrée est comptée au 1er août.
 pub fn annee_scolaire_du(jour: NaiveDate) -> String {
-    let debut = if jour.month() >= 8 {
-        jour.year()
-    } else {
-        jour.year() - 1
-    };
+    let debut = if jour.month() >= 8 { jour.year() } else { jour.year() - 1 };
     format!("{debut}-{}", debut + 1)
 }
 
@@ -61,8 +57,7 @@ pub fn billet_libelle(annee: &str, numero: i32) -> String {
 
 /// Minutes de retard d'une arrivée à `arrivee` pour une séance qui commence à `debut` : 1 au moins, 600 au plus.
 pub fn minutes_de_retard(debut: NaiveTime, arrivee: NaiveTime) -> i32 {
-    let m = (arrivee.num_seconds_from_midnight() as i64 - debut.num_seconds_from_midnight() as i64)
-        / 60;
+    let m = (arrivee.num_seconds_from_midnight() as i64 - debut.num_seconds_from_midnight() as i64) / 60;
     m.clamp(1, 600) as i32
 }
 
@@ -127,10 +122,7 @@ const SELECT_RETARD: &str = "SELECT id, eleve_id, jour, arrivee_heure, minutes, 
 
 fn vue(r: &sqlx::postgres::PgRow) -> RetardVue {
     let motif: String = r.get("motif_code");
-    let billet = match (
-        r.get::<Option<String>, _>("billet_annee"),
-        r.get::<Option<i32>, _>("billet_numero"),
-    ) {
+    let billet = match (r.get::<Option<String>, _>("billet_annee"), r.get::<Option<i32>, _>("billet_numero")) {
         (Some(a), Some(n)) => Some(billet_libelle(&a, n)),
         _ => None,
     };
@@ -147,9 +139,7 @@ fn vue(r: &sqlx::postgres::PgRow) -> RetardVue {
         lot_id: r.get("lot_id"),
         compte: r.get("compte"),
         lignes_corrigees: r.get("lignes_corrigees"),
-        annule: r
-            .get::<Option<chrono::DateTime<chrono::Utc>>, _>("annule_le")
-            .is_some(),
+        annule: r.get::<Option<chrono::DateTime<chrono::Utc>>, _>("annule_le").is_some(),
     }
 }
 
@@ -191,12 +181,8 @@ impl PgEnt {
         .map_err(db)?;
         let mut minutes = Vec::new();
         for l in lignes {
-            let (ligne, appel, version, debut): (Uuid, Uuid, i32, NaiveTime) = (
-                l.get("ligne_id"),
-                l.get("appel_id"),
-                l.get("version"),
-                l.get("heure_debut"),
-            );
+            let (ligne, appel, version, debut): (Uuid, Uuid, i32, NaiveTime) =
+                (l.get("ligne_id"), l.get("appel_id"), l.get("version"), l.get("heure_debut"));
             let m = minutes_de_retard(debut, arrivee);
             sqlx::query(
                 "UPDATE ent_appel_ligne SET etat = 'retard', minutes_retard = $4, version = version + 1
@@ -243,27 +229,20 @@ impl PgEnt {
         avec_billet: bool,
         auteur: Uuid,
     ) -> Result<RetardVue, EntDbError> {
-        let existe: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(eleve)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(db)?;
         if existe.is_none() {
             return Err(crate::vie_scolaire::introuvable());
         }
-        let corrigees = self
-            .corriger_lignes_en_retard(tx, etab, eleve, jour, arrivee, auteur)
-            .await?;
+        let corrigees = self.corriger_lignes_en_retard(tx, etab, eleve, jour, arrivee, auteur).await?;
         let minutes = match (corrigees.first().copied(), minutes_saisies) {
             (Some(m), _) => m,
             (None, Some(m)) => m,
-            (None, None) => {
-                return Err(invalide(
-                    "minutes de retard à préciser : aucune séance en cours à cette heure",
-                ))
-            }
+            (None, None) => return Err(invalide("minutes de retard à préciser : aucune séance en cours à cette heure")),
         };
         let (annee, numero) = if avec_billet {
             let annee = annee_scolaire_du(jour);
@@ -317,61 +296,27 @@ impl PgEnt {
             })
             .await?;
         }
-        let row = sqlx::query(&format!(
-            "{SELECT_RETARD} WHERE etablissement_id = $1 AND id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(db)?;
+        let row = sqlx::query(&format!("{SELECT_RETARD} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(id).fetch_one(&mut **tx).await.map_err(db)?;
         Ok(vue(&row))
     }
 
     /// Enregistre l'arrivée tardive d'un élève (billet d'entrée numéroté) et corrige ses lignes d'appel (AS-141, AS-142, AS-144).
-    pub async fn retard_billet_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: BilletEntree,
-    ) -> Result<RetardVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::LocalisationPoser)
-            .await?;
+    pub async fn retard_billet_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: BilletEntree) -> Result<RetardVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::LocalisationPoser).await?;
         if !MOTIFS_RETARD.contains(&cmd.motif_code.as_str()) {
             return Err(invalide("motif de retard inconnu"));
         }
         let minutes = minutes_valides(cmd.minutes)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let v = self
-            .poser_retard(
-                &mut tx,
-                etab,
-                cmd.eleve_id,
-                jour,
-                cmd.arrivee,
-                minutes,
-                &cmd.motif_code,
-                None,
-                true,
-                acteur,
-            )
-            .await?;
+        let v = self.poser_retard(&mut tx, etab, cmd.eleve_id, jour, cmd.arrivee, minutes, &cmd.motif_code, None, true, acteur).await?;
         tx.commit().await?;
         Ok(v)
     }
 
     /// Déclare un retard de transport collectif pour tous les élèves d'une ligne : hors compteur, sans billet (AS-145).
-    pub async fn retards_lot_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: RetardsEnLot,
-    ) -> Result<LotVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::LocalisationPoser)
-            .await?;
+    pub async fn retards_lot_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: RetardsEnLot) -> Result<LotVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::LocalisationPoser).await?;
         let libelle = cmd.libelle.trim().to_string();
         if libelle.is_empty() || libelle.chars().count() > 80 || libelle.contains(['\r', '\n']) {
             return Err(invalide("libellé du lot : 1 à 80 caractères sur une ligne"));
@@ -398,41 +343,15 @@ impl PgEnt {
             .map_err(db)?;
         let mut retards = Vec::with_capacity(eleves.len());
         for e in eleves {
-            retards.push(
-                self.poser_retard(
-                    &mut tx,
-                    etab,
-                    e,
-                    jour,
-                    cmd.arrivee,
-                    minutes,
-                    "transport",
-                    Some(lot),
-                    false,
-                    acteur,
-                )
-                .await?,
-            );
+            retards.push(self.poser_retard(&mut tx, etab, e, jour, cmd.arrivee, minutes, "transport", Some(lot), false, acteur).await?);
         }
         tx.commit().await?;
-        Ok(LotVue {
-            lot_id: lot,
-            libelle,
-            retards,
-        })
+        Ok(LotVue { lot_id: lot, libelle, retards })
     }
 
     /// Annule un retard saisi par erreur : motif obligatoire, définitif ; le numéro du billet reste utilisé.
-    pub async fn retard_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        retard: Uuid,
-        cmd: AnnulerRetard,
-    ) -> Result<RetardVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
-            .await?;
+    pub async fn retard_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, retard: Uuid, cmd: AnnulerRetard) -> Result<RetardVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
         let motif = cmd.motif.trim().to_string();
         if motif.is_empty() || motif.chars().count() > 200 {
             return Err(invalide("motif d'annulation : 1 à 200 caractères"));
@@ -458,28 +377,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let row = sqlx::query(&format!(
-            "{SELECT_RETARD} WHERE etablissement_id = $1 AND id = $2"
-        ))
-        .bind(etab)
-        .bind(retard)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let row = sqlx::query(&format!("{SELECT_RETARD} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(retard).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await?;
         Ok(vue(&row))
     }
 
     /// Retards d'un jour (aujourd'hui par défaut), pour la vie scolaire et l'accueil ; annulés compris (traçabilité).
-    pub async fn retards_du_jour_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: Option<NaiveDate>,
-    ) -> Result<Vec<RetardVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
-            .await?;
+    pub async fn retards_du_jour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: Option<NaiveDate>) -> Result<Vec<RetardVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
         let jour = match jour {
             Some(j) => j,
             None => self.aujourdhui_etablissement(etab).await?,
@@ -493,21 +398,13 @@ impl PgEnt {
             .map_err(db)?;
         tx.commit().await?;
         let mut retards: Vec<RetardVue> = rows.iter().map(vue).collect();
-        self.retirer_eleves_caches(etab, acteur, role, &mut retards, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut retards, |x| x.eleve_id).await?;
         Ok(retards)
     }
 
     /// Retards d'un élève (60 derniers, plus récents d'abord), pour qui suit la vie scolaire.
-    pub async fn retards_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<RetardVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
-            .await?;
+    pub async fn retards_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<RetardVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(&format!("{SELECT_RETARD} WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY jour DESC, arrivee_heure DESC LIMIT 60"))
             .bind(etab)
@@ -521,16 +418,8 @@ impl PgEnt {
 
     /// Élèves à retards répétés : au moins `seuil` retards **comptés** (hors lots, hors annulés) sur les `jours` derniers jours
     /// (AS-149). Jamais dans le décompte des demi-journées.
-    pub async fn retards_repetes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        seuil: Option<i64>,
-        jours: Option<i64>,
-    ) -> Result<Vec<EleveRetardsRepetes>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
-            .await?;
+    pub async fn retards_repetes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seuil: Option<i64>, jours: Option<i64>) -> Result<Vec<EleveRetardsRepetes>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
         let seuil = seuil.unwrap_or(SEUIL_REPETES_DEFAUT);
         let jours = jours.unwrap_or(30);
         if !(1..=50).contains(&seuil) || !(1..=366).contains(&jours) {
@@ -553,17 +442,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        let mut repetes: Vec<EleveRetardsRepetes> = rows
-            .iter()
-            .map(|r| EleveRetardsRepetes {
-                eleve_id: r.get("eleve_id"),
-                eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(),
-                retards: r.get("n"),
-                minutes: r.get("minutes"),
-            })
-            .collect();
-        self.retirer_eleves_caches(etab, acteur, role, &mut repetes, |x| x.eleve_id)
-            .await?;
+        let mut repetes: Vec<EleveRetardsRepetes> = rows.iter().map(|r| EleveRetardsRepetes { eleve_id: r.get("eleve_id"), eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(), retards: r.get("n"), minutes: r.get("minutes") }).collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut repetes, |x| x.eleve_id).await?;
         Ok(repetes)
     }
 }
@@ -578,22 +458,10 @@ mod tests {
 
     #[test]
     fn l_annee_scolaire_change_au_premier_aout() {
-        assert_eq!(
-            annee_scolaire_du(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()),
-            "2026-2027"
-        );
-        assert_eq!(
-            annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 6, 30).unwrap()),
-            "2026-2027"
-        );
-        assert_eq!(
-            annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 8, 1).unwrap()),
-            "2027-2028"
-        );
-        assert_eq!(
-            annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()),
-            "2026-2027"
-        );
+        assert_eq!(annee_scolaire_du(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()), "2026-2027");
+        assert_eq!(annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 6, 30).unwrap()), "2026-2027");
+        assert_eq!(annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 8, 1).unwrap()), "2027-2028");
+        assert_eq!(annee_scolaire_du(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()), "2026-2027");
     }
 
     #[test]
@@ -605,11 +473,7 @@ mod tests {
     #[test]
     fn les_minutes_de_retard_sont_bornees() {
         assert_eq!(minutes_de_retard(h(8, 0), h(8, 20)), 20);
-        assert_eq!(
-            minutes_de_retard(h(8, 0), h(8, 0)),
-            1,
-            "au moins une minute"
-        );
+        assert_eq!(minutes_de_retard(h(8, 0), h(8, 0)), 1, "au moins une minute");
         assert_eq!(minutes_de_retard(h(8, 0), h(7, 0)), 1);
         assert_eq!(minutes_de_retard(h(0, 0), h(23, 59)), 600);
     }

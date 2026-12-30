@@ -54,19 +54,9 @@ pub trait ExecuteurEffacement: Sync {
 
 /// Verrou exclusif de ce qui détruit : la pose d'un gel ou l'arrivée d'une demande attend, ou est attendue. L'attente est
 /// bornée : mieux vaut réessayer plus tard que retenir l'établissement.
-pub(crate) async fn verrouiller_destruction(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<(), EntDbError> {
-    sqlx::query("SELECT set_config('lock_timeout', '15s', true)")
-        .execute(&mut *c)
-        .await
-        .map_err(db)?;
-    sqlx::query("SELECT cons_verrou_destruction($1)")
-        .bind(etab)
-        .execute(&mut *c)
-        .await
-        .map_err(db)?;
+pub(crate) async fn verrouiller_destruction(c: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    sqlx::query("SELECT set_config('lock_timeout', '15s', true)").execute(&mut *c).await.map_err(db)?;
+    sqlx::query("SELECT cons_verrou_destruction($1)").bind(etab).execute(&mut *c).await.map_err(db)?;
     Ok(())
 }
 
@@ -121,22 +111,13 @@ async fn effacer_dans(
         .execute(&mut *c)
         .await
         .map_err(db)?;
-    executeur
-        .effacer(c, etab, cat, ot, oi)
-        .await
-        .map_err(|raison| {
-            tracing::warn!(raison, objet_type = ot, "exécuteur d'effacement en échec");
-            EntDbError::ConflitDossier("l'effacement a échoué : rien n'a été changé")
-        })
+    executeur.effacer(c, etab, cat, ot, oi).await.map_err(|raison| {
+        tracing::warn!(raison, objet_type = ot, "exécuteur d'effacement en échec");
+        EntDbError::ConflitDossier("l'effacement a échoué : rien n'a été changé")
+    })
 }
 
-async fn marquer(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    etat: &str,
-    raison: Option<&str>,
-) -> Result<(), EntDbError> {
+async fn marquer(c: &mut PgConnection, etab: Uuid, id: Uuid, etat: &str, raison: Option<&str>) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE cons_effacement
             SET etat = $3, raison_code = $4, tentatives = tentatives + 1, modifie_le = now(),
@@ -163,8 +144,7 @@ impl PgEnt {
         demande_id: Uuid,
         objets: Vec<ObjetAEffacer>,
     ) -> Result<usize, EntDbError> {
-        self.planifier_effacements(etab, demande_id, objets, None)
-            .await
+        self.planifier_effacements(etab, demande_id, objets, None).await
     }
 
     pub(crate) async fn planifier_effacements(
@@ -242,8 +222,7 @@ impl PgEnt {
         role: &str,
         demande_id: Uuid,
     ) -> Result<usize, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, ent_auth::Action::DroitsArbitrer)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, ent_auth::Action::DroitsArbitrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Une fiche de personne identifie celui qui valide : deux comptes de la même personne n'en font pas deux.
         let personne: Uuid = sqlx::query_scalar(
@@ -269,14 +248,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if lignes.is_empty() {
-            return Err(EntDbError::ConflitDossier(
-                "aucun effacement préparé à valider",
-            ));
+            return Err(EntDbError::ConflitDossier("aucun effacement préparé à valider"));
         }
-        if lignes
-            .iter()
-            .any(|(_, par, p)| *par == Some(acteur) || *p == Some(personne))
-        {
+        if lignes.iter().any(|(_, par, p)| *par == Some(acteur) || *p == Some(personne)) {
             return Err(EntDbError::ConflitDossier(
                 "la personne qui a préparé l'effacement ne le valide pas : une seconde personne est exigée",
             ));
@@ -377,18 +351,15 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((demande, cat, ot, oi)) = ligne else {
-            return Ok(Issue::DejaTraite);
-        };
-        let blocage: Option<String> =
-            sqlx::query_scalar("SELECT cons_effacement_blocage($1, $2, $3, $4)")
-                .bind(etab)
-                .bind(demande)
-                .bind(&ot)
-                .bind(oi)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let Some((demande, cat, ot, oi)) = ligne else { return Ok(Issue::DejaTraite) };
+        let blocage: Option<String> = sqlx::query_scalar("SELECT cons_effacement_blocage($1, $2, $3, $4)")
+            .bind(etab)
+            .bind(demande)
+            .bind(&ot)
+            .bind(oi)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if let Some(raison) = blocage {
             marquer(&mut tx, etab, id, "refuse", Some(&raison)).await?;
             tx.commit().await?;
@@ -452,10 +423,7 @@ impl PgEnt {
             let ot: String = l.try_get("objet_type").map_err(db)?;
             let oi: Uuid = l.try_get("objet_id").map_err(db)?;
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            if effacer_dans(&mut tx, etab, id, &cat, &ot, oi, executeur)
-                .await
-                .is_err()
-            {
+            if effacer_dans(&mut tx, etab, id, &cat, &ot, oi, executeur).await.is_err() {
                 drop(tx);
                 self.noter_execution(etab, "rejeu", n, 1).await?;
                 return Err(EntDbError::ConflitDossier(

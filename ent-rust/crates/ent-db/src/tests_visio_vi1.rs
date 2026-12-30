@@ -344,12 +344,7 @@ mod rdv {
                 expire_le: d.valide_jusqu_a,
             })
         }
-        fn appliquer_droits(
-            &self,
-            _: &str,
-            _: Uuid,
-            _: ent_visio::DroitsMedia,
-        ) -> Result<(), ErreurMedia> {
+        fn appliquer_droits(&self, _: &str, _: Uuid, _: ent_visio::DroitsMedia) -> Result<(), ErreurMedia> {
             Ok(())
         }
         fn retirer(&self, _: &str, _: Uuid) -> Result<(), ErreurMedia> {
@@ -497,12 +492,7 @@ mod rdv {
         fn emettre_jeton(&self, d: &DemandeJeton) -> Result<JetonMedia, ErreurMedia> {
             Faux.emettre_jeton(d)
         }
-        fn appliquer_droits(
-            &self,
-            _: &str,
-            _: Uuid,
-            _: ent_visio::DroitsMedia,
-        ) -> Result<(), ErreurMedia> {
+        fn appliquer_droits(&self, _: &str, _: Uuid, _: ent_visio::DroitsMedia) -> Result<(), ErreurMedia> {
             Ok(())
         }
         fn retirer(&self, _: &str, _: Uuid) -> Result<(), ErreurMedia> {

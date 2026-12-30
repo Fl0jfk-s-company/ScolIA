@@ -384,16 +384,10 @@ async fn poids_du_taux(
         return Ok(i64::MAX);
     }
     let p = params_tx(conn, etab).await?;
-    Ok(
-        match cible_par_foyer(conn, etab, &p, annee, s)
-            .await?
-            .values()
-            .sum::<i64>()
-        {
-            0 => i64::MAX,
-            n => n,
-        },
-    )
+    Ok(match cible_par_foyer(conn, etab, &p, annee, s).await?.values().sum::<i64>() {
+        0 => i64::MAX,
+        n => n,
+    })
 }
 
 /// Ce que chaque foyer doit pour l'année, bourses et avoirs déduits, avant gestes et aides.
@@ -1045,9 +1039,7 @@ impl PgEnt {
                 "écart entre 1 % et 1000 %, seuil entre 0 et 100 000 €",
             ));
         }
-        if r.lot_prelevement_jour
-            .is_some_and(|j| !(1..=28).contains(&j))
-        {
+        if r.lot_prelevement_jour.is_some_and(|j| !(1..=28).contains(&j)) {
             return Err(invalide("jour de préparation du lot entre 1 et 28"));
         }
         let mut tx = self.fin_tx(etab).await?;
@@ -1429,8 +1421,7 @@ impl PgEnt {
                 self.exiger_pas_de_conflit(etab, actor, role, e).await?;
             }
             if let Some(f) = foyer {
-                crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, f)
-                    .await?;
+                crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, f).await?;
             }
         }
         // Un geste d'un autre établissement est introuvable, pas « dans un autre état ».
@@ -1588,16 +1579,9 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
-        let geste = if cote {
-            "brouillon.mettre_de_cote"
-        } else {
-            "brouillon.reprendre"
-        };
-        journaliser_tx(
-            &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, geste, "facture").objet(facture),
-        )
-        .await?;
+        let geste = if cote { "brouillon.mettre_de_cote" } else { "brouillon.reprendre" };
+        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, geste, "facture").objet(facture))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1732,8 +1716,7 @@ impl PgEnt {
         .map_err(db)?;
         for foyer in foyers {
             verrou_foyer(&mut tx, etab, foyer).await?;
-            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer)
-                .await?;
+            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer).await?;
         }
         let proposees = credits_tx(&mut tx, etab).await?;
         let mut total = 0;
@@ -1744,9 +1727,7 @@ impl PgEnt {
                 return Err(conflit("la liste a changé : rechargez-la avant de valider"));
             };
             if !d.accord {
-                return Err(conflit(
-                    "ce foyer n'a pas donné son accord pour déduire son avance",
-                ));
+                return Err(conflit("ce foyer n'a pas donné son accord pour déduire son avance"));
             }
             crate::finances_sepa::imputer_credit_tx(
                 &mut tx,
@@ -1956,19 +1937,8 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
-        journaliser_tx(
-            &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "relance.pause.lever",
-                "pause",
-            )
-            .objet(id),
-        )
-        .await?;
+        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "relance.pause.lever", "pause").objet(id))
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

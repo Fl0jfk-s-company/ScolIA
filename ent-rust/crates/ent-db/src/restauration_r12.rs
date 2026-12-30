@@ -352,9 +352,7 @@ impl PgEnt {
         if repas_factures < 0 {
             return Err(refus("quantité facturée invalide"));
         }
-        let vue = self
-            .repas_rapprochement_for_actor(etab, role, acteur, mois)
-            .await?;
+        let vue = self.repas_rapprochement_for_actor(etab, role, acteur, mois).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_repas_rapprochement (id, etablissement_id, mois, repas_factures, repas_servis, valide_par)

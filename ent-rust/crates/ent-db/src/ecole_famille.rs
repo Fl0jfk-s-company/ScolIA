@@ -81,9 +81,7 @@ impl PgEnt {
         // Le motif connu de l'enseignant suit l'épisode, y compris s'il est ajouté à une nouvelle clôture : la
         // famille n'est pas relancée pour une absence déjà expliquée. La direction reste seule à la qualifier.
         for l in appel.lignes.iter().filter(|l| l.statut == "absent") {
-            let Some(nature) = nature_du_motif(&l.motif) else {
-                continue;
-            };
+            let Some(nature) = nature_du_motif(&l.motif) else { continue };
             sqlx::query(
                 "UPDATE ent_asd_absence a SET nature_code = $4, modifie_le = now()
                   WHERE a.etablissement_id = $1 AND a.nature_code IS NULL AND a.etat IN ('ouvert', 'a_qualifier')

@@ -40,11 +40,7 @@ impl Consommateur for ConsommateurRegenerationEdt {
         TYPES
     }
 
-    fn traiter<'a>(
-        &'a self,
-        tx: &'a mut PgConnection,
-        evt: &'a EvenementDistribue,
-    ) -> FutureTraitement<'a> {
+    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO ent_edt_regeneration (etablissement_id) VALUES ($1)
@@ -65,12 +61,9 @@ impl PgEnt {
     pub async fn edt_regenerer_en_attente(&self) -> Result<usize, EntDbError> {
         let mut total = 0;
         let mut premiere_erreur = None;
-        for etab in etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("edt_regeneration"),
-        )
-        .await
-        .map_err(db)?
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("edt_regeneration"))
+            .await
+            .map_err(db)?
         {
             match self.edt_regenerer_etablissement(etab).await {
                 Ok(true) => total += 1,
@@ -125,14 +118,12 @@ impl PgEnt {
                 .await?;
             evenements.push(ev);
         }
-        sqlx::query(
-            "DELETE FROM ent_edt_regeneration WHERE etablissement_id = $1 AND demande_le = $2",
-        )
-        .bind(etab)
-        .bind(demande)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("DELETE FROM ent_edt_regeneration WHERE etablissement_id = $1 AND demande_le = $2")
+            .bind(etab)
+            .bind(demande)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evenements);
         Ok(true)

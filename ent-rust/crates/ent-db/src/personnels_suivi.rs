@@ -26,22 +26,18 @@ const POINTS_PAR_DEFAUT: &[&str] = &[
 
 const AGENT_NOM: &str = "btrim(coalesce(p.prenom || ' ', '') || p.nom)";
 
-async fn points_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Vec<PointArriveeDto>, EntDbError> {
+async fn points_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<PointArriveeDto>, EntDbError> {
     // Deux premières ouvertures simultanées ne posent pas deux fois la liste proposée.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ent_arrivee_point'), hashtext($1::text))")
         .bind(etab)
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-    let deja: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ent_arrivee_point WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+    let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_arrivee_point WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
     if deja == 0 {
         for (i, l) in POINTS_PAR_DEFAUT.iter().enumerate() {
             sqlx::query("INSERT INTO ent_arrivee_point (id, etablissement_id, libelle, ordre) VALUES ($1, $2, $3, $4)")
@@ -61,9 +57,7 @@ async fn points_tx(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter()
-        .map(|(id, libelle)| PointArriveeDto { id, libelle })
-        .collect())
+    Ok(l.into_iter().map(|(id, libelle)| PointArriveeDto { id, libelle }).collect())
 }
 
 /// Une arrivée est le premier jour d'une présence continue : un contrat renouvelé sans interruption n'en est pas
@@ -105,36 +99,16 @@ async fn arrivees_tx(conn: &mut PgConnection, etab: Uuid) -> Result<ArriveesDto,
     .map_err(db)?;
     let arrivants = lignes
         .into_iter()
-        .map(|(agent_id, agent_nom, du, faits)| ArriveeDto {
-            agent_id,
-            agent_nom,
-            du,
-            faits,
-        })
+        .map(|(agent_id, agent_nom, du, faits)| ArriveeDto { agent_id, agent_nom, du, faits })
         .collect();
     Ok(ArriveesDto { points, arrivants })
 }
 
 impl PgEnt {
-    pub async fn qualifications_suivies_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<HabilitationDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn qualifications_suivies_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<HabilitationDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (
-            Uuid,
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            Option<NaiveDate>,
-            Option<NaiveDate>,
-            Option<i32>,
-        );
+        type L = (Uuid, Uuid, String, String, Option<String>, Option<NaiveDate>, Option<NaiveDate>, Option<i32>);
         let l: Vec<L> = sqlx::query_as(&format!(
             "SELECT q.id, a.id, {AGENT_NOM}, q.code, q.precision, q.obtenue_le, q.valable_jusqu_au,
                     q.valable_jusqu_au - ent_jour_etablissement($1)
@@ -151,54 +125,31 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    agent_id,
-                    agent_nom,
-                    code,
-                    precision,
-                    obtenue_le,
-                    valable_jusqu_au,
-                    jours,
-                )| HabilitationDto {
-                    id,
-                    agent_id,
-                    agent_nom,
-                    code,
-                    precision,
-                    obtenue_le,
-                    valable_jusqu_au,
-                    jours_restants: jours.map(i64::from),
-                },
-            )
+        Ok(l
+            .into_iter()
+            .map(|(id, agent_id, agent_nom, code, precision, obtenue_le, valable_jusqu_au, jours)| HabilitationDto {
+                id,
+                agent_id,
+                agent_nom,
+                code,
+                precision,
+                obtenue_le,
+                valable_jusqu_au,
+                jours_restants: jours.map(i64::from),
+            })
             .collect())
     }
 
-    pub async fn arrivees_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<ArriveesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn arrivees_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<ArriveesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = arrivees_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
 
-    pub async fn ajouter_point_arrivee_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &PointArriveeBody,
-    ) -> Result<ArriveesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn ajouter_point_arrivee_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &PointArriveeBody) -> Result<ArriveesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 160 {
             return Err(invalide("Nommez le point (160 caractères au plus)."));
@@ -220,15 +171,8 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn retirer_point_arrivee_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<ArriveesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn retirer_point_arrivee_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<ArriveesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_arrivee_point SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
             .bind(etab)
@@ -245,16 +189,8 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn cocher_arrivee_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        agent: Uuid,
-        b: &CocherArriveeBody,
-    ) -> Result<ArriveesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn cocher_arrivee_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, agent: Uuid, b: &CocherArriveeBody) -> Result<ArriveesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)

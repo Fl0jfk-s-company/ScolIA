@@ -329,18 +329,11 @@ impl PgEnt {
         Ok(total)
     }
 
-    pub async fn purger_listes_crous_etablissement(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<u64, EntDbError> {
+    pub async fn purger_listes_crous_etablissement(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ans = lire_reglage(&mut tx, etab).await?.conservation_listes_ans;
         let limite = jour - chrono::Months::new(12 * ans.clamp(1, 10) as u32);
-        sqlx::query("SELECT set_config('ent.purge_postbac', 'on', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query("SELECT set_config('ent.purge_postbac', 'on', true)").execute(&mut *tx).await.map_err(db)?;
         let listes: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_postbac_liste_crous
               WHERE etablissement_id = $1 AND COALESCE(transmis_le, signe_le, prepare_le)::date < $2 FOR UPDATE",
@@ -364,10 +357,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut retenus = Vec::new();
         for eleve in nommes {
-            if crate::conservation_moteur::blocage_sort_final(&mut tx, etab, "eleve", eleve)
-                .await?
-                .is_some()
-            {
+            if crate::conservation_moteur::blocage_sort_final(&mut tx, etab, "eleve", eleve).await?.is_some() {
                 retenus.push(eleve);
             }
         }
@@ -387,14 +377,12 @@ impl PgEnt {
         ] {
             sqlx::query(sql).bind(etab).bind(&listes).execute(&mut *tx).await.map_err(db)?;
         }
-        sqlx::query(
-            "DELETE FROM ent_postbac_liste_crous WHERE etablissement_id = $1 AND id = ANY($2)",
-        )
-        .bind(etab)
-        .bind(&listes)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("DELETE FROM ent_postbac_liste_crous WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab)
+            .bind(&listes)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "DELETE FROM ent_postbac_justificatif_demande d
               WHERE d.etablissement_id = $1 AND COALESCE(d.conclu_le, d.demande_le)::date < $2
@@ -482,9 +470,7 @@ impl PgEnt {
         .map_err(db)?;
         // Élève protégé : un tiers, même gestionnaire, ne le voit pas dans la liste.
         let ids: Vec<Uuid> = lignes.iter().map(|x| x.eleve_id).collect();
-        let caches = self
-            .eleves_caches_au_tiers_conn(&mut conn, etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers_conn(&mut conn, etab, acteur, role, &ids).await?;
         drop(conn);
         self.tracer_consultation(
             etab,

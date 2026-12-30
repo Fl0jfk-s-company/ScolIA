@@ -1,58 +1,70 @@
 use crate::auth::EntSession;
-use crate::client_ip::ClientIp;
-use crate::dto::{
-    AbsenceDto, AbsenceMotifDto, AbsenceRhDto, AbsentDto, AffectationInternatDto,
-    AffecterBourseBody, AffecterEdtCreneauBody, AffecterInternatBody, AjouterDossierConseilBody,
-    AnnonceDto, AnnulerPassageRepasBody, AppelDto, AppelLigneDto, AppreciationDto,
-    AttacherPieceBody, AutorisationSortieDto, BourseTypeDto, CahierTexteDto, CalculTtcDto,
-    CampagneDto, CandidatsMonteeLotDto, CantineBadgeApercuDto, CantineBadgeFactureBody,
-    CarnetEntreeDto, ChambreInternatDto, ChangeClasseBody, ChangeMefBody, ChangeRegimeBody,
-    ChangeSiteBody, ChangerStatutConventionStageBody, ChangerStatutRdvPsyBody, ChoisirOptionBody,
-    ClasserFilBody, CloreAffectationInternatBody, CloreSignalBody, CompetenceItemDto,
-    CompteProvisionneDto, ConfigurerAcompteBody, ConfigurerEdtCalendrierAbBody,
-    ConseilClasseDossierDto, ConseilClasseDto, ControleSortieBody, ControleSortieDto,
-    ConventionStageDto, CreateEleveBody, CreateFoyerBody, CreateMatiereBody, CreerAbsenceMotifBody,
-    CreerAnnonceBody, CreerBourseTypeBody, CreerCahierTexteBody, CreerCarnetBody,
-    CreerChambreInternatBody, CreerCompetenceItemBody, CreerConseilClasseBody,
-    CreerConventionStageBody, CreerEdtContrainteBody, CreerEntrepriseBody, CreerEntretienPsyBody,
-    CreerFactureBody, CreerFiliereBody, CreerInfoCompChampBody, CreerMsgModeleBody,
-    CreerNotePeriodeBody, CreerPassageInfirmerieBody, CreerPeriodeVacancesBody, CreerRdvPsyBody,
-    CreerRepasActiviteBody, CreerSalleBody, CreerSuiviInternatBody, CreerTarifConsoBody,
-    CreerTauxTvaBody, DeciderBourseBody, DeciderGrantBody, DeciderSortieBody, DecisionAbsenceBody,
-    DeclareAbsenceBody, DeclarerAbsenceRhBody, DeclarerRetardBody, DemandeSortieDto,
-    DemanderGrantBody, DemanderSortieBody, DeposerDocReinscriptionBody, DeposerDocumentBody,
-    DevoirDto, DispenseRepasDto, DispenseVsDto, DocASignerDto, DocumentGrantDto, DocumentMetaDto,
-    DossierPsyDto, EcheanceDto, EcheancierPartsBody, EdtCalendrierAbDto, EdtContrainteDto,
-    EdtCreneauDto, EdtExceptionDto, EffectifDto, EleveBourseDto, EleveDto, EleveLienDto,
-    EncaissementDto, EncaisserBody, EnfantFamilleDto, EntrepriseDto, EntretienPsyDto,
-    EvaluationCompetenceDto, EvaluerCompetenceBody, ExigenceDocDto, FactureDetailDto, FactureDto,
-    FactureFamilleListItemDto, FactureLigneDto, FamilleResumeDto, FicheSanteDto, FilDetailDto,
-    FiliereDto, FoyerDetailDto, FoyerLienDto, FoyerListItemDto, GrilleRepasDto,
-    HomonymeCandidatDto, IbanHistoDto, InfoCompChampDto, InfoCompEleveDto, InfoCompValeurDto,
-    InscriptionSuiviDto, InvitationCompteDto, InviterCompteBody, JourFermeDto, JournalEntreeDto,
-    JustifierAbsenceBody, LotMonteeResultatDto, MailOutboxDto, MandatSepaDto,
-    MarquerAppelLigneBody, MatiereDto, MenuCantineDto, MessageDto, MessageEnvoyeDto, MonteeLotBody,
-    MonteeRapideBody, MoyenneMatiereDto, MsgFilDto, MsgModeleDto, MsgPieceDto, NoteDto,
-    NotePeriodeDto, OptionAnneeDto, OuvrirAppelBody, OuvrirCampagneBody, OuvrirFilBody,
-    OuvrirFilDepuisModeleBody, PaiDto, PaiPieceDto, ParamEtabDto, PassageInfirmerieDto,
-    PassageRepasDto, PeriodeDto, PeriodeVacancesDto, PlanifierPrelevementBody,
-    PointerPresenceInternatBody, PoserDispenseRepasBody, PoserDispenseVsBody, PoserEcheancierBody,
-    PoserEdtExceptionBody, PoserExigenceDocBody, PoserGrilleRepasBody, PoserVoeuBody,
-    PrelevementSepaDto, PresenceInternatDto, PublierDocASignerBody, QuittanceDto, QuotientFoyerDto,
-    RappelFactureDto, RattacherResponsableFoyerBody, RdvPsyDto, RecapInternatDto, RecapSortieDto,
-    RechercherHomonymesBody, ReglagePlageCalmeBody, ReinscriptionEnfantDto,
-    ReinscriptionFamilleDto, RejeterPrelevementBody, RepasActiviteDto, RepondreFilBody, RetardDto,
-    RetirerAnnonceBody, SaisirAppreciationBody, SalleDto, ScanBadgeRepasBody, ScolariteAnneeDto,
-    SetEmailBody, SetTelephoneBody, SignalAbsenceDto, SmsOutboxDto, SortieParamDto,
-    SortieRegleNiveauDto, SortieRegleRegimeDto, SortirBody, SuiviInternatDto, TarifConsoDto,
-    TauxTvaDto, TrombiEntreeDto, UpdateIdentiteBody, UpdateLienBody, UpdateLiensEleveBody,
-    UpdateMatiereBody, UpsertAutorisationSortieBody, UpsertDossierPsyBody, UpsertFicheSanteBody,
-    UpsertInfoCompValeurBody, UpsertInscriptionSuiviBody, UpsertMenuCantineBody, UpsertPaiBody,
-    UpsertParamEtabBody, UpsertQuotientBody, UpsertSortieParamBody, UpsertSortieRegleBody,
-    UpsertSortieRegleRegimeBody, VerifierLienBody, VersDto, VoeuDto, VolumeRepasDto,
-};
-use crate::ical::{render_edt_calendar, EdtOccurrence};
 use crate::tenant::TenantHote;
+use crate::ical::{render_edt_calendar, EdtOccurrence};
+use crate::dto::{
+    AbsenceDto, AbsentDto, AnnonceDto, AppelDto, AppelLigneDto, CampagneDto, CarnetEntreeDto, ChangeClasseBody,
+    ChangeMefBody, ChangeRegimeBody, ChangeSiteBody, ChoisirOptionBody, CreateEleveBody,
+    CreateMatiereBody, UpdateMatiereBody, CreerAnnonceBody, CreerCarnetBody,
+    CreerFactureBody, CreerNotePeriodeBody, DeclareAbsenceBody, DevoirDto,
+    DeclarerRetardBody, RetardDto,
+    CreerCompetenceItemBody, CompetenceItemDto, EvaluerCompetenceBody, EvaluationCompetenceDto,
+    EcheanceDto, EcheancierPartsBody, EdtCreneauDto, EdtExceptionDto, VersDto, EffectifDto, EleveDto,
+    EncaissementDto,
+    EncaisserBody, EnfantFamilleDto, FamilleResumeDto, FactureDetailDto, FactureDto,
+    FactureFamilleListItemDto,
+    DecisionAbsenceBody, FactureLigneDto, FilDetailDto, JustifierAbsenceBody, MarquerAppelLigneBody,
+    MatiereDto,
+    CandidatsMonteeLotDto, ConfigurerAcompteBody, DeposerDocReinscriptionBody,
+    AttacherPieceBody, MessageEnvoyeDto, ReglagePlageCalmeBody, RetirerAnnonceBody, VerifierLienBody,
+    ChangerStatutRdvPsyBody, CompteProvisionneDto, CreerEntretienPsyBody,
+    CreerMsgModeleBody, CreerPassageInfirmerieBody, CreerRdvPsyBody,
+    DossierPsyDto, FicheSanteDto, PaiDto, PaiPieceDto,
+    EntretienPsyDto, ExigenceDocDto, InvitationCompteDto, InviterCompteBody, LotMonteeResultatDto,
+    MandatSepaDto, MessageDto, MonteeLotBody, MonteeRapideBody, MoyenneMatiereDto, MsgFilDto,
+    MsgModeleDto, MsgPieceDto, NoteDto, NotePeriodeDto, OptionAnneeDto, OuvrirAppelBody,
+    OuvrirCampagneBody, OuvrirFilBody, OuvrirFilDepuisModeleBody, PassageInfirmerieDto, PeriodeDto,
+    PlanifierPrelevementBody, PoserEcheancierBody, RdvPsyDto, UpsertDossierPsyBody,
+    UpsertFicheSanteBody, UpsertPaiBody,
+    CahierTexteDto, ClasserFilBody, ConfigurerEdtCalendrierAbBody, CreerCahierTexteBody,
+    EdtCalendrierAbDto, PoserDispenseRepasBody, AnnulerPassageRepasBody, PoserEdtExceptionBody, PoserExigenceDocBody,
+    PrelevementSepaDto,
+    QuittanceDto, RappelFactureDto, ReinscriptionEnfantDto, ReinscriptionFamilleDto,
+    RejeterPrelevementBody, RepondreFilBody,
+    AffecterBourseBody, AppreciationDto, BourseTypeDto, CantineBadgeApercuDto,
+    CantineBadgeFactureBody, CreerBourseTypeBody, CreerRepasActiviteBody, DeciderBourseBody,
+    EleveBourseDto, GrilleRepasDto, PassageRepasDto, PoserGrilleRepasBody, RepasActiviteDto,
+    SaisirAppreciationBody,
+    ScolariteAnneeDto, ScanBadgeRepasBody, SignalAbsenceDto, SortirBody,
+    VolumeRepasDto, CloreSignalBody, DispenseRepasDto,
+    AutorisationSortieDto, ControleSortieBody, ControleSortieDto, DeciderSortieBody,
+    DemandeSortieDto, DemanderSortieBody, RecapSortieDto, SortieRegleNiveauDto,
+    SortieParamDto, SortieRegleRegimeDto, UpsertAutorisationSortieBody, UpsertSortieParamBody,
+    UpsertSortieRegleBody, UpsertSortieRegleRegimeBody,
+    AffectationInternatDto, AffecterInternatBody, ChambreInternatDto, CloreAffectationInternatBody,
+    CreerChambreInternatBody, CreerSuiviInternatBody, PointerPresenceInternatBody,
+    PresenceInternatDto, RecapInternatDto, SuiviInternatDto,
+    DispenseVsDto, JournalEntreeDto, PoserDispenseVsBody,
+    AjouterDossierConseilBody, ConseilClasseDossierDto, ConseilClasseDto, CreerConseilClasseBody,
+    DocASignerDto, PublierDocASignerBody,
+    CreerInfoCompChampBody, InfoCompChampDto, InfoCompEleveDto, InfoCompValeurDto,
+    UpsertInfoCompValeurBody,
+    CreerPeriodeVacancesBody, HomonymeCandidatDto, JourFermeDto, MenuCantineDto,
+    PeriodeVacancesDto, RechercherHomonymesBody, UpsertMenuCantineBody,
+    AbsenceMotifDto, CalculTtcDto, CreerAbsenceMotifBody, CreerTauxTvaBody, DeciderGrantBody,
+    DemanderGrantBody, DeposerDocumentBody, DocumentGrantDto, DocumentMetaDto, QuotientFoyerDto,
+    TauxTvaDto, TrombiEntreeDto, UpsertQuotientBody, CreerSalleBody, ParamEtabDto, SalleDto,
+    UpsertParamEtabBody,
+    CreerFiliereBody, FiliereDto, MailOutboxDto, PoserVoeuBody, VoeuDto,
+    IbanHistoDto, InscriptionSuiviDto, UpsertInscriptionSuiviBody, SmsOutboxDto,
+    CreerTarifConsoBody, TarifConsoDto, AbsenceRhDto, DeclarerAbsenceRhBody,
+    AffecterEdtCreneauBody,
+    ChangerStatutConventionStageBody, ConventionStageDto, CreerConventionStageBody, CreerEntrepriseBody,
+    EntrepriseDto, CreerEdtContrainteBody, EdtContrainteDto,
+    CreateFoyerBody, EleveLienDto, FoyerDetailDto, FoyerLienDto, FoyerListItemDto,
+    RattacherResponsableFoyerBody, SetEmailBody, SetTelephoneBody, UpdateLienBody, UpdateLiensEleveBody,
+    UpdateIdentiteBody,
+};
+use crate::client_ip::ClientIp;
 use crate::ui;
 use crate::AppState;
 use axum::body::Body;
@@ -61,34 +73,42 @@ use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
-use base64::Engine;
 use chrono::{NaiveDate, NaiveTime, Utc};
 use domain_eleve::{
     annee_scolaire_de, annees_continuum, render_facture_pdf, render_quittance_pdf, reste_a_payer,
-    today_utc, AffecterBourse, AffecterEdtCreneau, AffecterEleveInternat, AjouterDossierConseil,
-    ArchiverFil, AttacherOrdonnancePai, AttacherPiece, CarnetCategorie, ChangeClasse, ChangeMef,
-    ChangeRegime, ChangeSite, ChangerStatutRdvPsy, ChoisirOptionN1, ClasserFil,
-    ConfigurerAcompteCampagne, ConfigurerEdtCalendrierAb, ConfirmerReinscription, CreateEleve,
-    CreerAnnonce, CreerBourseType, CreerCahierTexte, CreerCarnetEntree, CreerChambreInternat,
-    CreerCompetenceItem, CreerConseilClasse, CreerConventionStage, CreerEdtContrainte,
-    CreerEntreprise, CreerEntretienPsy, CreerFacture, CreerFiliere, CreerInfoCompChamp,
-    CreerMsgModele, CreerNotePeriode, CreerPassageInfirmerie, CreerPeriodeVacances, CreerRdvPsy,
-    CreerRepasActivite, CreerSalle, CreerSuiviInternat, CreerTarifConso, CreerTauxTva,
-    DeciderBourse, DeciderDemandeSortie, DeciderGrant, DeclareAbsence, DeclarerAbsenceRh,
-    DeclarerRetard, DemanderSortieExceptionnelle, DeposerDocument, DispenseSource,
-    DocConfidentialite, DocTiroir, EcheanceCmd, EdtContrainteKind, EdtExceptionKind,
-    EncaisserFacture, EntretienPsyKind, EvaluerCompetence, ExporterLsl, ExporterLsun,
-    ExporterNotanet, ExporterOgec, ExporterOnde, ExporterParcoursup, ExporterVolumesRepas,
-    InviterCompteEleve, JoursMasque, LigneFactureCmd, MonteeLot, MonteeRapide, MoyenPaiement,
-    MsgPriorite, OptionNature, OuvrirCampagneReinscription, OuvrirFil, PassageInfirmerieMotif,
-    PlanifierPrelevement, PointerPresenceInternat, PoserDispenseRepas, PoserDispenseVs,
-    PoserEcheancier, PoserEdtException, PoserExigenceDoc, PoserGrilleRepas, PoserVoeu,
-    PublierDocASigner, RdvPsyStatut, RechercherHomonymes, RepasActiviteKind, RepondreFil,
-    SaisirAppreciation, ScolariteAnneeStatut, SignerDocASigner, SignerPaiFamille, SortieCreneau,
-    SortirEleve, UpdateIdentite, UpsertAutorisationSortie, UpsertDossierPsy, UpsertFicheSante,
-    UpsertInfoCompValeur, UpsertInscriptionSuivi, UpsertMenuCantine, UpsertPai, UpsertParamEtab,
-    UpsertQuotientFoyer, UpsertSortieParamEtab, UpsertSortieRegleNiveau, UpsertSortieRegleRegime,
+    today_utc, CarnetCategorie, ChangeClasse, ChangeMef, ChangeRegime, ChangeSite, ChoisirOptionN1,
+    ConfigurerAcompteCampagne, ConfirmerReinscription, CreateEleve, CreerAnnonce, CreerCarnetEntree,
+    CreerFacture, CreerNotePeriode, DeclareAbsence, DeclarerRetard, DocTiroir, EcheanceCmd,
+    SaisirAppreciation,
+    EncaisserFacture, ExporterOgec, LigneFactureCmd, MonteeLot, MonteeRapide, MoyenPaiement,
+    OptionNature, OuvrirCampagneReinscription, OuvrirFil, PlanifierPrelevement,
+    ArchiverFil, AttacherPiece, ClasserFil, ConfigurerEdtCalendrierAb,
+    CreerCahierTexte, CreerEntretienPsy, CreerMsgModele, CreerPassageInfirmerie,
+    DeposerDocument, DispenseSource, DocConfidentialite, EdtExceptionKind,
+    EntretienPsyKind, ExporterVolumesRepas, InviterCompteEleve,
+    AffecterBourse, ChangerStatutRdvPsy, CreerBourseType, CreerRdvPsy, CreerRepasActivite,
+    DeciderBourse, JoursMasque, MsgPriorite, PassageInfirmerieMotif, PoserDispenseRepas,
+    PoserGrilleRepas,
+    AttacherOrdonnancePai, DeciderGrant,
+    DeciderDemandeSortie,
+    DemanderSortieExceptionnelle, PoserEcheancier,
+    PoserEdtException, RdvPsyStatut, SignerPaiFamille, SortieCreneau, UpsertAutorisationSortie,
+    UpsertSortieParamEtab, UpsertSortieRegleNiveau, UpsertSortieRegleRegime, UpsertDossierPsy,
+    UpsertFicheSante, UpsertPai, PoserExigenceDoc, RepondreFil, RepasActiviteKind,
+    ScolariteAnneeStatut, SortirEleve,
+    AffecterEleveInternat, CreerChambreInternat, CreerSuiviInternat, PointerPresenceInternat,
+    PoserDispenseVs,
+    AjouterDossierConseil, CreerConseilClasse, PublierDocASigner,
+    SignerDocASigner, CreerInfoCompChamp, UpsertInfoCompValeur,
+    CreerPeriodeVacances, RechercherHomonymes, UpsertMenuCantine,
+    CreerTauxTva, UpsertQuotientFoyer, CreerSalle, UpsertParamEtab,
+    CreerFiliere, PoserVoeu, UpsertInscriptionSuivi, ExporterLsl, ExporterOnde,
+    CreerTarifConso, ExporterNotanet, DeclarerAbsenceRh, AffecterEdtCreneau,
+    ExporterLsun, ExporterParcoursup, CreerConventionStage, CreerEntreprise,
+    CreerEdtContrainte, EdtContrainteKind, UpdateIdentite,
+    CreerCompetenceItem, EvaluerCompetence,
 };
+use base64::Engine;
 use ent_db::{Appel, AppelLigne, CreateMatiere, LigneEtat};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -116,14 +136,8 @@ pub fn router() -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/etablissement", get(etablissement_de_l_hote))
         .route("/etablissement/fiche", put(put_etablissement_fiche))
-        .route(
-            "/etablissement/domaines",
-            get(list_etablissement_domaines).post(post_etablissement_domaine),
-        )
-        .route(
-            "/etablissement/domaines/{domaine}",
-            delete(delete_etablissement_domaine),
-        )
+        .route("/etablissement/domaines", get(list_etablissement_domaines).post(post_etablissement_domaine))
+        .route("/etablissement/domaines/{domaine}", delete(delete_etablissement_domaine))
         .route("/auth/passkey/register/start", post(passkey_register_start))
         .route(
             "/auth/passkey/register/finish",
@@ -137,11 +151,11 @@ pub fn router() -> Router<AppState> {
         .merge(crate::comptes_securite::routes())
         .route("/auth/oidc/callback", get(ui_page))
         .route("/auth/oidc/public", get(oidc_public_providers))
+        .route("/auth/oidc/providers", get(list_oidc_providers).put(upsert_oidc_provider))
         .route(
-            "/auth/oidc/providers",
-            get(list_oidc_providers).put(upsert_oidc_provider),
+            "/auth/oidc/providers/{slug}",
+            delete(delete_oidc_provider),
         )
-        .route("/auth/oidc/providers/{slug}", delete(delete_oidc_provider))
         .route("/auth/oidc/{slug}/start", post(oidc_start))
         .route("/auth/oidc/complete", post(oidc_complete))
         .route("/auth/oidc/{slug}/lier", post(oidc_lier_start))
@@ -149,10 +163,7 @@ pub fn router() -> Router<AppState> {
         // X8 : mêmes services sous `/sso`, que le relais web peut appeler (aucune de ces routes n'émet de jeton).
         .route("/sso/publics", get(oidc_public_providers))
         .route("/sso/reglage", get(sso_reglage).put(sso_reglage_definir))
-        .route(
-            "/sso/fournisseurs",
-            get(list_oidc_providers).put(upsert_oidc_provider),
-        )
+        .route("/sso/fournisseurs", get(list_oidc_providers).put(upsert_oidc_provider))
         .route("/sso/fournisseurs/{slug}", delete(delete_oidc_provider))
         .route("/sso/mes-liens", get(sso_mes_liens))
         .route("/sso/mes-liens/{slug}", delete(sso_delier))
@@ -162,10 +173,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/reset-password", post(reset_password))
         .route("/auth/email/confirmer", post(email_confirmer))
         .route("/auth/email/annuler", post(email_annuler))
-        .route(
-            "/auth/passkey/recuperation",
-            post(recuperation_passkey_demander),
-        )
+        .route("/auth/passkey/recuperation", post(recuperation_passkey_demander))
         .route(
             "/auth/passkey/recuperation/confirmer",
             post(recuperation_passkey_confirmer),
@@ -267,49 +275,25 @@ pub fn router() -> Router<AppState> {
         )
         // Socle 2, lot E4 : scolarité (scolarisations, inscriptions, changements datés).
         .route("/eleves/{id}/scolarite", get(scolarite_eleve))
-        .route(
-            "/eleves/{id}/scolarisations",
-            post(ouvrir_scolarisation_eleve),
-        )
-        .route(
-            "/eleves/{id}/scolarisations/reintegrer",
-            post(reintegrer_eleve_route),
-        )
-        .route(
-            "/eleves/{id}/scolarisations/cloturer",
-            post(cloturer_scolarisation_eleve),
-        )
+        .route("/eleves/{id}/scolarisations", post(ouvrir_scolarisation_eleve))
+        .route("/eleves/{id}/scolarisations/reintegrer", post(reintegrer_eleve_route))
+        .route("/eleves/{id}/scolarisations/cloturer", post(cloturer_scolarisation_eleve))
         .route("/eleves/{id}/deces", post(deces_eleve))
         .route(
             "/eleves/{id}/inscriptions/{annee_id}",
             axum::routing::put(inscription_annuelle_eleve),
         )
         .route("/eleves/{id}/scolarite/classe", post(changer_classe_eleve))
-        .route(
-            "/eleves/{id}/scolarite/options",
-            post(changer_options_eleve),
-        )
+        .route("/eleves/{id}/scolarite/options", post(changer_options_eleve))
         .route("/eleves/{id}/scolarite/regime", post(changer_regime_eleve))
         .route("/eleves/{id}/scolarite/site", post(changer_site_eleve))
-        .route(
-            "/eleves/{id}/scolarite/situations",
-            get(situations_scolarite_eleve),
-        )
+        .route("/eleves/{id}/scolarite/situations", get(situations_scolarite_eleve))
         .route("/eleves/{id}/capacites", post(declarer_capacite_eleve))
-        .route(
-            "/eleves/{id}/capacites/{capacite_id}/lever",
-            post(lever_capacite_eleve),
-        )
+        .route("/eleves/{id}/capacites/{capacite_id}/lever", post(lever_capacite_eleve))
         .route("/eleves/{id}/mobilites", post(ouvrir_mobilite_eleve))
-        .route(
-            "/eleves/{id}/mobilites/{mobilite_id}/fermer",
-            post(fermer_mobilite_eleve),
-        )
+        .route("/eleves/{id}/mobilites/{mobilite_id}/fermer", post(fermer_mobilite_eleve))
         .route("/eleves/{id}/modalites", post(enregistrer_modalite_eleve))
-        .route(
-            "/eleves/{id}/modalites/{modalite_id}/terminer",
-            post(terminer_modalite_eleve),
-        )
+        .route("/eleves/{id}/modalites/{modalite_id}/terminer", post(terminer_modalite_eleve))
         .route("/eleves/{id}/dossier", get(get_dossier))
         .route(
             "/eleves/{id}/documents",
@@ -323,10 +307,7 @@ pub fn router() -> Router<AppState> {
         .route("/fichiers/{jeton}", get(servir_fichier_signe))
         .route("/documents/{id}/grants", post(demander_grant_document))
         .route("/documents/grants/pending", get(list_grants_pending))
-        .route(
-            "/documents/grants/{id}/decider",
-            post(decider_grant_document),
-        )
+        .route("/documents/grants/{id}/decider", post(decider_grant_document))
         .route(
             "/eleves/{id}/repas/dispenses",
             get(list_dispenses_repas).post(poser_dispense_repas),
@@ -340,10 +321,7 @@ pub fn router() -> Router<AppState> {
             get(list_grilles_repas).post(poser_grille_repas),
         )
         .route("/eleves/{id}/repas/volume", get(volume_repas_facturable))
-        .route(
-            "/eleves/{id}/repas/passages",
-            get(list_passages_repas_eleve),
-        )
+        .route("/eleves/{id}/repas/passages", get(list_passages_repas_eleve))
         .route(
             "/repas/activites",
             get(list_repas_activites).post(creer_repas_activite),
@@ -394,7 +372,10 @@ pub fn router() -> Router<AppState> {
             "/eleves/{id}/sorties/demandes",
             get(list_demandes_sortie_eleve).post(demander_sortie_exceptionnelle),
         )
-        .route("/vs/sorties/demandes", get(list_demandes_sortie_en_attente))
+        .route(
+            "/vs/sorties/demandes",
+            get(list_demandes_sortie_en_attente),
+        )
         .route(
             "/vs/sorties/demandes/{id}/decider",
             post(decider_demande_sortie),
@@ -437,13 +418,22 @@ pub fn router() -> Router<AppState> {
             "/vs/internat/presences/historique",
             get(historique_presence_internat),
         )
-        .route("/eleves/{id}/internat", get(get_recap_internat))
-        .route("/eleves/{id}/internat/suivis", post(creer_suivi_internat))
+        .route(
+            "/eleves/{id}/internat",
+            get(get_recap_internat),
+        )
+        .route(
+            "/eleves/{id}/internat/suivis",
+            post(creer_suivi_internat),
+        )
         .route(
             "/eleves/{id}/dispenses-vs",
             get(list_dispenses_vs).post(poser_dispense_vs),
         )
-        .route("/vs/dispenses/{id}/clore", post(clore_dispense_vs))
+        .route(
+            "/vs/dispenses/{id}/clore",
+            post(clore_dispense_vs),
+        )
         .route("/vs/dispenses", get(list_dispenses_vs_jour))
         .route("/eleves/{id}/journal", get(list_journal_eleve))
         .route(
@@ -510,10 +500,7 @@ pub fn router() -> Router<AppState> {
             "/tarifs-conso",
             get(list_tarifs_conso).post(creer_tarif_conso),
         )
-        .route(
-            "/rh/absences",
-            get(list_absences_rh).post(declarer_absence_rh),
-        )
+        .route("/rh/absences", get(list_absences_rh).post(declarer_absence_rh))
         .route("/rh/absences/{id}/valider", post(valider_absence_rh))
         .route("/rh/absences/{id}/refuser", post(refuser_absence_rh))
         .route("/rh/absences/{id}/annuler", post(annuler_absence_rh))
@@ -530,7 +517,10 @@ pub fn router() -> Router<AppState> {
             "/eleves/{id}/liens/{lien_id}",
             put(update_lien_eleve).delete(delete_lien_eleve),
         )
-        .route("/eleves/{id}/liens", put(update_liens_eleve_batch))
+        .route(
+            "/eleves/{id}/liens",
+            put(update_liens_eleve_batch),
+        )
         .route("/taux-tva", get(list_taux_tva).post(creer_taux_tva))
         .route("/taux-tva/calcul-ttc", get(calcul_ttc))
         .route("/classes/{classe}/trombi", get(list_trombi_classe))
@@ -552,7 +542,10 @@ pub fn router() -> Router<AppState> {
             get(list_motifs_absence).post(creer_motif_absence),
         )
         .route("/filieres", get(list_filieres).post(creer_filiere))
-        .route("/eleves/{id}/voeux", get(list_voeux_eleve).post(poser_voeu))
+        .route(
+            "/eleves/{id}/voeux",
+            get(list_voeux_eleve).post(poser_voeu),
+        )
         .route("/eleves/{id}/voeux/{voeu_id}", delete(retirer_voeu))
         .route("/mails", get(list_mails))
         .route("/sms", get(list_sms))
@@ -569,12 +562,12 @@ pub fn router() -> Router<AppState> {
         // Ancien chemin conservé (EX0 XD1) : même gestionnaire, même droit `exports.officiels`.
         .route("/exports/notanet", get(export_notanet))
         .route("/exports/parcoursup", get(export_parcoursup))
-        .route("/entreprises", get(list_entreprises).post(creer_entreprise))
-        .route("/conventions-stage", post(creer_convention_stage))
         .route(
-            "/conventions-stage/{id}/statut",
-            post(changer_statut_convention_stage),
+            "/entreprises",
+            get(list_entreprises).post(creer_entreprise),
         )
+        .route("/conventions-stage", post(creer_convention_stage))
+        .route("/conventions-stage/{id}/statut", post(changer_statut_convention_stage))
         .route(
             "/eleves/{id}/conventions-stage",
             get(list_conventions_eleve),
@@ -587,10 +580,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/eleves/{id}/moyennes", get(list_moyennes))
         .route("/eleves/{id}/devoirs", get(list_devoirs_eleve))
-        .route(
-            "/note-periodes",
-            get(list_note_periodes).post(creer_note_periode),
-        )
+        .route("/note-periodes", get(list_note_periodes).post(creer_note_periode))
         .route("/note-periodes/{id}/statut", post(set_note_periode_statut))
         .route("/devoirs", get(list_devoirs).post(creer_devoir))
         .route("/devoirs/{id}", delete(supprimer_devoir))
@@ -602,7 +592,10 @@ pub fn router() -> Router<AppState> {
         .route("/appels/{id}/lignes", post(marquer_appel_ligne))
         .route("/appels/{id}/clore", post(clore_appel))
         .route("/edt/creneaux", get(list_edt_creneaux))
-        .route("/edt/creneaux/{id}/affectation", post(affecter_edt_creneau))
+        .route(
+            "/edt/creneaux/{id}/affectation",
+            post(affecter_edt_creneau),
+        )
         .route("/eleves/{id}/edt", get(list_edt_eleve))
         .route("/eleves/{id}/edt.ics", get(export_edt_eleve_ics))
         .route("/edt/mes-creneaux", get(list_mes_creneaux))
@@ -626,7 +619,10 @@ pub fn router() -> Router<AppState> {
             "/cahier-texte",
             get(list_cahier_texte).post(creer_cahier_texte),
         )
-        .route("/eleves/{id}/carnet", get(list_carnet).post(creer_carnet))
+        .route(
+            "/eleves/{id}/carnet",
+            get(list_carnet).post(creer_carnet),
+        )
         .route("/carnet/{id}/signer", post(signer_carnet))
         .route("/famille/enfants", get(list_mes_enfants))
         .route("/famille/enfants/{id}/resume", get(famille_resume_enfant))
@@ -638,8 +634,14 @@ pub fn router() -> Router<AppState> {
             "/eleves/{id}/fiche-sante",
             get(get_fiche_sante).put(upsert_fiche_sante),
         )
-        .route("/eleves/{id}/fiche-sante.pdf", get(pdf_resume_fiche_sante))
-        .route("/eleves/{id}/pai", get(get_pai).put(upsert_pai))
+        .route(
+            "/eleves/{id}/fiche-sante.pdf",
+            get(pdf_resume_fiche_sante),
+        )
+        .route(
+            "/eleves/{id}/pai",
+            get(get_pai).put(upsert_pai),
+        )
         .route("/eleves/{id}/pai/signer", post(signer_pai_famille))
         .route(
             "/eleves/{id}/pai/pieces",
@@ -668,10 +670,7 @@ pub fn router() -> Router<AppState> {
             post(envoyer_courrier_orientation_psy),
         )
         .route("/messages/fils", get(list_fils).post(ouvrir_fil))
-        .route(
-            "/messages/fils/depuis-modele",
-            post(ouvrir_fil_depuis_modele),
-        )
+        .route("/messages/fils/depuis-modele", post(ouvrir_fil_depuis_modele))
         .route("/messages/fils/{id}", get(get_fil))
         .merge(crate::traductions::routes())
         .route("/messages/fils/{id}/repondre", post(repondre_fil))
@@ -684,15 +683,9 @@ pub fn router() -> Router<AppState> {
             get(get_reglage_plage_calme).put(put_reglage_plage_calme),
         )
         .route("/messagerie/liens-a-verifier", get(list_liens_a_verifier))
-        .route(
-            "/messagerie/liens/{id}/verification",
-            post(verifier_lien_messagerie),
-        )
+        .route("/messagerie/liens/{id}/verification", post(verifier_lien_messagerie))
         .route("/messages/fils/{id}/classer", post(classer_fil))
-        .route(
-            "/messages/modeles",
-            get(list_msg_modeles).post(creer_msg_modele),
-        )
+        .route("/messages/modeles", get(list_msg_modeles).post(creer_msg_modele))
         .route(
             "/messages/{id}/pieces",
             post(attacher_piece).layer(lim(ent_db::upload::UsageFichier::PieceMessage)),
@@ -700,10 +693,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/pieces/{id}", get(telecharger_piece))
         .route("/messages/pieces/{id}/lien", post(lien_piece_message))
         // M5 : cartes « document » (R-M33) ; M6 : lecture, prise en charge et disponibilité (§13).
-        .route(
-            "/messages/{id}/cartes/document",
-            post(joindre_carte_document),
-        )
+        .route("/messages/{id}/cartes/document", post(joindre_carte_document))
         .route("/messages/fils/{id}/cartes", get(cartes_du_fil))
         .route("/messages/cartes/{id}/document", get(ouvrir_carte_document))
         .route("/messages/fils/{id}/lecture", get(lecture_du_fil))
@@ -712,63 +702,30 @@ pub fn router() -> Router<AppState> {
         .route("/messages/mots", post(ecrire_mot))
         .route("/messages/mots/classe", post(ecrire_mot_classe))
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
-        .route(
-            "/messagerie/departs/{user_id}/fils",
-            get(proposer_redistribution_depart),
-        )
-        .route(
-            "/messagerie/departs/{user_id}/redistribuer",
-            post(redistribuer_fils_depart),
-        )
+        .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
+        .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
         // M9 : partage des conversations avec un suppléant pendant une absence (direction).
-        .route(
-            "/messagerie/suppleances/{user_id}/confier",
-            post(confier_au_suppleant),
-        )
-        .route(
-            "/messagerie/suppleances/{user_id}/terminer",
-            post(terminer_suppleance),
-        )
+        .route("/messagerie/suppleances/{user_id}/confier", post(confier_au_suppleant))
+        .route("/messagerie/suppleances/{user_id}/terminer", post(terminer_suppleance))
         // M10c : signalements (MSG-220) et leur traitement par la direction (MSG-222).
         .route("/messagerie/fils/{id}/signalements", post(signaler_fil))
         .route("/messagerie/signalements", get(signalements_ouverts))
-        .route(
-            "/messagerie/signalements/{id}/traiter",
-            post(traiter_signalement),
-        )
+        .route("/messagerie/signalements/{id}/traiter", post(traiter_signalement))
         // M10b : gel et levée du gel d'un fil (MSG-224, MSG-225).
-        .route(
-            "/messagerie/fils/{id}/gel",
-            post(geler_fil).delete(lever_gel_fil),
-        )
+        .route("/messagerie/fils/{id}/gel", post(geler_fil).delete(lever_gel_fil))
         // M11a : conservation (clôture au départ de l'élève, lots d'élimination visés) et droit d'accès (§15).
-        .route(
-            "/messagerie/eleves/{eleve_id}/clore-fils",
-            post(clore_fils_eleve_sorti),
-        )
-        .route(
-            "/messagerie/elimination/lots",
-            post(proposer_lot_elimination),
-        )
-        .route(
-            "/messagerie/elimination/lots/{id}/viser",
-            post(viser_lot_elimination),
-        )
+        .route("/messagerie/eleves/{eleve_id}/clore-fils", post(clore_fils_eleve_sorti))
+        .route("/messagerie/elimination/lots", post(proposer_lot_elimination))
+        .route("/messagerie/elimination/lots/{id}/viser", post(viser_lot_elimination))
         .route("/messagerie/mon-export", get(exporter_mes_echanges))
         // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
         .route("/messagerie/vigilance", get(vigilance_messagerie))
-        .route(
-            "/messagerie/vigilance/referents/{user_id}",
-            post(designer_referent_vigilance).delete(retirer_referent_vigilance),
-        )
+        .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
         // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
         .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
         .route("/messages/fils/{id}/sortir", post(sortir_du_fil))
         .route("/messages/fils/{id}/encadrement", get(encadrement_du_fil))
-        .route(
-            "/messages/fils/{id}/alerte-redaction",
-            post(alerte_redaction),
-        )
+        .route("/messages/fils/{id}/alerte-redaction", post(alerte_redaction))
         .route("/messages/mots/a-signer", get(mots_a_signer))
         .route("/messages/mots/famille", post(ecrire_mot_famille))
         .route("/messages/mots/{id}/signer", post(signer_mot))
@@ -824,10 +781,7 @@ pub fn router() -> Router<AppState> {
             post(poser_echeancier_parts),
         )
         .route("/facturation/famille", get(list_factures_famille))
-        .route(
-            "/facturation/famille/quittances",
-            get(list_quittances_famille),
-        )
+        .route("/facturation/famille/quittances", get(list_quittances_famille))
         .route("/facturation/quittances/{id}", get(get_quittance))
         .route("/facturation/quittances/{id}/pdf", get(pdf_quittance))
         .route("/facturation/export/ogec", get(export_ogec))
@@ -840,107 +794,42 @@ pub fn router() -> Router<AppState> {
         // Socle 40, lot R1 : droit au repas (services, formules, non-repas, calendrier des droits).
         .route("/eleves/{id}/repas/droits", get(droits_repas_eleve))
         .route("/ecoles", get(list_ecoles_e0).post(poser_ecole_e0))
-        .route(
-            "/ecoles/classes/{classe}/cahier-journal/{jour}",
-            get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2),
-        )
-        .route(
-            "/ecoles/classes/{classe}/cahier-journal-pdf",
-            get(cahier_journal_pdf_e2),
-        )
-        .route(
-            "/ecoles/classes/{classe}/niveaux-eleves",
-            get(lire_niveaux_eleves_e4).put(poser_niveaux_eleves_e4),
-        )
+        .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
+        .route("/ecoles/classes/{classe}/cahier-journal-pdf", get(cahier_journal_pdf_e2))
+        .route("/ecoles/classes/{classe}/niveaux-eleves", get(lire_niveaux_eleves_e4).put(poser_niveaux_eleves_e4))
         .route("/ecoles/{site}/rythmes", post(poser_rythme_ecole_e1))
         .route("/ecoles/famille/appels/{eleve}", get(appels_famille_e1))
-        .route(
-            "/ecoles/cahier-journal/{id}/viser",
-            post(viser_cahier_journal_e2),
-        )
-        .route(
-            "/ecoles/cahier-journal/{id}/rouvrir",
-            post(rouvrir_cahier_journal_e2),
-        )
+        .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
+        .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
         .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
-        .route(
-            "/ecoles/famille/livret/{eleve}/pdf",
-            get(livret_famille_pdf_e3),
-        )
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}/pdf",
-            get(livret_pdf_e3),
-        )
+        .route("/ecoles/famille/livret/{eleve}/pdf", get(livret_famille_pdf_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/pdf", get(livret_pdf_e3))
         .route("/ecoles/tableau", get(tableau_ecoles))
-        .merge(crate::ecole_photos::routes(lim(
-            ent_db::upload::UsageFichier::Photo,
-        )))
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}",
-            get(lire_livret_e3),
-        )
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}/positions",
-            put(positionner_livret_e3),
-        )
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}/appreciation",
-            put(apprecier_livret_e3),
-        )
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}/viser",
-            post(viser_livret_e3),
-        )
-        .route(
-            "/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir",
-            post(rouvrir_livret_e3),
-        )
+        .merge(crate::ecole_photos::routes(lim(ent_db::upload::UsageFichier::Photo)))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/viser", post(viser_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir", post(rouvrir_livret_e3))
         .route("/ecoles/onde/{site}/{nature}", get(exporter_onde_ecole_e4))
-        .route(
-            "/ecoles/classes/{classe}/equipe",
-            get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5),
-        )
-        .route(
-            "/ecoles/equipe/{id}/annuler",
-            post(annuler_equipe_classe_e5),
-        )
-        .route(
-            "/ecoles/commune/{site}/convention",
-            get(lire_convention_commune_e6).put(poser_convention_commune_e6),
-        )
+        .route("/ecoles/classes/{classe}/equipe", get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5))
+        .route("/ecoles/equipe/{id}/annuler", post(annuler_equipe_classe_e5))
+        .route("/ecoles/commune/{site}/convention", get(lire_convention_commune_e6).put(poser_convention_commune_e6))
         .route("/ecoles/commune/{site}/liste", get(liste_commune_e6))
         .route("/ecoles/appels", post(ouvrir_appel_ecole_e1))
         .route("/ecoles/appels/{id}", get(lire_appel_ecole_e1))
         .route("/ecoles/appels/{id}/lignes", post(saisir_appel_ecole_e1))
-        .route(
-            "/ecoles/appels/{id}/cloturer",
-            post(cloturer_appel_ecole_e1),
-        )
+        .route("/ecoles/appels/{id}/cloturer", post(cloturer_appel_ecole_e1))
         .route("/ecoles/appels/{id}/rouvrir", post(rouvrir_appel_ecole_e1))
         .route("/eleves/{id}/ecole/absences", get(absences_ecole_e1))
-        .route(
-            "/classes/{classe}/niveaux-ecole",
-            get(list_classe_niveaux_e0).put(poser_classe_niveaux_e0),
-        )
-        .route(
-            "/repas/points-service",
-            get(list_points_service_repas).post(poser_point_service_repas),
-        )
-        .route(
-            "/repas/services/{id}/horaires",
-            post(poser_horaires_service_repas),
-        )
-        .route(
-            "/repas/formules",
-            get(list_formules_repas).post(poser_formule_repas),
-        )
+        .route("/classes/{classe}/niveaux-ecole", get(list_classe_niveaux_e0).put(poser_classe_niveaux_e0))
+        .route("/repas/points-service", get(list_points_service_repas).post(poser_point_service_repas))
+        .route("/repas/services/{id}/horaires", post(poser_horaires_service_repas))
+        .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
         .route("/repas/non-repas", post(poser_non_repas))
         .route("/repas/non-repas/{id}/annuler", post(annuler_non_repas))
         .route("/repas/retablir", post(retablir_repas))
-        .route(
-            "/repas/regime",
-            get(ecarts_regime_repas).post(appliquer_regime_repas),
-        )
+        .route("/repas/regime", get(ecarts_regime_repas).post(appliquer_regime_repas))
         .route(
             "/facturation/cantine/badge",
             get(apercu_cantine_badge).post(creer_facture_cantine_badge),
@@ -1042,9 +931,7 @@ pub fn router() -> Router<AppState> {
     // Socle 33, lots VI1 à VI5 et VI10 : classe virtuelle (`visio_classe.rs`).
     let r = r.merge(crate::visio_classe::routes());
     // Socle 33, lots VI6, VI7, VI8, VI12 : continuité, enregistrement, exploitation.
-    let r = r
-        .merge(crate::visio_continuite::routes())
-        .merge(crate::visio_enregistrement::routes());
+    let r = r.merge(crate::visio_continuite::routes()).merge(crate::visio_enregistrement::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
     let r = r.merge(crate::voyages_achats::routes());
 
@@ -1205,9 +1092,7 @@ pub fn router() -> Router<AppState> {
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());
-    let r = r
-        .merge(crate::eleve_exports::routes())
-        .merge(crate::organismes::routes());
+    let r = r.merge(crate::eleve_exports::routes()).merge(crate::organismes::routes());
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
@@ -1351,32 +1236,20 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_delegations::routes());
     // Revue des accès du personnel et tableau de qualité (socle 6, lot P10 : `personnels_revue.rs`).
     let r = r.merge(crate::personnels_revue::routes());
-    let r = r
-        .merge(crate::personnels_temporaires::routes())
-        .merge(crate::personnels_prevision::routes())
-        .merge(crate::personnels_installation::routes());
+    let r = r.merge(crate::personnels_temporaires::routes()).merge(crate::personnels_prevision::routes()).merge(crate::personnels_installation::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
     let r = r.merge(crate::annuaire_telephones::routes());
-    let r = r
-        .merge(crate::anniversaires::routes())
-        .merge(crate::simulateur::routes());
-    let r = r
-        .merge(crate::batiment::routes())
-        .merge(crate::annee_jalons::routes());
+    let r = r.merge(crate::anniversaires::routes()).merge(crate::simulateur::routes());
+    let r = r.merge(crate::batiment::routes()).merge(crate::annee_jalons::routes());
     let r = r.merge(crate::personnels_suivi::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
     let r = r.merge(crate::regles::routes());
-    let r = r
-        .merge(crate::transversaux::routes())
-        .merge(crate::specialites::routes())
-        .merge(crate::repartition::routes());
+    let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
-    let r = r
-        .merge(crate::periscolaire::routes())
-        .merge(crate::periscolaire_services::routes());
+    let r = r.merge(crate::periscolaire::routes()).merge(crate::periscolaire_services::routes());
     // Association sportive (socle 43, lot PS4 : `association_sportive.rs`).
     let r = r.merge(crate::association_sportive::routes());
     let r = r.merge(crate::periscolaire_regles::routes());
@@ -1520,198 +1393,198 @@ struct PersonnelDto {
 /// feature `labo` (L4). Sans elle, ni le code ni `LABO_PASSWORD` ne sont dans le binaire.
 #[cfg(feature = "labo")]
 mod labo_routes {
-    use super::*;
-    use ent_db::LABO_PASSWORD;
+use super::*;
+use ent_db::LABO_PASSWORD;
 
-    #[derive(Debug, Serialize)]
-    struct LaboPersonaDto {
-        label: String,
-        email: String,
-        role: String,
+#[derive(Debug, Serialize)]
+struct LaboPersonaDto {
+    label: String,
+    email: String,
+    role: String,
+}
+
+#[derive(Debug, Serialize)]
+struct LaboEleveDto {
+    id: Uuid,
+    nom: String,
+    prenom: String,
+    classe: String,
+    foyer_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+struct LaboPersonnelDto {
+    user_id: Uuid,
+    email: String,
+    role: String,
+    label: String,
+}
+
+debug_masque!(LaboBootstrapDto { etablissement_id } masque { password });
+
+#[derive(Serialize)]
+pub(super) struct LaboBootstrapDto {
+    etablissement_id: Uuid,
+    password: String,
+    personas: Vec<LaboPersonaDto>,
+    eleves: Vec<LaboEleveDto>,
+    personnel: Vec<LaboPersonnelDto>,
+    foyer_lea_id: Uuid,
+    foyer_tom_id: Uuid,
+    /// Molly Weasley — parent commun Ron + Ginny (seed audit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_weasley: Option<LaboPersonaDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    eleve_ron_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    eleve_ginny_id: Option<Uuid>,
+}
+
+/// Seed une école dense (local only) et renvoie les comptes pour l'UI labo.
+pub(super) async fn labo_bootstrap(
+    State(state): State<AppState>,
+) -> Result<Json<LaboBootstrapDto>, (StatusCode, String)> {
+    if !labo_open() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "labo désactivé sur cet environnement".into(),
+        ));
     }
+    let cast = state
+        .ent
+        .seed_labo_cast()
+        .await
+        .map_err(|e| erreur_interne(&e))?;
 
-    #[derive(Debug, Serialize)]
-    struct LaboEleveDto {
-        id: Uuid,
-        nom: String,
-        prenom: String,
-        classe: String,
-        foyer_id: Uuid,
-    }
-
-    #[derive(Debug, Serialize)]
-    struct LaboPersonnelDto {
-        user_id: Uuid,
-        email: String,
-        role: String,
-        label: String,
-    }
-
-    debug_masque!(LaboBootstrapDto { etablissement_id } masque { password });
-
-    #[derive(Serialize)]
-    pub(super) struct LaboBootstrapDto {
-        etablissement_id: Uuid,
-        password: String,
-        personas: Vec<LaboPersonaDto>,
-        eleves: Vec<LaboEleveDto>,
-        personnel: Vec<LaboPersonnelDto>,
-        foyer_lea_id: Uuid,
-        foyer_tom_id: Uuid,
-        /// Molly Weasley — parent commun Ron + Ginny (seed audit).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        parent_weasley: Option<LaboPersonaDto>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        eleve_ron_id: Option<Uuid>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        eleve_ginny_id: Option<Uuid>,
-    }
-
-    /// Seed une école dense (local only) et renvoie les comptes pour l'UI labo.
-    pub(super) async fn labo_bootstrap(
-        State(state): State<AppState>,
-    ) -> Result<Json<LaboBootstrapDto>, (StatusCode, String)> {
-        if !labo_open() {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "labo désactivé sur cet environnement".into(),
-            ));
-        }
-        let cast = state
-            .ent
-            .seed_labo_cast()
-            .await
-            .map_err(|e| erreur_interne(&e))?;
-
-        let mut personas = vec![
-            LaboPersonaDto {
-                label: "Admin - Albus Dumbledore".into(),
-                email: cast.admin.email.clone(),
-                role: cast.admin.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Direction - Albus Dumbledore".into(),
-                email: cast.direction.email.clone(),
-                role: cast.direction.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Administratif - Argus Rusard".into(),
-                email: cast.administratif.email.clone(),
-                role: cast.administratif.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "CPE - Remus Lupin".into(),
-                email: cast.cpe.email.clone(),
-                role: cast.cpe.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Prof - Severus Rogue".into(),
-                email: cast.prof.email.clone(),
-                role: cast.prof.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Compta - Horace Slughorn".into(),
-                email: cast.compta.email.clone(),
-                role: cast.compta.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Parent - Lily Potter (Harry)".into(),
-                email: cast.parent_lea.email.clone(),
-                role: cast.parent_lea.role.as_str().into(),
-            },
-            LaboPersonaDto {
-                label: "Parent - Narcissa Malefoy (Draco)".into(),
-                email: cast.parent_tom.email.clone(),
-                role: cast.parent_tom.role.as_str().into(),
-            },
-        ];
-        if let Some(ref molly) = cast.parent_weasley {
-            personas.push(LaboPersonaDto {
-                label: "Parent - Molly Weasley (Ron + Ginny)".into(),
-                email: molly.email.clone(),
-                role: molly.role.as_str().into(),
-            });
-        }
-        if let Some(inf) = cast.infirmieres.first() {
-            personas.push(LaboPersonaDto {
-                label: "Infirmerie - Poppy Pomfresh".into(),
-                email: inf.email.clone(),
-                role: inf.role.as_str().into(),
-            });
-        }
-        if let Some(psy) = cast.psys.first() {
-            personas.push(LaboPersonaDto {
-                label: "Psy - Sybille Trelawney".into(),
-                email: psy.email.clone(),
-                role: psy.role.as_str().into(),
-            });
-        }
-        if let Some(c) = cast.eleves[0].compte.as_ref() {
-            personas.push(LaboPersonaDto {
-                label: "Eleve - Harry Potter".into(),
-                email: c.email.clone(),
-                role: c.role.as_str().into(),
-            });
-        }
-
-        let eleves = cast
-            .eleves
-            .iter()
-            .map(|e| LaboEleveDto {
-                id: e.id,
-                nom: e.nom.clone(),
-                prenom: e.prenom.clone(),
-                classe: e.classe.clone(),
-                foyer_id: e.foyer_id,
-            })
-            .collect();
-
-        let mut personnel: Vec<LaboPersonnelDto> = Vec::new();
-        let mut push_pers = |p: &ent_db::LaboPersona, label: &str| {
-            personnel.push(LaboPersonnelDto {
-                user_id: p.user_id,
-                email: p.email.clone(),
-                role: p.role.as_str().into(),
-                label: label.to_string(),
-            });
-        };
-        push_pers(&cast.admin, "Admin");
-        push_pers(&cast.direction, "Direction");
-        push_pers(&cast.administratif, "Administratif");
-        push_pers(&cast.compta, "Compta");
-        push_pers(&cast.cpe, "CPE");
-        for (i, p) in cast.profs.iter().enumerate() {
-            push_pers(p, &format!("Prof {}", i + 1));
-        }
-        for (i, p) in cast.cpes.iter().enumerate().skip(1) {
-            push_pers(p, &format!("CPE {}", i + 1));
-        }
-        for (i, p) in cast.infirmieres.iter().enumerate() {
-            push_pers(p, &format!("Infirmerie {}", i + 1));
-        }
-        for (i, p) in cast.psys.iter().enumerate() {
-            push_pers(p, &format!("Psy {}", i + 1));
-        }
-
-        let parent_weasley = cast.parent_weasley.as_ref().map(|p| LaboPersonaDto {
+    let mut personas = vec![
+        LaboPersonaDto {
+            label: "Admin - Albus Dumbledore".into(),
+            email: cast.admin.email.clone(),
+            role: cast.admin.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Direction - Albus Dumbledore".into(),
+            email: cast.direction.email.clone(),
+            role: cast.direction.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Administratif - Argus Rusard".into(),
+            email: cast.administratif.email.clone(),
+            role: cast.administratif.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "CPE - Remus Lupin".into(),
+            email: cast.cpe.email.clone(),
+            role: cast.cpe.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Prof - Severus Rogue".into(),
+            email: cast.prof.email.clone(),
+            role: cast.prof.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Compta - Horace Slughorn".into(),
+            email: cast.compta.email.clone(),
+            role: cast.compta.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Parent - Lily Potter (Harry)".into(),
+            email: cast.parent_lea.email.clone(),
+            role: cast.parent_lea.role.as_str().into(),
+        },
+        LaboPersonaDto {
+            label: "Parent - Narcissa Malefoy (Draco)".into(),
+            email: cast.parent_tom.email.clone(),
+            role: cast.parent_tom.role.as_str().into(),
+        },
+    ];
+    if let Some(ref molly) = cast.parent_weasley {
+        personas.push(LaboPersonaDto {
             label: "Parent - Molly Weasley (Ron + Ginny)".into(),
+            email: molly.email.clone(),
+            role: molly.role.as_str().into(),
+        });
+    }
+    if let Some(inf) = cast.infirmieres.first() {
+        personas.push(LaboPersonaDto {
+            label: "Infirmerie - Poppy Pomfresh".into(),
+            email: inf.email.clone(),
+            role: inf.role.as_str().into(),
+        });
+    }
+    if let Some(psy) = cast.psys.first() {
+        personas.push(LaboPersonaDto {
+            label: "Psy - Sybille Trelawney".into(),
+            email: psy.email.clone(),
+            role: psy.role.as_str().into(),
+        });
+    }
+    if let Some(c) = cast.eleves[0].compte.as_ref() {
+        personas.push(LaboPersonaDto {
+            label: "Eleve - Harry Potter".into(),
+            email: c.email.clone(),
+            role: c.role.as_str().into(),
+        });
+    }
+
+    let eleves = cast
+        .eleves
+        .iter()
+        .map(|e| LaboEleveDto {
+            id: e.id,
+            nom: e.nom.clone(),
+            prenom: e.prenom.clone(),
+            classe: e.classe.clone(),
+            foyer_id: e.foyer_id,
+        })
+        .collect();
+
+    let mut personnel: Vec<LaboPersonnelDto> = Vec::new();
+    let mut push_pers = |p: &ent_db::LaboPersona, label: &str| {
+        personnel.push(LaboPersonnelDto {
+            user_id: p.user_id,
             email: p.email.clone(),
             role: p.role.as_str().into(),
+            label: label.to_string(),
         });
-
-        Ok(Json(LaboBootstrapDto {
-            etablissement_id: cast.etablissement_id,
-            password: LABO_PASSWORD.to_string(),
-            personas,
-            eleves,
-            personnel,
-            foyer_lea_id: cast.foyer_lea_id,
-            foyer_tom_id: cast.foyer_tom_id,
-            parent_weasley,
-            eleve_ron_id: cast.eleve_ron_id,
-            eleve_ginny_id: cast.eleve_ginny_id,
-        }))
+    };
+    push_pers(&cast.admin, "Admin");
+    push_pers(&cast.direction, "Direction");
+    push_pers(&cast.administratif, "Administratif");
+    push_pers(&cast.compta, "Compta");
+    push_pers(&cast.cpe, "CPE");
+    for (i, p) in cast.profs.iter().enumerate() {
+        push_pers(p, &format!("Prof {}", i + 1));
     }
+    for (i, p) in cast.cpes.iter().enumerate().skip(1) {
+        push_pers(p, &format!("CPE {}", i + 1));
+    }
+    for (i, p) in cast.infirmieres.iter().enumerate() {
+        push_pers(p, &format!("Infirmerie {}", i + 1));
+    }
+    for (i, p) in cast.psys.iter().enumerate() {
+        push_pers(p, &format!("Psy {}", i + 1));
+    }
+
+    let parent_weasley = cast.parent_weasley.as_ref().map(|p| LaboPersonaDto {
+        label: "Parent - Molly Weasley (Ron + Ginny)".into(),
+        email: p.email.clone(),
+        role: p.role.as_str().into(),
+    });
+
+    Ok(Json(LaboBootstrapDto {
+        etablissement_id: cast.etablissement_id,
+        password: LABO_PASSWORD.to_string(),
+        personas,
+        eleves,
+        personnel,
+        foyer_lea_id: cast.foyer_lea_id,
+        foyer_tom_id: cast.foyer_tom_id,
+        parent_weasley,
+        eleve_ron_id: cast.eleve_ron_id,
+        eleve_ginny_id: cast.eleve_ginny_id,
+    }))
+}
 }
 #[cfg(feature = "labo")]
 use labo_routes::labo_bootstrap;
@@ -1770,12 +1643,7 @@ async fn eleve_labels_batch(
         .collect();
     let map = state
         .ent
-        .eleve_labels_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &ids,
-        )
+        .eleve_labels_for_actor(session.etablissement_id, session.user_id, &session.role, &ids)
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -1803,7 +1671,11 @@ async fn search_personnel(
     session: EntSession,
     Query(q): Query<SearchQuery>,
 ) -> Result<Json<Vec<PersonnelDto>>, (StatusCode, String)> {
-    if !session.role_parsed().map(|r| r.is_staff()).unwrap_or(false) {
+    if !session
+        .role_parsed()
+        .map(|r| r.is_staff())
+        .unwrap_or(false)
+    {
         return Err((StatusCode::FORBIDDEN, "réservé au personnel".into()));
     }
     let needle = q.q.unwrap_or_default();
@@ -1884,7 +1756,9 @@ pub(crate) fn map_compte_sensible(err: &ent_db::EntDbError) -> Option<(StatusCod
             Some((StatusCode::SERVICE_UNAVAILABLE, err.to_string()))
         }
         ent_db::EntDbError::PasskeyPlafond(_) => Some((StatusCode::CONFLICT, err.to_string())),
-        ent_db::EntDbError::PasskeyNomInvalide => Some((StatusCode::BAD_REQUEST, err.to_string())),
+        ent_db::EntDbError::PasskeyNomInvalide => {
+            Some((StatusCode::BAD_REQUEST, err.to_string()))
+        }
         ent_db::EntDbError::Auth(ent_auth::AuthError::TooManyAttempts) => {
             Some((StatusCode::TOO_MANY_REQUESTS, err.to_string()))
         }
@@ -1969,11 +1843,7 @@ async fn acces_fermer(
         )
         .await
         .map_err(map_db)?;
-    Ok(Json(AccesEtatDto {
-        user_id: id,
-        etat: etat.as_str(),
-        date_fin: None,
-    }))
+    Ok(Json(AccesEtatDto { user_id: id, etat: etat.as_str(), date_fin: None }))
 }
 
 /// Suspend l'accès d'un membre du personnel (mesure conservatoire, congé) ; réversible.
@@ -1994,11 +1864,7 @@ async fn acces_suspendre(
         )
         .await
         .map_err(map_db)?;
-    Ok(Json(AccesEtatDto {
-        user_id: id,
-        etat: etat.as_str(),
-        date_fin: None,
-    }))
+    Ok(Json(AccesEtatDto { user_id: id, etat: etat.as_str(), date_fin: None }))
 }
 
 /// Rouvre un accès suspendu ou fermé.
@@ -2012,11 +1878,7 @@ async fn acces_rouvrir(
         .acces_rouvrir_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map_err(map_db)?;
-    Ok(Json(AccesEtatDto {
-        user_id: id,
-        etat: etat.as_str(),
-        date_fin: None,
-    }))
+    Ok(Json(AccesEtatDto { user_id: id, etat: etat.as_str(), date_fin: None }))
 }
 
 /// Programme (ou retire) la date de fin d'un accès.
@@ -2043,11 +1905,7 @@ async fn acces_programmer_fin(
         .await
         .map_err(map_db)?
         .map_or("ouvert", |a| a.etat.as_str());
-    Ok(Json(AccesEtatDto {
-        user_id: id,
-        etat,
-        date_fin: fin,
-    }))
+    Ok(Json(AccesEtatDto { user_id: id, etat, date_fin: fin }))
 }
 
 async fn get_personnel(
@@ -2055,7 +1913,11 @@ async fn get_personnel(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PersonnelDto>, (StatusCode, String)> {
-    if !session.role_parsed().map(|r| r.is_staff()).unwrap_or(false) {
+    if !session
+        .role_parsed()
+        .map(|r| r.is_staff())
+        .unwrap_or(false)
+    {
         return Err((StatusCode::FORBIDDEN, "réservé au personnel".into()));
     }
     let p = state
@@ -2209,7 +2071,8 @@ async fn get_dossier(
         .map_err(map_db)?
         .pour(dossier.eleve.id);
     dossier.minimise_groupes(&groupes);
-    let mut value = serde_json::to_value(&dossier).map_err(|e| erreur_interne(&e))?;
+    let mut value = serde_json::to_value(&dossier)
+        .map_err(|e| erreur_interne(&e))?;
     if !groupes.ouvert(domain_eleve::GroupeChamps::Scolarite) {
         // Donnée retirée = `null` (« non renseigné »), jamais un `false` trompeur.
         if let Some(e) = value.get_mut("eleve").and_then(|e| e.as_object_mut()) {
@@ -2224,19 +2087,23 @@ async fn get_dossier(
     if let Some(obj) = value.as_object_mut() {
         obj.insert(
             "carnet".into(),
-            serde_json::to_value(carnet).map_err(|e| erreur_interne(&e))?,
+            serde_json::to_value(carnet)
+                .map_err(|e| erreur_interne(&e))?,
         );
         obj.insert(
             "grille_repas".into(),
-            serde_json::to_value(grille_repas).map_err(|e| erreur_interne(&e))?,
+            serde_json::to_value(grille_repas)
+                .map_err(|e| erreur_interne(&e))?,
         );
         obj.insert(
             "dispenses_repas".into(),
-            serde_json::to_value(dispenses_repas).map_err(|e| erreur_interne(&e))?,
+            serde_json::to_value(dispenses_repas)
+                .map_err(|e| erreur_interne(&e))?,
         );
         obj.insert(
             "bourses".into(),
-            serde_json::to_value(bourses).map_err(|e| erreur_interne(&e))?,
+            serde_json::to_value(bourses)
+                .map_err(|e| erreur_interne(&e))?,
         );
     }
     Ok(Json(value))
@@ -2264,7 +2131,11 @@ async fn list_documents_meta_eleve(
         } else {
             state
                 .ent
-                .latest_grant_etat_for_actor_doc(session.etablissement_id, session.user_id, d.id)
+                .latest_grant_etat_for_actor_doc(
+                    session.etablissement_id,
+                    session.user_id,
+                    d.id,
+                )
                 .await
                 .ok()
                 .flatten()
@@ -2360,14 +2231,7 @@ async fn telecharger_document_fichier(
         )
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &state,
-        &session,
-        "telechargement",
-        "document",
-        &format!("Téléchargement du document {id}"),
-    )
-    .await?;
+    tracer_acces(&state, &session, "telechargement", "document", &format!("Téléchargement du document {id}")).await?;
     let (filename, mime) = ent_db::nom_fichier_document(&doc);
     attachment_response_dyn(bytes, &filename, &mime)
 }
@@ -2509,18 +2373,9 @@ async fn servir_fichier_signe(
         HeaderValue::from_str(&content_disposition(claims.disposition, &claims.filename))
             .map_err(|_| erreur_interne(&"en-tête de disposition invalide"))?,
     );
-    h.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     // Aucun contenu actif : rien ne se charge ni ne s'exécute depuis ce fichier. Le
     // bac à sable est omis uniquement pour un PDF affiché en ligne (le lecteur PDF du
     // navigateur est bloqué par `sandbox`) ; un PDF n'est jamais interprété comme HTML
@@ -2561,7 +2416,14 @@ async fn demander_grant_document(
         .map_err(map_db)?;
     Ok((
         StatusCode::CREATED,
-        Json(enrich_grant(&state, session.etablissement_id, DocumentGrantDto::from(&g)).await?),
+        Json(
+            enrich_grant(
+                &state,
+                session.etablissement_id,
+                DocumentGrantDto::from(&g),
+            )
+            .await?,
+        ),
     ))
 }
 
@@ -2605,7 +2467,12 @@ async fn decider_grant_document(
         .await
         .map_err(map_db)?;
     Ok(Json(
-        enrich_grant(&state, session.etablissement_id, DocumentGrantDto::from(&g)).await?,
+        enrich_grant(
+            &state,
+            session.etablissement_id,
+            DocumentGrantDto::from(&g),
+        )
+        .await?,
     ))
 }
 
@@ -2651,17 +2518,10 @@ async fn enrich_appel(
         l.eleve_label = labels.get(&l.eleve_id).cloned();
         l.libelle_court = situes.get(&l.eleve_id).cloned();
     }
-    dto.consignes = state
-        .ent
-        .consignes_appel(etablissement_id, dto.id)
-        .await
-        .map_err(map_db)?;
+    dto.consignes = state.ent.consignes_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     if !dto.est_clos() {
-        dto.cours_a_venir = state
-            .ent
-            .cours_a_venir_appel(etablissement_id, dto.id)
-            .await
-            .map_err(map_db)?;
+        dto.cours_a_venir =
+            state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     }
     Ok(dto)
 }
@@ -2675,10 +2535,7 @@ async fn health() -> Json<serde_json::Value> {
 
 /// `/health/detail` : version, `git_sha` et tag de migration. Même contrôle d'accès que
 /// `/metrics` : désactivé (404) ou jeton de supervision requis.
-async fn health_detail(
-    State(state): State<AppState>,
-    entetes: axum::http::HeaderMap,
-) -> axum::response::Response {
+async fn health_detail(State(state): State<AppState>, entetes: axum::http::HeaderMap) -> axum::response::Response {
     use axum::response::IntoResponse;
     if let Err(refus) = crate::obs::exiger_supervision(&state, &entetes) {
         return refus;
@@ -2694,9 +2551,7 @@ async fn health_detail(
 }
 
 /// Readiness : vérifie que la base répond (sinon 503 → le conteneur n'est pas prêt).
-async fn ready(
-    State(state): State<AppState>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+async fn ready(State(state): State<AppState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     state.ent.ping().await.map_err(|e| {
         tracing::error!(error = %e, "readiness : base indisponible");
         (
@@ -3040,12 +2895,7 @@ async fn login(
 ) -> Result<Json<LoginResponseDto>, (StatusCode, String)> {
     let etablissement_id = tenant.etablissement_effectif(body.etablissement_id)?;
     let ip = ip.0;
-    if let Some(code) = body
-        .code_secours
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
+    if let Some(code) = body.code_secours.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         let outcome = state
             .ent
             .connexion_code_secours(
@@ -3242,10 +3092,7 @@ async fn passkey_login_finish(
         .map_err(map_passkey)?;
     // C2 : parcours commencé sur l'adresse d'un autre établissement → aucun jeton.
     if !tenant.accepte(session.etablissement_id) {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "session d'un autre établissement".into(),
-        ));
+        return Err((StatusCode::UNAUTHORIZED, "session d'un autre établissement".into()));
     }
     Ok(Json(AuthSessionDto {
         token: session.token,
@@ -3278,9 +3125,7 @@ async fn reset_passkeys_admin(
             ent_db::EntDbError::ConflitDossier(_) => map_db(e),
             e => map_compte_sensible(&e).unwrap_or_else(|| map_passkey(e)),
         })?;
-    Ok(Json(
-        serde_json::json!({ "removed": r.retirees, "effectif_le": r.effectif_le }),
-    ))
+    Ok(Json(serde_json::json!({ "removed": r.retirees, "effectif_le": r.effectif_le })))
 }
 
 /// Fournisseurs SSO visibles sur la page de connexion (public : slug + libellé).
@@ -3424,18 +3269,11 @@ async fn oidc_lier_start(
 ) -> Result<(HeaderMap, Json<OidcStartDto>), (StatusCode, String)> {
     // Une session ouverte par un fournisseur externe ne sert pas à en lier un autre.
     if session.assurance == ent_db::AssuranceSession::Sso {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "connectez-vous avec votre mot de passe ou votre passkey pour lier un compte".into(),
-        ));
+        return Err((StatusCode::FORBIDDEN, "connectez-vous avec votre mot de passe ou votre passkey pour lier un compte".into()));
     }
     state
         .ent
-        .verifier_mot_de_passe_actuel(
-            session.etablissement_id,
-            session.user_id,
-            &body.current_password,
-        )
+        .verifier_mot_de_passe_actuel(session.etablissement_id, session.user_id, &body.current_password)
         .await
         .map_err(|e| map_compte_sensible(&e).unwrap_or_else(|| map_db(e)))?;
     let (url, binding) = state
@@ -3450,14 +3288,8 @@ async fn oidc_lier_start(
             autre => map_oidc(autre),
         })?;
     let mut headers = HeaderMap::new();
-    headers.insert(
-        axum::http::header::SET_COOKIE,
-        oidc_binding_cookie(&binding, OIDC_BINDING_MAX_AGE_SECS),
-    );
-    headers.insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
+    headers.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie(&binding, OIDC_BINDING_MAX_AGE_SECS));
+    headers.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
     Ok((headers, Json(OidcStartDto { url })))
 }
 
@@ -3470,14 +3302,7 @@ async fn oidc_lier_terminer(
     let binding = oidc_binding_from_headers(&headers);
     state
         .ent
-        .oidc_lier_terminer(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &body.code,
-            &body.state,
-            &binding,
-        )
+        .oidc_lier_terminer(session.etablissement_id, session.user_id, &session.role, &body.code, &body.state, &binding)
         .await
         .map_err(map_oidc)?;
     let mut out = HeaderMap::new();
@@ -3489,12 +3314,7 @@ async fn sso_reglage(
     State(state): State<AppState>,
     session: EntSession,
 ) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
-    state
-        .ent
-        .sso_reglage_a(session.etablissement_id, &session.role)
-        .await
-        .map(Json)
-        .map_err(map_oidc)
+    state.ent.sso_reglage_a(session.etablissement_id, &session.role).await.map(Json).map_err(map_oidc)
 }
 
 async fn sso_reglage_definir(
@@ -3504,12 +3324,7 @@ async fn sso_reglage_definir(
 ) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
     state
         .ent
-        .sso_reglage_definir_a(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            body,
-        )
+        .sso_reglage_definir_a(session.etablissement_id, session.user_id, &session.role, body)
         .await
         .map(Json)
         .map_err(map_oidc)
@@ -3519,12 +3334,7 @@ async fn sso_mes_liens(
     State(state): State<AppState>,
     session: EntSession,
 ) -> Result<Json<Vec<String>>, (StatusCode, String)> {
-    state
-        .ent
-        .sso_mes_liens_a(session.etablissement_id, session.user_id)
-        .await
-        .map(Json)
-        .map_err(map_oidc)
+    state.ent.sso_mes_liens_a(session.etablissement_id, session.user_id).await.map(Json).map_err(map_oidc)
 }
 
 async fn sso_delier(
@@ -3532,23 +3342,10 @@ async fn sso_delier(
     session: EntSession,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    if state
-        .ent
-        .sso_delier_a(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &slug,
-        )
-        .await
-        .map_err(map_oidc)?
-    {
+    if state.ent.sso_delier_a(session.etablissement_id, session.user_id, &session.role, &slug).await.map_err(map_oidc)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err((
-            StatusCode::NOT_FOUND,
-            "aucun compte lié à ce fournisseur".into(),
-        ))
+        Err((StatusCode::NOT_FOUND, "aucun compte lié à ce fournisseur".into()))
     }
 }
 
@@ -3570,10 +3367,7 @@ async fn oidc_complete(
     // C2 : parcours commencé sur l'adresse d'un autre établissement → aucun jeton.
     if let ent_db::LoginOutcome::Session(s) = &outcome {
         if !tenant.accepte(s.etablissement_id) {
-            return Err((
-                StatusCode::UNAUTHORIZED,
-                "session d'un autre établissement".into(),
-            ));
+            return Err((StatusCode::UNAUTHORIZED, "session d'un autre établissement".into()));
         }
     }
     // Le cookie de liaison est à usage unique : effacé dès le retour traité.
@@ -3679,10 +3473,7 @@ async fn reset_password(
         return Err((StatusCode::BAD_REQUEST, "jeton manquant".into()));
     }
     if body.token.len() > 256 {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "lien de réinitialisation invalide".into(),
-        ));
+        return Err((StatusCode::BAD_REQUEST, "lien de réinitialisation invalide".into()));
     }
     state
         .ent
@@ -3716,8 +3507,12 @@ fn jeton_recuperation_valide(token: &str) -> Result<(), (StatusCode, String)> {
 
 fn map_recuperation_passkey(err: ent_db::EntDbError) -> (StatusCode, String) {
     match &err {
-        ent_db::EntDbError::RecuperationLienInvalide => (StatusCode::BAD_REQUEST, err.to_string()),
-        ent_db::EntDbError::RecuperationDelaiEnCours(_) => (StatusCode::CONFLICT, err.to_string()),
+        ent_db::EntDbError::RecuperationLienInvalide => {
+            (StatusCode::BAD_REQUEST, err.to_string())
+        }
+        ent_db::EntDbError::RecuperationDelaiEnCours(_) => {
+            (StatusCode::CONFLICT, err.to_string())
+        }
         _ => map_compte_sensible(&err).unwrap_or_else(|| map_db(err)),
     }
 }
@@ -3897,12 +3692,7 @@ async fn me(
     let eleve_majeur = match eleve_id {
         Some(id) => state
             .ent
-            .actor_can_justifier_absence(
-                session.etablissement_id,
-                session.user_id,
-                &session.role,
-                id,
-            )
+            .actor_can_justifier_absence(session.etablissement_id, session.user_id, &session.role, id)
             .await
             .map_err(map_db)?,
         None => false,
@@ -4084,11 +3874,7 @@ async fn update_identite_eleve(
     session.require_manage_eleves()?;
     // Les changements de nom, prénom, sexe, naissance sont des écritures d'identité (E2).
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour modifier l'identité d'un élève",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour modifier l'identité d'un élève")
         .await?;
     let ine = body
         .ine
@@ -4145,9 +3931,7 @@ fn modif_identite(c: ent_types::identite::ChampsIdentiteBody) -> domain_eleve::M
     }
 }
 
-fn version_identite_dto(
-    v: &domain_eleve::IdentiteVersion,
-) -> ent_types::identite::IdentiteVersionDto {
+fn version_identite_dto(v: &domain_eleve::IdentiteVersion) -> ent_types::identite::IdentiteVersionDto {
     ent_types::identite::IdentiteVersionDto {
         id: v.id,
         nom_naissance: v.nom_naissance.clone(),
@@ -4194,10 +3978,7 @@ fn source_saisie(s: Option<String>) -> Result<String, (StatusCode, String)> {
     match s.as_deref() {
         None | Some("saisie") => Ok("saisie".into()),
         Some("ancien_etablissement") => Ok("ancien_etablissement".into()),
-        Some(_) => Err((
-            StatusCode::BAD_REQUEST,
-            "source non autorisée pour cette saisie".into(),
-        )),
+        Some(_) => Err((StatusCode::BAD_REQUEST, "source non autorisée pour cette saisie".into())),
     }
 }
 
@@ -4209,11 +3990,7 @@ async fn corriger_identite_eleve(
     Json(body): Json<ent_types::identite::CorrigerIdentiteBody>,
 ) -> Result<(StatusCode, Json<ent_types::identite::ResultatIdentiteDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour modifier l'identité d'un élève",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour modifier l'identité d'un élève")
         .await?;
     let source = source_saisie(body.source)?;
     let r = state
@@ -4245,11 +4022,7 @@ async fn changer_etat_civil_eleve(
     Json(body): Json<ent_types::identite::ChangerEtatCivilBody>,
 ) -> Result<(StatusCode, Json<ent_types::identite::ResultatIdentiteDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour modifier l'identité d'un élève",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour modifier l'identité d'un élève")
         .await?;
     let source = source_saisie(body.source)?;
     let r = state
@@ -4281,11 +4054,7 @@ async fn definir_usage_eleve(
     Json(body): Json<ent_types::identite::DefinirUsageBody>,
 ) -> Result<(StatusCode, Json<ent_types::identite::ResultatIdentiteDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour modifier l'identité d'un élève",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour modifier l'identité d'un élève")
         .await?;
     let source = source_saisie(body.source)?;
     let r = state
@@ -4318,20 +4087,11 @@ async fn historique_identite_eleve(
 ) -> Result<Json<Vec<ent_types::identite::IdentiteVersionDto>>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesHistoriqueLire,
-            "rôle insuffisant pour l'historique d'identité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesHistoriqueLire, "rôle insuffisant pour l'historique d'identité")
         .await?;
     let versions = state
         .ent
-        .historique_identite_pour_acteur(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .historique_identite_pour_acteur(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map_err(map_db)?;
     Ok(Json(versions.iter().map(version_identite_dto).collect()))
@@ -4339,9 +4099,7 @@ async fn historique_identite_eleve(
 
 // ───────────── Socle 2 (l'élève), lot E3 : identifiants externes ─────────────
 
-fn identifiant_dto(
-    i: &ent_db::identifiants::IdentifiantEleve,
-) -> ent_types::identifiants::IdentifiantDto {
+fn identifiant_dto(i: &ent_db::identifiants::IdentifiantEleve) -> ent_types::identifiants::IdentifiantDto {
     ent_types::identifiants::IdentifiantDto {
         id: i.id,
         eleve_id: i.eleve_id,
@@ -4369,11 +4127,7 @@ async fn lister_identifiants_eleve(
 ) -> Result<Json<Vec<ent_types::identifiants::IdentifiantDto>>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentifiantsLire,
-            "rôle insuffisant pour lire les identifiants",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentifiantsLire, "rôle insuffisant pour lire les identifiants")
         .await?;
     let l = state
         .ent
@@ -4390,18 +4144,10 @@ async fn ajouter_identifiant_eleve(
     session: EntSession,
     Path(id): Path<Uuid>,
     Json(body): Json<ent_types::identifiants::AjouterIdentifiantBody>,
-) -> Result<
-    (
-        StatusCode,
-        Json<ent_types::identifiants::ResultatIdentifiantDto>,
-    ),
-    (StatusCode, String),
-> {
+) -> Result<(StatusCode, Json<ent_types::identifiants::ResultatIdentifiantDto>), (StatusCode, String)> {
     session.require_staff()?;
-    let systeme = domain_eleve::SystemeIdentifiant::parse(&body.systeme).ok_or((
-        StatusCode::BAD_REQUEST,
-        "système d'identifiant inconnu".into(),
-    ))?;
+    let systeme = domain_eleve::SystemeIdentifiant::parse(&body.systeme)
+        .ok_or((StatusCode::BAD_REQUEST, "système d'identifiant inconnu".into()))?;
     let provenance = match body.provenance.as_deref() {
         None => domain_eleve::ProvenanceIdentifiant::Saisie,
         Some(p) => domain_eleve::ProvenanceIdentifiant::parse(p)
@@ -4446,14 +4192,7 @@ async fn confirmer_identifiant_eleve(
     session.require_staff()?;
     let i = state
         .ent
-        .confirmer_identifiant(
-            &session.role,
-            session.etablissement_id,
-            id,
-            identifiant_id,
-            session.user_id,
-            &body.source,
-        )
+        .confirmer_identifiant(&session.role, session.etablissement_id, id, identifiant_id, session.user_id, &body.source)
         .await
         .map_err(map_db)?;
     Ok(Json(identifiant_dto(&i)))
@@ -4469,14 +4208,7 @@ async fn contester_identifiant_eleve(
     session.require_staff()?;
     let i = state
         .ent
-        .contester_identifiant(
-            &session.role,
-            session.etablissement_id,
-            id,
-            identifiant_id,
-            session.user_id,
-            Some(&body.motif),
-        )
+        .contester_identifiant(&session.role, session.etablissement_id, id, identifiant_id, session.user_id, Some(&body.motif))
         .await
         .map_err(map_db)?;
     Ok(Json(identifiant_dto(&i)))
@@ -4492,14 +4224,7 @@ async fn revoquer_identifiant_eleve(
     session.require_staff()?;
     let i = state
         .ent
-        .revoquer_identifiant(
-            &session.role,
-            session.etablissement_id,
-            id,
-            identifiant_id,
-            session.user_id,
-            Some(&body.motif),
-        )
+        .revoquer_identifiant(&session.role, session.etablissement_id, id, identifiant_id, session.user_id, Some(&body.motif))
         .await
         .map_err(map_db)?;
     Ok(Json(identifiant_dto(&i)))
@@ -4515,23 +4240,15 @@ async fn badge_perdu_eleve(
     session.require_staff()?;
     let r = state
         .ent
-        .declarer_badge_perdu(
-            &session.role,
-            session.etablissement_id,
-            id,
-            session.user_id,
-            body.nouveau_badge.as_deref(),
-        )
+        .declarer_badge_perdu(&session.role, session.etablissement_id, id, session.user_id, body.nouveau_badge.as_deref())
         .await
         .map_err(map_db)?;
-    Ok(Json(r.map(|r| {
-        ent_types::identifiants::ResultatIdentifiantDto {
-            identifiant: identifiant_dto(&r.identifiant),
-            collision: r.collision,
-            autre_eleve_id: r.collision_eleve_id,
-            remplace: r.remplace,
-            existant: r.existant,
-        }
+    Ok(Json(r.map(|r| ent_types::identifiants::ResultatIdentifiantDto {
+        identifiant: identifiant_dto(&r.identifiant),
+        collision: r.collision,
+        autre_eleve_id: r.collision_eleve_id,
+        remplace: r.remplace,
+        existant: r.existant,
     })))
 }
 
@@ -4542,11 +4259,7 @@ async fn lister_identifiants_contestes(
 ) -> Result<Json<Vec<ent_types::identifiants::IdentifiantConsteDto>>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentifiantsLire,
-            "rôle insuffisant pour lire les identifiants",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentifiantsLire, "rôle insuffisant pour lire les identifiants")
         .await?;
     let l = state
         .ent
@@ -4568,38 +4281,22 @@ async fn lister_identifiants_contestes(
 
 // ───────────── Socle 2 (l'élève), lot E4 : scolarité ─────────────
 
-fn etab_scolarite(
-    b: ent_types::scolarite::EtablissementBody,
-) -> Result<domain_eleve::EtablissementScolarite, (StatusCode, String)> {
+fn etab_scolarite(b: ent_types::scolarite::EtablissementBody) -> Result<domain_eleve::EtablissementScolarite, (StatusCode, String)> {
     let type_ = match b.type_.as_deref() {
         None => None,
-        Some(t) => Some(domain_eleve::TypeEtablissement::parse(t).ok_or((
-            StatusCode::BAD_REQUEST,
-            "type d'établissement inconnu".into(),
-        ))?),
+        Some(t) => Some(
+            domain_eleve::TypeEtablissement::parse(t)
+                .ok_or((StatusCode::BAD_REQUEST, "type d'établissement inconnu".into()))?,
+        ),
     };
-    Ok(domain_eleve::EtablissementScolarite {
-        uai: b.uai,
-        libelle: b.libelle,
-        type_,
-    })
+    Ok(domain_eleve::EtablissementScolarite { uai: b.uai, libelle: b.libelle, type_ })
 }
 
-fn etab_body(
-    uai: &Option<String>,
-    libelle: &Option<String>,
-    type_: &Option<String>,
-) -> ent_types::scolarite::EtablissementBody {
-    ent_types::scolarite::EtablissementBody {
-        uai: uai.clone(),
-        libelle: libelle.clone(),
-        type_: type_.clone(),
-    }
+fn etab_body(uai: &Option<String>, libelle: &Option<String>, type_: &Option<String>) -> ent_types::scolarite::EtablissementBody {
+    ent_types::scolarite::EtablissementBody { uai: uai.clone(), libelle: libelle.clone(), type_: type_.clone() }
 }
 
-fn scolarisation_dto(
-    s: &ent_db::scolarite::ScolarisationEleve,
-) -> ent_types::scolarite::ScolarisationDto {
+fn scolarisation_dto(s: &ent_db::scolarite::ScolarisationEleve) -> ent_types::scolarite::ScolarisationDto {
     ent_types::scolarite::ScolarisationDto {
         id: s.id,
         eleve_id: s.eleve_id,
@@ -4609,20 +4306,14 @@ fn scolarisation_dto(
         date_sortie: s.date_sortie,
         motif_sortie: s.motif_sortie.clone(),
         motif_sortie_libre: s.motif_sortie_libre.clone(),
-        destination: etab_body(
-            &s.destination_uai,
-            &s.destination_libelle,
-            &s.destination_type,
-        ),
+        destination: etab_body(&s.destination_uai, &s.destination_libelle, &s.destination_type),
         exeat_document_id: s.exeat_document_id,
         source: s.source.clone(),
         cree_le: s.cree_le,
     }
 }
 
-fn inscription_dto(
-    i: &ent_db::scolarite::InscriptionEleve,
-) -> ent_types::scolarite::InscriptionDto {
+fn inscription_dto(i: &ent_db::scolarite::InscriptionEleve) -> ent_types::scolarite::InscriptionDto {
     ent_types::scolarite::InscriptionDto {
         id: i.id,
         annee_id: i.annee_id,
@@ -4638,9 +4329,7 @@ fn inscription_dto(
     }
 }
 
-fn resultat_scolarisation_dto(
-    r: &ent_db::scolarite::ResultatScolarisation,
-) -> ent_types::scolarite::ResultatScolarisationDto {
+fn resultat_scolarisation_dto(r: &ent_db::scolarite::ResultatScolarisation) -> ent_types::scolarite::ResultatScolarisationDto {
     ent_types::scolarite::ResultatScolarisationDto {
         scolarisation: scolarisation_dto(&r.scolarisation),
         statut: r.statut.clone(),
@@ -4667,10 +4356,9 @@ async fn scolarite_eleve(
             .scolarite_pour_famille(session.etablissement_id, session.user_id, id)
             .await
             .map_err(|e| match e {
-                ent_db::EntDbError::Forbidden => (
-                    StatusCode::FORBIDDEN,
-                    "la scolarité de cet élève ne vous est pas ouverte".to_string(),
-                ),
+                ent_db::EntDbError::Forbidden => {
+                    (StatusCode::FORBIDDEN, "la scolarité de cet élève ne vous est pas ouverte".to_string())
+                }
                 autre => map_db(autre),
             })?;
         annees = a;
@@ -4678,11 +4366,7 @@ async fn scolarite_eleve(
     } else {
         session.require_staff()?;
         session
-            .require_action(
-                &state.ent,
-                ent_auth::Action::ElevesLire,
-                "rôle insuffisant pour lire la scolarité",
-            )
+            .require_action(&state.ent, ent_auth::Action::ElevesLire, "rôle insuffisant pour lire la scolarité")
             .await?;
         state
             .ent
@@ -4697,10 +4381,7 @@ async fn scolarite_eleve(
             .iter()
             .map(|i| {
                 let mut d = inscription_dto(i);
-                d.annee_libelle = annees
-                    .iter()
-                    .find(|(id, _)| *id == i.annee_id)
-                    .map(|(_, l)| l.clone());
+                d.annee_libelle = annees.iter().find(|(id, _)| *id == i.annee_id).map(|(_, l)| l.clone());
                 d
             })
             .collect(),
@@ -4713,25 +4394,12 @@ async fn ouvrir_scolarisation_eleve(
     session: EntSession,
     Path(id): Path<Uuid>,
     Json(body): Json<ent_types::scolarite::OuvrirScolarisationBody>,
-) -> Result<
-    (
-        StatusCode,
-        Json<ent_types::scolarite::ResultatScolarisationDto>,
-    ),
-    (StatusCode, String),
-> {
+) -> Result<(StatusCode, Json<ent_types::scolarite::ResultatScolarisationDto>), (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
-    let motif = code_inconnu(
-        domain_eleve::MotifEntree::parse(&body.motif),
-        "motif d'entrée",
-    )?;
+    let motif = code_inconnu(domain_eleve::MotifEntree::parse(&body.motif), "motif d'entrée")?;
     let r = state
         .ent
         .ouvrir_scolarisation(
@@ -4758,20 +4426,10 @@ async fn reintegrer_eleve_route(
     session: EntSession,
     Path(id): Path<Uuid>,
     Json(body): Json<ent_types::scolarite::ReintegrerBody>,
-) -> Result<
-    (
-        StatusCode,
-        Json<ent_types::scolarite::ResultatScolarisationDto>,
-    ),
-    (StatusCode, String),
-> {
+) -> Result<(StatusCode, Json<ent_types::scolarite::ResultatScolarisationDto>), (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     let r = state
         .ent
@@ -4802,16 +4460,9 @@ async fn cloturer_scolarisation_eleve(
 ) -> Result<Json<ent_types::scolarite::ResultatScolarisationDto>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesSortie,
-            "rôle insuffisant pour clôturer une scolarisation",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesSortie, "rôle insuffisant pour clôturer une scolarisation")
         .await?;
-    let motif = code_inconnu(
-        domain_eleve::MotifSortie::parse(&body.motif),
-        "motif de sortie",
-    )?;
+    let motif = code_inconnu(domain_eleve::MotifSortie::parse(&body.motif), "motif de sortie")?;
     let r = state
         .ent
         .cloturer_scolarisation(
@@ -4841,21 +4492,11 @@ async fn deces_eleve(
 ) -> Result<Json<ent_types::scolarite::ResultatScolarisationDto>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesSortie,
-            "rôle insuffisant pour enregistrer un décès",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesSortie, "rôle insuffisant pour enregistrer un décès")
         .await?;
     let r = state
         .ent
-        .enregistrer_deces(
-            &session.role,
-            session.etablissement_id,
-            id,
-            body.date,
-            session.user_id,
-        )
+        .enregistrer_deces(&session.role, session.etablissement_id, id, body.date, session.user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(resultat_scolarisation_dto(&r)))
@@ -4870,22 +4511,12 @@ async fn inscription_annuelle_eleve(
 ) -> Result<Json<ent_types::scolarite::InscriptionDto>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
-    let etat = code_inconnu(
-        domain_eleve::EtatInscription::parse(&body.etat),
-        "état d'inscription",
-    )?;
+    let etat = code_inconnu(domain_eleve::EtatInscription::parse(&body.etat), "état d'inscription")?;
     let statut_apprenant = match body.statut_apprenant.as_deref() {
         None => domain_eleve::StatutApprenant::Scolaire,
-        Some(s) => code_inconnu(
-            domain_eleve::StatutApprenant::parse(s),
-            "statut d'apprenant",
-        )?,
+        Some(s) => code_inconnu(domain_eleve::StatutApprenant::parse(s), "statut d'apprenant")?,
     };
     let i = state
         .ent
@@ -4918,11 +4549,7 @@ async fn changer_classe_eleve(
 ) -> Result<StatusCode, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     state
         .ent
@@ -4950,11 +4577,7 @@ async fn changer_options_eleve(
 ) -> Result<StatusCode, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     state
         .ent
@@ -4984,18 +4607,11 @@ async fn changer_regime_ou_site_route(
 ) -> Result<StatusCode, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     let derogation = match body.derogation.as_deref() {
         None => None,
-        Some(d) => Some(code_inconnu(
-            domain_eleve::MotifDerogationRegime::parse(d),
-            "motif de dérogation",
-        )?),
+        Some(d) => Some(code_inconnu(domain_eleve::MotifDerogationRegime::parse(d), "motif de dérogation")?),
     };
     state
         .ent
@@ -5092,11 +4708,7 @@ async fn situations_scolarite_eleve(
         options: r
             .options
             .into_iter()
-            .map(|o| ent_types::scolarite::OptionEleveDto {
-                id: o.id,
-                libelle: o.libelle,
-                inscrit: o.inscrit,
-            })
+            .map(|o| ent_types::scolarite::OptionEleveDto { id: o.id, libelle: o.libelle, inscrit: o.inscrit })
             .collect(),
     }))
 }
@@ -5110,16 +4722,9 @@ async fn declarer_capacite_eleve(
 ) -> Result<(StatusCode, Json<ent_types::scolarite::CapaciteDto>), (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour déclarer une capacité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour déclarer une capacité")
         .await?;
-    let nature = code_inconnu(
-        domain_eleve::NatureCapacite::parse(&body.nature),
-        "nature de capacité",
-    )?;
+    let nature = code_inconnu(domain_eleve::NatureCapacite::parse(&body.nature), "nature de capacité")?;
     let c = state
         .ent
         .declarer_capacite(
@@ -5148,22 +4753,11 @@ async fn lever_capacite_eleve(
 ) -> Result<Json<ent_types::scolarite::CapaciteDto>, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesIdentiteModifier,
-            "rôle insuffisant pour lever une capacité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesIdentiteModifier, "rôle insuffisant pour lever une capacité")
         .await?;
     let c = state
         .ent
-        .lever_capacite(
-            &session.role,
-            session.etablissement_id,
-            id,
-            capacite_id,
-            body.au,
-            session.user_id,
-        )
+        .lever_capacite(&session.role, session.etablissement_id, id, capacite_id, body.au, session.user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(capacite_dto(&c)))
@@ -5178,27 +4772,12 @@ async fn ouvrir_mobilite_eleve(
 ) -> Result<(StatusCode, Json<ent_types::scolarite::MobiliteDto>), (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
-    let type_ = code_inconnu(
-        domain_eleve::TypeMobilite::parse(&body.type_),
-        "type de mobilité",
-    )?;
+    let type_ = code_inconnu(domain_eleve::TypeMobilite::parse(&body.type_), "type de mobilité")?;
     let m = state
         .ent
-        .ouvrir_mobilite(
-            &session.role,
-            session.etablissement_id,
-            id,
-            type_,
-            body.du,
-            body.retour_prevu,
-            session.user_id,
-        )
+        .ouvrir_mobilite(&session.role, session.etablissement_id, id, type_, body.du, body.retour_prevu, session.user_id)
         .await
         .map_err(map_db)?;
     Ok((
@@ -5223,22 +4802,11 @@ async fn fermer_mobilite_eleve(
 ) -> Result<StatusCode, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     state
         .ent
-        .fermer_mobilite(
-            &session.role,
-            session.etablissement_id,
-            id,
-            mobilite_id,
-            body.au,
-            session.user_id,
-        )
+        .fermer_mobilite(&session.role, session.etablissement_id, id, mobilite_id, body.au, session.user_id)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -5253,39 +4821,17 @@ async fn enregistrer_modalite_eleve(
 ) -> Result<(StatusCode, Json<ent_types::scolarite::ModaliteDto>), (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
-    let code = code_inconnu(
-        domain_eleve::CodeModalite::parse(&body.code),
-        "code de modalité",
-    )?;
+    let code = code_inconnu(domain_eleve::CodeModalite::parse(&body.code), "code de modalité")?;
     let m = state
         .ent
-        .enregistrer_modalite(
-            &session.role,
-            session.etablissement_id,
-            id,
-            code,
-            body.du,
-            body.au,
-            body.piece_document_id,
-            session.user_id,
-        )
+        .enregistrer_modalite(&session.role, session.etablissement_id, id, code, body.du, body.au, body.piece_document_id, session.user_id)
         .await
         .map_err(map_db)?;
     Ok((
         StatusCode::CREATED,
-        Json(ent_types::scolarite::ModaliteDto {
-            id: m.id,
-            eleve_id: m.eleve_id,
-            code: m.code,
-            du: m.du,
-            au: m.au,
-        }),
+        Json(ent_types::scolarite::ModaliteDto { id: m.id, eleve_id: m.eleve_id, code: m.code, du: m.du, au: m.au }),
     ))
 }
 
@@ -5298,22 +4844,11 @@ async fn terminer_modalite_eleve(
 ) -> Result<StatusCode, (StatusCode, String)> {
     session.require_staff()?;
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::ElevesScolariteGerer,
-            "rôle insuffisant pour gérer la scolarité",
-        )
+        .require_action(&state.ent, ent_auth::Action::ElevesScolariteGerer, "rôle insuffisant pour gérer la scolarité")
         .await?;
     state
         .ent
-        .terminer_modalite(
-            &session.role,
-            session.etablissement_id,
-            id,
-            modalite_id,
-            body.au,
-            session.user_id,
-        )
+        .terminer_modalite(&session.role, session.etablissement_id, id, modalite_id, body.au, session.user_id)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -5388,7 +4923,12 @@ async fn list_absences(
 ) -> Result<Json<Vec<AbsenceDto>>, (StatusCode, String)> {
     let allowed = state
         .ent
-        .actor_can_read_absences(session.etablissement_id, session.user_id, &session.role, id)
+        .actor_can_read_absences(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     if !allowed {
@@ -5423,11 +4963,7 @@ async fn list_absences(
 
 /// R-AS22 : le texte libre d'une justification n'est relu que par son auteur et par la vie scolaire ; l'autre responsable,
 /// et le professeur sauf réglage contraire, savent seulement qu'un motif a été transmis.
-fn motif_pour_famille(
-    motif: Option<String>,
-    auteur: Option<Uuid>,
-    lecteur: Uuid,
-) -> Option<String> {
+fn motif_pour_famille(motif: Option<String>, auteur: Option<Uuid>, lecteur: Uuid) -> Option<String> {
     motif.map(|m| {
         if auteur == Some(lecteur) {
             m
@@ -5441,14 +4977,8 @@ fn motif_pour_famille(
 fn le_motif_d_une_famille_n_est_relu_que_par_son_auteur() {
     let (moi, autre) = (Uuid::new_v4(), Uuid::new_v4());
     let texte = || Some("secret".to_string());
-    assert_eq!(
-        motif_pour_famille(texte(), Some(moi), moi).as_deref(),
-        Some("secret")
-    );
-    assert_eq!(
-        motif_pour_famille(texte(), Some(autre), moi).as_deref(),
-        Some("Motif transmis")
-    );
+    assert_eq!(motif_pour_famille(texte(), Some(moi), moi).as_deref(), Some("secret"));
+    assert_eq!(motif_pour_famille(texte(), Some(autre), moi).as_deref(), Some("Motif transmis"));
     assert_eq!(motif_pour_famille(None, None, moi), None);
 }
 
@@ -5460,7 +4990,12 @@ async fn declare_absence(
 ) -> Result<(StatusCode, Json<AbsenceDto>), (StatusCode, String)> {
     let allowed = state
         .ent
-        .actor_can_declare_absence(session.etablissement_id, session.user_id, &session.role, id)
+        .actor_can_declare_absence(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     if !allowed {
@@ -5696,7 +5231,9 @@ async fn prendre_signal_vs(
     )
     .await?;
     Ok(Json(
-        enriched.pop().unwrap_or_else(|| SignalAbsenceDto::from(&s)),
+        enriched
+            .pop()
+            .unwrap_or_else(|| SignalAbsenceDto::from(&s)),
     ))
 }
 
@@ -5724,7 +5261,9 @@ async fn clore_signal_vs(
     )
     .await?;
     Ok(Json(
-        enriched.pop().unwrap_or_else(|| SignalAbsenceDto::from(&s)),
+        enriched
+            .pop()
+            .unwrap_or_else(|| SignalAbsenceDto::from(&s)),
     ))
 }
 
@@ -5908,12 +5447,7 @@ async fn historique_presence_internat(
 ) -> Result<Json<Vec<PresenceInternatDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .historique_presence_internat_for_actor(
-            session.etablissement_id,
-            &session.role,
-            q.eleve_id,
-            q.jour,
-        )
+        .historique_presence_internat_for_actor(session.etablissement_id, &session.role, q.eleve_id, q.jour)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(PresenceInternatDto::from).collect()))
@@ -5994,9 +5528,13 @@ async fn get_recap_internat(
         .map_err(map_db)?;
     let mut affectation = recap.affectation.as_ref().map(AffectationInternatDto::from);
     if let Some(a) = affectation.take() {
-        let mut enriched =
-            enrich_affectations_internat(&state, session.etablissement_id, &session.role, vec![a])
-                .await?;
+        let mut enriched = enrich_affectations_internat(
+            &state,
+            session.etablissement_id,
+            &session.role,
+            vec![a],
+        )
+        .await?;
         affectation = enriched.pop();
     }
     let mut presence_du_jour = recap
@@ -6004,8 +5542,12 @@ async fn get_recap_internat(
         .as_ref()
         .map(PresenceInternatDto::from);
     if let Some(p) = presence_du_jour.take() {
-        let mut enriched =
-            enrich_presences_internat(&state, session.etablissement_id, vec![p]).await?;
+        let mut enriched = enrich_presences_internat(
+            &state,
+            session.etablissement_id,
+            vec![p],
+        )
+        .await?;
         presence_du_jour = enriched.pop();
     }
     // La note interne et le motif d'une correction restent au personnel.
@@ -6113,7 +5655,12 @@ async fn clore_dispense_vs(
 ) -> Result<Json<DispenseVsDto>, (StatusCode, String)> {
     let d = state
         .ent
-        .clore_dispense_vs_for_actor(session.etablissement_id, &session.role, id, session.user_id)
+        .clore_dispense_vs_for_actor(
+            session.etablissement_id,
+            &session.role,
+            id,
+            session.user_id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(DispenseVsDto::from(&d)))
@@ -6127,12 +5674,7 @@ async fn list_dispenses_vs_jour(
     let jour = q.jour.unwrap_or_else(today_utc);
     let list = state
         .ent
-        .list_dispenses_vs_jour_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            jour,
-        )
+        .list_dispenses_vs_jour_for_actor(session.etablissement_id, session.user_id, &session.role, jour)
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -6209,7 +5751,11 @@ async fn copilote_ask(
     Json(body): Json<CopiloteAskBody>,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
     use axum::response::IntoResponse;
-    if !session.role_parsed().map(|r| r.is_staff()).unwrap_or(false) {
+    if !session
+        .role_parsed()
+        .map(|r| r.is_staff())
+        .unwrap_or(false)
+    {
         return Err((StatusCode::FORBIDDEN, "réservé au personnel".into()));
     }
     let question = body.question.trim();
@@ -6222,9 +5768,7 @@ async fn copilote_ask(
             "question trop longue (300 caractères max)".into(),
         ));
     }
-    if let Some(quota) =
-        ent_db::Quota::depuis_env("ENT_RATE_COPILOTE_USER", Some(QUOTA_COPILOTE_DEFAUT))
-    {
+    if let Some(quota) = ent_db::Quota::depuis_env("ENT_RATE_COPILOTE_USER", Some(QUOTA_COPILOTE_DEFAUT)) {
         if let ent_db::Decision::Limite { retry_after_secs } = state
             .ent
             .limiteur_debit()
@@ -6252,11 +5796,7 @@ async fn copilote_ask(
         )
         .await
         .map_err(map_db)?;
-    let statut = if reponse.refusee {
-        StatusCode::FORBIDDEN
-    } else {
-        StatusCode::OK
-    };
+    let statut = if reponse.refusee { StatusCode::FORBIDDEN } else { StatusCode::OK };
     Ok((statut, Json(reponse)).into_response())
 }
 
@@ -6264,7 +5804,11 @@ async fn copilote_ask(
 async fn copilote_capacites(
     session: EntSession,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if !session.role_parsed().map(|r| r.is_staff()).unwrap_or(false) {
+    if !session
+        .role_parsed()
+        .map(|r| r.is_staff())
+        .unwrap_or(false)
+    {
         return Err((StatusCode::FORBIDDEN, "réservé au personnel".into()));
     }
     Ok(Json(serde_json::json!({ "capacites": ent_db::CAPACITES })))
@@ -6404,8 +5948,7 @@ async fn publier_annonce(
         .map_err(map_db)?;
     let mut v = serde_json::to_value(AnnonceDto::from(&apercu.annonce)).unwrap_or_default();
     // Hors `AnnonceDto` : le contrat mobile des listes reste inchangé.
-    v["apercu_expire_le"] =
-        serde_json::to_value(apercu.annonce.apercu_expire_le).unwrap_or_default();
+    v["apercu_expire_le"] = serde_json::to_value(apercu.annonce.apercu_expire_le).unwrap_or_default();
     v["nb_eleves"] = apercu.nb_eleves.into();
     v["nb_responsables"] = apercu.nb_responsables.into();
     v["nb_eleves_sans_responsable"] = apercu.nb_eleves_sans_responsable.into();
@@ -6451,12 +5994,7 @@ async fn list_annonces(
 ) -> Result<Json<Vec<AnnonceDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_annonces_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            100,
-        )
+        .list_annonces_for_actor(session.etablissement_id, session.user_id, &session.role, 100)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(AnnonceDto::from).collect()))
@@ -6669,10 +6207,7 @@ async fn evaluer_competence(
         .map_err(map_db)?
         .into_iter()
         .find(|e| e.item_id == planned.item_id)
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "évaluation non relue".to_string(),
-        ))?;
+        .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "évaluation non relue".to_string()))?;
     Ok((
         StatusCode::CREATED,
         Json(EvaluationCompetenceDto::from(&lue)),
@@ -6758,12 +6293,7 @@ async fn list_dossiers_conseil(
 ) -> Result<Json<Vec<ConseilClasseDossierDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_dossiers_conseil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .list_dossiers_conseil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -6826,7 +6356,12 @@ async fn list_conseils_eleve(
 ) -> Result<Json<Vec<ConseilClasseDossierDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_conseils_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .list_conseils_eleve_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -7156,12 +6691,7 @@ async fn list_absences_rh(
         .filter(|a| statut.is_none_or(|s| a.statut == s))
         .collect();
     Ok(Json(
-        enrich_absences_rh(
-            &state,
-            session.etablissement_id,
-            list.iter().map(AbsenceRhDto::from).collect(),
-        )
-        .await?,
+        enrich_absences_rh(&state, session.etablissement_id, list.iter().map(AbsenceRhDto::from).collect()).await?,
     ))
 }
 
@@ -7187,12 +6717,7 @@ async fn declarer_absence_rh(
         .map_err(map_db)?;
     let mut a = a;
     a.motif = ent_db::absences_rh::MOTIF_MASQUE.to_string();
-    let mut enriched = enrich_absences_rh(
-        &state,
-        session.etablissement_id,
-        vec![AbsenceRhDto::from(&a)],
-    )
-    .await?;
+    let mut enriched = enrich_absences_rh(&state, session.etablissement_id, vec![AbsenceRhDto::from(&a)]).await?;
     Ok((StatusCode::CREATED, Json(enriched.remove(0))))
 }
 
@@ -7243,12 +6768,7 @@ async fn reponse_absence_rh(
     mut a: domain_eleve::AbsenceRh,
 ) -> Result<Json<AbsenceRhDto>, (StatusCode, String)> {
     a.motif = ent_db::absences_rh::MOTIF_MASQUE.to_string();
-    let mut enriched = enrich_absences_rh(
-        state,
-        session.etablissement_id,
-        vec![AbsenceRhDto::from(&a)],
-    )
-    .await?;
+    let mut enriched = enrich_absences_rh(state, session.etablissement_id, vec![AbsenceRhDto::from(&a)]).await?;
     Ok(Json(enriched.remove(0)))
 }
 
@@ -8519,10 +8039,7 @@ async fn export_notanet(
             "attachment; filename=\"export-notanet-travail.csv\"",
         )
         // Rapport : un fichier de travail, jamais une transmission (R-EX22).
-        .header(
-            "X-Ent-Export",
-            format!("travail-non-transmis; lignes={lignes}"),
-        )
+        .header("X-Ent-Export", format!("travail-non-transmis; lignes={lignes}"))
         .body(Body::from(csv))
         .map_err(|e| erreur_interne(&e))
 }
@@ -8555,14 +8072,7 @@ async fn export_parcoursup(
         )
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &state,
-        &session,
-        "export",
-        "parcoursup",
-        "Export Parcoursup",
-    )
-    .await?;
+    tracer_acces(&state, &session, "export", "parcoursup", "Export Parcoursup").await?;
     state
         .ent
         .exports_tracer_a(
@@ -8592,7 +8102,12 @@ async fn get_recap_sortie(
 ) -> Result<Json<RecapSortieDto>, (StatusCode, String)> {
     let recap = state
         .ent
-        .get_recap_sortie_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_recap_sortie_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     let mut dto = RecapSortieDto::from(&recap);
@@ -8647,12 +8162,8 @@ async fn demander_sortie_exceptionnelle(
     Path(id): Path<Uuid>,
     Json(body): Json<DemanderSortieBody>,
 ) -> Result<(StatusCode, Json<DemandeSortieDto>), (StatusCode, String)> {
-    let creneau = SortieCreneau::parse(&body.creneau).ok_or_else(|| {
-        (
-            StatusCode::BAD_REQUEST,
-            "créneau invalide (matin|midi|soir)".into(),
-        )
-    })?;
+    let creneau = SortieCreneau::parse(&body.creneau)
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "créneau invalide (matin|midi|soir)".into()))?;
     let d = state
         .ent
         .demander_sortie_exceptionnelle_for_actor(
@@ -8687,12 +8198,7 @@ async fn list_demandes_sortie_eleve(
 ) -> Result<Json<Vec<DemandeSortieDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .demandes_sortie_eleve_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .demandes_sortie_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -8751,7 +8257,9 @@ async fn decider_demande_sortie(
     )
     .await?;
     Ok(Json(
-        enriched.pop().unwrap_or_else(|| DemandeSortieDto::from(&d)),
+        enriched
+            .pop()
+            .unwrap_or_else(|| DemandeSortieDto::from(&d)),
     ))
 }
 
@@ -8760,12 +8268,8 @@ async fn controle_sortie_badge(
     session: EntSession,
     Json(body): Json<ControleSortieBody>,
 ) -> Result<Json<ControleSortieDto>, (StatusCode, String)> {
-    let creneau = SortieCreneau::parse(&body.creneau).ok_or_else(|| {
-        (
-            StatusCode::BAD_REQUEST,
-            "créneau invalide (matin|midi|soir)".into(),
-        )
-    })?;
+    let creneau = SortieCreneau::parse(&body.creneau)
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "créneau invalide (matin|midi|soir)".into()))?;
     // DR-03 : jour et heure de l'établissement ; ceux envoyés par le client sont ignorés.
     let (jour, heure) = state
         .ent
@@ -8858,14 +8362,12 @@ async fn list_controles_sortie(
 ) -> Result<Json<Vec<ControleSortieDto>>, (StatusCode, String)> {
     let jour = match q.jour {
         Some(j) => j,
-        None => {
-            state
-                .ent
-                .horloge_sortie(session.etablissement_id)
-                .await
-                .map_err(map_db)?
-                .0
-        }
+        None => state
+            .ent
+            .horloge_sortie(session.etablissement_id)
+            .await
+            .map_err(map_db)?
+            .0,
     };
     let list = state
         .ent
@@ -9025,12 +8527,7 @@ async fn effectif_classe(
         .collect();
     let vues = state
         .ent
-        .vues_eleves_pour_acteur(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleves,
-        )
+        .vues_eleves_pour_acteur(session.etablissement_id, session.user_id, &session.role, eleves)
         .await
         .map_err(map_db)?;
     Ok(Json(EffectifDto {
@@ -9095,10 +8592,7 @@ async fn list_matieres(
             .map_err(map_db)?;
         Ok(Json(list.iter().map(MatiereDto::from).collect()))
     } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            "catalogue matières réservé au staff".into(),
-        ))
+        Err((StatusCode::FORBIDDEN, "catalogue matières réservé au staff".into()))
     }
 }
 
@@ -9117,14 +8611,16 @@ async fn list_notes(
 ) -> Result<Json<Vec<NoteDto>>, (StatusCode, String)> {
     let allowed = state
         .ent
-        .actor_can_read_notes(session.etablissement_id, session.user_id, &session.role, id)
+        .actor_can_read_notes(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     if !allowed {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "pas le droit de lire ces notes".into(),
-        ));
+        return Err((StatusCode::FORBIDDEN, "pas le droit de lire ces notes".into()));
     }
     let notes = state
         .ent
@@ -9225,14 +8721,16 @@ async fn list_moyennes(
 ) -> Result<Json<Vec<MoyenneMatiereDto>>, (StatusCode, String)> {
     let allowed = state
         .ent
-        .actor_can_read_notes(session.etablissement_id, session.user_id, &session.role, id)
+        .actor_can_read_notes(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     if !allowed {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "pas le droit de lire ces notes".into(),
-        ));
+        return Err((StatusCode::FORBIDDEN, "pas le droit de lire ces notes".into()));
     }
     let list = state
         .ent
@@ -9389,12 +8887,7 @@ async fn list_edt_creneaux(
         .await
         .map_err(map_db)?;
     Ok(Json(
-        enrich_edt_creneaux(
-            &state,
-            session.etablissement_id,
-            list.iter().map(VersDto::vers_dto).collect(),
-        )
-        .await?,
+        enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
 }
 
@@ -9420,22 +8913,11 @@ async fn list_edt_eleve(
     };
     let list = state
         .ent
-        .list_edt_eleve_jour_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            id,
-            jour,
-        )
+        .list_edt_eleve_jour_for_actor(session.etablissement_id, &session.role, session.user_id, id, jour)
         .await
         .map_err(map_db)?;
     Ok(Json(
-        enrich_edt_creneaux(
-            &state,
-            session.etablissement_id,
-            list.iter().map(VersDto::vers_dto).collect(),
-        )
-        .await?,
+        enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
 }
 
@@ -9462,7 +8944,10 @@ fn resolve_edt_ical_range(
         (Some(d), Some(f)) => (d, f),
     };
     if fin < debut {
-        return Err((StatusCode::BAD_REQUEST, "fin doit être ≥ debut".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "fin doit être ≥ debut".into(),
+        ));
     }
     let span = (fin - debut).num_days();
     if span > EDT_ICAL_MAX_DAYS {
@@ -9496,10 +8981,7 @@ async fn edt_eleve_occurrences_for_range(
             .await
             .map_err(map_db)?;
         for creneau in list {
-            out.push(EdtOccurrence {
-                date: jour,
-                creneau,
-            });
+            out.push(EdtOccurrence { date: jour, creneau });
         }
         jour += chrono::Duration::days(1);
     }
@@ -9529,10 +9011,7 @@ async fn edt_mes_occurrences_for_range(
             .await
             .map_err(map_db)?;
         for creneau in list {
-            out.push(EdtOccurrence {
-                date: jour,
-                creneau,
-            });
+            out.push(EdtOccurrence { date: jour, creneau });
         }
         jour += chrono::Duration::days(1);
     }
@@ -9551,7 +9030,8 @@ async fn export_edt_eleve_ics(
         .await
         .map_err(map_db)?;
     let (debut, fin) = resolve_edt_ical_range(today, q.debut, q.fin)?;
-    let occurrences = edt_eleve_occurrences_for_range(&state, &session, id, debut, fin).await?;
+    let occurrences =
+        edt_eleve_occurrences_for_range(&state, &session, id, debut, fin).await?;
     let cal_name = format!("EDT élève {debut} — {fin}");
     let body = render_edt_calendar(&cal_name, &occurrences);
     let filename = format!("edt-{id}-{debut}.ics");
@@ -9620,12 +9100,7 @@ async fn list_edt_contraintes(
         .await
         .map_err(map_db)?;
     Ok(Json(
-        enrich_edt_contraintes(
-            &state,
-            session.etablissement_id,
-            list.iter().map(EdtContrainteDto::from).collect(),
-        )
-        .await?,
+        enrich_edt_contraintes(&state, session.etablissement_id, list.iter().map(EdtContrainteDto::from).collect()).await?,
     ))
 }
 
@@ -9659,12 +9134,8 @@ async fn creer_edt_contrainte(
         )
         .await
         .map_err(map_db)?;
-    let enriched = enrich_edt_contraintes(
-        &state,
-        session.etablissement_id,
-        vec![EdtContrainteDto::from(&c)],
-    )
-    .await?;
+    let enriched =
+        enrich_edt_contraintes(&state, session.etablissement_id, vec![EdtContrainteDto::from(&c)]).await?;
     Ok((
         StatusCode::CREATED,
         Json(
@@ -9704,12 +9175,7 @@ async fn list_mes_creneaux(
         .await
         .map_err(map_db)?;
     Ok(Json(
-        enrich_edt_creneaux(
-            &state,
-            session.etablissement_id,
-            list.iter().map(VersDto::vers_dto).collect(),
-        )
-        .await?,
+        enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
 }
 
@@ -9721,20 +9187,11 @@ async fn list_mes_appels_faits(
     session.require_faire_appel()?;
     let jour = match q.jour {
         Some(j) => j,
-        None => state
-            .ent
-            .aujourdhui_etablissement(session.etablissement_id)
-            .await
-            .map_err(map_db)?,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
     };
     state
         .ent
-        .mes_appels_faits(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            jour,
-        )
+        .mes_appels_faits(session.etablissement_id, session.user_id, &session.role, jour)
         .await
         .map(Json)
         .map_err(map_db)
@@ -10110,7 +9567,12 @@ async fn list_carnet(
 ) -> Result<Json<Vec<CarnetEntreeDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_carnet_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .list_carnet_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -10131,11 +9593,7 @@ async fn creer_carnet(
 ) -> Result<(StatusCode, Json<CarnetEntreeDto>), (StatusCode, String)> {
     // M0a (D9) : droit effectif « suivi.eleve » ; le contrôle par élève est dans le service.
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::SuiviEleve,
-            "droit insuffisant pour écrire au carnet",
-        )
+        .require_action(&state.ent, ent_auth::Action::SuiviEleve, "droit insuffisant pour écrire au carnet")
         .await?;
     let categorie = CarnetCategorie::parse(&body.categorie).ok_or_else(|| {
         (
@@ -10230,14 +9688,14 @@ async fn creer_passage_infirmerie(
     Json(body): Json<CreerPassageInfirmerieBody>,
 ) -> Result<(StatusCode, Json<PassageInfirmerieDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::SanteSaisir,
-            "rôle insuffisant pour l'infirmerie",
-        )
+        .require_action(&state.ent, ent_auth::Action::SanteSaisir, "rôle insuffisant pour l'infirmerie")
         .await?;
-    let motif = PassageInfirmerieMotif::parse(&body.motif)
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "motif infirmière invalide".into()))?;
+    let motif = PassageInfirmerieMotif::parse(&body.motif).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "motif infirmière invalide".into(),
+        )
+    })?;
     let passage = state
         .ent
         .creer_passage_infirmerie_for_actor(
@@ -10267,7 +9725,12 @@ async fn get_fiche_sante(
 ) -> Result<Json<Option<FicheSanteDto>>, (StatusCode, String)> {
     let fiche = state
         .ent
-        .get_fiche_sante_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_fiche_sante_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(fiche.as_ref().map(FicheSanteDto::from)))
@@ -10298,7 +9761,12 @@ async fn get_pai(
 ) -> Result<Json<Option<PaiDto>>, (StatusCode, String)> {
     let pai = state
         .ent
-        .get_pai_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_pai_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(pai.as_ref().map(PaiDto::from)))
@@ -10311,11 +9779,7 @@ async fn upsert_pai(
     Json(body): Json<UpsertPaiBody>,
 ) -> Result<Json<PaiDto>, (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::SanteSaisir,
-            "rôle insuffisant pour l'infirmerie",
-        )
+        .require_action(&state.ent, ent_auth::Action::SanteSaisir, "rôle insuffisant pour l'infirmerie")
         .await?;
     let pai = state
         .ent
@@ -10366,7 +9830,12 @@ async fn list_pai_pieces(
 ) -> Result<Json<Vec<PaiPieceDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_pai_pieces_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .list_pai_pieces_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(PaiPieceDto::from).collect()))
@@ -10485,11 +9954,7 @@ async fn creer_entretien_psy(
     Json(body): Json<CreerEntretienPsyBody>,
 ) -> Result<(StatusCode, Json<EntretienPsyDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::PsySaisir,
-            "rôle insuffisant pour la psychologie scolaire",
-        )
+        .require_action(&state.ent, ent_auth::Action::PsySaisir, "rôle insuffisant pour la psychologie scolaire")
         .await?;
     let kind = EntretienPsyKind::parse(&body.kind).ok_or_else(|| {
         (
@@ -10562,22 +10027,26 @@ async fn creer_rdv_psy(
     Json(body): Json<CreerRdvPsyBody>,
 ) -> Result<(StatusCode, Json<RdvPsyDto>), (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::PsySaisir,
-            "rôle insuffisant pour la psychologie scolaire",
-        )
+        .require_action(&state.ent, ent_auth::Action::PsySaisir, "rôle insuffisant pour la psychologie scolaire")
         .await?;
-    let kind = EntretienPsyKind::parse(&body.kind)
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "type de RDV psy invalide".into()))?;
+    let kind = EntretienPsyKind::parse(&body.kind).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "type de RDV psy invalide".into(),
+        )
+    })?;
     let heure_debut = parse_heure_hm(&body.heure_debut).ok_or_else(|| {
         (
             StatusCode::BAD_REQUEST,
             "heure_debut invalide (HH:MM)".into(),
         )
     })?;
-    let heure_fin = parse_heure_hm(&body.heure_fin)
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "heure_fin invalide (HH:MM)".into()))?;
+    let heure_fin = parse_heure_hm(&body.heure_fin).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "heure_fin invalide (HH:MM)".into(),
+        )
+    })?;
     let rdv = state
         .ent
         .creer_rdv_psy_for_actor(
@@ -10613,14 +10082,14 @@ async fn changer_statut_rdv_psy(
     Json(body): Json<ChangerStatutRdvPsyBody>,
 ) -> Result<Json<RdvPsyDto>, (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::PsySaisir,
-            "rôle insuffisant pour la psychologie scolaire",
-        )
+        .require_action(&state.ent, ent_auth::Action::PsySaisir, "rôle insuffisant pour la psychologie scolaire")
         .await?;
-    let statut = RdvPsyStatut::parse(&body.statut)
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "statut RDV psy invalide".into()))?;
+    let statut = RdvPsyStatut::parse(&body.statut).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "statut RDV psy invalide".into(),
+        )
+    })?;
     let rdv = state
         .ent
         .changer_statut_rdv_psy_for_actor(
@@ -10668,11 +10137,7 @@ async fn upsert_dossier_psy(
     Json(body): Json<UpsertDossierPsyBody>,
 ) -> Result<Json<DossierPsyDto>, (StatusCode, String)> {
     session
-        .require_action(
-            &state.ent,
-            ent_auth::Action::PsySaisir,
-            "rôle insuffisant pour la psychologie scolaire",
-        )
+        .require_action(&state.ent, ent_auth::Action::PsySaisir, "rôle insuffisant pour la psychologie scolaire")
         .await?;
     let dossier = state
         .ent
@@ -10782,9 +10247,7 @@ async fn ouvrir_fil(
                 premier_message: body.message,
                 actor_user_id: session.user_id,
             },
-            ent_db::OptionsEnvoiMessage {
-                urgence_motif: body.urgence_motif,
-            },
+            ent_db::OptionsEnvoiMessage { urgence_motif: body.urgence_motif },
         )
         .await
         .map_err(map_db)?;
@@ -10827,12 +10290,7 @@ async fn ouvrir_fil_depuis_modele(
         StatusCode::CREATED,
         Json(FilDetailDto {
             fil: MsgFilDto::from(&fil),
-            messages: enrich_messages(
-                &state,
-                session.etablissement_id,
-                vec![MessageDto::from(&msg)],
-            )
-            .await?,
+            messages: enrich_messages(&state, session.etablissement_id, vec![MessageDto::from(&msg)]).await?,
             langue_famille: None,
             remise_prevue_le: None,
             peut_repondre: None,
@@ -10848,12 +10306,7 @@ async fn list_msg_modeles(
 ) -> Result<Json<Vec<MsgModeleDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_msg_modeles_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            !q.tous,
-        )
+        .list_msg_modeles_for_actor(session.etablissement_id, session.user_id, &session.role, !q.tous)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(MsgModeleDto::from).collect()))
@@ -10937,25 +10390,20 @@ async fn get_fil(
 ) -> Result<Json<FilDetailDto>, (StatusCode, String)> {
     let (fil, msgs) = state
         .ent
-        .list_messages_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .list_messages_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     let peut_repondre = state
         .ent
-        .peut_ecrire_fil(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &fil,
-        )
+        .peut_ecrire_fil(session.etablissement_id, session.user_id, &session.role, &fil)
         .await
         .map_err(map_db)?;
-    let mut messages = enrich_messages(
-        &state,
-        session.etablissement_id,
-        msgs.iter().map(MessageDto::from).collect(),
-    )
-    .await?;
+    let mut messages = enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?;
     // I-015 : jamais un échec de lecture à cause d'une aide à la lecture.
     let mut langue_famille = None;
     match state
@@ -11003,9 +10451,7 @@ async fn repondre_fil(
                 corps: body.corps,
                 actor_user_id: session.user_id,
             },
-            ent_db::OptionsEnvoiMessage {
-                urgence_motif: body.urgence_motif,
-            },
+            ent_db::OptionsEnvoiMessage { urgence_motif: body.urgence_motif },
         )
         .await
         .map_err(map_db)?;
@@ -11254,12 +10700,7 @@ async fn ouvrir_carte_document(
 ) -> Result<Response, (StatusCode, String)> {
     let d = state
         .ent
-        .ouvrir_carte_document_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .ouvrir_carte_document_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map_err(map_db)?;
     attachment_response_dyn(d.octets, &d.nom, d.mime)
@@ -11296,24 +10737,20 @@ async fn flux_messagerie(
     use axum::response::IntoResponse;
     // M-D : limite **par session** (un compte a plusieurs appareils), plafond par compte, `Retry-After` sur 429 ;
     // un rappel de pagination (réponse précédente tronquée) n'est jamais refusé (F2 : plafond compris).
-    let mut place =
-        match state
-            .flux_limite
-            .entrer(session.user_id, session.session_id, q.apres.as_deref())
-        {
-            Ok(place) => place,
-            Err(refus) => {
-                return (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    [(
-                        axum::http::header::RETRY_AFTER,
-                        state.flux_limite.retry_after_secondes(&refus).to_string(),
-                    )],
-                    "Trop d'interrogations du flux : patientez avant de recommencer.".to_string(),
-                )
-                    .into_response();
-            }
-        };
+    let mut place = match state.flux_limite.entrer(session.user_id, session.session_id, q.apres.as_deref()) {
+        Ok(place) => place,
+        Err(refus) => {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(
+                    axum::http::header::RETRY_AFTER,
+                    state.flux_limite.retry_after_secondes(&refus).to_string(),
+                )],
+                "Trop d'interrogations du flux : patientez avant de recommencer.".to_string(),
+            )
+                .into_response();
+        }
+    };
     let flux = match state
         .ent
         .flux_messagerie_reglages(
@@ -11353,12 +10790,7 @@ async fn designer_referent_vigilance(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .designer_referent_vigilance_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            user_id,
-        )
+        .designer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -11371,12 +10803,7 @@ async fn retirer_referent_vigilance(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .retirer_referent_vigilance_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            user_id,
-        )
+        .retirer_referent_vigilance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -11389,12 +10816,7 @@ async fn proposer_redistribution_depart(
 ) -> Result<Json<Vec<ent_db::FilARedistribuer>>, (StatusCode, String)> {
     let v = state
         .ent
-        .proposer_redistribution_depart_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            user_id,
-        )
+        .proposer_redistribution_depart_for_actor(session.etablissement_id, session.user_id, &session.role, user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(v))
@@ -11443,13 +10865,7 @@ async fn confier_au_suppleant(
 ) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
     let conversations = state
         .ent
-        .confier_au_suppleant_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            user_id,
-            b.suppleant_user_id,
-        )
+        .confier_au_suppleant_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(SuppleanceDto { conversations }))
@@ -11463,13 +10879,7 @@ async fn terminer_suppleance(
 ) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
     let conversations = state
         .ent
-        .terminer_suppleance_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            user_id,
-            b.suppleant_user_id,
-        )
+        .terminer_suppleance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(SuppleanceDto { conversations }))
@@ -11494,14 +10904,7 @@ async fn signaler_fil(
 ) -> Result<Json<ent_db::SignalementPose>, (StatusCode, String)> {
     let v = state
         .ent
-        .signaler_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            b.message_id,
-            &b.motif,
-        )
+        .signaler_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.message_id, &b.motif)
         .await
         .map_err(map_db)?;
     Ok(Json(v))
@@ -11532,13 +10935,7 @@ async fn traiter_signalement(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .traiter_signalement_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b.decision,
-        )
+        .traiter_signalement_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.decision)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -11552,13 +10949,7 @@ async fn geler_fil(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let pose = state
         .ent
-        .geler_fil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b.motif,
-        )
+        .geler_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "pose": pose })))
@@ -11572,13 +10963,7 @@ async fn lever_gel_fil(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let leve = state
         .ent
-        .lever_gel_fil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b.motif,
-        )
+        .lever_gel_fil_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.motif)
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "leve": leve })))
@@ -11591,12 +10976,7 @@ async fn clore_fils_eleve_sorti(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let n = state
         .ent
-        .clore_fils_eleve_sorti_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
+        .clore_fils_eleve_sorti_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "clos": n })))
@@ -11608,11 +10988,7 @@ async fn proposer_lot_elimination(
 ) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
     let v = state
         .ent
-        .proposer_lot_elimination_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-        )
+        .proposer_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
     Ok(Json(v))
@@ -11631,13 +11007,7 @@ async fn viser_lot_elimination(
 ) -> Result<Json<ent_db::LotElimination>, (StatusCode, String)> {
     let v = state
         .ent
-        .viser_lot_elimination_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b.visa_reference,
-        )
+        .viser_lot_elimination_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.visa_reference)
         .await
         .map_err(map_db)?;
     Ok(Json(v))
@@ -11669,13 +11039,7 @@ async fn rendre_fil_muet(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .rendre_fil_muet_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            b.muet,
-        )
+        .rendre_fil_muet_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.muet)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -11723,13 +11087,7 @@ async fn alerte_redaction(
 ) -> Result<Json<Option<ent_db::AlerteRedaction>>, (StatusCode, String)> {
     let a = state
         .ent
-        .alerte_redaction_majeur_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b.brouillon,
-        )
+        .alerte_redaction_majeur_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.brouillon)
         .await
         .map_err(map_db)?;
     Ok(Json(a))
@@ -11889,12 +11247,7 @@ async fn mots_a_signer(
 ) -> Result<Json<Vec<ent_db::MotASigner>>, (StatusCode, String)> {
     let v = state
         .ent
-        .mots_a_signer_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.eleve_id,
-        )
+        .mots_a_signer_for_actor(session.etablissement_id, session.user_id, &session.role, q.eleve_id)
         .await
         .map_err(map_db)?;
     Ok(Json(v))
@@ -11909,13 +11262,7 @@ async fn marquer_fil_lu(
     let jusqua = body.and_then(|Json(b)| b.jusqua_message_id);
     let pose = state
         .ent
-        .marquer_lu_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            jusqua,
-        )
+        .marquer_lu_for_actor(session.etablissement_id, session.user_id, &session.role, id, jusqua)
         .await
         .map_err(map_db)?;
     Ok(Json(crate::dto::MarquerLuDto { pose }))
@@ -11928,17 +11275,15 @@ async fn telecharger_piece(
 ) -> Result<Response, (StatusCode, String)> {
     let piece = state
         .ent
-        .telecharger_piece_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .telecharger_piece_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &state,
-        &session,
-        "telechargement",
-        "piece_message",
-        &format!("Téléchargement de la pièce jointe {id}"),
-    )
-    .await?;
+    tracer_acces(&state, &session, "telechargement", "piece_message", &format!("Téléchargement de la pièce jointe {id}")).await?;
     attachment_response_dyn(piece.contenu, &piece.nom, &piece.mime_type)
 }
 
@@ -11962,10 +11307,7 @@ async fn ouvrir_campagne(
     Json(body): Json<OuvrirCampagneBody>,
 ) -> Result<(StatusCode, Json<CampagneDto>), (StatusCode, String)> {
     if !ent_db::PgEnt::role_can_manage_continuum(&session.role) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "campagne réservée admin/direction".into(),
-        ));
+        return Err((StatusCode::FORBIDDEN, "campagne réservée admin/direction".into()));
     }
     let camp = state
         .ent
@@ -12050,7 +11392,9 @@ async fn candidats_montee_lot(
         return Err((StatusCode::FORBIDDEN, "aperçu lot réservé admin".into()));
     }
     let jour = today_utc();
-    let annee_n = q.annee_courante.unwrap_or_else(|| annee_scolaire_de(jour));
+    let annee_n = q
+        .annee_courante
+        .unwrap_or_else(|| annee_scolaire_de(jour));
     let (niveau_source, niveau_cible, candidats) = state
         .ent
         .candidats_montee_lot(session.etablissement_id, &annee_n, &q.niveau, jour)
@@ -12128,8 +11472,12 @@ async fn poser_exigence_doc(
     if !ent_db::PgEnt::role_can_manage_continuum(&session.role) {
         return Err((StatusCode::FORBIDDEN, "exigences réservées admin".into()));
     }
-    let tiroir = DocTiroir::parse(body.tiroir.as_deref().unwrap_or("famille"))
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "tiroir invalide".into()))?;
+    let tiroir = DocTiroir::parse(body.tiroir.as_deref().unwrap_or("famille")).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "tiroir invalide".into(),
+        )
+    })?;
     let ex = state
         .ent
         .poser_exigence_doc_for_actor(
@@ -12191,7 +11539,10 @@ async fn famille_reinscription(
             .vannes_docs_eleve(session.etablissement_id, e.eleve.id, &annee_n1)
             .await
             .map_err(map_db)?;
-        let acompte_requis = campagne.as_ref().map(|c| c.acompte_centimes).unwrap_or(0);
+        let acompte_requis = campagne
+            .as_ref()
+            .map(|c| c.acompte_centimes)
+            .unwrap_or(0);
         let foyer_id = state
             .ent
             .foyer_principal_eleve(session.etablissement_id, e.eleve.id)
@@ -12277,13 +11628,14 @@ async fn famille_retenir_option(
 ) -> Result<Json<OptionAnneeDto>, (StatusCode, String)> {
     let jour = today_utc();
     let (_, _, annee_n1) = annees_continuum(jour);
-    let nature =
-        OptionNature::parse(body.nature.as_deref().unwrap_or("academique")).ok_or_else(|| {
+    let nature = OptionNature::parse(body.nature.as_deref().unwrap_or("academique")).ok_or_else(
+        || {
             (
                 StatusCode::BAD_REQUEST,
                 "nature option invalide (academique|interne)".into(),
             )
-        })?;
+        },
+    )?;
     let opt = state
         .ent
         .choisir_option_n1_for_parent(
@@ -12375,21 +11727,12 @@ async fn famille_resume_enfant(
             .await
             .map_err(map_db)?
     {
-        let notes = state
-            .ent
-            .notes_for_eleve(session.etablissement_id, id)
-            .await
-            .map_err(map_db)?;
+        let notes = state.ent.notes_for_eleve(session.etablissement_id, id).await.map_err(map_db)?;
         return Ok(Json(FamilleResumeDto {
             eleve_id: id,
             absences_a_justifier: Vec::new(),
             carnet_a_signer: Vec::new(),
-            notes: enrich_notes(
-                &state,
-                session.etablissement_id,
-                notes.iter().map(NoteDto::from).collect(),
-            )
-            .await?,
+            notes: enrich_notes(&state, session.etablissement_id, notes.iter().map(NoteDto::from).collect()).await?,
         }));
     }
     // Parent lié uniquement — get_eleve_for_actor filtre.
@@ -12462,7 +11805,12 @@ async fn signer_carnet(
 ) -> Result<Json<CarnetEntreeDto>, (StatusCode, String)> {
     let entree = state
         .ent
-        .signer_carnet_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .signer_carnet_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     let mut enriched = enrich_carnet(
@@ -12538,10 +11886,7 @@ pub(crate) fn map_oidc(err: ent_db::EntDbError) -> (StatusCode, String) {
         // Détails réseau / IdP (URL, hôte, texte distant) : au journal seulement.
         ent_db::EntDbError::Oidc(ent_db::OidcError::Network(_)) => {
             tracing::warn!(error = %err, "SSO : fournisseur injoignable");
-            (
-                StatusCode::BAD_GATEWAY,
-                "Fournisseur d'identité injoignable.".to_string(),
-            )
+            (StatusCode::BAD_GATEWAY, "Fournisseur d'identité injoignable.".to_string())
         }
         ent_db::EntDbError::Oidc(ent_db::OidcError::Http { status }) => {
             // Le statut de l'IdP est au journal seulement : jamais relayé tel quel au client.
@@ -12554,10 +11899,7 @@ pub(crate) fn map_oidc(err: ent_db::EntDbError) -> (StatusCode, String) {
         }
         ent_db::EntDbError::Oidc(ent_db::OidcError::Discovery(_)) | ent_db::EntDbError::Url(_) => {
             tracing::warn!(error = %err, "SSO : configuration du fournisseur invalide");
-            (
-                StatusCode::BAD_REQUEST,
-                "Configuration du fournisseur invalide.".to_string(),
-            )
+            (StatusCode::BAD_REQUEST, "Configuration du fournisseur invalide.".to_string())
         }
         _ => (StatusCode::BAD_REQUEST, err.to_string()),
     }
@@ -12633,14 +11975,7 @@ async fn list_factures(
         .await
         .map_err(map_db)?;
     // F0 (R-F36) : toute lecture nominative du personnel est journalisée.
-    tracer_acces(
-        &state,
-        &session,
-        "facturation",
-        "lecture",
-        "Liste des factures",
-    )
-    .await?;
+    tracer_acces(&state, &session, "facturation", "lecture", "Liste des factures").await?;
     Ok(Json(list.iter().map(FactureDto::from).collect()))
 }
 
@@ -12659,7 +11994,11 @@ async fn list_factures_famille(
     }
     let list = state
         .ent
-        .list_factures_famille_enriched(session.etablissement_id, session.user_id, &session.role)
+        .list_factures_famille_enriched(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -12726,19 +12065,17 @@ async fn get_facture(
 ) -> Result<Json<FactureDetailDto>, (StatusCode, String)> {
     let (facture, lignes, encaissements, encaisse, echeances, quittances, prelevements) = state
         .ent
-        .get_facture_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_facture_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     if ent_db::PgEnt::role_can_lire_facturation(&session.role) {
         // F0 (R-F36) : consultation nominative d'un compte par le personnel.
-        tracer_acces(
-            &state,
-            &session,
-            "facturation",
-            "lecture",
-            "Consultation d'une facture",
-        )
-        .await?;
+        tracer_acces(&state, &session, "facturation", "lecture", "Consultation d'une facture").await?;
     }
     Ok(Json(FactureDetailDto {
         facture: FactureDto::from(&facture),
@@ -12779,13 +12116,11 @@ pub(crate) fn attachment_response_dyn(
     let mut res = Response::new(Body::from(bytes));
     *res.status_mut() = StatusCode::OK;
     let headers = res.headers_mut();
-    let ct = HeaderValue::from_str(content_type)
-        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    let ct = HeaderValue::from_str(content_type).unwrap_or_else(|_| {
+        HeaderValue::from_static("application/octet-stream")
+    });
     headers.insert(header::CONTENT_TYPE, ct);
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disp).map_err(|_| {
@@ -12892,14 +12227,7 @@ async fn export_volumes_cuisine(
         .export_volumes_cuisine_for_actor(&session.role, cmd)
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &state,
-        &session,
-        "export",
-        "volumes_cuisine",
-        "Export volumes cuisine",
-    )
-    .await?;
+    tracer_acces(&state, &session, "export", "volumes_cuisine", "Export volumes cuisine").await?;
     let name = format!("volumes-cuisine-{}-{}.csv", q.debut, q.fin);
     attachment_response(bytes, &name, "text/csv; charset=utf-8")
 }
@@ -12971,18 +12299,12 @@ async fn scan_badge_repas(
     let a_posteriori = match body.cause_a_posteriori.as_deref() {
         None => None,
         Some(c) => Some(domain_eleve::CausePassage::parse(c).ok_or_else(|| {
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "cause a posteriori inconnue".to_string(),
-            )
+            (StatusCode::UNPROCESSABLE_ENTITY, "cause a posteriori inconnue".to_string())
         })?),
     };
     let (passage, eleve, consignes) = match body.eleve_id {
         Some(_) if !body.badge.trim().is_empty() => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                "badge ou élève, pas les deux".into(),
-            ));
+            return Err((StatusCode::BAD_REQUEST, "badge ou élève, pas les deux".into()));
         }
         Some(eleve_id) => {
             state
@@ -13063,13 +12385,7 @@ async fn droits_repas_eleve(
 ) -> Result<Json<Vec<ent_db::LigneDroit>>, (StatusCode, String)> {
     let dossier = state
         .ent
-        .get_dossier_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            today_utc(),
-        )
+        .get_dossier_for_actor(session.etablissement_id, session.user_id, &session.role, id, today_utc())
         .await
         .map_err(map_db)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "dossier inaccessible".into()))?;
@@ -13109,13 +12425,7 @@ async fn list_points_service_repas(
     session: EntSession,
 ) -> Result<Json<Vec<ent_db::PointService>>, (StatusCode, String)> {
     lecture_repas_permise(&session.role)?;
-    Ok(Json(
-        state
-            .ent
-            .points_service_lister(session.etablissement_id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.points_service_lister(session.etablissement_id).await.map_err(map_db)?))
 }
 
 async fn poser_point_service_repas(
@@ -13125,13 +12435,7 @@ async fn poser_point_service_repas(
 ) -> Result<Json<ent_db::PointService>, (StatusCode, String)> {
     let p = state
         .ent
-        .point_service_poser_for_actor(
-            session.etablissement_id,
-            &session.role,
-            b.id,
-            &b.libelle,
-            b.actif,
-        )
+        .point_service_poser_for_actor(session.etablissement_id, &session.role, b.id, &b.libelle, b.actif)
         .await
         .map_err(map_db)?;
     Ok(Json(p))
@@ -13161,12 +12465,7 @@ async fn poser_horaires_service_repas(
     let horaires = match (b.debut, b.fin) {
         (Some(d), Some(f)) => Some((d, f)),
         (None, None) => None,
-        _ => {
-            return Err((
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "début et fin vont ensemble".into(),
-            ))
-        }
+        _ => return Err((StatusCode::UNPROCESSABLE_ENTITY, "début et fin vont ensemble".into())),
     };
     let jours = domain_eleve::JoursMasque {
         lun: b.lun,
@@ -13179,13 +12478,7 @@ async fn poser_horaires_service_repas(
     };
     state
         .ent
-        .service_horaires_poser_for_actor(
-            session.etablissement_id,
-            &session.role,
-            id,
-            horaires,
-            jours,
-        )
+        .service_horaires_poser_for_actor(session.etablissement_id, &session.role, id, horaires, jours)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -13196,13 +12489,7 @@ async fn list_formules_repas(
     session: EntSession,
 ) -> Result<Json<Vec<ent_db::FormuleRepas>>, (StatusCode, String)> {
     lecture_repas_permise(&session.role)?;
-    Ok(Json(
-        state
-            .ent
-            .formules_lister(session.etablissement_id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.formules_lister(session.etablissement_id).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -13230,12 +12517,8 @@ async fn poser_formule_repas(
     session: EntSession,
     Json(b): Json<FormuleBody>,
 ) -> Result<Json<ent_db::FormuleRepas>, (StatusCode, String)> {
-    let code = domain_eleve::FormuleCode::parse(&b.code).ok_or_else(|| {
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "formule inconnue".to_string(),
-        )
-    })?;
+    let code = domain_eleve::FormuleCode::parse(&b.code)
+        .ok_or_else(|| (StatusCode::UNPROCESSABLE_ENTITY, "formule inconnue".to_string()))?;
     let f = state
         .ent
         .formule_poser_for_actor(
@@ -13274,24 +12557,15 @@ async fn poser_non_repas(
     session: EntSession,
     Json(b): Json<NonRepasBody>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let cause = domain_eleve::CauseNonRepas::parse(&b.cause).ok_or_else(|| {
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "cause de non-repas inconnue".to_string(),
-        )
-    })?;
+    let cause = domain_eleve::CauseNonRepas::parse(&b.cause)
+        .ok_or_else(|| (StatusCode::UNPROCESSABLE_ENTITY, "cause de non-repas inconnue".to_string()))?;
     state
         .ent
         .non_repas_poser_for_actor(
             session.etablissement_id,
             &session.role,
             session.user_id,
-            ent_db::NonRepasSaisi {
-                eleve_id: b.eleve_id,
-                activite_id: b.activite_id,
-                jour: b.jour,
-                cause,
-            },
+            ent_db::NonRepasSaisi { eleve_id: b.eleve_id, activite_id: b.activite_id, jour: b.jour, cause },
             Utc::now(),
         )
         .await
@@ -13315,13 +12589,7 @@ async fn retablir_repas(
     state
         .ent
         .repas_retablir_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            b.eleve_id,
-            b.activite_id,
-            b.jour,
-            Utc::now(),
+            session.etablissement_id, &session.role, session.user_id, b.eleve_id, b.activite_id, b.jour, Utc::now(),
         )
         .await
         .map_err(map_db)?;
@@ -13361,13 +12629,7 @@ async fn appliquer_regime_repas(
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let n = state
         .ent
-        .repas_appliquer_regime_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            b.eleve_ids,
-            b.date,
-        )
+        .repas_appliquer_regime_for_actor(session.etablissement_id, &session.role, session.user_id, b.eleve_ids, b.date)
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "eleves": n })))
@@ -13380,13 +12642,7 @@ async fn annuler_non_repas(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .non_repas_annuler_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            id,
-            Utc::now(),
-        )
+        .non_repas_annuler_for_actor(session.etablissement_id, &session.role, session.user_id, id, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -13495,14 +12751,7 @@ async fn list_sepa_mandats(
         .map_err(map_db)?;
     if ent_db::PgEnt::role_can_lire_facturation(&session.role) {
         // F0 (R-F36, R-P30) : consultation des mandats par le personnel.
-        tracer_acces(
-            &state,
-            &session,
-            "facturation",
-            "lecture",
-            "Liste des mandats SEPA",
-        )
-        .await?;
+        tracer_acces(&state, &session, "facturation", "lecture", "Liste des mandats SEPA").await?;
     }
     Ok(Json(list.iter().map(MandatSepaDto::from).collect()))
 }
@@ -13555,7 +12804,10 @@ async fn planifier_sepa_prelevement(
         )
         .await
         .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(PrelevementSepaDto::from(&prev))))
+    Ok((
+        StatusCode::CREATED,
+        Json(PrelevementSepaDto::from(&prev)),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -13713,7 +12965,12 @@ async fn pdf_facture(
 ) -> Result<Response, (StatusCode, String)> {
     let (facture, lignes, _, encaisse, _, _, _) = state
         .ent
-        .get_facture_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_facture_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     // Pièce émise : le document conservé, toujours le même (R-F16). La pièce vient d'être autorisée ci-dessus.
@@ -13746,7 +13003,12 @@ async fn emettre_facture(
 ) -> Result<Json<FactureDto>, (StatusCode, String)> {
     let facture = state
         .ent
-        .emettre_facture_for_actor(session.etablissement_id, id, session.user_id, &session.role)
+        .emettre_facture_for_actor(
+            session.etablissement_id,
+            id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(FactureDto::from(&facture)))
@@ -13781,7 +13043,12 @@ async fn encaisser_facture(
         .map_err(map_db)?;
     let (facture, lignes, encaissements, encaisse, echeances, quittances, prelevements) = state
         .ent
-        .get_facture_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_facture_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok((
@@ -13821,7 +13088,12 @@ async fn get_quittance(
 ) -> Result<Json<QuittanceDto>, (StatusCode, String)> {
     let q = state
         .ent
-        .get_quittance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_quittance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(QuittanceDto::from(&q)))
@@ -13834,7 +13106,12 @@ async fn pdf_quittance(
 ) -> Result<Response, (StatusCode, String)> {
     let q = state
         .ent
-        .get_quittance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .get_quittance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     let (facture, _, _, _, _, _, _) = state
@@ -13914,11 +13191,7 @@ async fn enrich_edt_creneaux(
     mut list: Vec<EdtCreneauDto>,
 ) -> Result<Vec<EdtCreneauDto>, (StatusCode, String)> {
     let ids: Vec<Uuid> = list.iter().map(|c| c.prof_user_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &ids).await.map_err(map_db)?;
     for c in &mut list {
         c.prof_label = labels.get(&c.prof_user_id).cloned();
     }
@@ -13952,8 +13225,10 @@ async fn enrich_notes(
         .list_matieres(etablissement_id)
         .await
         .map_err(map_db)?;
-    let by_id: std::collections::HashMap<Uuid, String> =
-        matieres.into_iter().map(|m| (m.id, m.libelle)).collect();
+    let by_id: std::collections::HashMap<Uuid, String> = matieres
+        .into_iter()
+        .map(|m| (m.id, m.libelle))
+        .collect();
     for n in &mut list {
         n.matiere_libelle = by_id.get(&n.matiere_id).cloned();
     }
@@ -13966,11 +13241,7 @@ async fn enrich_messages(
     mut list: Vec<MessageDto>,
 ) -> Result<Vec<MessageDto>, (StatusCode, String)> {
     let ids: Vec<Uuid> = list.iter().map(|m| m.auteur_user_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &ids).await.map_err(map_db)?;
     for m in &mut list {
         m.auteur_label = labels.get(&m.auteur_user_id).cloned();
     }
@@ -13998,11 +13269,7 @@ async fn enrich_grants(
 ) -> Result<Vec<DocumentGrantDto>, (StatusCode, String)> {
     let user_ids: Vec<Uuid> = list.iter().map(|g| g.grantee_user_id).collect();
     let doc_ids: Vec<Uuid> = list.iter().map(|g| g.document_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &user_ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &user_ids).await.map_err(map_db)?;
     let titres = state
         .ent
         .document_labels(etablissement_id, &doc_ids)
@@ -14072,11 +13339,7 @@ async fn enrich_appreciations(
     let by_mat: std::collections::HashMap<Uuid, String> =
         matieres.into_iter().map(|m| (m.id, m.libelle)).collect();
     let auteurs: Vec<Uuid> = list.iter().map(|a| a.auteur_user_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &auteurs)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &auteurs).await.map_err(map_db)?;
     for a in &mut list {
         a.matiere_libelle = a.matiere_id.and_then(|id| by_mat.get(&id).cloned());
         a.auteur_label = labels.get(&a.auteur_user_id).cloned();
@@ -14089,7 +13352,10 @@ async fn enrich_edt_exceptions(
     etablissement_id: Uuid,
     mut list: Vec<EdtExceptionDto>,
 ) -> Result<Vec<EdtExceptionDto>, (StatusCode, String)> {
-    let remplacant_ids: Vec<Uuid> = list.iter().filter_map(|e| e.remplacant_user_id).collect();
+    let remplacant_ids: Vec<Uuid> = list
+        .iter()
+        .filter_map(|e| e.remplacant_user_id)
+        .collect();
     let creneau_ids: Vec<Uuid> = list.iter().map(|e| e.creneau_id).collect();
     let labels = state
         .ent
@@ -14102,7 +13368,9 @@ async fn enrich_edt_exceptions(
         .await
         .map_err(map_db)?;
     for e in &mut list {
-        e.remplacant_label = e.remplacant_user_id.and_then(|id| labels.get(&id).cloned());
+        e.remplacant_label = e
+            .remplacant_user_id
+            .and_then(|id| labels.get(&id).cloned());
         e.creneau_label = creneau_labels.get(&e.creneau_id).cloned();
     }
     Ok(list)
@@ -14114,11 +13382,7 @@ async fn enrich_edt_contraintes(
     mut list: Vec<EdtContrainteDto>,
 ) -> Result<Vec<EdtContrainteDto>, (StatusCode, String)> {
     let ids: Vec<Uuid> = list.iter().filter_map(|c| c.prof_user_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &ids).await.map_err(map_db)?;
     for c in &mut list {
         c.prof_label = c.prof_user_id.and_then(|id| labels.get(&id).cloned());
     }
@@ -14131,11 +13395,7 @@ async fn enrich_absences_rh(
     mut list: Vec<AbsenceRhDto>,
 ) -> Result<Vec<AbsenceRhDto>, (StatusCode, String)> {
     let ids: Vec<Uuid> = list.iter().map(|a| a.user_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &ids).await.map_err(map_db)?;
     for a in &mut list {
         a.user_label = labels.get(&a.user_id).cloned();
     }
@@ -14176,12 +13436,7 @@ async fn sans_proteges_caches<T>(
     let ids: Vec<Uuid> = list.iter().map(&eleve).collect();
     let caches = state
         .ent
-        .eleves_caches_au_tiers(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &ids,
-        )
+        .eleves_caches_au_tiers(session.etablissement_id, session.user_id, &session.role, &ids)
         .await
         .map_err(map_db)?;
     list.retain(|x| !caches.contains(&eleve(x)));
@@ -14195,18 +13450,16 @@ async fn enrich_invitations(
 ) -> Result<Vec<InvitationCompteDto>, (StatusCode, String)> {
     let user_ids: Vec<Uuid> = list.iter().filter_map(|i| i.activated_user_id).collect();
     let eleve_ids: Vec<Uuid> = list.iter().map(|i| i.eleve_id).collect();
-    let labels = state
-        .ent
-        .user_labels(etablissement_id, &user_ids)
-        .await
-        .map_err(map_db)?;
+    let labels = state.ent.user_labels(etablissement_id, &user_ids).await.map_err(map_db)?;
     let eleves = state
         .ent
         .eleve_labels(etablissement_id, &eleve_ids)
         .await
         .map_err(map_db)?;
     for i in &mut list {
-        i.activated_user_label = i.activated_user_id.and_then(|id| labels.get(&id).cloned());
+        i.activated_user_label = i
+            .activated_user_id
+            .and_then(|id| labels.get(&id).cloned());
         i.eleve_label = eleves.get(&i.eleve_id).cloned();
     }
     Ok(list)
@@ -14241,14 +13494,12 @@ async fn enrich_signaux_eleve(
         .eleve_labels(etablissement_id, &ids)
         .await
         .map_err(map_db)?;
-    let users = state
-        .ent
-        .user_labels(etablissement_id, &user_ids)
-        .await
-        .map_err(map_db)?;
+    let users = state.ent.user_labels(etablissement_id, &user_ids).await.map_err(map_db)?;
     for s in &mut list {
         s.eleve_label = labels.get(&s.eleve_id).cloned();
-        s.traite_par_label = s.traite_par_user_id.and_then(|id| users.get(&id).cloned());
+        s.traite_par_label = s
+            .traite_par_user_id
+            .and_then(|id| users.get(&id).cloned());
     }
     Ok(list)
 }
@@ -14450,14 +13701,12 @@ async fn enrich_carnet(
         .eleve_labels(etablissement_id, &eleve_ids)
         .await
         .map_err(map_db)?;
-    let users = state
-        .ent
-        .user_labels(etablissement_id, &user_ids)
-        .await
-        .map_err(map_db)?;
+    let users = state.ent.user_labels(etablissement_id, &user_ids).await.map_err(map_db)?;
     for c in &mut list {
         c.eleve_label = eleves.get(&c.eleve_id).cloned();
-        c.signe_par_label = c.signe_par_user_id.and_then(|id| users.get(&id).cloned());
+        c.signe_par_label = c
+            .signe_par_user_id
+            .and_then(|id| users.get(&id).cloned());
     }
     Ok(list)
 }
@@ -14515,8 +13764,12 @@ async fn enrich_recap_sortie(
     if let Some(ref mut a) = recap.autorisation {
         a.eleve_label = label.clone();
     }
-    recap.demandes_ouvertes =
-        enrich_demandes_sortie(state, etablissement_id, recap.demandes_ouvertes).await?;
+    recap.demandes_ouvertes = enrich_demandes_sortie(
+        state,
+        etablissement_id,
+        recap.demandes_ouvertes,
+    )
+    .await?;
     Ok(recap)
 }
 
@@ -14722,11 +13975,7 @@ pub(crate) fn map_db(err: ent_db::EntDbError) -> (StatusCode, String) {
         }
         // Stages : refus typé (RS-10) — 409 pour un conflit d'état, 422 pour une saisie invalide.
         ent_db::EntDbError::Domain(domain_eleve::DomainError::Stage(e)) => {
-            let code = if e.est_conflit() {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::UNPROCESSABLE_ENTITY
-            };
+            let code = if e.est_conflit() { StatusCode::CONFLICT } else { StatusCode::UNPROCESSABLE_ENTITY };
             return (code, e.message().to_string());
         }
         ent_db::EntDbError::FichierAbsent => return (StatusCode::NOT_FOUND, err.to_string()),
@@ -14768,10 +14017,7 @@ pub(crate) fn map_db(err: ent_db::EntDbError) -> (StatusCode, String) {
         }
         // Internat (socle 41) : refus de règle → 409 (état incompatible) ou 422 (saisie invalide).
         ent_db::EntDbError::Domain(e) if statut_internat(e).is_some() => {
-            return (
-                statut_internat(e).unwrap_or(StatusCode::BAD_REQUEST),
-                err.to_string(),
-            );
+            return (statut_internat(e).unwrap_or(StatusCode::BAD_REQUEST), err.to_string());
         }
         // Dossier élève (S2-1) : classement par variante, messages sans donnée personnelle.
         ent_db::EntDbError::SaisieInvalide(_) => return (StatusCode::BAD_REQUEST, err.to_string()),
@@ -15134,10 +14380,7 @@ async fn poser_dispense_repas(
                 cause: match body.cause.as_deref() {
                     None => domain_eleve::CauseDispense::Autre,
                     Some(c) => domain_eleve::CauseDispense::parse(c).ok_or_else(|| {
-                        (
-                            StatusCode::UNPROCESSABLE_ENTITY,
-                            "cause de dispense inconnue".to_string(),
-                        )
+                        (StatusCode::UNPROCESSABLE_ENTITY, "cause de dispense inconnue".to_string())
                     })?,
                 },
                 source,
@@ -15442,10 +14685,7 @@ async fn get_politique_securite(
     State(state): State<AppState>,
     session: EntSession,
 ) -> Result<Json<PolitiqueSecuriteDto>, (StatusCode, String)> {
-    if !matches!(
-        session.role_parsed(),
-        Some(ent_auth::Role::Admin | ent_auth::Role::Direction)
-    ) {
+    if !matches!(session.role_parsed(), Some(ent_auth::Role::Admin | ent_auth::Role::Direction)) {
         return Err((StatusCode::FORBIDDEN, "réservé à la direction".into()));
     }
     let p = state
@@ -15633,13 +14873,7 @@ async fn list_ecoles_e0(
     State(state): State<AppState>,
     session: EntSession,
 ) -> Result<Json<Vec<ent_db::EcoleProfil>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecoles_lister(session.etablissement_id, &session.role)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecoles_lister(session.etablissement_id, &session.role).await.map_err(map_db)?))
 }
 
 async fn poser_ecole_e0(
@@ -15648,11 +14882,7 @@ async fn poser_ecole_e0(
     Json(b): Json<ent_db::EcoleProfilSaisi>,
 ) -> Result<Json<ent_db::EcoleProfil>, (StatusCode, String)> {
     Ok(Json(
-        state
-            .ent
-            .ecole_profil_poser_for_actor(session.etablissement_id, &session.role, b)
-            .await
-            .map_err(map_db)?,
+        state.ent.ecole_profil_poser_for_actor(session.etablissement_id, &session.role, b).await.map_err(map_db)?,
     ))
 }
 
@@ -15661,13 +14891,7 @@ async fn list_classe_niveaux_e0(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<ent_db::ClasseNiveau>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .classe_niveaux_lister(session.etablissement_id, &session.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.classe_niveaux_lister(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -15684,12 +14908,7 @@ async fn poser_classe_niveaux_e0(
     Ok(Json(
         state
             .ent
-            .classe_niveaux_poser_for_actor(
-                session.etablissement_id,
-                &session.role,
-                id,
-                &b.niveau_ids,
-            )
+            .classe_niveaux_poser_for_actor(session.etablissement_id, &session.role, id, &b.niveau_ids)
             .await
             .map_err(map_db)?,
     ))
@@ -15730,13 +14949,7 @@ async fn lire_appel_ecole_e1(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_appel_lire(session.etablissement_id, &session.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_appel_lire(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -15753,13 +14966,7 @@ async fn saisir_appel_ecole_e1(
     Ok(Json(
         state
             .ent
-            .ecole_appel_saisir_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                id,
-                &b.lignes,
-            )
+            .ecole_appel_saisir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.lignes)
             .await
             .map_err(map_db)?,
     ))
@@ -15773,12 +14980,7 @@ async fn cloturer_appel_ecole_e1(
     Ok(Json(
         state
             .ent
-            .ecole_appel_cloturer_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                id,
-            )
+            .ecole_appel_cloturer_for_actor(session.etablissement_id, &session.role, session.user_id, id)
             .await
             .map_err(map_db)?,
     ))
@@ -15798,13 +15000,7 @@ async fn rouvrir_appel_ecole_e1(
     Ok(Json(
         state
             .ent
-            .ecole_appel_rouvrir_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                id,
-                &b.motif,
-            )
+            .ecole_appel_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.motif)
             .await
             .map_err(map_db)?,
     ))
@@ -15817,13 +15013,7 @@ async fn absences_ecole_e1(
     Query(q): Query<JourQuery>,
 ) -> Result<Json<ent_db::CompteAbsences>, (StatusCode, String)> {
     let jour = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
-    Ok(Json(
-        state
-            .ent
-            .ecole_absences_compter(session.etablissement_id, &session.role, id, jour)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_absences_compter(session.etablissement_id, &session.role, id, jour).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -15840,12 +15030,7 @@ async fn lire_niveaux_eleves_e4(
     Ok(Json(
         state
             .ent
-            .ecole_niveaux_eleves_lire_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                classe,
-            )
+            .ecole_niveaux_eleves_lire_for_actor(session.etablissement_id, &session.role, session.user_id, classe)
             .await
             .map_err(map_db)?,
     ))
@@ -15868,20 +15053,10 @@ async fn poser_niveaux_eleves_e4(
     Path(classe): Path<Uuid>,
     Json(b): Json<NiveauxElevesBody>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let niveaux: Vec<(Uuid, Uuid)> = b
-        .niveaux
-        .iter()
-        .map(|n| (n.eleve_id, n.niveau_id))
-        .collect();
+    let niveaux: Vec<(Uuid, Uuid)> = b.niveaux.iter().map(|n| (n.eleve_id, n.niveau_id)).collect();
     state
         .ent
-        .ecole_niveaux_eleves_poser_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            classe,
-            &niveaux,
-        )
+        .ecole_niveaux_eleves_poser_for_actor(session.etablissement_id, &session.role, session.user_id, classe, &niveaux)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -15895,13 +15070,7 @@ async fn poser_rythme_ecole_e1(
 ) -> Result<StatusCode, (StatusCode, String)> {
     state
         .ent
-        .ecole_rythme_poser_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            site,
-            b,
-        )
+        .ecole_rythme_poser_for_actor(session.etablissement_id, &session.role, session.user_id, site, b)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -15916,14 +15085,7 @@ async fn appels_famille_e1(
     Ok(Json(
         state
             .ent
-            .ecole_appels_famille_for_actor(
-                session.etablissement_id,
-                session.user_id,
-                &session.role,
-                eleve,
-                q.du,
-                q.au,
-            )
+            .ecole_appels_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve, q.du, q.au)
             .await
             .map_err(map_db)?,
     ))
@@ -15937,14 +15099,7 @@ async fn cahier_journal_pdf_e2(
 ) -> Result<Response, (StatusCode, String)> {
     let pdf = state
         .ent
-        .ecole_cahier_journal_pdf_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            classe,
-            q.du,
-            q.au,
-        )
+        .ecole_cahier_journal_pdf_for_actor(session.etablissement_id, &session.role, session.user_id, classe, q.du, q.au)
         .await
         .map_err(map_db)?;
     attachment_response(pdf, "cahier-journal.pdf", "application/pdf")
@@ -15957,19 +15112,7 @@ async fn lire_cahier_journal_e2(
     session: EntSession,
     Path((classe, jour)): Path<(Uuid, NaiveDate)>,
 ) -> Result<Json<Option<ent_db::PageCahierJournal>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_cahier_journal_lire(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                classe,
-                jour,
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_cahier_journal_lire(session.etablissement_id, &session.role, session.user_id, classe, jour).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -15986,14 +15129,7 @@ async fn ecrire_cahier_journal_e2(
     Ok(Json(
         state
             .ent
-            .ecole_cahier_journal_ecrire_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                classe,
-                jour,
-                &b.entrees,
-            )
+            .ecole_cahier_journal_ecrire_for_actor(session.etablissement_id, &session.role, session.user_id, classe, jour, &b.entrees)
             .await
             .map_err(map_db)?,
     ))
@@ -16005,16 +15141,7 @@ async fn viser_cahier_journal_e2(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
     Ok(Json(
-        state
-            .ent
-            .ecole_cahier_journal_viser_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                id,
-            )
-            .await
-            .map_err(map_db)?,
+        state.ent.ecole_cahier_journal_viser_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?,
     ))
 }
 
@@ -16023,18 +15150,7 @@ async fn rouvrir_cahier_journal_e2(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_cahier_journal_rouvrir_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                id,
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?))
 }
 
 // ── Socle 50, lot E50-3 : livret scolaire du premier degré ───────────────────────────────────────────────────
@@ -16044,20 +15160,7 @@ async fn lire_livret_e3(
     session: EntSession,
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_livret_lire(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                annee,
-                eleve,
-                &periode,
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_livret_lire(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?))
 }
 
 async fn livret_famille_e3(
@@ -16065,18 +15168,7 @@ async fn livret_famille_e3(
     session: EntSession,
     Path(eleve): Path<Uuid>,
 ) -> Result<Json<Vec<ent_db::LivretFamille>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_livret_famille_for_actor(
-                session.etablissement_id,
-                session.user_id,
-                &session.role,
-                eleve,
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_livret_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve).await.map_err(map_db)?))
 }
 
 async fn livret_famille_pdf_e3(
@@ -16086,12 +15178,7 @@ async fn livret_famille_pdf_e3(
 ) -> Result<Response, (StatusCode, String)> {
     let pdf = state
         .ent
-        .ecole_livret_famille_pdf_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve,
-        )
+        .ecole_livret_famille_pdf_for_actor(session.etablissement_id, session.user_id, &session.role, eleve)
         .await
         .map_err(map_db)?;
     attachment_response(pdf, "livret-scolaire.pdf", "application/pdf")
@@ -16104,14 +15191,7 @@ async fn livret_pdf_e3(
 ) -> Result<Response, (StatusCode, String)> {
     let pdf = state
         .ent
-        .ecole_livret_periode_pdf_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            annee,
-            eleve,
-            &periode,
-        )
+        .ecole_livret_periode_pdf_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode)
         .await
         .map_err(map_db)?;
     attachment_response(pdf, "livret-scolaire.pdf", "application/pdf")
@@ -16131,13 +15211,7 @@ async fn tableau_ecoles(
     Ok(Json(
         state
             .ent
-            .ecole_tableau_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                jour,
-                chrono::Utc::now(),
-            )
+            .ecole_tableau_for_actor(session.etablissement_id, &session.role, session.user_id, jour, chrono::Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -16157,15 +15231,7 @@ async fn positionner_livret_e3(
     Ok(Json(
         state
             .ent
-            .ecole_livret_positionner_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                annee,
-                eleve,
-                &periode,
-                &b.positions,
-            )
+            .ecole_livret_positionner_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.positions)
             .await
             .map_err(map_db)?,
     ))
@@ -16185,15 +15251,7 @@ async fn apprecier_livret_e3(
     Ok(Json(
         state
             .ent
-            .ecole_livret_apprecier_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                annee,
-                eleve,
-                &periode,
-                &b.appreciation,
-            )
+            .ecole_livret_apprecier_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.appreciation)
             .await
             .map_err(map_db)?,
     ))
@@ -16207,14 +15265,7 @@ async fn viser_livret_e3(
     Ok(Json(
         state
             .ent
-            .ecole_livret_viser_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                annee,
-                eleve,
-                &periode,
-            )
+            .ecole_livret_viser_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode)
             .await
             .map_err(map_db)?,
     ))
@@ -16226,18 +15277,7 @@ async fn rouvrir_livret_e3(
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
     Ok(Json(
-        state
-            .ent
-            .ecole_livret_rouvrir_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                annee,
-                eleve,
-                &periode,
-            )
-            .await
-            .map_err(map_db)?,
+        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?,
     ))
 }
 
@@ -16251,18 +15291,11 @@ struct OndeEcoleQuery {
 
 /// Les admissions et radiations portent sur une période : sans date de début, un export d'un seul jour
 /// paraîtrait vide et sans anomalie. Les effectifs sont une photo à la date `au`.
-fn debut_export_onde(
-    nature: &str,
-    du: Option<NaiveDate>,
-    au: NaiveDate,
-) -> Result<NaiveDate, (StatusCode, String)> {
+fn debut_export_onde(nature: &str, du: Option<NaiveDate>, au: NaiveDate) -> Result<NaiveDate, (StatusCode, String)> {
     match du {
         Some(du) => Ok(du),
         None if nature == "effectifs" => Ok(au),
-        None => Err((
-            StatusCode::BAD_REQUEST,
-            "date de début « du » obligatoire pour les admissions et les radiations".into(),
-        )),
+        None => Err((StatusCode::BAD_REQUEST, "date de début « du » obligatoire pour les admissions et les radiations".into())),
     }
 }
 
@@ -16292,15 +15325,7 @@ async fn exporter_onde_ecole_e4(
     Ok(Json(
         state
             .ent
-            .ecole_onde_exporter_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                site,
-                &nature,
-                du,
-                au,
-            )
+            .ecole_onde_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, &nature, du, au)
             .await
             .map_err(map_db)?,
     ))
@@ -16313,13 +15338,7 @@ async fn lister_equipe_classe_e5(
     session: EntSession,
     Path(classe): Path<Uuid>,
 ) -> Result<Json<Vec<ent_db::MembreEquipeClasse>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_equipe_lister(session.etablissement_id, &session.role, classe)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_equipe_lister(session.etablissement_id, &session.role, classe).await.map_err(map_db)?))
 }
 
 async fn affecter_equipe_classe_e5(
@@ -16331,13 +15350,7 @@ async fn affecter_equipe_classe_e5(
     Ok(Json(
         state
             .ent
-            .ecole_equipe_affecter_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                classe,
-                b,
-            )
+            .ecole_equipe_affecter_for_actor(session.etablissement_id, &session.role, session.user_id, classe, b)
             .await
             .map_err(map_db)?,
     ))
@@ -16348,16 +15361,7 @@ async fn annuler_equipe_classe_e5(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    state
-        .ent
-        .ecole_equipe_annuler_for_actor(
-            session.etablissement_id,
-            &session.role,
-            session.user_id,
-            id,
-        )
-        .await
-        .map_err(map_db)?;
+    state.ent.ecole_equipe_annuler_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -16368,13 +15372,7 @@ async fn lire_convention_commune_e6(
     session: EntSession,
     Path(site): Path<Uuid>,
 ) -> Result<Json<Option<ent_db::ConventionCommune>>, (StatusCode, String)> {
-    Ok(Json(
-        state
-            .ent
-            .ecole_convention_lire(session.etablissement_id, &session.role, site)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(state.ent.ecole_convention_lire(session.etablissement_id, &session.role, site).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -16426,13 +15424,7 @@ async fn liste_commune_e6(
     Ok(Json(
         state
             .ent
-            .ecole_liste_commune_exporter_for_actor(
-                session.etablissement_id,
-                &session.role,
-                session.user_id,
-                site,
-                au,
-            )
+            .ecole_liste_commune_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, au)
             .await
             .map_err(map_db)?,
     ))

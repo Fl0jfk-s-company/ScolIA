@@ -5,9 +5,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_types::paiements_surendettement::{
-    DecisionSurendettementBody, DeclarerSurendettementBody, PoserBodaccBody, SurendettementDto,
-};
+use ent_types::paiements_surendettement::{DeclarerSurendettementBody, DecisionSurendettementBody, PoserBodaccBody, SurendettementDto};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -30,52 +28,18 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/surendettement/{id}/decision", post(decision))
 }
 
-async fn liste(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<SurendettementDto>>> {
-    s.ent
-        .surendettements_for_actor(se.etablissement_id, se.user_id, &se.role, f.en_cours)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn liste(State(s): State<AppState>, se: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<SurendettementDto>>> {
+    s.ent.surendettements_for_actor(se.etablissement_id, se.user_id, &se.role, f.en_cours).await.map(Json).map_err(map_db)
 }
 
-async fn declarer(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<DeclarerSurendettementBody>,
-) -> Res<(StatusCode, Json<SurendettementDto>)> {
-    s.ent
-        .declarer_surendettement_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
-        .await
-        .map(|d| (StatusCode::CREATED, Json(d)))
-        .map_err(map_db)
+async fn declarer(State(s): State<AppState>, se: EntSession, Json(b): Json<DeclarerSurendettementBody>) -> Res<(StatusCode, Json<SurendettementDto>)> {
+    s.ent.declarer_surendettement_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
 }
 
-async fn bodacc(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<PoserBodaccBody>,
-) -> Res<Json<SurendettementDto>> {
-    s.ent
-        .poser_bodacc_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn bodacc(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserBodaccBody>) -> Res<Json<SurendettementDto>> {
+    s.ent.poser_bodacc_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
 }
 
-async fn decision(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<DecisionSurendettementBody>,
-) -> Res<Json<SurendettementDto>> {
-    s.ent
-        .decider_surendettement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn decision(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionSurendettementBody>) -> Res<Json<SurendettementDto>> {
+    s.ent.decider_surendettement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
 }

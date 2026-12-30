@@ -65,12 +65,7 @@ pub fn euros(c: i64) -> String {
 }
 
 /// Période suivante et son montant hors taxes : une période entière, ou au prorata des jours si le contrat s'arrête avant.
-pub fn periode(
-    debut: NaiveDate,
-    periodicite: &str,
-    prix: i64,
-    fin_contrat: Option<NaiveDate>,
-) -> Option<(NaiveDate, i64)> {
+pub fn periode(debut: NaiveDate, periodicite: &str, prix: i64, fin_contrat: Option<NaiveDate>) -> Option<(NaiveDate, i64)> {
     let mois = match periodicite {
         "mensuelle" => 1,
         "trimestrielle" => 3,
@@ -88,19 +83,7 @@ pub fn periode(
     }
 }
 
-type L = (
-    Uuid,
-    i16,
-    i32,
-    String,
-    String,
-    NaiveDate,
-    NaiveDate,
-    i64,
-    i64,
-    Option<NaiveDate>,
-    bool,
-);
+type L = (Uuid, i16, i32, String, String, NaiveDate, NaiveDate, i64, i64, Option<NaiveDate>, bool);
 const FACTURES: &str = "SELECT f.id, f.annee, f.rang, f.nature, f.libelle, f.emise_le, f.echeance_le, f.ht_centimes, f.tva_centimes,
         f.payee_le, EXISTS (SELECT 1 FROM plt_facture_abonnement a WHERE a.annule_id = f.id)
    FROM plt_facture_abonnement f WHERE f.etablissement_id = $1 ORDER BY f.emise_le DESC, f.annee DESC, f.rang DESC";
@@ -120,41 +103,28 @@ fn facture(l: L) -> FactureAbonnement {
 }
 
 async fn numero_suivant(conn: &mut PgConnection, annee: i32) -> Result<i32, EntDbError> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(VERROU_NUMERO)
-        .execute(&mut *conn)
+    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(VERROU_NUMERO).execute(&mut *conn).await.map_err(db)?;
+    sqlx::query_scalar("SELECT coalesce(max(rang), 0) + 1 FROM plt_facture_abonnement WHERE annee = $1")
+        .bind(annee as i16)
+        .fetch_one(&mut *conn)
         .await
-        .map_err(db)?;
-    sqlx::query_scalar(
-        "SELECT coalesce(max(rang), 0) + 1 FROM plt_facture_abonnement WHERE annee = $1",
-    )
-    .bind(annee as i16)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
+        .map_err(db)
 }
 
 impl PgEnt {
-    pub async fn contrat_plateforme_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ContratVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ContratLire)
-            .await?;
+    pub async fn contrat_plateforme_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ContratVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ContratLire).await?;
         self.contrat_vue(etab).await
     }
 
     /// Nom court de l'établissement : la console le fait retaper avant un geste qui coupe un accès.
     pub async fn slug_etablissement(&self, etab: Uuid) -> Result<String, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s: Option<String> =
-            sqlx::query_scalar("SELECT slug FROM ent_etablissement WHERE id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let s: Option<String> = sqlx::query_scalar("SELECT slug FROM ent_etablissement WHERE id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         s.ok_or(DomainError::NotFound.into())
     }
 
@@ -182,11 +152,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let c = c.ok_or(DomainError::NotFound)?;
-        let f: Vec<L> = sqlx::query_as(FACTURES)
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let f: Vec<L> = sqlx::query_as(FACTURES).bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         Ok(ContratVue {
             etat: c.0,
             offre: c.1,
@@ -203,18 +169,9 @@ impl PgEnt {
     }
 
     /// Enregistre ou corrige le contrat (console). Un établissement ancien sans contrat en reçoit un.
-    pub async fn plateforme_contrat_modifier(
-        &self,
-        etab: Uuid,
-        b: &ModifierContrat,
-    ) -> Result<(), EntDbError> {
-        if b.etat
-            .as_deref()
-            .is_some_and(|e| !["pilote", "essai", "actif"].contains(&e))
-        {
-            return Err(refus(
-                "état : pilote, essai ou actif (préavis, suspension et fin ont leur commande)",
-            ));
+    pub async fn plateforme_contrat_modifier(&self, etab: Uuid, b: &ModifierContrat) -> Result<(), EntDbError> {
+        if b.etat.as_deref().is_some_and(|e| !["pilote", "essai", "actif"].contains(&e)) {
+            return Err(refus("état : pilote, essai ou actif (préavis, suspension et fin ont leur commande)"));
         }
         if b.prix_centimes.is_some_and(|p| p < 0) {
             return Err(refus("prix négatif"));
@@ -255,25 +212,14 @@ impl PgEnt {
         .await
         .map_err(db)
         .and_then(|r| if r.rows_affected() == 1 { Ok(()) } else { Err(conflit("contrat suspendu, en préavis ou terminé")) })?;
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "contrat",
-            "Contrat mis à jour par la plateforme",
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "contrat", "Contrat mis à jour par la plateforme").await?;
         tx.commit().await.map_err(db)?;
         ouverture_changee(etab);
         Ok(())
     }
 
     /// Lecture seule pour tout l'établissement : rien n'est effacé, chacun lit et exporte encore.
-    pub async fn plateforme_contrat_suspendre(
-        &self,
-        etab: Uuid,
-        motif: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn plateforme_contrat_suspendre(&self, etab: Uuid, motif: &str) -> Result<(), EntDbError> {
         let motif = motif.trim();
         if !(3..=500).contains(&motif.chars().count()) {
             return Err(refus("dites pourquoi (3 à 500 caractères)"));
@@ -300,11 +246,7 @@ impl PgEnt {
     }
 
     /// Passe en préavis : la fin est fixée au terme du préavis prévu au contrat.
-    pub async fn plateforme_contrat_preavis(
-        &self,
-        etab: Uuid,
-        le: NaiveDate,
-    ) -> Result<(), EntDbError> {
+    pub async fn plateforme_contrat_preavis(&self, etab: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
         self.contrat_transition(
             etab,
             "UPDATE plt_etablissement_contrat SET etat = 'preavis', preavis_le = $2::date, fin_le = $2::date + preavis_jours
@@ -317,11 +259,7 @@ impl PgEnt {
 
     /// Fin de contrat : les portes se ferment aux familles et aux personnels. L'effacement des données garde son propre circuit
     /// (deux personnes, attestation), jamais déclenché ici.
-    pub async fn plateforme_contrat_terminer(
-        &self,
-        etab: Uuid,
-        le: NaiveDate,
-    ) -> Result<(), EntDbError> {
+    pub async fn plateforme_contrat_terminer(&self, etab: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
         self.contrat_transition(
             etab,
             "WITH t AS (UPDATE plt_etablissement_contrat SET etat = 'termine', fin_le = greatest($2::date, debut_le)
@@ -336,21 +274,9 @@ impl PgEnt {
         .await
     }
 
-    async fn contrat_transition(
-        &self,
-        etab: Uuid,
-        sql: &'static str,
-        valeur: &str,
-        resume: &str,
-    ) -> Result<(), EntDbError> {
+    async fn contrat_transition(&self, etab: Uuid, sql: &'static str, valeur: &str, resume: &str) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query(sql)
-            .bind(etab)
-            .bind(valeur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        let n = sqlx::query(sql).bind(etab).bind(valeur).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
             return Err(conflit("le contrat n'est pas dans un état qui le permet"));
         }
@@ -361,22 +287,16 @@ impl PgEnt {
     }
 
     /// Rattache l'établissement à un organisme (mêmes gestionnaires). N'ouvre aucune donnée d'un établissement à l'autre.
-    pub async fn plateforme_organisme_lier(
-        &self,
-        etab: Uuid,
-        avec: Uuid,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn plateforme_organisme_lier(&self, etab: Uuid, avec: Uuid) -> Result<Uuid, EntDbError> {
         if etab == avec {
             return Err(refus("deux établissements différents"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let connu: Option<Uuid> = sqlx::query_scalar(
-            "SELECT organisme_id FROM plt_etablissement_organisme WHERE etablissement_id = $1",
-        )
-        .bind(avec)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let connu: Option<Uuid> = sqlx::query_scalar("SELECT organisme_id FROM plt_etablissement_organisme WHERE etablissement_id = $1")
+            .bind(avec)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let organisme = connu.unwrap_or_else(Uuid::new_v4);
         for (e, change) in [(avec, false), (etab, true)] {
             let sql = if change {
@@ -385,44 +305,16 @@ impl PgEnt {
             } else {
                 "INSERT INTO plt_etablissement_organisme (organisme_id, etablissement_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
             };
-            sqlx::query(sql)
-                .bind(organisme)
-                .bind(e)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(sql).bind(organisme).bind(e).execute(&mut *tx).await.map_err(db)?;
         }
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "contrat",
-            "Rattaché à un organisme de gestion (aucune donnée partagée)",
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "contrat", "Rattaché à un organisme de gestion (aucune donnée partagée)").await?;
         tx.commit().await.map_err(db)?;
         Ok(organisme)
     }
 
     /// Émet la facture de la prochaine période si elle a commencé. `None` : rien à facturer (pilote, essai, déjà à jour, contrat fini).
-    pub async fn plateforme_facturer(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-        ed: &Editeur,
-    ) -> Result<Option<String>, EntDbError> {
-        type C = (
-            String,
-            Option<NaiveDate>,
-            Option<NaiveDate>,
-            Option<i64>,
-            Option<String>,
-            i32,
-            Option<String>,
-            Option<String>,
-            String,
-            String,
-        );
+    pub async fn plateforme_facturer(&self, etab: Uuid, jour: NaiveDate, ed: &Editeur) -> Result<Option<String>, EntDbError> {
+        type C = (String, Option<NaiveDate>, Option<NaiveDate>, Option<i64>, Option<String>, i32, Option<String>, Option<String>, String, String);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c: Option<C> = sqlx::query_as(
             "SELECT c.etat, c.debut_le, c.fin_le, c.prix_centimes, c.periodicite, c.tva_centiemes, c.facturation_nom,
@@ -488,25 +380,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let n = numero(jour.year() as i16, rang);
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "contrat",
-            &format!("Facture d'abonnement {n} émise"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "contrat", &format!("Facture d'abonnement {n} émise")).await?;
         tx.commit().await.map_err(db)?;
         Ok(Some(n))
     }
 
     /// Annule une facture par un avoir du même montant. Une facture payée s'annule aussi : le remboursement se fait hors de l'ENT.
-    pub async fn plateforme_facture_avoir(
-        &self,
-        etab: Uuid,
-        numero_facture: &str,
-        jour: NaiveDate,
-    ) -> Result<String, EntDbError> {
+    pub async fn plateforme_facture_avoir(&self, etab: Uuid, numero_facture: &str, jour: NaiveDate) -> Result<String, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (id, _) = trouver(&mut tx, etab, numero_facture).await?;
         let rang = numero_suivant(&mut tx, jour.year()).await?;
@@ -535,24 +415,12 @@ impl PgEnt {
             return Err(conflit("facture déjà annulée, ou c'est un avoir"));
         }
         let avoir = numero(jour.year() as i16, rang);
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "contrat",
-            &format!("Avoir {avoir} sur la facture {numero_facture}"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "contrat", &format!("Avoir {avoir} sur la facture {numero_facture}")).await?;
         tx.commit().await.map_err(db)?;
         Ok(avoir)
     }
 
-    pub async fn plateforme_facture_payee(
-        &self,
-        etab: Uuid,
-        numero_facture: &str,
-        le: NaiveDate,
-    ) -> Result<(), EntDbError> {
+    pub async fn plateforme_facture_payee(&self, etab: Uuid, numero_facture: &str, le: NaiveDate) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (id, _) = trouver(&mut tx, etab, numero_facture).await?;
         sqlx::query("UPDATE plt_facture_abonnement SET payee_le = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -562,24 +430,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "contrat",
-            &format!("Facture {numero_facture} payée"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "contrat", &format!("Facture {numero_facture} payée")).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Relance les factures en retard : trois au plus, à quinze jours d'écart, à l'adresse de facturation.
-    pub async fn plateforme_factures_relancer(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<i64, EntDbError> {
+    pub async fn plateforme_factures_relancer(&self, etab: Uuid, jour: NaiveDate) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let courriel: Option<String> =
             sqlx::query_scalar("SELECT facturation_courriel FROM plt_etablissement_contrat WHERE etablissement_id = $1")
@@ -632,14 +489,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journal_mes(
-                &mut tx,
-                etab,
-                None,
-                "contrat",
-                &format!("Rappel envoyé pour la facture {num}"),
-            )
-            .await?;
+            journal_mes(&mut tx, etab, None, "contrat", &format!("Rappel envoyé pour la facture {num}")).await?;
             tx.commit().await.map_err(db)?;
             n += 1;
         }
@@ -647,34 +497,10 @@ impl PgEnt {
     }
 
     /// Facture en PDF, pour l'établissement concerné.
-    pub async fn facture_abonnement_pdf(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(String, Vec<u8>), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ContratLire)
-            .await?;
-        type F = (
-            i16,
-            i32,
-            String,
-            String,
-            NaiveDate,
-            NaiveDate,
-            i64,
-            i32,
-            i64,
-        );
-        type M = (
-            String,
-            String,
-            String,
-            Option<String>,
-            String,
-            Option<String>,
-        );
+    pub async fn facture_abonnement_pdf(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ContratLire).await?;
+        type F = (i16, i32, String, String, NaiveDate, NaiveDate, i64, i32, i64);
+        type M = (String, String, String, Option<String>, String, Option<String>);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f: Option<F> = sqlx::query_as(
             "SELECT annee, rang, nature, libelle, emise_le, echeance_le, ht_centimes, tva_centiemes, tva_centimes
@@ -696,17 +522,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let num = numero(f.0, f.1);
-        let titre = if f.2 == "avoir" {
-            format!("Avoir {num}")
-        } else {
-            format!("Facture {num}")
-        };
-        let mut d = Document::new(Meta {
-            titre: titre.clone(),
-            auteur: m.0.clone(),
-            creation: None,
-        })
-        .avec_pied(&format!("{} · SIRET {}", m.0, m.2));
+        let titre = if f.2 == "avoir" { format!("Avoir {num}") } else { format!("Facture {num}") };
+        let mut d = Document::new(Meta { titre: titre.clone(), auteur: m.0.clone(), creation: None }).avec_pied(&format!("{} · SIRET {}", m.0, m.2));
         d.titre(&titre);
         d.paragraphe(&m.0);
         d.paragraphe(&m.1);
@@ -720,32 +537,17 @@ impl PgEnt {
             d.paragraphe(a);
         }
         d.espace(12.0);
-        d.ligne_droite(
-            "Date d'émission",
-            &f.4.format("%d/%m/%Y").to_string(),
-            false,
-        );
+        d.ligne_droite("Date d'émission", &f.4.format("%d/%m/%Y").to_string(), false);
         if f.2 != "avoir" {
-            d.ligne_droite(
-                "À payer avant le",
-                &f.5.format("%d/%m/%Y").to_string(),
-                false,
-            );
+            d.ligne_droite("À payer avant le", &f.5.format("%d/%m/%Y").to_string(), false);
         }
         d.espace(8.0);
-        let mut t = Tableau::new(vec![
-            Colonne::new("Désignation", 5.0, Align::Gauche),
-            Colonne::new("Montant hors taxes", 2.0, Align::Droite),
-        ]);
+        let mut t = Tableau::new(vec![Colonne::new("Désignation", 5.0, Align::Gauche), Colonne::new("Montant hors taxes", 2.0, Align::Droite)]);
         t.lignes.push(Ligne::new(vec![f.3.clone(), euros(f.6)]));
         d.tableau(&t);
         d.espace(8.0);
         d.ligne_droite("Total hors taxes", &euros(f.6), false);
-        d.ligne_droite(
-            &format!("TVA {},{:02} %", f.7 / 100, f.7 % 100),
-            &euros(f.8),
-            false,
-        );
+        d.ligne_droite(&format!("TVA {},{:02} %", f.7 / 100, f.7 % 100), &euros(f.8), false);
         d.ligne_droite("Total toutes taxes comprises", &euros(f.6 + f.8), true);
         if f.7 == 0 {
             d.paragraphe("TVA non applicable.");
@@ -759,18 +561,11 @@ impl PgEnt {
 }
 
 /// Facture de cet établissement à partir de son numéro.
-async fn trouver(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    num: &str,
-) -> Result<(Uuid, String), EntDbError> {
+async fn trouver(conn: &mut PgConnection, etab: Uuid, num: &str) -> Result<(Uuid, String), EntDbError> {
     let mut p = num.split('-');
-    let (Some("SCO"), Some(Ok(a)), Some(Ok(r)), None) = (
-        p.next(),
-        p.next().map(str::parse::<i16>),
-        p.next().map(str::parse::<i32>),
-        p.next(),
-    ) else {
+    let (Some("SCO"), Some(Ok(a)), Some(Ok(r)), None) =
+        (p.next(), p.next().map(str::parse::<i16>), p.next().map(str::parse::<i32>), p.next())
+    else {
         return Err(refus("numéro attendu : SCO-2027-0001"));
     };
     let l: Option<(Uuid, String)> = sqlx::query_as(
@@ -795,32 +590,17 @@ mod tests {
 
     #[test]
     fn periodes_entieres_et_prorata_de_fin() {
-        assert_eq!(
-            periode(d(2027, 9, 1), "annuelle", 120_000, None),
-            Some((d(2028, 8, 31), 120_000))
-        );
-        assert_eq!(
-            periode(d(2027, 1, 31), "mensuelle", 10_000, None),
-            Some((d(2027, 2, 27), 10_000))
-        );
+        assert_eq!(periode(d(2027, 9, 1), "annuelle", 120_000, None), Some((d(2028, 8, 31), 120_000)));
+        assert_eq!(periode(d(2027, 1, 31), "mensuelle", 10_000, None), Some((d(2027, 2, 27), 10_000)));
         // Trois mois et une fin au bout de 46 jours sur 92.
-        assert_eq!(
-            periode(d(2027, 7, 1), "trimestrielle", 9_200, Some(d(2027, 8, 15))),
-            Some((d(2027, 8, 15), 4_600))
-        );
-        assert_eq!(
-            periode(d(2027, 7, 1), "mensuelle", 9_200, Some(d(2027, 6, 30))),
-            None
-        );
+        assert_eq!(periode(d(2027, 7, 1), "trimestrielle", 9_200, Some(d(2027, 8, 15))), Some((d(2027, 8, 15), 4_600)));
+        assert_eq!(periode(d(2027, 7, 1), "mensuelle", 9_200, Some(d(2027, 6, 30))), None);
         assert_eq!(periode(d(2027, 7, 1), "autre", 9_200, None), None);
     }
 
     #[test]
     fn numeros_et_montants_lisibles() {
         assert_eq!(numero(2027, 12), "SCO-2027-0012");
-        assert_eq!(
-            (euros(5), euros(123_456_789)),
-            ("0,05 €".into(), "1 234 567,89 €".into())
-        );
+        assert_eq!((euros(5), euros(123_456_789)), ("0,05 €".into(), "1 234 567,89 €".into()));
     }
 }

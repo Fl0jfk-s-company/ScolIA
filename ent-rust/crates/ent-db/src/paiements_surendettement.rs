@@ -20,10 +20,7 @@ use ent_types::paiements_surendettement::*;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{
-    aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide, prochain_numero,
-    verrou_foyer, FactureRow, SELECT_FACTURE,
-};
+use crate::finances::{aujourd_hui, conflit, db, echeances_couvertes, introuvable, invalide, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE};
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
 use crate::service::{EntDbError, PgEnt};
 
@@ -53,11 +50,7 @@ const SELECT: &str = "SELECT u.id, u.numero, u.foyer_id, fo.libelle AS foyer, u.
    FROM ent_pay_surendettement u LEFT JOIN ent_foyer fo ON fo.id = u.foyer_id AND fo.etablissement_id = u.etablissement_id";
 
 /// Dates limites tant que la procédure est en cours (`ouvert`, `plan` ou `mesures`).
-pub(crate) fn limites(
-    statut: &str,
-    recevabilite: NaiveDate,
-    bodacc: Option<NaiveDate>,
-) -> (Option<NaiveDate>, Option<NaiveDate>) {
+pub(crate) fn limites(statut: &str, recevabilite: NaiveDate, bodacc: Option<NaiveDate>) -> (Option<NaiveDate>, Option<NaiveDate>) {
     if !matches!(statut, "ouvert" | "plan" | "mesures") {
         return (None, None);
     }
@@ -68,8 +61,7 @@ pub(crate) fn limites(
 }
 
 fn dto(l: Ligne) -> SurendettementDto {
-    let (limite_declaration_creance, limite_bodacc) =
-        limites(&l.statut, l.date_recevabilite, l.date_bodacc);
+    let (limite_declaration_creance, limite_bodacc) = limites(&l.statut, l.date_recevabilite, l.date_bodacc);
     SurendettementDto {
         id: l.id,
         numero: l.numero,
@@ -115,10 +107,7 @@ pub(crate) async fn etat_de_creance(
                 _ => 0,
             }
         } else {
-            es.iter()
-                .filter(|(e, _)| e.date_echeance <= recevabilite)
-                .map(|(e, couvert)| e.montant_centimes - couvert)
-                .sum()
+            es.iter().filter(|(e, _)| e.date_echeance <= recevabilite).map(|(e, couvert)| e.montant_centimes - couvert).sum()
         };
         if du > 0 {
             total += du;
@@ -130,11 +119,7 @@ pub(crate) async fn etat_de_creance(
 
 /// Ce qui reste dû sur des échéances **gelées** (antérieures ou égales à la dernière recevabilité, procédure close ou non) : ni plan
 /// amiable, ni mise en demeure, ni injonction ne porte dessus.
-pub(crate) async fn du_gele(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    foyer: Uuid,
-) -> Result<i64, EntDbError> {
+pub(crate) async fn du_gele(conn: &mut sqlx::PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
     let (recevabilite,): (Option<NaiveDate>,) =
         sqlx::query_as("SELECT max(date_recevabilite) FROM ent_pay_surendettement WHERE etablissement_id = $1 AND foyer_id = $2")
             .bind(etab)
@@ -183,8 +168,7 @@ impl PgEnt {
         role: &str,
         b: &DeclarerSurendettementBody,
     ) -> Result<SurendettementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let commission = b.commission.trim();
         if commission.is_empty() || commission.chars().count() > 120 {
             return Err(invalide("commission : de 1 à 120 caractères"));
@@ -193,22 +177,16 @@ impl PgEnt {
         if b.date_recevabilite > jour {
             return Err(invalide("la date de recevabilité n'est pas dans le futur"));
         }
-        if b.date_bodacc
-            .is_some_and(|d| d < b.date_recevabilite || d > jour)
-        {
-            return Err(invalide(
-                "la date de BODACC suit la recevabilité et n'est pas dans le futur",
-            ));
+        if b.date_bodacc.is_some_and(|d| d < b.date_recevabilite || d > jour) {
+            return Err(invalide("la date de BODACC suit la recevabilité et n'est pas dans le futur"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (existe,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_foyer WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(b.foyer_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_foyer WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(b.foyer_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -222,12 +200,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if en_cours {
-            return Err(conflit(
-                "une procédure de surendettement est déjà en cours pour ce foyer",
-            ));
+            return Err(conflit("une procédure de surendettement est déjà en cours pour ce foyer"));
         }
-        let (creance, pieces) =
-            etat_de_creance(&mut tx, etab, b.foyer_id, b.date_recevabilite).await?;
+        let (creance, pieces) = etat_de_creance(&mut tx, etab, b.foyer_id, b.date_recevabilite).await?;
         let id = Uuid::new_v4();
         let numero = prochain_numero(&mut tx, etab, "pay_surendettement").await?;
         sqlx::query(
@@ -247,27 +222,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(
-            &mut tx,
-            etab,
-            &format!("{EVT_SURENDETTEMENT}_declare"),
-            id,
-            Some(actor),
-            &[],
-        )
-        .await?;
+        evt(&mut tx, etab, &format!("{EVT_SURENDETTEMENT}_declare"), id, Some(actor), &[]).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "surendettement.declarer",
-                "surendettement",
-            )
-            .objet(id)
-            .foyer(b.foyer_id),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "surendettement.declarer", "surendettement").objet(id).foyer(b.foyer_id),
         )
         .await?;
         let l = Self::une(&mut tx, etab, id).await?;
@@ -276,15 +234,13 @@ impl PgEnt {
     }
 
     async fn une(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<Ligne, EntDbError> {
-        sqlx::query_as(&format!(
-            "{SELECT} WHERE u.etablissement_id = $1 AND u.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+        sqlx::query_as(&format!("{SELECT} WHERE u.etablissement_id = $1 AND u.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)
     }
 
     /// Date de publication au BODACC, posée une fois.
@@ -296,8 +252,7 @@ impl PgEnt {
         id: Uuid,
         b: &PoserBodaccBody,
     ) -> Result<SurendettementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let l = Self::une(&mut tx, etab, id).await?;
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
@@ -309,9 +264,7 @@ impl PgEnt {
             return Err(conflit("la date de BODACC est déjà posée"));
         }
         if b.date_bodacc < l.date_recevabilite || b.date_bodacc > aujourd_hui() {
-            return Err(invalide(
-                "la date de BODACC suit la recevabilité et n'est pas dans le futur",
-            ));
+            return Err(invalide("la date de BODACC suit la recevabilité et n'est pas dans le futur"));
         }
         sqlx::query("UPDATE ent_pay_surendettement SET date_bodacc = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -322,16 +275,7 @@ impl PgEnt {
             .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "surendettement.bodacc",
-                "surendettement",
-            )
-            .objet(id)
-            .foyer(l.foyer_id),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "surendettement.bodacc", "surendettement").objet(id).foyer(l.foyer_id),
         )
         .await?;
         let l = Self::une(&mut tx, etab, id).await?;
@@ -348,8 +292,7 @@ impl PgEnt {
         id: Uuid,
         b: &DecisionSurendettementBody,
     ) -> Result<SurendettementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
         let decision = b.decision.trim();
         if !matches!(decision, "plan" | "mesures" | "efface" | "retabli") {
             return Err(invalide("décision : plan, mesures, efface ou retabli"));
@@ -357,11 +300,7 @@ impl PgEnt {
         let motif = motif_valide(&b.motif)?;
         let perte = match (decision, b.perte_centimes) {
             ("efface", Some(p)) if (0..=PLAFOND_PERTE).contains(&p) => Some(p),
-            ("efface", _) => {
-                return Err(invalide(
-                    "un effacement porte le montant perdu (en centimes)",
-                ))
-            }
+            ("efface", _) => return Err(invalide("un effacement porte le montant perdu (en centimes)")),
             (_, Some(_)) => return Err(invalide("seul un effacement porte un montant perdu")),
             _ => None,
         };
@@ -376,9 +315,7 @@ impl PgEnt {
             _ => false,
         };
         if !permis {
-            return Err(conflit(
-                "cette décision n'est pas possible dans l'état actuel de la procédure",
-            ));
+            return Err(conflit("cette décision n'est pas possible dans l'état actuel de la procédure"));
         }
         if decision == "efface" {
             let ouvert_par: Uuid = sqlx::query_scalar(
@@ -406,27 +343,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evt(
-            &mut tx,
-            etab,
-            &format!("{EVT_SURENDETTEMENT}_decision"),
-            id,
-            Some(actor),
-            &[],
-        )
-        .await?;
+        evt(&mut tx, etab, &format!("{EVT_SURENDETTEMENT}_decision"), id, Some(actor), &[]).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "surendettement.decider",
-                "surendettement",
-            )
-            .objet(id)
-            .foyer(l.foyer_id),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "surendettement.decider", "surendettement").objet(id).foyer(l.foyer_id),
         )
         .await?;
         let l = Self::une(&mut tx, etab, id).await?;
@@ -441,8 +361,7 @@ impl PgEnt {
         role: &str,
         en_cours: bool,
     ) -> Result<Vec<SurendettementDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         let mut tx = self.fin_tx(etab).await?;
         let ls: Vec<Ligne> = sqlx::query_as(&format!(
             "{SELECT} WHERE u.etablissement_id = $1 AND (NOT $2 OR u.statut IN ('ouvert', 'plan', 'mesures'))
@@ -468,13 +387,7 @@ mod tests {
     #[test]
     fn limites_tant_que_la_procedure_court() {
         assert_eq!(limites("ouvert", d(10, 1), None), (Some(d(10, 31)), None));
-        assert_eq!(
-            limites("plan", d(10, 1), Some(d(11, 15))),
-            (
-                Some(d(10, 31)),
-                Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap())
-            )
-        );
+        assert_eq!(limites("plan", d(10, 1), Some(d(11, 15))), (Some(d(10, 31)), Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap())));
         assert_eq!(limites("efface", d(10, 1), Some(d(11, 15))), (None, None));
         assert_eq!(limites("retabli", d(10, 1), None), (None, None));
     }

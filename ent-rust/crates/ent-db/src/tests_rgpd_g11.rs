@@ -8,7 +8,11 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await)
+    Some(
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
+        })
+        .await,
+    )
 }
 
 async fn compte_present(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> bool {

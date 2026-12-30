@@ -44,29 +44,15 @@ struct ParEleve {
     eleve_id: Uuid,
 }
 
-async fn semaine(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(q): Query<ParSemaine>,
-) -> Res<Json<Vec<BilanDto>>> {
+async fn semaine(State(s): State<AppState>, se: EntSession, Query(q): Query<ParSemaine>) -> Res<Json<Vec<BilanDto>>> {
     Ok(Json(
-        s.ent
-            .bilans_semaine_a(se.etablissement_id, se.user_id, &se.role, q.semaine_du)
-            .await
-            .map_err(map_db)?,
+        s.ent.bilans_semaine_a(se.etablissement_id, se.user_id, &se.role, q.semaine_du).await.map_err(map_db)?,
     ))
 }
 
-async fn generer(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<BilanGenererDto>,
-) -> Res<Json<BilanDto>> {
+async fn generer(State(s): State<AppState>, se: EntSession, Json(b): Json<BilanGenererDto>) -> Res<Json<BilanDto>> {
     Ok(Json(
-        s.ent
-            .generer_bilan_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.generer_bilan_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -76,43 +62,18 @@ async fn generer_semaine(
     Json(b): Json<BilanSemaineGenererDto>,
 ) -> Res<Json<BilanSemaineResultatDto>> {
     Ok(Json(
-        s.ent
-            .generer_bilans_semaine_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.generer_bilans_semaine_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn famille(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(q): Query<ParEleve>,
-) -> Res<Json<Vec<BilanPublieDto>>> {
+async fn famille(State(s): State<AppState>, se: EntSession, Query(q): Query<ParEleve>) -> Res<Json<Vec<BilanPublieDto>>> {
     Ok(Json(
-        s.ent
-            .bilans_famille_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                q.eleve_id,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.bilans_famille_a(se.etablissement_id, se.user_id, &se.role, q.eleve_id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn un(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<BilanDto>> {
-    Ok(Json(
-        s.ent
-            .bilan_a(se.etablissement_id, se.user_id, &se.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn un(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanDto>> {
+    Ok(Json(s.ent.bilan_a(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?))
 }
 
 async fn ajouter_fait(
@@ -122,10 +83,7 @@ async fn ajouter_fait(
     Json(b): Json<BilanFaitAjoutDto>,
 ) -> Res<Json<BilanDto>> {
     Ok(Json(
-        s.ent
-            .ajouter_fait_bilan_a(se.etablissement_id, se.user_id, &se.role, id, &b)
-            .await
-            .map_err(map_db)?,
+        s.ent.ajouter_fait_bilan_a(se.etablissement_id, se.user_id, &se.role, id, &b).await.map_err(map_db)?,
     ))
 }
 
@@ -136,10 +94,7 @@ async fn modifier_ligne(
     Json(b): Json<BilanLigneTexteDto>,
 ) -> Res<Json<BilanDto>> {
     Ok(Json(
-        s.ent
-            .modifier_ligne_bilan_a(se.etablissement_id, se.user_id, &se.role, id, ligne, &b)
-            .await
-            .map_err(map_db)?,
+        s.ent.modifier_ligne_bilan_a(se.etablissement_id, se.user_id, &se.role, id, ligne, &b).await.map_err(map_db)?,
     ))
 }
 
@@ -149,22 +104,12 @@ async fn retirer_ligne(
     Path((id, ligne)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<BilanDto>> {
     Ok(Json(
-        s.ent
-            .retirer_ligne_bilan_a(se.etablissement_id, se.user_id, &se.role, id, ligne)
-            .await
-            .map_err(map_db)?,
+        s.ent.retirer_ligne_bilan_a(se.etablissement_id, se.user_id, &se.role, id, ligne).await.map_err(map_db)?,
     ))
 }
 
-async fn publier(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<BilanDto>> {
+async fn publier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanDto>> {
     Ok(Json(
-        s.ent
-            .publier_bilan_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.publier_bilan_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }

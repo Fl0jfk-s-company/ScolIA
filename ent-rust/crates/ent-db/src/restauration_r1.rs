@@ -122,22 +122,18 @@ impl PgEnt {
         if libelle.is_empty() || libelle.chars().count() > 120 {
             return Err(invalide("libellé du point de service : 1 à 120 caractères"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let row = match id {
-            None => {
-                sqlx::query(
-                    "INSERT INTO ent_repas_point_service (id, etablissement_id, libelle, actif)
+            None => sqlx::query(
+                "INSERT INTO ent_repas_point_service (id, etablissement_id, libelle, actif)
                  VALUES ($1, $2, $3, $4) RETURNING id, libelle, actif",
-                )
-                .bind(Uuid::new_v4())
-                .bind(etablissement_id)
-                .bind(libelle)
-                .bind(actif)
-                .fetch_one(&mut *tx)
-                .await
-            }
+            )
+            .bind(Uuid::new_v4())
+            .bind(etablissement_id)
+            .bind(libelle)
+            .bind(actif)
+            .fetch_one(&mut *tx)
+            .await,
             Some(id) => sqlx::query(
                 "UPDATE ent_repas_point_service SET libelle = $3, actif = $4, modifie_le = now()
                   WHERE etablissement_id = $1 AND id = $2 RETURNING id, libelle, actif",
@@ -152,28 +148,16 @@ impl PgEnt {
         let row = match row {
             Ok(r) => r,
             Err(sqlx::Error::Database(d)) if d.is_unique_violation() => {
-                return Err(EntDbError::Refus(
-                    RefusMetier::Conflit,
-                    "ce point de service existe déjà",
-                ));
+                return Err(EntDbError::Refus(RefusMetier::Conflit, "ce point de service existe déjà"));
             }
             Err(e) => return Err(db(e)),
         };
         tx.commit().await.map_err(db)?;
-        Ok(PointService {
-            id: row.get("id"),
-            libelle: row.get("libelle"),
-            actif: row.get("actif"),
-        })
+        Ok(PointService { id: row.get("id"), libelle: row.get("libelle"), actif: row.get("actif") })
     }
 
-    pub async fn points_service_lister(
-        &self,
-        etablissement_id: Uuid,
-    ) -> Result<Vec<PointService>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+    pub async fn points_service_lister(&self, etablissement_id: Uuid) -> Result<Vec<PointService>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, libelle, actif FROM ent_repas_point_service WHERE etablissement_id = $1 ORDER BY libelle",
         )
@@ -183,11 +167,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .iter()
-            .map(|r| PointService {
-                id: r.get("id"),
-                libelle: r.get("libelle"),
-                actif: r.get("actif"),
-            })
+            .map(|r| PointService { id: r.get("id"), libelle: r.get("libelle"), actif: r.get("actif") })
             .collect())
     }
 
@@ -202,18 +182,14 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         Self::exiger_gestion_repas(role)?;
         if jours.aucun() {
-            return Err(invalide(
-                "un service est ouvert au moins un jour par semaine",
-            ));
+            return Err(invalide("un service est ouvert au moins un jour par semaine"));
         }
         if let Some((d, f)) = horaires {
             if f <= d {
                 return Err(invalide("l'heure de fin suit l'heure de début"));
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_repas_activite
                 SET heure_debut = $3, heure_fin = $4,
@@ -251,15 +227,10 @@ impl PgEnt {
         f: FormuleSaisie,
     ) -> Result<FormuleRepas, EntDbError> {
         Self::exiger_gestion_repas(role)?;
-        if f.code != FormuleCode::Reservation && (f.heure_limite_reservation.is_some() || f.veille)
-        {
-            return Err(invalide(
-                "heure limite de réservation : réservée à la formule « réservation »",
-            ));
+        if f.code != FormuleCode::Reservation && (f.heure_limite_reservation.is_some() || f.veille) {
+            return Err(invalide("heure limite de réservation : réservée à la formule « réservation »"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let row = sqlx::query(
             "INSERT INTO ent_repas_formule (id, etablissement_id, activite_id, code, ouverte_dp, ouverte_internes,
                     ouverte_externes, ouverte_commensaux, heure_limite_reservation, veille, heure_limite_annulation,
@@ -310,13 +281,8 @@ impl PgEnt {
         })
     }
 
-    pub async fn formules_lister(
-        &self,
-        etablissement_id: Uuid,
-    ) -> Result<Vec<FormuleRepas>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+    pub async fn formules_lister(&self, etablissement_id: Uuid) -> Result<Vec<FormuleRepas>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, activite_id, code, ouverte_dp, ouverte_internes, ouverte_externes, ouverte_commensaux,
                     heure_limite_reservation, veille, heure_limite_annulation, annulation_forfait_permise
@@ -359,16 +325,12 @@ impl PgEnt {
         source_id: Option<Uuid>,
     ) -> Result<u64, EntDbError> {
         if !source.automatique() {
-            return Err(invalide(
-                "retirer_repas : réservé aux faits des autres socles",
-            ));
+            return Err(invalide("retirer_repas : réservé aux faits des autres socles"));
         }
         if au < du || (au - du).num_days() >= PERIODE_MAX_JOURS {
             return Err(invalide("période invalide (un an au plus)"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let n = sqlx::query(
             "INSERT INTO ent_repas_non_repas
                     (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle, source_id)
@@ -402,13 +364,9 @@ impl PgEnt {
         eleve_id: Option<Uuid>,
     ) -> Result<u64, EntDbError> {
         if !source.automatique() {
-            return Err(invalide(
-                "rendre_repas : réservé aux faits des autres socles",
-            ));
+            return Err(invalide("rendre_repas : réservé aux faits des autres socles"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_repas_non_repas SET annule_le = now()
               WHERE etablissement_id = $1 AND source_socle = $2 AND source_id = $3 AND annule_le IS NULL
@@ -437,21 +395,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         Self::exiger_gestion_repas(role)?;
-        controle_jour_dispense(
-            DispenseSource::Staff,
-            saisi.jour,
-            maintenant,
-            domain_eleve::heure_limite_defaut(),
-        )
-        .map_err(refus_repas)?;
+        controle_jour_dispense(DispenseSource::Staff, saisi.jour, maintenant, domain_eleve::heure_limite_defaut())
+            .map_err(refus_repas)?;
         if matches!(saisi.cause, CauseNonRepas::Fermeture) {
-            return Err(invalide(
-                "la fermeture vient du calendrier, elle ne se pose pas à la main",
-            ));
+            return Err(invalide("la fermeture vient du calendrier, elle ne se pose pas à la main"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let res = sqlx::query(
             "INSERT INTO ent_repas_non_repas
                     (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle, pose_par)
@@ -488,9 +437,7 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         Self::exiger_gestion_repas(role)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let row = sqlx::query(
             "SELECT jour, source_socle FROM ent_repas_non_repas
               WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL FOR UPDATE",
@@ -509,13 +456,8 @@ impl PgEnt {
             ));
         }
         let jour: NaiveDate = row.get("jour");
-        controle_jour_dispense(
-            DispenseSource::Staff,
-            jour,
-            maintenant,
-            domain_eleve::heure_limite_defaut(),
-        )
-        .map_err(refus_repas)?;
+        controle_jour_dispense(DispenseSource::Staff, jour, maintenant, domain_eleve::heure_limite_defaut())
+            .map_err(refus_repas)?;
         sqlx::query(
             "UPDATE ent_repas_non_repas SET annule_le = now(), annule_par = $3
               WHERE etablissement_id = $1 AND id = $2",
@@ -544,16 +486,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         Self::exiger_gestion_repas(role)?;
-        controle_jour_dispense(
-            DispenseSource::Staff,
-            jour,
-            maintenant,
-            domain_eleve::heure_limite_defaut(),
-        )
-        .map_err(refus_repas)?;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        controle_jour_dispense(DispenseSource::Staff, jour, maintenant, domain_eleve::heure_limite_defaut())
+            .map_err(refus_repas)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
             "UPDATE ent_repas_non_repas SET annule_le = now(), annule_par = $5
               WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND jour = $4 AND annule_le IS NULL",
@@ -597,9 +532,7 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<(HashSet<(Uuid, Uuid, NaiveDate)>, Vec<NaiveDate>), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let retires: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT eleve_id, activite_id, jour FROM ent_repas_non_repas_v
               WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3",
@@ -627,9 +560,7 @@ impl PgEnt {
         if au < du || (au - du).num_days() >= PERIODE_MAX_JOURS {
             return Err(invalide("période invalide (un an au plus)"));
         }
-        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id).await.map_err(db)?;
 
         let services: Vec<ServiceLu> = sqlx::query(
             "SELECT id, ouvert_lun, ouvert_mar, ouvert_mer, ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim
@@ -707,10 +638,7 @@ impl PgEnt {
         {
             let cause: String = r.get("cause");
             if let Some(c) = CauseNonRepas::parse(&cause) {
-                causes
-                    .entry((r.get("activite_id"), r.get("jour")))
-                    .or_default()
-                    .push(c);
+                causes.entry((r.get("activite_id"), r.get("jour"))).or_default().push(c);
             }
         }
 
@@ -768,18 +696,12 @@ impl PgEnt {
                 };
                 let d: Droit = calculer_droit(&entree);
                 // Un jour sans aucun droit ni fait (week-end, hors inscription) n'est pas une ligne du calendrier.
-                if matches!(d.statut, domain_eleve::StatutDroit::Rien)
-                    && d.cause_principale.is_none()
-                    && d.causes.is_empty()
-                {
+                if matches!(d.statut, domain_eleve::StatutDroit::Rien) && d.cause_principale.is_none() && d.causes.is_empty() {
                     continue;
                 }
                 // Service simplement fermé ce jour-là pour tout le monde (nuit, week-end) : pas de ligne non plus,
                 // sauf s'il est inscrit (une famille voit « pas de service » pour un jour inscrit).
-                if matches!(d.statut, domain_eleve::StatutDroit::Rien)
-                    && !inscrit_ce_jour
-                    && !entree.a_passe
-                {
+                if matches!(d.statut, domain_eleve::StatutDroit::Rien) && !inscrit_ce_jour && !entree.a_passe {
                     continue;
                 }
                 lignes.push(LigneDroit {
@@ -804,11 +726,7 @@ impl PgEnt {
         activite_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Option<LigneDroit>, EntDbError> {
-        Ok(self
-            .droits_eleve(etablissement_id, eleve_id, jour, jour, Some(activite_id))
-            .await?
-            .into_iter()
-            .next())
+        Ok(self.droits_eleve(etablissement_id, eleve_id, jour, jour, Some(activite_id)).await?.into_iter().next())
     }
 }
 
@@ -873,11 +791,7 @@ struct Situation {
 }
 
 impl PgEnt {
-    async fn situations_regime(
-        &self,
-        etab: Uuid,
-        date: NaiveDate,
-    ) -> Result<Vec<Situation>, EntDbError> {
+    async fn situations_regime(&self, etab: Uuid, date: NaiveDate) -> Result<Vec<Situation>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let actifs: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT kind FROM ent_repas_activite WHERE etablissement_id = $1 AND actif AND kind IN ('midi','soir')",
@@ -915,13 +829,7 @@ impl PgEnt {
         let mut v = Vec::new();
         for e in eleves {
             // Régime inconnu : on ne devine pas.
-            let Some(regime) = e
-                .regime
-                .as_deref()
-                .and_then(domain_eleve::RegimeCode::depuis_texte)
-            else {
-                continue;
-            };
+            let Some(regime) = e.regime.as_deref().and_then(domain_eleve::RegimeCode::depuis_texte) else { continue };
             let vides = Vec::new();
             let actuelles = par_eleve.get(&e.id).unwrap_or(&vides);
             let (mut a_poser, mut a_clore, mut services) = (Vec::new(), Vec::new(), Vec::new());
@@ -931,14 +839,10 @@ impl PgEnt {
                     continue;
                 }
                 let voulu = jours_proposes(regime, kind);
-                let du_kind: Vec<&LigneGrille> =
-                    actuelles.iter().filter(|g| g.kind == kind).collect();
+                let du_kind: Vec<&LigneGrille> = actuelles.iter().filter(|g| g.kind == kind).collect();
                 let mut actuel = [false; 7];
                 for g in &du_kind {
-                    for (i, j) in [g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim]
-                        .into_iter()
-                        .enumerate()
-                    {
+                    for (i, j) in [g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim].into_iter().enumerate() {
                         actuel[i] |= j;
                     }
                 }
@@ -957,13 +861,7 @@ impl PgEnt {
             if services.is_empty() {
                 continue;
             }
-            let situation = if atypique {
-                "atypique"
-            } else if a_clore.is_empty() {
-                "sans_jours"
-            } else {
-                "a_retirer"
-            };
+            let situation = if atypique { "atypique" } else if a_clore.is_empty() { "sans_jours" } else { "a_retirer" };
             v.push(Situation {
                 ecart: EcartRegimeRepas {
                     eleve_id: e.id,
@@ -982,12 +880,7 @@ impl PgEnt {
     }
 
     /// Pose les services attendus du régime (jamais un retrait) pour les élèves donnés, sans acteur (tâche système).
-    pub(crate) async fn repas_poser_selon_regime(
-        &self,
-        etab: Uuid,
-        eleves: &[Uuid],
-        date: NaiveDate,
-    ) -> Result<usize, EntDbError> {
+    pub(crate) async fn repas_poser_selon_regime(&self, etab: Uuid, eleves: &[Uuid], date: NaiveDate) -> Result<usize, EntDbError> {
         let choisis: HashSet<Uuid> = eleves.iter().copied().collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let services: Vec<(Uuid, String)> = sqlx::query_as(
@@ -1005,22 +898,12 @@ impl PgEnt {
                 continue;
             }
             for (kind, j) in &s.a_poser {
-                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else {
-                    continue;
-                };
+                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else { continue };
                 self.poser_grille_repas(PoserGrilleRepas {
                     etablissement_id: etab,
                     eleve_id: s.ecart.eleve_id,
                     activite_id: *activite_id,
-                    jours: JoursMasque {
-                        lun: j[0],
-                        mar: j[1],
-                        mer: j[2],
-                        jeu: j[3],
-                        ven: j[4],
-                        sam: j[5],
-                        dim: j[6],
-                    },
+                    jours: JoursMasque { lun: j[0], mar: j[1], mer: j[2], jeu: j[3], ven: j[4], sam: j[5], dim: j[6] },
                     date_debut: date,
                     actor_user_id: None,
                 })
@@ -1039,12 +922,7 @@ impl PgEnt {
         date: NaiveDate,
     ) -> Result<Vec<EcartRegimeRepas>, EntDbError> {
         Self::exiger_gestion_repas(role)?;
-        Ok(self
-            .situations_regime(etab, date)
-            .await?
-            .into_iter()
-            .map(|s| s.ecart)
-            .collect())
+        Ok(self.situations_regime(etab, date).await?.into_iter().map(|s| s.ecart).collect())
     }
 
     /// Applique le régime aux élèves confirmés par le secrétariat (un geste, en lot). Les jours choisis à la main
@@ -1076,22 +954,12 @@ impl PgEnt {
                 continue;
             }
             for (kind, j) in &s.a_poser {
-                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else {
-                    continue;
-                };
+                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else { continue };
                 self.poser_grille_repas(PoserGrilleRepas {
                     etablissement_id: etab,
                     eleve_id: s.ecart.eleve_id,
                     activite_id: *activite_id,
-                    jours: JoursMasque {
-                        lun: j[0],
-                        mar: j[1],
-                        mer: j[2],
-                        jeu: j[3],
-                        ven: j[4],
-                        sam: j[5],
-                        dim: j[6],
-                    },
+                    jours: JoursMasque { lun: j[0], mar: j[1], mer: j[2], jeu: j[3], ven: j[4], sam: j[5], dim: j[6] },
                     date_debut: date,
                     actor_user_id: Some(actor_user_id.to_string()),
                 })

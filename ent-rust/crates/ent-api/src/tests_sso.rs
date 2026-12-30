@@ -36,24 +36,12 @@ async fn banc() -> Option<Banc> {
     let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
     ent.set_oidc_transport(transport.clone());
     let compte = ent
-        .register_user(
-            &idp.email,
-            "SsoHttp1!SsoHttp",
-            Some("Compte SSO"),
-            etab,
-            "prof",
-        )
+        .register_user(&idp.email, "SsoHttp1!SsoHttp", Some("Compte SSO"), etab, "prof")
         .await
         .expect("compte")
         .id;
     let direction = ent
-        .register_user(
-            &format!("dir-{}@ent.local", Uuid::new_v4()),
-            "SsoHttp1!SsoHttp",
-            Some("Direction"),
-            etab,
-            "direction",
-        )
+        .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoHttp1!SsoHttp", Some("Direction"), etab, "direction")
         .await
         .expect("direction")
         .id;
@@ -73,22 +61,11 @@ async fn banc() -> Option<Banc> {
     )
     .await
     .expect("config SSO");
-    ent.sso_reglage_definir_a(
-        etab,
-        direction,
-        "direction",
-        ent_db::SsoReglage {
-            actif: true,
-            passkey_personnel: false,
-        },
-    )
-    .await
-    .expect("ouverture");
-    // La personne connectée lie son compte externe avant de se connecter avec.
-    let (url, lien) = ent
-        .oidc_lier_start(etab, compte, "idp-http")
+    ent.sso_reglage_definir_a(etab, direction, "direction", ent_db::SsoReglage { actif: true, passkey_personnel: false })
         .await
-        .expect("liaison");
+        .expect("ouverture");
+    // La personne connectée lie son compte externe avant de se connecter avec.
+    let (url, lien) = ent.oidc_lier_start(etab, compte, "idp-http").await.expect("liaison");
     transport.arm_nonce(&param(&url, "nonce"));
     transport.arm_code_challenge(&param(&url, "code_challenge"));
     ent.oidc_lier_terminer(etab, compte, "prof", "code", &param(&url, "state"), &lien)

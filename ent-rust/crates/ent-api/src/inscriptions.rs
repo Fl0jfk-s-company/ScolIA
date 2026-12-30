@@ -37,24 +37,12 @@ pub fn routes() -> Router<AppState> {
             get(campagnes).post(creer_campagne),
         )
         .route("/inscriptions/campagnes/{id}", put(modifier_campagne))
-        .route(
-            "/inscriptions/campagnes/{id}/formulaire",
-            put(regler_formulaire),
-        )
+        .route("/inscriptions/campagnes/{id}/formulaire", put(regler_formulaire))
         .route("/inscriptions/campagnes/{id}/ouvrir", post(ouvrir_campagne))
         .route("/inscriptions/campagnes/{id}/fermer", post(fermer_campagne))
-        .route(
-            "/inscriptions/campagnes/{id}/reprendre",
-            post(reprendre_campagne),
-        )
-        .route(
-            "/inscriptions/invitations/a-renvoyer",
-            get(invitations_a_renvoyer),
-        )
-        .route(
-            "/inscriptions/invitations/{id}/renvoyer",
-            post(renvoyer_invitation),
-        )
+        .route("/inscriptions/campagnes/{id}/reprendre", post(reprendre_campagne))
+        .route("/inscriptions/invitations/a-renvoyer", get(invitations_a_renvoyer))
+        .route("/inscriptions/invitations/{id}/renvoyer", post(renvoyer_invitation))
         .route(
             "/inscriptions/campagnes/{id}/offres",
             get(offres).post(creer_offre),
@@ -75,23 +63,14 @@ pub fn routes() -> Router<AppState> {
             get(recours).post(enregistrer_recours),
         )
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
-        .route(
-            "/inscriptions/dossiers/{id}/justification",
-            get(justification),
-        )
-        .route(
-            "/inscriptions/dossiers/{id}/frais",
-            get(frais).post(facturer_frais),
-        )
+        .route("/inscriptions/dossiers/{id}/justification", get(justification))
+        .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
         .route(
             "/inscriptions/campagnes/{id}/affectes",
             post(importer_affectes).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
         )
         .route("/inscriptions/effectifs", get(effectifs))
-        .route(
-            "/inscriptions/effectifs/instantanes",
-            post(prendre_instantane),
-        )
+        .route("/inscriptions/effectifs/instantanes", post(prendre_instantane))
         .route("/inscriptions/dossiers", get(dossiers))
         .route("/inscriptions/dossiers/{id}", get(dossier))
         .route("/inscriptions/dossiers/{id}/statut", post(statut))
@@ -128,19 +107,10 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/famille/reinscriptions/{id}/depart",
             post(annoncer_depart),
         )
-        .route(
-            "/inscriptions/famille/reinscriptions/{id}/depart/annuler",
-            post(annuler_depart),
-        )
+        .route("/inscriptions/famille/reinscriptions/{id}/depart/annuler", post(annuler_depart))
         .route("/inscriptions/campagnes/{id}/prets", get(dossiers_prets))
-        .route(
-            "/inscriptions/campagnes/{id}/valider-lot",
-            post(valider_lot),
-        )
-        .route(
-            "/inscriptions/relances-familles",
-            get(relances_familles).post(relancer_familles),
-        )
+        .route("/inscriptions/campagnes/{id}/valider-lot", post(valider_lot))
+        .route("/inscriptions/relances-familles", get(relances_familles).post(relancer_familles))
         .route("/departs", get(departs).post(saisir_depart))
         .route("/departs/{id}/confirmer", post(confirmer_depart))
         .route("/departs/{id}/ecarter", post(ecarter_depart))
@@ -182,8 +152,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/imports/siecle",
-            post(crate::imports_siecle::previsualiser)
-                .layer(DefaultBodyLimit::max(17 * 1024 * 1024)),
+            post(crate::imports_siecle::previsualiser).layer(DefaultBodyLimit::max(17 * 1024 * 1024)),
         )
         .route(
             "/imports/sts-structure/apercu",
@@ -1108,13 +1077,7 @@ async fn statut_campagne(
     Ok(Json(
         state
             .ent
-            .changer_statut_campagne_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                &b.statut,
-            )
+            .changer_statut_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.statut)
             .await
             .map_err(map)?,
     ))
@@ -1374,11 +1337,7 @@ async fn deposer_demarche(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     let b = corps(b)?;
-    let d = state
-        .ent
-        .deposer_demarche(etab, &j, &b)
-        .await
-        .map_err(map)?;
+    let d = state.ent.deposer_demarche(etab, &j, &b).await.map_err(map)?;
     Ok((StatusCode::CREATED, Json(d)))
 }
 
@@ -1391,11 +1350,7 @@ async fn demarche_famille(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     Ok(Json(
-        state
-            .ent
-            .demarche_famille(etab, &j, id)
-            .await
-            .map_err(map)?,
+        state.ent.demarche_famille(etab, &j, id).await.map_err(map)?,
     ))
 }
 
@@ -1425,10 +1380,6 @@ async fn desister(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     Ok(Json(
-        state
-            .ent
-            .desister_famille(etab, &j, id)
-            .await
-            .map_err(map)?,
+        state.ent.desister_famille(etab, &j, id).await.map_err(map)?,
     ))
 }

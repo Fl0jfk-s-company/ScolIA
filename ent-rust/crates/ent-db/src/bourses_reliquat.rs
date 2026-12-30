@@ -8,8 +8,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::finances::{
-    aujourd_hui, bourses_remplacees_deduites, conflit, db, depuis_pour_facturer, invalide,
-    params_tx,
+    aujourd_hui, bourses_remplacees_deduites, conflit, db, depuis_pour_facturer, invalide, params_tx,
 };
 use crate::service::{EntDbError, PgEnt};
 
@@ -29,11 +28,7 @@ pub struct ReliquatVue {
 
 /// Le reliquat n'est sûr que pour une année entière, un seul foyer et un seul dossier : ailleurs, la facture a déduit au
 /// prorata ou au titre d'un dossier remplacé, et la différence avec l'accord annuel n'est pas due telle quelle.
-fn cas_a_la_main(
-    foyers: usize,
-    annee_entiere: bool,
-    dossier_remplace: bool,
-) -> Option<&'static str> {
+fn cas_a_la_main(foyers: usize, annee_entiere: bool, dossier_remplace: bool) -> Option<&'static str> {
     if !annee_entiere {
         Some("Élève arrivé ou parti en cours d'année : la bourse ne couvre pas toute l'année.")
     } else if dossier_remplace {
@@ -74,17 +69,7 @@ impl PgEnt {
             .await?
             .calendrier(annee)
             .ok_or_else(|| invalide("année scolaire attendue, par exemple 2030-2031"))?;
-        type Ligne = (
-            Uuid,
-            Uuid,
-            Option<NaiveDate>,
-            Option<String>,
-            Option<String>,
-            i64,
-            i64,
-            i64,
-            Vec<Uuid>,
-        );
+        type Ligne = (Uuid, Uuid, Option<NaiveDate>, Option<String>, Option<String>, i64, i64, i64, Vec<Uuid>);
         let lignes: Vec<Ligne> = sqlx::query_as(
             "WITH l AS (
                 SELECT f.foyer_id, l.eleve_id, (l.quantite::bigint * l.montant_unitaire_centimes) AS montant,
@@ -113,8 +98,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut vues = Vec::new();
-        for (dossier_id, eleve_id, sortie, prenom, nom, accorde, deduit, credite, foyers) in lignes
-        {
+        for (dossier_id, eleve_id, sortie, prenom, nom, accorde, deduit, credite, foyers) in lignes {
             let reliquat = (accorde - deduit - credite).max(0);
             if reliquat == 0 && credite == 0 {
                 continue;
@@ -135,9 +119,7 @@ impl PgEnt {
             let a_la_main = cas_a_la_main(foyers.len(), annee_entiere, remplace);
             vues.push(ReliquatVue {
                 dossier_id,
-                eleve: format!("{} {}", prenom.unwrap_or_default(), nom.unwrap_or_default())
-                    .trim()
-                    .to_string(),
+                eleve: format!("{} {}", prenom.unwrap_or_default(), nom.unwrap_or_default()).trim().to_string(),
                 accorde_centimes: accorde,
                 deduit_centimes: deduit,
                 deja_credite_centimes: credite,
@@ -201,7 +183,6 @@ impl PgEnt {
             },
         )
         .await?;
-        self.bourses_reliquats_for_actor(etab, actor, role, annee)
-            .await
+        self.bourses_reliquats_for_actor(etab, actor, role, annee).await
     }
 }

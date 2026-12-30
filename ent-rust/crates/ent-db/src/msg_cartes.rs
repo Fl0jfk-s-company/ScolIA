@@ -131,8 +131,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        let (fil_id, auteur, differe, retire) =
-            message.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let (fil_id, auteur, differe, retire) = message.ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let fil = self
             .messages
             .get_fil(etab, fil_id)

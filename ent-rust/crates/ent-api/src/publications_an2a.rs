@@ -6,9 +6,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::publications::{ConfirmationPublication, PublicationVue};
-use ent_db::publications_an2a::{
-    CorrectionPublication, HistoriquePublication, ProgrammerPublication,
-};
+use ent_db::publications_an2a::{CorrectionPublication, HistoriquePublication, ProgrammerPublication};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -25,10 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/publications/{id}/valider", post(valider))
         .route("/publications/{id}/renvoyer", post(renvoyer))
         .route("/publications/{id}/programmer", post(programmer))
-        .route(
-            "/publications/{id}/annuler-programmation",
-            post(annuler_programmation),
-        )
+        .route("/publications/{id}/annuler-programmation", post(annuler_programmation))
         .route("/publications/{id}/affichage", put(affichage))
         .route("/publications/{id}/epingle", put(epingle))
         .route("/publications/{id}/corriger", post(corriger))
@@ -47,23 +42,11 @@ struct JusquAuBody {
 }
 
 async fn a_valider(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PublicationVue>>> {
-    s.ent
-        .pub_a_valider_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_a_valider_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
-async fn soumettre(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<PublicationVue>> {
-    s.ent
-        .pub_soumettre_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn soumettre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<PublicationVue>> {
+    s.ent.pub_soumettre_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn valider(
@@ -72,11 +55,7 @@ async fn valider(
     Path(id): Path<Uuid>,
     Json(b): Json<ConfirmationPublication>,
 ) -> Res<Json<PublicationVue>> {
-    s.ent
-        .pub_valider_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_valider_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(Json).map_err(map_db)
 }
 
 async fn renvoyer(
@@ -86,13 +65,7 @@ async fn renvoyer(
     Json(b): Json<CommentaireBody>,
 ) -> Res<Json<PublicationVue>> {
     s.ent
-        .pub_renvoyer_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b.commentaire,
-        )
+        .pub_renvoyer_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.commentaire)
         .await
         .map(Json)
         .map_err(map_db)
@@ -104,11 +77,7 @@ async fn programmer(
     Path(id): Path<Uuid>,
     Json(b): Json<ProgrammerPublication>,
 ) -> Res<Json<PublicationVue>> {
-    s.ent
-        .pub_programmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_programmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(Json).map_err(map_db)
 }
 
 async fn annuler_programmation(
@@ -142,11 +111,7 @@ async fn epingle(
     Path(id): Path<Uuid>,
     Json(b): Json<JusquAuBody>,
 ) -> Res<Json<PublicationVue>> {
-    s.ent
-        .pub_epingler_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.jusqu_au)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_epingler_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.jusqu_au).await.map(Json).map_err(map_db)
 }
 
 async fn corriger(
@@ -155,11 +120,7 @@ async fn corriger(
     Path(id): Path<Uuid>,
     Json(b): Json<CorrectionPublication>,
 ) -> Res<Json<PublicationVue>> {
-    s.ent
-        .pub_corriger_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_corriger_for_actor(se.etablissement_id, se.user_id, &se.role, id, b).await.map(Json).map_err(map_db)
 }
 
 async fn historique(
@@ -167,9 +128,5 @@ async fn historique(
     se: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<HistoriquePublication>> {
-    s.ent
-        .pub_historique_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_historique_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }

@@ -52,19 +52,11 @@ pub(crate) fn demi_journees_en_retard(
     limite_apres_midi: NaiveTime,
 ) -> Vec<(&'static str, bool)> {
     let matin_seul = matches!(jour.weekday(), Weekday::Wed | Weekday::Sat);
-    [
-        ("matin", limite_matin, true),
-        ("apres_midi", limite_apres_midi, !matin_seul),
-    ]
-    .into_iter()
-    .filter(|(_, limite, ouverte)| *ouverte && heure >= *limite)
-    .map(|(demi, limite, _)| {
-        (
-            demi,
-            (heure - limite).num_minutes() >= DELAI_DIRECTEUR_MINUTES,
-        )
-    })
-    .collect()
+    [("matin", limite_matin, true), ("apres_midi", limite_apres_midi, !matin_seul)]
+        .into_iter()
+        .filter(|(_, limite, ouverte)| *ouverte && heure >= *limite)
+        .map(|(demi, limite, _)| (demi, (heure - limite).num_minutes() >= DELAI_DIRECTEUR_MINUTES))
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -80,10 +72,7 @@ pub struct PhotoSaisie {
 
 impl PgEnt {
     /// Passage périodique : prévient des appels en retard dans chaque établissement. Rend le nombre d'avis écrits.
-    pub async fn ecole_alerter_appels_en_retard(
-        &self,
-        maintenant: DateTime<Utc>,
-    ) -> Result<usize, EntDbError> {
+    pub async fn ecole_alerter_appels_en_retard(&self, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
         let mut total = 0;
         for etab in crate::tenant_tx::etablissements_systeme(
             self.pool(),
@@ -92,9 +81,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         {
-            total += self
-                .ecole_alerter_appels_etablissement(etab, maintenant)
-                .await?;
+            total += self.ecole_alerter_appels_etablissement(etab, maintenant).await?;
         }
         Ok(total)
     }
@@ -119,22 +106,12 @@ impl PgEnt {
             .map_err(db)?;
         let mut envois = 0;
         for (site, directeur, matin, apres_midi, lun, mar, mer, jeu, ven, sam, dim) in profils {
-            let jours = domain_eleve::JoursMasque {
-                lun,
-                mar,
-                mer,
-                jeu,
-                ven,
-                sam,
-                dim,
-            };
+            let jours = domain_eleve::JoursMasque { lun, mar, mer, jeu, ven, sam, dim };
             let jours = crate::ecole_e1b::jours_ecole_le(&mut tx, etab, site, jour, jours).await?;
             let retards = demi_journees_en_retard(jour, heure, matin, apres_midi);
             if retards.is_empty()
                 || !jours.actif_le(jour)
-                || crate::ecole_tableau::jour_sans_classe(&mut tx, etab, site, jour)
-                    .await?
-                    .is_some()
+                || crate::ecole_tableau::jour_sans_classe(&mut tx, etab, site, jour).await?.is_some()
             {
                 continue;
             }
@@ -177,21 +154,15 @@ impl PgEnt {
                         }
                     }
                     // Un membre d'équipe sans compte ne doit pas faire échouer l'alerte des autres.
-                    let destinataires: Vec<Uuid> =
-                        sqlx::query_scalar("SELECT id FROM public.ent_user WHERE id = ANY($1)")
-                            .bind(&destinataires)
-                            .fetch_all(&mut *tx)
-                            .await
-                            .map_err(db)?;
+                    let destinataires: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM public.ent_user WHERE id = ANY($1)")
+                        .bind(&destinataires)
+                        .fetch_all(&mut *tx)
+                        .await
+                        .map_err(db)?;
                     let source = identifiant_alerte(classe, jour, demi);
-                    let moment = if demi == "matin" {
-                        "du matin"
-                    } else {
-                        "de l'après-midi"
-                    };
+                    let moment = if demi == "matin" { "du matin" } else { "de l'après-midi" };
                     let titre = format!("Appel {moment} à faire");
-                    let corps =
-                        format!("L'appel {moment} de la classe {libelle} n'est pas clôturé.");
+                    let corps = format!("L'appel {moment} de la classe {libelle} n'est pas clôturé.");
                     for destinataire in destinataires {
                         envois += notifier_personne(
                             &mut tx,
@@ -270,21 +241,14 @@ impl PgEnt {
             sortie.push(ClasseAtsemDto {
                 classe_id,
                 libelle,
-                eleves: eleves
-                    .into_iter()
-                    .map(|(prenom, nom)| EleveAtsemDto { prenom, nom })
-                    .collect(),
+                eleves: eleves.into_iter().map(|(prenom, nom)| EleveAtsemDto { prenom, nom }).collect(),
             });
         }
         Ok(sortie)
     }
 
     /// Parmi ces élèves, ceux qui ont aujourd'hui une autorisation d'image valide pour le fil de la classe.
-    async fn images_autorisees(
-        &self,
-        etab: Uuid,
-        eleves: &[Uuid],
-    ) -> std::collections::HashSet<Uuid> {
+    async fn images_autorisees(&self, etab: Uuid, eleves: &[Uuid]) -> std::collections::HashSet<Uuid> {
         if eleves.is_empty() {
             return Default::default();
         }
@@ -315,16 +279,7 @@ impl PgEnt {
     ) -> Result<Vec<ElevePhotoClasseDto>, EntDbError> {
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        Self::acces_classe(
-            &mut tx,
-            etab,
-            role,
-            user_id,
-            classe_id,
-            jour,
-            Action::AppelFaireTout,
-        )
-        .await?;
+        Self::acces_classe(&mut tx, etab, role, user_id, classe_id, jour, Action::AppelFaireTout).await?;
         let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT e.id, e.prenom, e.nom FROM public.ent_eleve e
               WHERE e.etablissement_id = $1 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
@@ -366,33 +321,24 @@ impl PgEnt {
             return Err(invalide("légende : 200 caractères au plus"));
         }
         if !saisie.attestation {
-            return Err(invalide(
-                "confirmez qu'aucun autre enfant n'est reconnaissable sur la photo",
-            ));
+            return Err(invalide("confirmez qu'aucun autre enfant n'est reconnaissable sur la photo"));
         }
         let mut eleves = saisie.eleves.clone();
         eleves.sort_unstable();
         eleves.dedup();
-        let classe = self
-            .ecole_photo_eleves_for_actor(etab, role, user_id, classe_id)
-            .await?;
+        let classe = self.ecole_photo_eleves_for_actor(etab, role, user_id, classe_id).await?;
         for e in &eleves {
             match classe.iter().find(|x| x.eleve_id == *e) {
                 None => return Err(invalide("un élève désigné n'est pas dans cette classe")),
-                Some(x) if !x.autorise => return Err(invalide(
-                    "un élève désigné n'a pas d'autorisation d'image : choisissez une autre photo",
-                )),
+                Some(x) if !x.autorise => {
+                    return Err(invalide("un élève désigné n'a pas d'autorisation d'image : choisissez une autre photo"))
+                }
                 Some(_) => {}
             }
         }
         let valide = self
             .politique_fichiers()
-            .valider(
-                UsageFichier::Photo,
-                "photo",
-                Some(&saisie.content_type),
-                &saisie.octets,
-            )
+            .valider(UsageFichier::Photo, "photo", Some(&saisie.content_type), &saisie.octets)
             .map_err(EntDbError::Fichier)?;
         // Jamais les métadonnées d'origine (lieu, appareil, date de prise de vue).
         let propre = crate::photo_nettoyage::sans_metadonnees(valide.mime, &saisie.octets)
@@ -409,19 +355,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= PHOTOS_PAR_CLASSE {
-            return Err(invalide(
-                "trop de photos dans cette classe : retirez-en d'anciennes",
-            ));
+            return Err(invalide("trop de photos dans cette classe : retirez-en d'anciennes"));
         }
         let id = Uuid::new_v4();
-        let ext = if valide.mime == "image/png" {
-            "png"
-        } else {
-            "jpg"
-        };
+        let ext = if valide.mime == "image/png" { "png" } else { "jpg" };
         let cle = format!("{etab}/ecole-photo/{classe_id}/{id}.{ext}");
-        self.stocker_objet(etab, &cle, Some(valide.mime), &propre)
-            .await?;
+        self.stocker_objet(etab, &cle, Some(valide.mime), &propre).await?;
         let publiee_le: DateTime<Utc> = sqlx::query_scalar(
             "INSERT INTO public.ent_ecole_photo
                 (id, etablissement_id, classe_id, object_key, mime, taille_octets, legende, publiee_par)
@@ -450,21 +389,11 @@ impl PgEnt {
             .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(PhotoClasseDto {
-            id,
-            classe_id,
-            legende,
-            publiee_le,
-            visible_familles: true,
-        })
+        Ok(PhotoClasseDto { id, classe_id, legende, publiee_le, visible_familles: true })
     }
 
     /// Photos non retirées d'une classe, avec « les familles la voient-elles encore ? ».
-    async fn photos_de_classe(
-        &self,
-        etab: Uuid,
-        classe_id: Uuid,
-    ) -> Result<Vec<PhotoClasseDto>, EntDbError> {
+    async fn photos_de_classe(&self, etab: Uuid, classe_id: Uuid) -> Result<Vec<PhotoClasseDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(Uuid, String, DateTime<Utc>, Vec<Uuid>)> = sqlx::query_as(
             "SELECT p.id, p.legende, p.publiee_le,
@@ -505,16 +434,7 @@ impl PgEnt {
     ) -> Result<Vec<PhotoClasseDto>, EntDbError> {
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        Self::acces_classe(
-            &mut tx,
-            etab,
-            role,
-            user_id,
-            classe_id,
-            jour,
-            Action::AppelFaireTout,
-        )
-        .await?;
+        Self::acces_classe(&mut tx, etab, role, user_id, classe_id, jour, Action::AppelFaireTout).await?;
         drop(tx);
         self.photos_de_classe(etab, classe_id).await
     }
@@ -530,8 +450,7 @@ impl PgEnt {
         if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
-        self.eva_acces_bulletins(etab, acteur, role, eleve_id)
-            .await?;
+        self.eva_acces_bulletins(etab, acteur, role, eleve_id).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar(
@@ -555,10 +474,7 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<PhotoClasseDto>, EntDbError> {
-        let Some(classe) = self
-            .classe_pour_la_famille(etab, acteur, role, eleve_id)
-            .await?
-        else {
+        let Some(classe) = self.classe_pour_la_famille(etab, acteur, role, eleve_id).await? else {
             return Ok(Vec::new());
         };
         let mut photos = self.photos_de_classe(etab, classe).await?;
@@ -590,9 +506,7 @@ impl PgEnt {
         drop(tx);
         match eleve_id {
             Some(eleve) => {
-                let visibles = self
-                    .ecole_photos_famille_for_actor(etab, acteur, role, eleve)
-                    .await?;
+                let visibles = self.ecole_photos_famille_for_actor(etab, acteur, role, eleve).await?;
                 if !visibles.iter().any(|p| p.id == photo) {
                     return Err(introuvable());
                 }
@@ -600,16 +514,7 @@ impl PgEnt {
             None => {
                 let jour = domain_eleve::horloge::jour_paris();
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                Self::acces_classe(
-                    &mut tx,
-                    etab,
-                    role,
-                    acteur,
-                    classe,
-                    jour,
-                    Action::AppelFaireTout,
-                )
-                .await?;
+                Self::acces_classe(&mut tx, etab, role, acteur, classe, jour, Action::AppelFaireTout).await?;
             }
         }
         Ok((mime, self.lire_objet(etab, &cle).await?))
@@ -635,16 +540,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        Self::acces_classe(
-            &mut tx,
-            etab,
-            role,
-            acteur,
-            classe,
-            jour,
-            Action::AppelFaireTout,
-        )
-        .await?;
+        Self::acces_classe(&mut tx, etab, role, acteur, classe, jour, Action::AppelFaireTout).await?;
         sqlx::query(
             "UPDATE public.ent_ecole_photo SET retiree_le = now(), retiree_par = $3
               WHERE etablissement_id = $1 AND id = $2",
@@ -676,17 +572,8 @@ mod tests {
         let mercredi = NaiveDate::from_ymd_opt(2026, 9, 9).unwrap();
         let (m, a) = (t(9, 30), t(14, 30));
         assert!(demi_journees_en_retard(mardi, t(9, 29), m, a).is_empty());
-        assert_eq!(
-            demi_journees_en_retard(mardi, t(9, 30), m, a),
-            vec![("matin", false)]
-        );
-        assert_eq!(
-            demi_journees_en_retard(mardi, t(14, 40), m, a),
-            vec![("matin", true), ("apres_midi", false)]
-        );
-        assert_eq!(
-            demi_journees_en_retard(mercredi, t(15, 0), m, a),
-            vec![("matin", true)]
-        );
+        assert_eq!(demi_journees_en_retard(mardi, t(9, 30), m, a), vec![("matin", false)]);
+        assert_eq!(demi_journees_en_retard(mardi, t(14, 40), m, a), vec![("matin", true), ("apres_midi", false)]);
+        assert_eq!(demi_journees_en_retard(mercredi, t(15, 0), m, a), vec![("matin", true)]);
     }
 }

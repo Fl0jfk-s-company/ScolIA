@@ -500,13 +500,11 @@ impl PgEnt {
                         }
                         c.maintien.insert((r.1.clone(), *mois_fait));
                     }
-                    if *quantite < 0
-                        && sur_rendus.contains(&(
+                    if *quantite < 0 && sur_rendus.contains(&(
                             *salarie,
                             code.replace("absp_regul_", "absp_"),
                             *mois_fait,
-                        ))
-                    {
+                        )) {
                         blocages.push(format!(
                             "salarié {} : régularisation négative de l'absence « {nature} » ({mois_fait}) supérieure à ce qui a été retenu : à vérifier",
                             salaries.get(salarie).map_or("", String::as_str)
@@ -526,7 +524,10 @@ impl PgEnt {
                         }
                     };
                     // Jours non rémunérés du mois de paie : absence sans retenue maintenue (aucune règle de maintien).
-                    if *quantite > 0 && *mois_fait == mois && regle.is_none_or(|r| r.1 == "aucun") {
+                    if *quantite > 0
+                        && *mois_fait == mois
+                        && regle.is_none_or(|r| r.1 == "aucun")
+                    {
                         if let Some((du, au)) = source_id.and_then(|i| dates_absences.get(&i)) {
                             let mut j = (*du).max(debut);
                             while j <= (*au).min(fin) {
@@ -595,17 +596,13 @@ impl PgEnt {
         };
 
         // Un salarié à deux contrats est écarté du calcul (RH12) : ses variables ne doivent pas bloquer les autres.
-        for id in
-            crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await?
-        {
+        for id in crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await? {
             par_salarie.remove(&id);
         }
 
         // Contrats qui finissent ce mois : le salarié entre au calcul même sans variable, son solde de tout compte est exigé.
-        let deux = crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin)
-            .await?;
-        let sorties =
-            crate::paie_rh_depart::sorties_du_mois(&mut tx, etab, employeur, debut, fin).await?;
+        let deux = crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await?;
+        let sorties = crate::paie_rh_depart::sorties_du_mois(&mut tx, etab, employeur, debut, fin).await?;
         for (salarie, _, _) in &sorties {
             if !deux.contains(salarie) {
                 par_salarie.entry(*salarie).or_default();
@@ -665,11 +662,7 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-                c.jours_non_payes.retain(|j| {
-                    contrats
-                        .iter()
-                        .any(|(du, au)| du <= j && au.is_none_or(|a| *j <= a))
-                });
+                c.jours_non_payes.retain(|j| contrats.iter().any(|(du, au)| du <= j && au.is_none_or(|a| *j <= a)));
             }
             let mut v = VariablesSalarie {
                 salarie_id: salarie,
@@ -685,8 +678,7 @@ impl PgEnt {
                 let contrat = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
                     Ok(Some(ch)) => {
                         if !c.maintien.is_empty() {
-                            let genres: BTreeSet<&String> =
-                                c.maintien.iter().map(|m| &m.0).collect();
+                            let genres: BTreeSet<&String> = c.maintien.iter().map(|m| &m.0).collect();
                             let res: Result<i64, String> = if genres.len() > 1 {
                                 Err(format!(
                                     "salarié {} : maintien légal et conventionnel mêlés dans le même mois, à régler d'abord",
@@ -696,11 +688,7 @@ impl PgEnt {
                                 let mut total = Ok(0i64);
                                 for (genre, mois_fait) in &c.maintien {
                                     let (d, f) = bornes_mois(mois_fait.year(), mois_fait.month())?;
-                                    let origine = match charger(
-                                        &mut tx, etab, salarie, &matricule, d, f,
-                                    )
-                                    .await?
-                                    {
+                                    let origine = match charger(&mut tx, etab, salarie, &matricule, d, f).await? {
                                         Ok(Some(o)) => o,
                                         Ok(None) => {
                                             total = Err(format!(
@@ -855,13 +843,7 @@ impl PgEnt {
                     }
                 };
                 match crate::paie_rh_depart::lignes_de_sortie(
-                    &mut tx,
-                    etab,
-                    &ch,
-                    *fin_contrat,
-                    &v,
-                    &r,
-                    debut,
+                    &mut tx, etab, &ch, *fin_contrat, &v, &r, debut,
                 )
                 .await?
                 {
@@ -1062,11 +1044,7 @@ mod tests_purs {
     fn une_prolongation_est_le_meme_arret() {
         let d = |j| NaiveDate::from_ymd_opt(2026, 10, j).unwrap();
         assert_eq!(
-            chainer_arrets(&[
-                (d(1), d(5), false),
-                (d(6), d(12), false),
-                (d(20), d(22), false)
-            ]),
+            chainer_arrets(&[(d(1), d(5), false), (d(6), d(12), false), (d(20), d(22), false)]),
             vec![(d(1), d(12), false), (d(20), d(22), false)]
         );
     }
@@ -1076,14 +1054,7 @@ mod tests_purs {
         let d = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
         // Arrêt du 28 septembre au 10 octobre : la carence (7 jours) est finie le 4 ; 6 jours indemnisables en octobre.
         assert_eq!(
-            droits_des_arrets(
-                &[(d(9, 28), d(10, 10), false)],
-                d(10, 1),
-                d(10, 31),
-                7,
-                30,
-                true
-            ),
+            droits_des_arrets(&[(d(9, 28), d(10, 10), false)], d(10, 1), d(10, 31), 7, 30, true),
             vec![(d(10, 1), d(10, 10), 0, 6)]
         );
         // Un arrêt de mars déjà indemnisé 13 jours : ils comptent ; le nouvel arrêt a sa carence.

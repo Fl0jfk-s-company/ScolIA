@@ -363,24 +363,8 @@ async fn depot_des_bulletins_au_coffre_rejouable() {
         return;
     };
     let b = banc(&ent, &cast).await;
-    donner(
-        &ent,
-        b.c.etab,
-        b.c.valid,
-        &["paie.valider", "documents.emettre"],
-    )
-    .await;
-    let id = bulletin(
-        &ent,
-        &b,
-        annee_neuve(),
-        12,
-        true,
-        b.moi,
-        b.contrat_moi,
-        152_000,
-    )
-    .await;
+    donner(&ent, b.c.etab, b.c.valid, &["paie.valider", "documents.emettre"]).await;
+    let id = bulletin(&ent, &b, annee_neuve(), 12, true, b.moi, b.contrat_moi, 152_000).await;
     let calcul: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
         .bind(id)
         .fetch_one(ent.pool_verif())
@@ -404,32 +388,19 @@ async fn depot_des_bulletins_au_coffre_rejouable() {
         user_id: cast.cpe.user_id,
         role: "cpe",
     };
-    assert!(ent
-        .rh_deposer_bulletins_a(&sans, calcul, &moteur)
-        .await
-        .is_err());
+    assert!(ent.rh_deposer_bulletins_a(&sans, calcul, &moteur).await.is_err());
     // Un calcul non validé ne se dépose pas.
     let brouillon = bulletin(&ent, &b, annee_neuve(), 11, false, b.moi, b.contrat_moi, 1).await;
-    let calcul_b: Uuid =
-        sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
-            .bind(brouillon)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
-    assert!(ent
-        .rh_deposer_bulletins_a(&valid, calcul_b, &moteur)
+    let calcul_b: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
+        .bind(brouillon)
+        .fetch_one(ent.pool_verif())
         .await
-        .is_err());
+        .unwrap();
+    assert!(ent.rh_deposer_bulletins_a(&valid, calcul_b, &moteur).await.is_err());
 
-    let r = ent
-        .rh_deposer_bulletins_a(&valid, calcul, &moteur)
-        .await
-        .unwrap();
+    let r = ent.rh_deposer_bulletins_a(&valid, calcul, &moteur).await.unwrap();
     assert_eq!((r.deposes, r.deja_deposes), (1, 0));
-    let r = ent
-        .rh_deposer_bulletins_a(&valid, calcul, &moteur)
-        .await
-        .unwrap();
+    let r = ent.rh_deposer_bulletins_a(&valid, calcul, &moteur).await.unwrap();
     assert_eq!((r.deposes, r.deja_deposes), (0, 1));
     // Un seul document, une seule mise à disposition au coffre de l'agent du salarié.
     let (docs, mads): (i64, i64) = sqlx::query_as(
@@ -451,13 +422,7 @@ async fn liste_des_calculs_pour_le_gestionnaire() {
         return;
     };
     let b = banc(&ent, &cast).await;
-    donner(
-        &ent,
-        b.c.etab,
-        b.c.valid,
-        &["paie.bulletins.lire", "paie.valider"],
-    )
-    .await;
+    donner(&ent, b.c.etab, b.c.valid, &["paie.bulletins.lire", "paie.valider"]).await;
     let annee = annee_neuve();
     let id = bulletin(&ent, &b, annee, 12, true, b.moi, b.contrat_moi, 152_000).await;
     let calcul: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
@@ -465,37 +430,16 @@ async fn liste_des_calculs_pour_le_gestionnaire() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    let l = ent
-        .paie_calculs_a(b.c.etab, b.c.valid, COMPTA)
-        .await
-        .unwrap();
+    let l = ent.paie_calculs_a(b.c.etab, b.c.valid, COMPTA).await.unwrap();
     assert!(l.employeurs.iter().any(|e| e.id == b.c.employeur));
-    let c = l
-        .calculs
-        .iter()
-        .find(|c| c.id == calcul)
-        .expect("le calcul est listé");
+    let c = l.calculs.iter().find(|c| c.id == calcul).expect("le calcul est listé");
     assert_eq!((c.annee, c.mois, c.etat.as_str()), (annee, 12, "valide"));
-    assert_eq!(
-        (
-            c.nb_bulletins,
-            c.brut_total_centimes,
-            c.net_a_payer_total_centimes
-        ),
-        (1, 200_000, 0)
-    );
+    assert_eq!((c.nb_bulletins, c.brut_total_centimes, c.net_a_payer_total_centimes), (1, 200_000, 0));
     assert!(!c.lance_par_moi, "le validateur n'est pas le lanceur");
     // Qui établit la paie voit le net à payer ; le validateur seul ne l'a pas (R-RH58, ci-dessus 0).
     donner(&ent, b.c.etab, b.c.valid, &["paie.calculer"]).await;
-    let l = ent
-        .paie_calculs_a(b.c.etab, b.c.valid, COMPTA)
-        .await
-        .unwrap();
-    let c = l
-        .calculs
-        .iter()
-        .find(|c| c.id == calcul)
-        .expect("le calcul est listé");
+    let l = ent.paie_calculs_a(b.c.etab, b.c.valid, COMPTA).await.unwrap();
+    let c = l.calculs.iter().find(|c| c.id == calcul).expect("le calcul est listé");
     assert_eq!(c.net_a_payer_total_centimes, 152_000);
     // Sans droit de lecture ni de calcul : refus.
     interdit(ent.paie_calculs_a(b.c.etab, cast.cpe.user_id, "cpe").await);
@@ -509,56 +453,29 @@ async fn bulletin_fige_opposition_et_archive() {
         return;
     };
     let b = banc(&ent, &cast).await;
-    let id = bulletin(
-        &ent,
-        &b,
-        annee_neuve(),
-        12,
-        true,
-        b.moi,
-        b.contrat_moi,
-        152_000,
-    )
-    .await;
+    let id = bulletin(&ent, &b, annee_neuve(), 12, true, b.moi, b.contrat_moi, 152_000).await;
     let moi = cast.prof.user_id;
-    let (_, premier) = ent
-        .rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 9))
-        .await
-        .unwrap();
+    let (_, premier) = ent.rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 9)).await.unwrap();
     // Le nom de l'employeur change : le fichier conservé ne change pas.
     sqlx::query("UPDATE ent_rh_employeur SET raison_sociale = 'Autre nom' WHERE id = $1")
         .bind(b.c.employeur)
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let (_, second) = ent
-        .rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 10))
-        .await
-        .unwrap();
+    let (_, second) = ent.rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 10)).await.unwrap();
     assert_eq!(premier, second);
-    assert!(
-        sqlx::query("DELETE FROM ent_paie_bulletin_fige WHERE bulletin_id = $1")
-            .bind(id)
-            .execute(ent.pool_verif())
-            .await
-            .is_err()
-    );
+    assert!(sqlx::query("DELETE FROM ent_paie_bulletin_fige WHERE bulletin_id = $1")
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await
+        .is_err());
 
-    let o = ent
-        .rh_definir_mon_opposition_a(b.c.etab, moi, true, t(9, 11))
-        .await
-        .unwrap();
+    let o = ent.rh_definir_mon_opposition_a(b.c.etab, moi, true, t(9, 11)).await.unwrap();
     assert!(o.opposition && o.depuis.is_some());
-    let o = ent
-        .rh_definir_mon_opposition_a(b.c.etab, moi, false, t(9, 12))
-        .await
-        .unwrap();
+    let o = ent.rh_definir_mon_opposition_a(b.c.etab, moi, false, t(9, 12)).await.unwrap();
     assert!(!o.opposition && o.depuis.is_none());
 
-    let zip = ent
-        .rh_mon_archive_bulletins_a(b.c.etab, moi, t(9, 13))
-        .await
-        .unwrap();
+    let zip = ent.rh_mon_archive_bulletins_a(b.c.etab, moi, t(9, 13)).await.unwrap();
     let entrees = crate::documents_zip::lire_zip_stored(&zip).unwrap();
     assert_eq!(entrees.len(), 1);
     assert_eq!(entrees[0].1, premier);

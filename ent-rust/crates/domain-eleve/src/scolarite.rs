@@ -201,20 +201,12 @@ fn valider_etablissement(e: &Etablissement) -> Result<Etablissement, ErreurScola
     let uai = e.uai.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if let Some(u) = uai {
         if !uai_valide(u) {
-            return Err(ErreurScolarite::Invalide(
-                "UAI invalide (lettres et chiffres, 20 au plus)",
-            ));
+            return Err(ErreurScolarite::Invalide("UAI invalide (lettres et chiffres, 20 au plus)"));
         }
     }
-    let libelle = e
-        .libelle
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let libelle = e.libelle.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if libelle.is_some_and(|l| l.chars().count() > LIBELLE_MAX) {
-        return Err(ErreurScolarite::Invalide(
-            "libellé d'établissement trop long (200 caractères)",
-        ));
+        return Err(ErreurScolarite::Invalide("libellé d'établissement trop long (200 caractères)"));
     }
     Ok(Etablissement {
         uai: uai.map(|u| u.to_ascii_uppercase()),
@@ -254,9 +246,7 @@ pub fn planifier_ouverture(
         ));
     }
     if demande.date_entree > jour + Duration::days(730) {
-        return Err(ErreurScolarite::Invalide(
-            "date d'entrée trop éloignée dans le futur",
-        ));
+        return Err(ErreurScolarite::Invalide("date d'entrée trop éloignée dans le futur"));
     }
     let nouvelle = Periode {
         date_entree: demande.date_entree,
@@ -274,22 +264,17 @@ pub fn planifier_ouverture(
         .max_by_key(|p| p.date_entree)
         .is_some_and(|p| p.motif_sortie == Some(MotifSortie::Deces))
     {
-        return Err(ErreurScolarite::Conflit(
-            "un élève décédé ne peut pas être réintégré",
-        ));
+        return Err(ErreurScolarite::Conflit("un élève décédé ne peut pas être réintégré"));
     }
     if reintegration {
-        let _derniere =
-            existantes
-                .iter()
-                .max_by_key(|p| p.date_entree)
-                .ok_or(ErreurScolarite::Invalide(
-                    "aucune scolarisation passée : ouvrir une scolarisation (première inscription)",
-                ))?;
+        let _derniere = existantes
+            .iter()
+            .max_by_key(|p| p.date_entree)
+            .ok_or(ErreurScolarite::Invalide(
+                "aucune scolarisation passée : ouvrir une scolarisation (première inscription)",
+            ))?;
         if demande.motif != MotifEntree::Retour {
-            return Err(ErreurScolarite::Invalide(
-                "une réintégration a pour motif « retour »",
-            ));
+            return Err(ErreurScolarite::Invalide("une réintégration a pour motif « retour »"));
         }
     } else if demande.motif == MotifEntree::Retour && existantes.is_empty() {
         return Err(ErreurScolarite::Invalide(
@@ -328,34 +313,20 @@ pub fn planifier_cloture(
     jour: NaiveDate,
 ) -> Result<CloturePlanifiee, ErreurScolarite> {
     if courante.date_sortie.is_some() {
-        return Err(ErreurScolarite::Conflit(
-            "la scolarisation est déjà clôturée",
-        ));
+        return Err(ErreurScolarite::Conflit("la scolarisation est déjà clôturée"));
     }
     if demande.date_sortie < courante.date_entree {
-        return Err(ErreurScolarite::Invalide(
-            "la sortie ne peut pas précéder l'entrée",
-        ));
+        return Err(ErreurScolarite::Invalide("la sortie ne peut pas précéder l'entrée"));
     }
     if demande.date_sortie > jour + Duration::days(366) {
-        return Err(ErreurScolarite::Invalide(
-            "date de sortie trop éloignée dans le futur",
-        ));
+        return Err(ErreurScolarite::Invalide("date de sortie trop éloignée dans le futur"));
     }
-    let libre = demande
-        .motif_libre
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let libre = demande.motif_libre.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if demande.motif == MotifSortie::Autre && libre.is_none() {
-        return Err(ErreurScolarite::Invalide(
-            "le motif « autre » demande une précision",
-        ));
+        return Err(ErreurScolarite::Invalide("le motif « autre » demande une précision"));
     }
     if libre.is_some_and(|l| l.chars().count() > 500) {
-        return Err(ErreurScolarite::Invalide(
-            "précision trop longue (500 caractères)",
-        ));
+        return Err(ErreurScolarite::Invalide("précision trop longue (500 caractères)"));
     }
     Ok(CloturePlanifiee {
         date_sortie: demande.date_sortie,
@@ -371,11 +342,7 @@ pub fn planifier_cloture(
 /// « jour » ou si la date est contestée (R-E1 : jamais de majorité calculée sur un doute).
 /// Un 29 février donne le 1er mars des années non bissextiles (décision du 2026-12-11, par défaut, réversible) [H : à valider
 /// juridiquement] (comportement de la fonction SQL `ent_eleve_majorite_le`).
-pub fn date_majorite(
-    naissance: Option<NaiveDate>,
-    precision: &str,
-    statut: &str,
-) -> Option<NaiveDate> {
+pub fn date_majorite(naissance: Option<NaiveDate>, precision: &str, statut: &str) -> Option<NaiveDate> {
     let n = naissance?;
     if precision != "jour" || statut == "contestee" {
         return None;
@@ -385,12 +352,7 @@ pub fn date_majorite(
 }
 
 /// Majeur au jour donné (âge) ; `None` si la majorité ne peut pas être calculée.
-pub fn est_majeur_le(
-    naissance: Option<NaiveDate>,
-    precision: &str,
-    statut: &str,
-    jour: NaiveDate,
-) -> Option<bool> {
+pub fn est_majeur_le(naissance: Option<NaiveDate>, precision: &str, statut: &str, jour: NaiveDate) -> Option<bool> {
     date_majorite(naissance, precision, statut).map(|m| m <= jour)
 }
 
@@ -450,11 +412,7 @@ mod tests {
     }
 
     fn periode(entree: NaiveDate, sortie: Option<NaiveDate>) -> Periode {
-        Periode {
-            date_entree: entree,
-            date_sortie: sortie,
-            motif_sortie: None,
-        }
+        Periode { date_entree: entree, date_sortie: sortie, motif_sortie: None }
     }
 
     #[test]
@@ -482,57 +440,29 @@ mod tests {
         assert!(!se_chevauchent(&a, &periode(d(2025, 6, 30), None)));
         assert!(se_chevauchent(&a, &periode(d(2025, 6, 29), None)));
         assert!(se_chevauchent(&periode(d(2024, 1, 1), None), &a));
-        assert!(!se_chevauchent(
-            &a,
-            &periode(d(2026, 1, 1), Some(d(2026, 1, 1)))
-        ));
+        assert!(!se_chevauchent(&a, &periode(d(2026, 1, 1), Some(d(2026, 1, 1)))));
     }
 
     fn ouvrir(date: NaiveDate, motif: MotifEntree) -> DemandeOuverture {
-        DemandeOuverture {
-            date_entree: date,
-            motif,
-            origine: Etablissement::default(),
-        }
+        DemandeOuverture { date_entree: date, motif, origine: Etablissement::default() }
     }
 
     #[test]
     fn ouverture_refuse_chevauchement_et_double_ouverture() {
         let jour = d(2026, 1, 10);
         let close = [periode(d(2024, 9, 1), Some(d(2025, 6, 30)))];
-        assert!(planifier_ouverture(
-            &close,
-            ouvrir(d(2025, 9, 1), MotifEntree::Retour),
-            true,
-            jour
-        )
-        .is_ok());
+        assert!(planifier_ouverture(&close, ouvrir(d(2025, 9, 1), MotifEntree::Retour), true, jour).is_ok());
         assert!(matches!(
-            planifier_ouverture(
-                &close,
-                ouvrir(d(2025, 3, 1), MotifEntree::Retour),
-                true,
-                jour
-            ),
+            planifier_ouverture(&close, ouvrir(d(2025, 3, 1), MotifEntree::Retour), true, jour),
             Err(ErreurScolarite::Conflit(_))
         ));
         let ouverte = [periode(d(2025, 9, 1), None)];
         assert!(matches!(
-            planifier_ouverture(
-                &ouverte,
-                ouvrir(d(2026, 2, 1), MotifEntree::Retour),
-                true,
-                jour
-            ),
+            planifier_ouverture(&ouverte, ouvrir(d(2026, 2, 1), MotifEntree::Retour), true, jour),
             Err(ErreurScolarite::Conflit(_))
         ));
         assert!(matches!(
-            planifier_ouverture(
-                &[],
-                ouvrir(d(2029, 1, 1), MotifEntree::PremiereInscription),
-                false,
-                jour
-            ),
+            planifier_ouverture(&[], ouvrir(d(2029, 1, 1), MotifEntree::PremiereInscription), false, jour),
             Err(ErreurScolarite::Invalide(_))
         ));
     }
@@ -546,25 +476,10 @@ mod tests {
             date_sortie: Some(d(2025, 6, 30)),
             motif_sortie: Some(MotifSortie::Demenagement),
         }];
-        assert!(planifier_ouverture(
-            &sorti,
-            ouvrir(jour, MotifEntree::PassageInterne),
-            true,
-            jour
-        )
-        .is_err());
-        let decede = [Periode {
-            motif_sortie: Some(MotifSortie::Deces),
-            ..sorti[0].clone()
-        }];
+        assert!(planifier_ouverture(&sorti, ouvrir(jour, MotifEntree::PassageInterne), true, jour).is_err());
+        let decede = [Periode { motif_sortie: Some(MotifSortie::Deces), ..sorti[0].clone() }];
         // Même par une entrée ordinaire (pas seulement la réintégration).
-        assert!(planifier_ouverture(
-            &decede,
-            ouvrir(jour, MotifEntree::ChangementEtablissement),
-            false,
-            jour
-        )
-        .is_err());
+        assert!(planifier_ouverture(&decede, ouvrir(jour, MotifEntree::ChangementEtablissement), false, jour).is_err());
         assert!(matches!(
             planifier_ouverture(&decede, ouvrir(jour, MotifEntree::Retour), true, jour),
             Err(ErreurScolarite::Conflit(_))
@@ -577,19 +492,12 @@ mod tests {
     fn uai_et_libelles_controles() {
         let jour = d(2026, 1, 10);
         let mut dem = ouvrir(jour, MotifEntree::ChangementEtablissement);
-        dem.origine = Etablissement {
-            uai: Some(" 0751234a ".into()),
-            libelle: Some("Collège X".into()),
-            type_: Some(TypeEtablissement::Public),
-        };
+        dem.origine = Etablissement { uai: Some(" 0751234a ".into()), libelle: Some("Collège X".into()), type_: Some(TypeEtablissement::Public) };
         let ok = planifier_ouverture(&[], dem.clone(), false, jour).unwrap();
         assert_eq!(ok.origine.uai.as_deref(), Some("0751234A"));
         dem.origine.uai = Some("07 51;".into());
         assert!(planifier_ouverture(&[], dem.clone(), false, jour).is_err());
-        dem.origine = Etablissement {
-            libelle: Some("x".repeat(201)),
-            ..Default::default()
-        };
+        dem.origine = Etablissement { libelle: Some("x".repeat(201)), ..Default::default() };
         assert!(planifier_ouverture(&[], dem, false, jour).is_err());
     }
 
@@ -598,29 +506,14 @@ mod tests {
         let jour = d(2026, 1, 10);
         let c = periode(d(2025, 9, 1), None);
         let dem = |date, motif, libre: Option<&str>| DemandeCloture {
-            date_sortie: date,
-            motif,
-            motif_libre: libre.map(String::from),
-            destination: Etablissement::default(),
+            date_sortie: date, motif, motif_libre: libre.map(String::from), destination: Etablissement::default(),
         };
         assert!(planifier_cloture(&c, dem(jour, MotifSortie::Demenagement, None), jour).is_ok());
-        assert!(planifier_cloture(
-            &c,
-            dem(d(2025, 8, 1), MotifSortie::Demenagement, None),
-            jour
-        )
-        .is_err());
+        assert!(planifier_cloture(&c, dem(d(2025, 8, 1), MotifSortie::Demenagement, None), jour).is_err());
         assert!(planifier_cloture(&c, dem(jour, MotifSortie::Autre, None), jour).is_err());
-        assert!(
-            planifier_cloture(&c, dem(jour, MotifSortie::Autre, Some("précisé")), jour).is_ok()
-        );
-        assert!(
-            planifier_cloture(&c, dem(d(2028, 1, 1), MotifSortie::FinDeCycle, None), jour).is_err()
-        );
-        let close = Periode {
-            date_sortie: Some(jour),
-            ..c
-        };
+        assert!(planifier_cloture(&c, dem(jour, MotifSortie::Autre, Some("précisé")), jour).is_ok());
+        assert!(planifier_cloture(&c, dem(d(2028, 1, 1), MotifSortie::FinDeCycle, None), jour).is_err());
+        let close = Periode { date_sortie: Some(jour), ..c };
         assert!(matches!(
             planifier_cloture(&close, dem(jour, MotifSortie::FinDeCycle, None), jour),
             Err(ErreurScolarite::Conflit(_))
@@ -629,36 +522,15 @@ mod tests {
 
     #[test]
     fn majorite_le_jour_des_18_ans() {
-        assert_eq!(
-            date_majorite(Some(d(2008, 3, 14)), "jour", "declaree"),
-            Some(d(2026, 3, 14))
-        );
-        assert_eq!(
-            est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 13)),
-            Some(false)
-        );
-        assert_eq!(
-            est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 14)),
-            Some(true)
-        );
+        assert_eq!(date_majorite(Some(d(2008, 3, 14)), "jour", "declaree"), Some(d(2026, 3, 14)));
+        assert_eq!(est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 13)), Some(false));
+        assert_eq!(est_majeur_le(Some(d(2008, 3, 14)), "jour", "declaree", d(2026, 3, 14)), Some(true));
         // 29 février : 1er mars des années non bissextiles (2026), 29 février des bissextiles (2028 : né en 2010).
-        assert_eq!(
-            date_majorite(Some(d(2008, 2, 29)), "jour", "declaree"),
-            Some(d(2026, 3, 1))
-        );
-        assert_eq!(
-            date_majorite(Some(d(2010, 2, 28)), "jour", "declaree"),
-            Some(d(2028, 2, 28))
-        );
+        assert_eq!(date_majorite(Some(d(2008, 2, 29)), "jour", "declaree"), Some(d(2026, 3, 1)));
+        assert_eq!(date_majorite(Some(d(2010, 2, 28)), "jour", "declaree"), Some(d(2028, 2, 28)));
         // R-E1 : jamais de majorité sur une date contestée ou imprécise.
-        assert_eq!(
-            date_majorite(Some(d(2008, 3, 14)), "jour", "contestee"),
-            None
-        );
-        assert_eq!(
-            date_majorite(Some(d(2008, 1, 1)), "annee", "presumee"),
-            None
-        );
+        assert_eq!(date_majorite(Some(d(2008, 3, 14)), "jour", "contestee"), None);
+        assert_eq!(date_majorite(Some(d(2008, 1, 1)), "annee", "presumee"), None);
         assert_eq!(date_majorite(None, "jour", "declaree"), None);
         // Présumée au jour : calculée (avertissement côté affichage).
         assert!(date_majorite(Some(d(2008, 3, 14)), "jour", "presumee").is_some());
@@ -668,17 +540,11 @@ mod tests {
     fn dates_de_changement_de_regime() {
         let libre = DatesChangement::Libre;
         assert!(date_changement_autorisee(&libre, d(2026, 2, 3)));
-        assert_eq!(
-            prochaine_date_autorisee(&libre, d(2026, 2, 3)),
-            Some(d(2026, 2, 3))
-        );
+        assert_eq!(prochaine_date_autorisee(&libre, d(2026, 2, 3)), Some(d(2026, 2, 3)));
         let fins = DatesChangement::FinDeTrimestre(vec![d(2025, 12, 19), d(2026, 3, 20)]);
         assert!(date_changement_autorisee(&fins, d(2025, 12, 20)));
         assert!(!date_changement_autorisee(&fins, d(2026, 1, 10)));
-        assert_eq!(
-            prochaine_date_autorisee(&fins, d(2026, 1, 10)),
-            Some(d(2026, 3, 21))
-        );
+        assert_eq!(prochaine_date_autorisee(&fins, d(2026, 1, 10)), Some(d(2026, 3, 21)));
         assert_eq!(prochaine_date_autorisee(&fins, d(2026, 6, 1)), None);
         let liste = DatesChangement::Liste(vec![d(2026, 4, 1), d(2026, 1, 5)]);
         assert_eq!(liste.autorisees(), vec![d(2026, 1, 5), d(2026, 4, 1)]);
@@ -692,14 +558,8 @@ mod tests {
         for m in MotifEntree::TOUS {
             assert_eq!(MotifEntree::parse(m.code()), Some(*m));
         }
-        assert_eq!(
-            StatutEleve::parse("scolarise"),
-            Some(StatutEleve::Scolarise)
-        );
-        assert_eq!(
-            NatureCapacite::parse("tutelle"),
-            Some(NatureCapacite::Tutelle)
-        );
+        assert_eq!(StatutEleve::parse("scolarise"), Some(StatutEleve::Scolarise));
+        assert_eq!(NatureCapacite::parse("tutelle"), Some(NatureCapacite::Tutelle));
         assert!(MotifSortie::parse("inconnu").is_none());
         // Les codes Rust suivent exactement les CHECK SQL (motifs de sortie).
         assert!(MotifSortie::TOUS.iter().any(|m| m.code() == "deces"));

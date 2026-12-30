@@ -30,10 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/credits/dormants", post(dormants))
         .route("/paiements/credits/{id}/validation", post(valider_credit))
         .route("/paiements/credits/{id}/remboursement", post(demander))
-        .route(
-            "/paiements/bourses-a-verser",
-            get(bourses_a_verser).post(verser_bourse),
-        )
+        .route("/paiements/bourses-a-verser", get(bourses_a_verser).post(verser_bourse))
         .route("/paiements/remboursements", get(remboursements))
         .route("/paiements/remboursements/{id}/validation", post(valider))
         .route("/paiements/remboursements/{id}/remise", post(remettre))
@@ -188,10 +185,7 @@ async fn valider_credit(
         .map_err(map_db)
 }
 
-async fn bourses_a_verser(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<Vec<BourseAVerserDto>>> {
+async fn bourses_a_verser(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<BourseAVerserDto>>> {
     s.ent
         .bourses_a_verser_for_actor(se.etablissement_id, se.user_id, &se.role)
         .await

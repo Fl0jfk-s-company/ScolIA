@@ -78,33 +78,12 @@ pub struct Controles {
 }
 
 const MOTS_SANTE: &[&str] = &[
-    "maladie",
-    "medecin",
-    "hopital",
-    "handicap",
-    "psycholog",
-    "psychiatr",
-    "diagnostic",
-    "traitement",
-    "allergie",
-    "dys",
-    "tdah",
-    "autisme",
-    "ordonnance",
-    "infirmerie",
+    "maladie", "medecin", "hopital", "handicap", "psycholog", "psychiatr", "diagnostic", "traitement", "allergie",
+    "dys", "tdah", "autisme", "ordonnance", "infirmerie",
 ];
 const MOTS_DISCIPLINE: &[&str] = &[
-    "exclusion",
-    "exclu ",
-    "renvoi",
-    "sanction",
-    "retenue",
-    "punition",
-    "conseil de discipline",
-    "avertissement",
-    "blame",
-    "signalement",
-    "harcel",
+    "exclusion", "exclu ", "renvoi", "sanction", "retenue", "punition", "conseil de discipline", "avertissement",
+    "blame", "signalement", "harcel",
 ];
 
 fn sans_accents(s: &str) -> String {
@@ -172,9 +151,7 @@ fn contient_montant(texte: &str) -> bool {
     let t = sans_accents(texte);
     t.contains('€')
         || t.contains(" euro")
-        || t.chars()
-            .zip(t.chars().skip(1))
-            .any(|(a, b)| a.is_ascii_digit() && b == '€')
+        || t.chars().zip(t.chars().skip(1)).any(|(a, b)| a.is_ascii_digit() && b == '€')
 }
 
 /// Contrôle d'un texte libre avant diffusion. Un texte C2 (défaut) n'est pas contrôlé : il ne part qu'en enveloppe.
@@ -236,18 +213,11 @@ pub fn cout_millimes(segments_total: i64) -> i64 {
 
 /// Faut-il une seconde personne pour valider ? Établissement entier, ou plus de 500 personnes, ou plus de 200 SMS.
 pub fn quatre_yeux_requis(audience: AudienceType, personnes: i64, segments_sms: i64) -> bool {
-    audience == AudienceType::Etablissement
-        || personnes > SEUIL_PERSONNES
-        || segments_sms > SEUIL_SEGMENTS_SMS
+    audience == AudienceType::Etablissement || personnes > SEUIL_PERSONNES || segments_sms > SEUIL_SEGMENTS_SMS
 }
 
 /// Canaux effectifs d'une personne : l'ENT toujours, puis ceux que l'auteur a choisis ET que la personne a.
-pub fn canaux_effectifs(
-    disponibles: &[&'static str],
-    push: bool,
-    email: bool,
-    sms: bool,
-) -> Vec<&'static str> {
+pub fn canaux_effectifs(disponibles: &[&'static str], push: bool, email: bool, sms: bool) -> Vec<&'static str> {
     disponibles
         .iter()
         .copied()
@@ -277,19 +247,9 @@ pub fn empreinte(
     h.update(texte.as_bytes());
     h.update([0]);
     h.update(audience.code().as_bytes());
-    h.update(
-        audience_ref
-            .map(|u| u.to_string())
-            .unwrap_or_default()
-            .as_bytes(),
-    );
+    h.update(audience_ref.map(|u| u.to_string()).unwrap_or_default().as_bytes());
     h.update(cible.code().as_bytes());
-    h.update([
-        u8::from(canaux.0),
-        u8::from(canaux.1),
-        u8::from(canaux.2),
-        u8::from(c0),
-    ]);
+    h.update([u8::from(canaux.0), u8::from(canaux.1), u8::from(canaux.2), u8::from(c0)]);
     for c in cles {
         h.update(c.as_bytes());
         h.update([0]);
@@ -303,43 +263,18 @@ mod tests {
 
     #[test]
     fn un_texte_c2_n_est_pas_controle_et_part_en_enveloppe() {
-        let c = controler(
-            "Appelez le 06 12 34 56 78 pour la maladie",
-            false,
-            true,
-            true,
-            true,
-        );
+        let c = controler("Appelez le 06 12 34 56 78 pour la maladie", false, true, true, true);
         assert!(c.bloquants.is_empty());
         assert_eq!(texte_externe("secret", false), ENVELOPPE);
     }
 
     #[test]
     fn un_texte_c0_est_controle_bloquant_sur_sms_et_push() {
-        for t in [
-            "Appelez le 06 12 34 56 78",
-            "Coût : 45 € à régler",
-            "Rendez-vous chez le médecin",
-            "Une retenue jeudi",
-        ] {
-            assert!(
-                !controler(t, true, false, false, true).bloquants.is_empty(),
-                "{t}"
-            );
-            assert!(
-                !controler(t, true, true, false, false).bloquants.is_empty(),
-                "{t}"
-            );
+        for t in ["Appelez le 06 12 34 56 78", "Coût : 45 € à régler", "Rendez-vous chez le médecin", "Une retenue jeudi"] {
+            assert!(!controler(t, true, false, false, true).bloquants.is_empty(), "{t}");
+            assert!(!controler(t, true, true, false, false).bloquants.is_empty(), "{t}");
         }
-        assert!(controler(
-            "Réunion de rentrée mardi à 18 h en salle 12.",
-            true,
-            true,
-            true,
-            true
-        )
-        .bloquants
-        .is_empty());
+        assert!(controler("Réunion de rentrée mardi à 18 h en salle 12.", true, true, true, true).bloquants.is_empty());
     }
 
     #[test]
@@ -351,21 +286,15 @@ mod tests {
 
     #[test]
     fn texte_trop_long_ou_vide_bloque() {
-        assert!(controler(&"a".repeat(2001), false, false, false, false)
-            .bloquants
-            .contains(&"texte_trop_long"));
-        assert!(controler("  ", false, false, false, false)
-            .bloquants
-            .contains(&"texte_vide"));
+        assert!(controler(&"a".repeat(2001), false, false, false, false).bloquants.contains(&"texte_trop_long"));
+        assert!(controler("  ", false, false, false, false).bloquants.contains(&"texte_vide"));
     }
 
     #[test]
     fn deux_nombres_courts_ne_font_pas_un_numero() {
         assert!(!contient_numero("Salle 12, 18 h 30, le 5 mars"));
         assert!(!contient_numero("Rentrée de l'année 2026-2027"));
-        assert!(!contient_numero(
-            "Réunion le 12.01.2027 à 18 h, puis le 12-02-2027"
-        ));
+        assert!(!contient_numero("Réunion le 12.01.2027 à 18 h, puis le 12-02-2027"));
         assert!(contient_numero("Avant le 12.01.2027 06 12 34 56 78"));
         assert!(contient_numero("06.12.34.56.78"));
         assert!(contient_numero("+33612345678"));
@@ -381,77 +310,19 @@ mod tests {
 
     #[test]
     fn canaux_effectifs_respectent_le_choix_et_la_personne() {
-        assert_eq!(
-            canaux_effectifs(&["inapp", "push", "sms", "email"], true, false, false),
-            vec!["inapp", "push"]
-        );
-        assert_eq!(
-            canaux_effectifs(&["inapp", "email"], true, true, true),
-            vec!["inapp", "email"]
-        );
+        assert_eq!(canaux_effectifs(&["inapp", "push", "sms", "email"], true, false, false), vec!["inapp", "push"]);
+        assert_eq!(canaux_effectifs(&["inapp", "email"], true, true, true), vec!["inapp", "email"]);
     }
 
     #[test]
     fn l_empreinte_change_avec_le_texte_ou_les_destinataires() {
         let d = vec!["a".to_string(), "b".to_string()];
-        let base = empreinte(
-            "x",
-            AudienceType::Classe,
-            None,
-            Cible::Tous,
-            (true, true, false),
-            false,
-            &d,
-        );
+        let base = empreinte("x", AudienceType::Classe, None, Cible::Tous, (true, true, false), false, &d);
         assert_eq!(base.len(), 64);
-        assert_eq!(
-            base,
-            empreinte(
-                "x",
-                AudienceType::Classe,
-                None,
-                Cible::Tous,
-                (true, true, false),
-                false,
-                &["b".into(), "a".into()]
-            )
-        );
-        assert_ne!(
-            base,
-            empreinte(
-                "y",
-                AudienceType::Classe,
-                None,
-                Cible::Tous,
-                (true, true, false),
-                false,
-                &d
-            )
-        );
-        assert_ne!(
-            base,
-            empreinte(
-                "x",
-                AudienceType::Classe,
-                None,
-                Cible::Tous,
-                (true, true, false),
-                false,
-                &["a".into()]
-            )
-        );
-        assert_ne!(
-            base,
-            empreinte(
-                "x",
-                AudienceType::Classe,
-                None,
-                Cible::Tous,
-                (true, true, false),
-                true,
-                &d
-            )
-        );
+        assert_eq!(base, empreinte("x", AudienceType::Classe, None, Cible::Tous, (true, true, false), false, &["b".into(), "a".into()]));
+        assert_ne!(base, empreinte("y", AudienceType::Classe, None, Cible::Tous, (true, true, false), false, &d));
+        assert_ne!(base, empreinte("x", AudienceType::Classe, None, Cible::Tous, (true, true, false), false, &["a".into()]));
+        assert_ne!(base, empreinte("x", AudienceType::Classe, None, Cible::Tous, (true, true, false), true, &d));
     }
 
     #[test]

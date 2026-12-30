@@ -26,11 +26,7 @@ struct Etat {
     acces_ferme: bool,
 }
 
-async fn etats_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<HashMap<Uuid, Etat>, EntDbError> {
+async fn etats_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<HashMap<Uuid, Etat>, EntDbError> {
     let l: Vec<Etat> = sqlx::query_as(
         "SELECT l.id AS lien_id,
                 NOT ((l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab(l.etablissement_id))
@@ -57,11 +53,7 @@ fn jours_lisibles(jours: &[i16]) -> String {
     const NOMS: [&str; 7] = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
     jours
         .iter()
-        .filter_map(|j| {
-            usize::try_from(*j - 1)
-                .ok()
-                .and_then(|i| NOMS.get(i).copied())
-        })
+        .filter_map(|j| usize::try_from(*j - 1).ok().and_then(|i| NOMS.get(i).copied()))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -87,11 +79,8 @@ impl PgEnt {
         if !Role::parse(role).map(Role::is_staff).unwrap_or(false) {
             return Err(EntDbError::Forbidden);
         }
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
-        let lecture = self
-            .lecture_dossier_admin(etab, actor, role, eleve_id)
-            .await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
+        let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
         if !lecture.vue.f0 && !lecture.vue.r {
             return Err(EntDbError::Forbidden);
         }
@@ -113,24 +102,19 @@ impl PgEnt {
             "vie_scolaire" => (Some(DroitLien::VieScolaire), "Absence, sanction : les responsables à qui la vie scolaire est ouverte.", "la vie scolaire lui est ouverte"),
             _ => return Err(invalide("nature d'envoi inconnue")),
         };
-        let lecture = self
-            .lecture_pour_personnel(etab, actor, role, eleve_id)
-            .await?;
+        let lecture = self.lecture_pour_personnel(etab, actor, role, eleve_id).await?;
         if !lecture.vue.f0 {
             return Err(EntDbError::Forbidden);
         }
-        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
-            .await?;
+        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let retenus: HashMap<Uuid, crate::dossier_destinataires::DestinataireResponsable> =
-            crate::dossier_destinataires::destinataires_responsables(
-                &mut tx, etab, eleve_id, droit,
-            )
-            .await
-            .map_err(db)?
-            .into_iter()
-            .map(|d| (d.personne_id, d))
-            .collect();
+            crate::dossier_destinataires::destinataires_responsables(&mut tx, etab, eleve_id, droit)
+                .await
+                .map_err(db)?
+                .into_iter()
+                .map(|d| (d.personne_id, d))
+                .collect();
         let etats = etats_tx(&mut tx, etab, eleve_id).await?;
         drop(tx);
 
@@ -169,17 +153,9 @@ impl PgEnt {
                     } else if e.is_some_and(|e| e.hors_dates) {
                         "lien hors de ses dates".to_string()
                     } else if e.is_some_and(|e| e.interdit) {
-                        if lecture.vue.r {
-                            "visé par une interdiction en cours".to_string()
-                        } else {
-                            MASQUE_PROTECTION.to_string()
-                        }
+                        if lecture.vue.r { "visé par une interdiction en cours".to_string() } else { MASQUE_PROTECTION.to_string() }
                     } else if e.is_some_and(|e| e.ne_pas_solliciter) {
-                        if lecture.vue.r {
-                            "à ne pas solliciter".to_string()
-                        } else {
-                            MASQUE_PROTECTION.to_string()
-                        }
+                        if lecture.vue.r { "à ne pas solliciter".to_string() } else { MASQUE_PROTECTION.to_string() }
                     } else if e.is_some_and(|e| e.acces_ferme) {
                         "élève sorti : l'espace de la famille est fermé".to_string()
                     } else {
@@ -222,11 +198,8 @@ impl PgEnt {
             "absence" => false,
             _ => return Err(invalide("motif d'appel inconnu")),
         };
-        let lecture = self
-            .lecture_pour_personnel(etab, actor, role, eleve_id)
-            .await?;
-        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
-            .await?;
+        let lecture = self.lecture_pour_personnel(etab, actor, role, eleve_id).await?;
+        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let date: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
             .bind(etab)
@@ -234,12 +207,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let majeur = self.eleve_est_majeur(etab, eleve_id, date).await?;
-        let foyers: Vec<Uuid> =
-            match foyers::foyer_du_jour_tx(&mut tx, etab, eleve_id, date).await? {
-                FoyerDuJour::Un(f) => vec![f],
-                FoyerDuJour::Plusieurs(v) => v,
-                FoyerDuJour::Aucun => Vec::new(),
-            };
+        let foyers: Vec<Uuid> = match foyers::foyer_du_jour_tx(&mut tx, etab, eleve_id, date).await? {
+            FoyerDuJour::Un(f) => vec![f],
+            FoyerDuJour::Plusieurs(v) => v,
+            FoyerDuJour::Aucun => Vec::new(),
+        };
         let membres: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
             "SELECT personne_id FROM ent_foyer_membre
               WHERE etablissement_id = $1 AND foyer_id = ANY($2) AND du <= $3 AND (au IS NULL OR au >= $3)",
@@ -267,10 +239,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let appelables: HashMap<Uuid, (Option<Uuid>, bool)> = appelables
-            .into_iter()
-            .map(|(l, f, a)| (l, (f, a)))
-            .collect();
+        let appelables: HashMap<Uuid, (Option<Uuid>, bool)> =
+            appelables.into_iter().map(|(l, f, a)| (l, (f, a))).collect();
         let etats = etats_tx(&mut tx, etab, eleve_id).await?;
 
         struct Candidat {
@@ -287,24 +257,15 @@ impl PgEnt {
         let mut ecartes = Vec::new();
         for r in &lecture.responsables {
             let Some((foyer, autorite)) = appelables.get(&r.lien_id).copied() else {
-                if let Some(e) = etats
-                    .get(&r.lien_id)
-                    .filter(|e| lecture.vue.r && (e.interdit || e.ne_pas_solliciter))
-                {
+                if let Some(e) = etats.get(&r.lien_id).filter(|e| lecture.vue.r && (e.interdit || e.ne_pas_solliciter)) {
                     ecartes.push(EcarteDto {
                         nom: r.personne.libelle(),
-                        raison: if e.interdit {
-                            "interdiction en cours"
-                        } else {
-                            "à ne pas solliciter"
-                        }
-                        .to_string(),
+                        raison: if e.interdit { "interdiction en cours" } else { "à ne pas solliciter" }.to_string(),
                     });
                 }
                 continue;
             };
-            let du_jour =
-                foyer.is_some_and(|f| foyers.contains(&f)) || membres.contains(&r.personne.id);
+            let du_jour = foyer.is_some_and(|f| foyers.contains(&f)) || membres.contains(&r.personne.id);
             let (rang_groupe, groupe) = if du_jour {
                 (0, "foyer_du_jour")
             } else if autorite {
@@ -321,11 +282,7 @@ impl PgEnt {
                 relation: r.lien.clone(),
                 ferme: r.masque.iter().any(|m| m.groupe == Groupe::F1),
             };
-            if rang_groupe < 2 {
-                candidats.push(c)
-            } else {
-                autres.push(c)
-            }
+            if rang_groupe < 2 { candidats.push(c) } else { autres.push(c) }
         }
         // Aucun foyer du jour ni titulaire : mieux vaut appeler un autre responsable que personne.
         if candidats.is_empty() {
@@ -359,16 +316,10 @@ impl PgEnt {
             let responsables_ecartes: HashSet<Uuid> = lecture
                 .responsables
                 .iter()
-                .filter(|r| {
-                    etats
-                        .get(&r.lien_id)
-                        .is_some_and(|e| e.interdit || e.ne_pas_solliciter)
-                })
+                .filter(|r| etats.get(&r.lien_id).is_some_and(|e| e.interdit || e.ne_pas_solliciter))
                 .map(|r| r.personne.id)
                 .collect();
-            for (_, ordre, relation, personne_id, nom, prenom, interdit, nps, lien_ecarte) in
-                contacts
-            {
+            for (_, ordre, relation, personne_id, nom, prenom, interdit, nps, lien_ecarte) in contacts {
                 let nom = match prenom.filter(|p| !p.trim().is_empty()) {
                     Some(p) => format!("{p} {nom}"),
                     None => nom,
@@ -379,9 +330,7 @@ impl PgEnt {
                             nom,
                             raison: match (interdit, nps, lien_ecarte) {
                                 (false, true, _) => "à ne pas solliciter",
-                                (false, false, true) => {
-                                    "responsable dont le lien est suspendu ou terminé"
-                                }
+                                (false, false, true) => "responsable dont le lien est suspendu ou terminé",
                                 _ => "interdiction en cours",
                             }
                             .to_string(),
@@ -435,10 +384,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (p, jours, de, a) in lignes {
-            plages
-                .entry(p)
-                .or_default()
-                .push(format!("{} {de}-{a}", jours_lisibles(&jours)));
+            plages.entry(p).or_default().push(format!("{} {de}-{a}", jours_lisibles(&jours)));
         }
 
         let contacts = candidats

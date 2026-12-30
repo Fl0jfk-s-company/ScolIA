@@ -45,11 +45,7 @@ fn est_famille(role: &str) -> bool {
     matches!(role, "parent" | "eleve")
 }
 
-fn texte_libre(
-    t: Option<&str>,
-    max: usize,
-    msg: &'static str,
-) -> Result<Option<String>, EntDbError> {
+fn texte_libre(t: Option<&str>, max: usize, msg: &'static str) -> Result<Option<String>, EntDbError> {
     match t.map(str::trim) {
         None | Some("") => Ok(None),
         Some(t) if t.chars().count() <= max => Ok(Some(t.to_string())),
@@ -87,8 +83,7 @@ struct Session {
     repartie_le: Option<chrono::DateTime<Utc>>,
 }
 
-const SESSION_COLS: &str =
-    "id, titre, description, nature, qui, statut, limite_le, accompagnants_max,
+const SESSION_COLS: &str = "id, titre, description, nature, qui, statut, limite_le, accompagnants_max,
     organisateur_user_id, motif_annulation, par_voeux, repartie_le";
 
 async fn charger_session(
@@ -151,9 +146,7 @@ async fn mes_eleves(
             "SELECT eleve_id FROM ent_eleve_lien_activites
               WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale"
         }
-        "eleve" => {
-            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2"
-        }
+        "eleve" => "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
         _ => return Ok(BTreeSet::new()),
     };
     let ids: Vec<(Uuid,)> = sqlx::query_as(sql)
@@ -482,14 +475,8 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            niveaux = n
-                .into_iter()
-                .map(|(id, libelle)| OptionLibelle { id, libelle })
-                .collect();
-            classes = c
-                .into_iter()
-                .map(|(id, libelle)| OptionLibelle { id, libelle })
-                .collect();
+            niveaux = n.into_iter().map(|(id, libelle)| OptionLibelle { id, libelle }).collect();
+            classes = c.into_iter().map(|(id, libelle)| OptionLibelle { id, libelle }).collect();
         }
         Ok(ListeSessions {
             sessions,
@@ -513,8 +500,7 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = charger_session(&mut tx, etab, id, false).await?;
-        let je_gere =
-            gerant && (s.organisateur_user_id == user || matches!(role, "admin" | "direction"));
+        let je_gere = gerant && (s.organisateur_user_id == user || matches!(role, "admin" | "direction"));
         if gerant && !je_gere {
             return Err(introuvable());
         }
@@ -525,8 +511,7 @@ impl PgEnt {
             let miens = mes_eleves(&mut tx, etab, user, role, false).await?;
             miens.into_iter().filter(|e| public.contains(e)).collect()
         };
-        if !je_gere && (s.statut == "brouillon" || !public_admet(&s.qui, role) || cibles.is_empty())
-        {
+        if !je_gere && (s.statut == "brouillon" || !public_admet(&s.qui, role) || cibles.is_empty()) {
             return Err(introuvable());
         }
         let mut noms: Vec<(Uuid, String)> = sqlx::query_as(
@@ -581,20 +566,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let dans_les_delais = s.limite_le.is_none_or(|l| jour <= l);
-        let mut voeux =
-            liens_voeux::voeux_du_detail(&mut tx, etab, user, &s, je_gere, &noms, dans_les_delais)
-                .await?;
+        let mut voeux = liens_voeux::voeux_du_detail(&mut tx, etab, user, &s, je_gere, &noms, dans_les_delais).await?;
         if !voeux.desaccords.is_empty() {
             // Les responsables d'un élève protégé ne sont pas nommés à l'organisateur.
             let ids: Vec<Uuid> = voeux.desaccords.iter().map(|d| d.eleve_id).collect();
-            let caches = self
-                .eleves_caches_au_tiers_conn(&mut tx, etab, user, role, &ids)
-                .await?;
-            for d in voeux
-                .desaccords
-                .iter_mut()
-                .filter(|d| caches.contains(&d.eleve_id))
-            {
+            let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, user, role, &ids).await?;
+            for d in voeux.desaccords.iter_mut().filter(|d| caches.contains(&d.eleve_id)) {
                 for v in &mut d.versions {
                     v.auteur = "Un responsable".into();
                 }
@@ -665,11 +642,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let titre = nettoyer(&n.titre, 160, "titre : 1 à 160 caractères")?;
-        let description = texte_libre(
-            n.description.as_deref(),
-            2000,
-            "description : 2000 caractères au plus",
-        )?;
+        let description = texte_libre(n.description.as_deref(), 2000, "description : 2000 caractères au plus")?;
         if !NATURES_SESSION.iter().any(|(c, _)| *c == n.nature) {
             return Err(invalide("nature de session inconnue"));
         }
@@ -746,9 +719,7 @@ impl PgEnt {
             return Err(invalide("un créneau ne se pose pas dans le passé"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self
-            .session_tenue(&mut tx, etab, user, role, id, true)
-            .await?;
+        let s = self.session_tenue(&mut tx, etab, user, role, id, true).await?;
         if s.statut == "annulee" {
             return Err(conflit("la session est annulée"));
         }
@@ -794,9 +765,7 @@ impl PgEnt {
     ) -> Result<ResultatEnvoi, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self
-            .session_tenue(&mut tx, etab, user, role, id, true)
-            .await?;
+        let s = self.session_tenue(&mut tx, etab, user, role, id, true).await?;
         if s.statut != "brouillon" && s.statut != "close" {
             return Err(conflit("la session est déjà ouverte ou annulée"));
         }
@@ -813,22 +782,14 @@ impl PgEnt {
         if nb == 0 {
             return Err(conflit("ajoutez un créneau à venir avant d'ouvrir"));
         }
-        let eleves: Vec<Uuid> = eleves_du_public(&mut tx, etab, id, jour)
-            .await?
-            .into_iter()
-            .collect();
+        let eleves: Vec<Uuid> = eleves_du_public(&mut tx, etab, id, jour).await?.into_iter().collect();
         let dest = destinataires_ouverture(&mut tx, etab, &s, &eleves).await?;
         let nombre = dest.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         if !d.confirmer {
-            return Ok(ResultatEnvoi {
-                nb_destinataires: nombre,
-                envoye: false,
-            });
+            return Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: false });
         }
         if d.nb_destinataires != Some(nombre) {
-            return Err(conflit(
-                "le public a changé : relisez le nombre de destinataires",
-            ));
+            return Err(conflit("le public a changé : relisez le nombre de destinataires"));
         }
         sqlx::query("UPDATE ent_agenda_session SET statut = 'ouverte' WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -840,22 +801,9 @@ impl PgEnt {
             "Les inscriptions sont ouvertes : « {} ». Ouvrez « Inscriptions aux séances » pour choisir un créneau.",
             s.titre
         );
-        prevenir(
-            &mut tx,
-            etab,
-            user,
-            id,
-            "session_ouverte",
-            "Inscriptions ouvertes",
-            &corps,
-            &dest,
-        )
-        .await?;
+        prevenir(&mut tx, etab, user, id, "session_ouverte", "Inscriptions ouvertes", &corps, &dest).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ResultatEnvoi {
-            nb_destinataires: nombre,
-            envoye: true,
-        })
+        Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: true })
     }
 
     /// Ferme les inscriptions (sans envoi).
@@ -867,9 +815,7 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<SessionDetail, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self
-            .session_tenue(&mut tx, etab, user, role, id, true)
-            .await?;
+        let s = self.session_tenue(&mut tx, etab, user, role, id, true).await?;
         if s.statut != "ouverte" {
             return Err(conflit("la session n'est pas ouverte"));
         }
@@ -896,9 +842,7 @@ impl PgEnt {
     ) -> Result<ResultatEnvoi, EntDbError> {
         let motif = nettoyer(&a.motif, 300, "motif obligatoire (300 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self
-            .session_tenue(&mut tx, etab, user, role, id, true)
-            .await?;
+        let s = self.session_tenue(&mut tx, etab, user, role, id, true).await?;
         if s.statut == "annulee" {
             return Err(conflit("la session est déjà annulée"));
         }
@@ -937,15 +881,10 @@ impl PgEnt {
         let dest = destinataires_inscrits(&mut tx, etab, &s.qui, inscrits).await?;
         let nombre = dest.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         if !a.confirmer {
-            return Ok(ResultatEnvoi {
-                nb_destinataires: nombre,
-                envoye: false,
-            });
+            return Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: false });
         }
         if a.nb_destinataires != Some(nombre) {
-            return Err(conflit(
-                "les inscriptions ont changé : relisez le nombre de destinataires",
-            ));
+            return Err(conflit("les inscriptions ont changé : relisez le nombre de destinataires"));
         }
         match creneau {
             Some(c) => {
@@ -986,28 +925,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let quoi = if creneau.is_some() {
-            "Un créneau est annulé"
-        } else {
-            "La session est annulée"
-        };
+        let quoi = if creneau.is_some() { "Un créneau est annulé" } else { "La session est annulée" };
         let corps = format!("{quoi} : « {} ». Motif : {motif}.", s.titre);
-        prevenir(
-            &mut tx,
-            etab,
-            user,
-            id,
-            "session_annulee",
-            quoi,
-            &corps,
-            &dest,
-        )
-        .await?;
+        prevenir(&mut tx, etab, user, id, "session_annulee", quoi, &corps, &dest).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ResultatEnvoi {
-            nb_destinataires: nombre,
-            envoye: true,
-        })
+        Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: true })
     }
 
     /// Inscrit un élève sur un créneau ; liste d'attente quand il n'y a plus de place.
@@ -1040,17 +962,16 @@ impl PgEnt {
             return Err(introuvable());
         };
         let s = charger_session(&mut tx, etab, session, true).await?;
-        let ligne: Option<(i32, bool, bool, NaiveDate, NaiveTime, NaiveTime)> =
-            sqlx::query_as(&format!(
-                "SELECT capacite, annule_le IS NOT NULL,
+        let ligne: Option<(i32, bool, bool, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(&format!(
+            "SELECT capacite, annule_le IS NOT NULL,
                     ((jour + heure_debut) AT TIME ZONE {tz}) <= now(), jour, heure_debut, heure_fin
                FROM ent_agenda_session_creneau WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
-            ))
-            .bind(etab)
-            .bind(creneau)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        ))
+        .bind(etab)
+        .bind(creneau)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let Some((capacite, annule, passe, j, debut, fin)) = ligne else {
             return Err(introuvable());
         };
@@ -1063,10 +984,7 @@ impl PgEnt {
             if s.statut == "brouillon" || !public_admet(&s.qui, role) {
                 return Err(introuvable());
             }
-            if !mes_eleves(&mut tx, etab, user, role, true)
-                .await?
-                .contains(&n.eleve_id)
-            {
+            if !mes_eleves(&mut tx, etab, user, role, true).await?.contains(&n.eleve_id) {
                 return Err(introuvable());
             }
             if role == "parent" {
@@ -1075,10 +993,7 @@ impl PgEnt {
                 "eleve"
             }
         };
-        if !eleves_du_public(&mut tx, etab, session, jour)
-            .await?
-            .contains(&n.eleve_id)
-        {
+        if !eleves_du_public(&mut tx, etab, session, jour).await?.contains(&n.eleve_id) {
             return Err(introuvable());
         }
         if s.statut == "annulee" || annule {
@@ -1092,9 +1007,7 @@ impl PgEnt {
                 return Err(conflit("ce créneau a commencé"));
             }
             if s.par_voeux && s.repartie_le.is_none() {
-                return Err(conflit(
-                    "classez vos créneaux : les places seront réparties ensuite",
-                ));
+                return Err(conflit("classez vos créneaux : les places seront réparties ensuite"));
             }
         } else if s.statut == "brouillon" {
             return Err(conflit("ouvrez la session avant d'inscrire"));
@@ -1161,11 +1074,7 @@ impl PgEnt {
         if !gerant {
             let corps = format!(
                 "{} : « {} », le {}.",
-                if statut == "inscrit" {
-                    "Inscription enregistrée"
-                } else {
-                    "Vous êtes sur la liste d'attente"
-                },
+                if statut == "inscrit" { "Inscription enregistrée" } else { "Vous êtes sur la liste d'attente" },
                 s.titre,
                 quand(j, debut, fin)
             );
@@ -1213,16 +1122,15 @@ impl PgEnt {
         // Même ordre de verrous qu'à l'inscription : session puis créneau.
         let s = charger_session(&mut tx, etab, session, true).await?;
         let tz = tz_sql("$1");
-        let (j, debut, fin, passe): (NaiveDate, NaiveTime, NaiveTime, bool) =
-            sqlx::query_as(&format!(
+        let (j, debut, fin, passe): (NaiveDate, NaiveTime, NaiveTime, bool) = sqlx::query_as(&format!(
             "SELECT jour, heure_debut, heure_fin, ((jour + heure_debut) AT TIME ZONE {tz}) <= now()
                FROM ent_agenda_session_creneau WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
         ))
-            .bind(etab)
-            .bind(creneau)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        .bind(etab)
+        .bind(creneau)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         // Relu sous verrou : le statut a pu changer pendant l'attente.
         let (eleve, par, origine, statut): (Uuid, Uuid, String, String) = sqlx::query_as(
             "SELECT eleve_id, inscrit_par_user_id, origine, statut
@@ -1237,9 +1145,7 @@ impl PgEnt {
             if s.organisateur_user_id != user && !matches!(role, "admin" | "direction") {
                 return Err(introuvable());
             }
-        } else if !mes_eleves(&mut tx, etab, user, role, true)
-            .await?
-            .contains(&eleve)
+        } else if !mes_eleves(&mut tx, etab, user, role, true).await?.contains(&eleve)
             || (par != user && origine == "famille")
         {
             return Err(introuvable());
@@ -1262,25 +1168,13 @@ impl PgEnt {
         .map_err(db)?;
         if !passe {
             if gerant {
-                let dest =
-                    destinataires_inscrits(&mut tx, etab, &s.qui, vec![(par, eleve, origine)])
-                        .await?;
+                let dest = destinataires_inscrits(&mut tx, etab, &s.qui, vec![(par, eleve, origine)]).await?;
                 let corps = format!(
                     "L'établissement a annulé l'inscription à « {} », le {}.",
                     s.titre,
                     quand(j, debut, fin)
                 );
-                prevenir(
-                    &mut tx,
-                    etab,
-                    user,
-                    session,
-                    "session_annulee",
-                    "Inscription annulée",
-                    &corps,
-                    &dest,
-                )
-                .await?;
+                prevenir(&mut tx, etab, user, session, "session_annulee", "Inscription annulée", &corps, &dest).await?;
             }
             let promus = promouvoir(&mut tx, etab, creneau).await?;
             let promus = destinataires_inscrits(&mut tx, etab, &s.qui, promus).await?;
@@ -1289,17 +1183,7 @@ impl PgEnt {
                 s.titre,
                 quand(j, debut, fin)
             );
-            prevenir(
-                &mut tx,
-                etab,
-                user,
-                session,
-                "session_place",
-                "Une place pour vous",
-                &corps,
-                &promus,
-            )
-            .await?;
+            prevenir(&mut tx, etab, user, session, "session_place", "Une place pour vous", &corps, &promus).await?;
         }
         tx.commit().await.map_err(db)?;
         self.session_lire(etab, user, role, session).await
@@ -1330,8 +1214,7 @@ impl PgEnt {
         let Some((session, j)) = ligne else {
             return Err(introuvable());
         };
-        self.session_tenue(&mut tx, etab, user, role, session, false)
-            .await?;
+        self.session_tenue(&mut tx, etab, user, role, session, false).await?;
         if j > jour {
             return Err(conflit("le pointage s'ouvre le jour du créneau"));
         }
@@ -1368,9 +1251,7 @@ impl PgEnt {
     ) -> Result<ResultatEnvoi, EntDbError> {
         let texte = nettoyer(&m.texte, 1000, "message : 1 à 1000 caractères")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s = self
-            .session_tenue(&mut tx, etab, user, role, id, false)
-            .await?;
+        let s = self.session_tenue(&mut tx, etab, user, role, id, false).await?;
         let inscrits: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT inscrit_par_user_id, eleve_id, origine FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND statut = 'inscrit'
@@ -1385,36 +1266,18 @@ impl PgEnt {
         let dest = destinataires_inscrits(&mut tx, etab, &s.qui, inscrits).await?;
         let nombre = dest.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         if !m.confirmer {
-            return Ok(ResultatEnvoi {
-                nb_destinataires: nombre,
-                envoye: false,
-            });
+            return Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: false });
         }
         if m.nb_destinataires != Some(nombre) {
-            return Err(conflit(
-                "les inscriptions ont changé : relisez le nombre de destinataires",
-            ));
+            return Err(conflit("les inscriptions ont changé : relisez le nombre de destinataires"));
         }
         if nombre == 0 {
             return Err(conflit("personne à prévenir"));
         }
         let titre = format!("À propos de « {} »", s.titre);
-        prevenir(
-            &mut tx,
-            etab,
-            user,
-            id,
-            "session_message",
-            &titre,
-            &texte,
-            &dest,
-        )
-        .await?;
+        prevenir(&mut tx, etab, user, id, "session_message", &titre, &texte, &dest).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ResultatEnvoi {
-            nb_destinataires: nombre,
-            envoye: true,
-        })
+        Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: true })
     }
 }
 

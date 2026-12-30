@@ -45,33 +45,13 @@ async fn titres_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<TitreManuelDt
     .await
     .map_err(db)?;
     Ok(l.iter()
-        .map(|r| TitreManuelDto {
-            id: r.get(0),
-            titre: r.get(1),
-            niveau: r.get(2),
-            enseignement: r.get(3),
-            exemplaires: r.get(4),
-            disponibles: r.get(5),
-        })
+        .map(|r| TitreManuelDto { id: r.get(0), titre: r.get(1), niveau: r.get(2), enseignement: r.get(3), exemplaires: r.get(4), disponibles: r.get(5) })
         .collect())
 }
 
-async fn choix_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    requete: &'static str,
-) -> Result<Vec<ChoixCdi>, EntDbError> {
-    let l = sqlx::query(requete)
-        .bind(etab)
-        .fetch_all(c)
-        .await
-        .map_err(db)?;
-    Ok(l.iter()
-        .map(|r| ChoixCdi {
-            id: r.get(0),
-            libelle: r.get(1),
-        })
-        .collect())
+async fn choix_tx(c: &mut PgConnection, etab: Uuid, requete: &'static str) -> Result<Vec<ChoixCdi>, EntDbError> {
+    let l = sqlx::query(requete).bind(etab).fetch_all(c).await.map_err(db)?;
+    Ok(l.iter().map(|r| ChoixCdi { id: r.get(0), libelle: r.get(1) }).collect())
 }
 
 async fn classes_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<ClasseManuelsDto>, EntDbError> {
@@ -88,24 +68,11 @@ async fn classes_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<ClasseManuel
     .fetch_all(c)
     .await
     .map_err(db)?;
-    Ok(l.iter()
-        .map(|r| ClasseManuelsDto {
-            id: r.get(0),
-            libelle: r.get(1),
-            niveau: r.get(2),
-        })
-        .collect())
+    Ok(l.iter().map(|r| ClasseManuelsDto { id: r.get(0), libelle: r.get(1), niveau: r.get(2) }).collect())
 }
 
 /// Le manuel revient sur l'étagère (ou est déclaré perdu) : statut, état et journal de l'exemplaire.
-async fn liberer_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    exemplaire: Uuid,
-    statut: StatutExemplaire,
-    etat: Option<EtatExemplaire>,
-) -> Result<(), EntDbError> {
+async fn liberer_tx(c: &mut PgConnection, etab: Uuid, acteur: Uuid, exemplaire: Uuid, statut: StatutExemplaire, etat: Option<EtatExemplaire>) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE ent_exemplaire SET statut = $3, etat = COALESCE($4, etat), version = version + 1, modifie_le = now(), modifie_par = $5
           WHERE etablissement_id = $1 AND id = $2",
@@ -118,28 +85,12 @@ async fn liberer_tx(
     .execute(&mut *c)
     .await
     .map_err(db)?;
-    journaliser_exemplaire(
-        c,
-        etab,
-        exemplaire,
-        "statut",
-        Some(StatutExemplaire::ExcluPret.code()),
-        Some(statut.code()),
-        acteur,
-        Some("retour de manuel"),
-    )
-    .await
+    journaliser_exemplaire(c, etab, exemplaire, "statut", Some(StatutExemplaire::ExcluPret.code()), Some(statut.code()), acteur, Some("retour de manuel")).await
 }
 
 impl PgEnt {
-    pub async fn cdi_manuels_reference_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ReferenceManuelsDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuels_reference_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReferenceManuelsDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = ReferenceManuelsDto {
             titres: titres_tx(&mut tx, etab).await?,
@@ -154,15 +105,8 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn cdi_manuel_titre_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauTitreManuel,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_manuel_titre_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauTitreManuel) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         let niveau = n.niveau.trim();
         if niveau.is_empty() || niveau.chars().count() > 60 {
             return Err(conflit("choisissez un niveau"));
@@ -203,15 +147,8 @@ impl PgEnt {
     }
 
     /// Les remises en cours restent suivies : retirer un titre ne fait que l'enlever des prochaines distributions.
-    pub async fn cdi_manuel_titre_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_manuel_titre_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_manuel_titre SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
             .bind(etab)
@@ -228,15 +165,8 @@ impl PgEnt {
     }
 
     /// Besoins et distribution d'une classe.
-    pub async fn cdi_manuels_classe_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        classe: Uuid,
-    ) -> Result<ClasseDistributionDto, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuels_classe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid) -> Result<ClasseDistributionDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = sqlx::query(&format!(
             "SELECT a.eleve_id, trim(concat_ws(' ', el.prenom, el.nom)), t.id, n.titre, r.id, x.code_barres, r.etat_remise
@@ -276,40 +206,19 @@ impl PgEnt {
             let titre: String = l.get(3);
             let remise: Option<Uuid> = l.get(4);
             if eleves.last().is_none_or(|e| e.eleve_id != eleve_id) {
-                let kit = kits
-                    .iter()
-                    .filter(|k| k.get::<Uuid, _>(0) == eleve_id)
-                    .map(|k| ManuelCodeDto {
-                        titre: k.get(1),
-                        code_barres: k.get(2),
-                    })
-                    .collect();
-                eleves.push(EleveManuelsDto {
-                    eleve_id,
-                    eleve: l.get(1),
-                    a_remettre: Vec::new(),
-                    kit,
-                    remises: Vec::new(),
-                });
+                let kit = kits.iter().filter(|k| k.get::<Uuid, _>(0) == eleve_id).map(|k| ManuelCodeDto { titre: k.get(1), code_barres: k.get(2) }).collect();
+                eleves.push(EleveManuelsDto { eleve_id, eleve: l.get(1), a_remettre: Vec::new(), kit, remises: Vec::new() });
             }
-            let i = comptes
-                .iter()
-                .position(|c| c.0 == titre_id)
-                .unwrap_or_else(|| {
-                    comptes.push((titre_id, titre.clone(), 0, 0));
-                    comptes.len() - 1
-                });
+            let i = comptes.iter().position(|c| c.0 == titre_id).unwrap_or_else(|| {
+                comptes.push((titre_id, titre.clone(), 0, 0));
+                comptes.len() - 1
+            });
             comptes[i].2 += 1;
             if let Some(e) = eleves.last_mut() {
                 match remise {
                     Some(id) => {
                         comptes[i].3 += 1;
-                        e.remises.push(RemiseManuelDto {
-                            id,
-                            titre,
-                            code_barres: l.get(5),
-                            etat_remise: l.get(6),
-                        });
+                        e.remises.push(RemiseManuelDto { id, titre, code_barres: l.get(5), etat_remise: l.get(6) });
                     }
                     None => e.a_remettre.push(titre),
                 }
@@ -318,32 +227,16 @@ impl PgEnt {
         let besoins = comptes
             .into_iter()
             .map(|(id, titre, attendus, remis)| {
-                let disponibles = titres
-                    .iter()
-                    .find(|t| t.id == id)
-                    .map_or(0, |t| t.disponibles);
-                BesoinManuelDto {
-                    titre,
-                    attendus,
-                    remis,
-                    disponibles,
-                    manque: (attendus - remis - disponibles).max(0),
-                }
+                let disponibles = titres.iter().find(|t| t.id == id).map_or(0, |t| t.disponibles);
+                BesoinManuelDto { titre, attendus, remis, disponibles, manque: (attendus - remis - disponibles).max(0) }
             })
             .collect();
         Ok(ClasseDistributionDto { besoins, eleves })
     }
 
     /// CDI-186 et 188 : remise d'un exemplaire à un élève ; le titre se déduit de l'exemplaire et de la classe de l'élève.
-    pub async fn cdi_manuel_remettre_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        m: RemettreManuel,
-    ) -> Result<String, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuel_remettre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: RemettreManuel) -> Result<String, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let x = sqlx::query("SELECT id, statut, etat, notice_id FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2 FOR UPDATE")
             .bind(etab)
@@ -352,16 +245,14 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
-        let (exemplaire, statut, etat, notice): (Uuid, String, String, Option<Uuid>) =
-            (x.get(0), x.get(1), x.get(2), x.get(3));
+        let (exemplaire, statut, etat, notice): (Uuid, String, String, Option<Uuid>) = (x.get(0), x.get(1), x.get(2), x.get(3));
         let prepare_pour: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_manuel_kit WHERE etablissement_id = $1 AND exemplaire_id = $2")
             .bind(etab)
             .bind(exemplaire)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let dans_son_kit =
-            prepare_pour == Some(m.eleve_id) && statut == StatutExemplaire::ExcluPret.code();
+        let dans_son_kit = prepare_pour == Some(m.eleve_id) && statut == StatutExemplaire::ExcluPret.code();
         if statut != StatutExemplaire::Disponible.code() && !dans_son_kit {
             return Err(conflit("cet exemplaire n'est pas disponible"));
         }
@@ -384,14 +275,7 @@ impl PgEnt {
         .ok_or_else(|| conflit("cet élève n'est pas concerné par ce manuel"))?;
         let (titre_id, libelle): (Uuid, String) = (titre.get(0), titre.get(1));
         // Verrou sur l'élève : deux guichets ne lui remettent pas deux fois le même titre.
-        sqlx::query(
-            "SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE",
-        )
-        .bind(etab)
-        .bind(m.eleve_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(m.eleve_id).execute(&mut *tx).await.map_err(db)?;
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_manuel_remise WHERE etablissement_id = $1 AND titre_id = $2 AND eleve_id = $3 AND rendu_le IS NULL)",
         )
@@ -405,10 +289,7 @@ impl PgEnt {
             return Err(conflit("cet élève a déjà ce manuel"));
         }
         // La ligne de kit de ce titre tombe ; un autre exemplaire préparé retourne en rayon.
-        crate::cdi_manuels_suivi::oublier_kit_tx(
-            &mut tx, etab, acteur, titre_id, m.eleve_id, exemplaire,
-        )
-        .await?;
+        crate::cdi_manuels_suivi::oublier_kit_tx(&mut tx, etab, acteur, titre_id, m.eleve_id, exemplaire).await?;
         sqlx::query("INSERT INTO ent_manuel_remise (id, etablissement_id, titre_id, exemplaire_id, eleve_id, etat_remise, remis_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(Uuid::new_v4())
             .bind(etab)
@@ -427,32 +308,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_exemplaire(
-            &mut tx,
-            etab,
-            exemplaire,
-            "statut",
-            Some(&statut),
-            Some(StatutExemplaire::ExcluPret.code()),
-            acteur,
-            Some("remise de manuel"),
-        )
-        .await?;
+        journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&statut), Some(StatutExemplaire::ExcluPret.code()), acteur, Some("remise de manuel")).await?;
         tx.commit().await.map_err(db)?;
         Ok(libelle)
     }
 
     /// Retour d'un manuel (scan). Retour sain : l'élève est détaché ; dégradation significative : elle reste à traiter.
     /// Rend vrai quand une dégradation est proposée.
-    pub async fn cdi_manuel_rendre_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        m: RendreManuel,
-    ) -> Result<bool, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuel_rendre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: RendreManuel) -> Result<bool, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let etat = EtatExemplaire::parse(&m.etat).ok_or_else(|| conflit("état inconnu"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
@@ -479,29 +343,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        liberer_tx(
-            &mut tx,
-            etab,
-            acteur,
-            exemplaire,
-            StatutExemplaire::Disponible,
-            Some(etat),
-        )
-        .await?;
+        liberer_tx(&mut tx, etab, acteur, exemplaire, StatutExemplaire::Disponible, Some(etat)).await?;
         tx.commit().await.map_err(db)?;
         Ok(degrade)
     }
 
     /// Manuel non rendu : l'exemplaire est déclaré perdu, le dossier reste à traiter.
-    pub async fn cdi_manuel_non_rendu_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuel_non_rendu_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
             "UPDATE ent_manuel_remise SET rendu_le = now(), suite = 'non_rendu' WHERE etablissement_id = $1 AND id = $2 AND rendu_le IS NULL RETURNING exemplaire_id",
@@ -512,28 +361,14 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        liberer_tx(
-            &mut tx,
-            etab,
-            acteur,
-            r.get(0),
-            StatutExemplaire::Perdu,
-            None,
-        )
-        .await?;
+        liberer_tx(&mut tx, etab, acteur, r.get(0), StatutExemplaire::Perdu, None).await?;
         tx.commit().await.map_err(db)
     }
 
     /// Dégradations et non-rendus à traiter, et manuels encore dehors que la page d'une classe ne montre plus : élève
     /// parti ou changé de niveau, titre retiré du programme.
-    pub async fn cdi_manuels_suites_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<SuiteManuelDto>, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuels_suites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SuiteManuelDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query(&format!(
             "SELECT r.id, trim(concat_ws(' ', el.prenom, el.nom)), n.titre, x.code_barres, COALESCE(r.suite, 'a_rendre')
@@ -554,27 +389,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.iter()
-            .map(|r| SuiteManuelDto {
-                id: r.get(0),
-                eleve: r.get(1),
-                titre: r.get(2),
-                code_barres: r.get(3),
-                suite: r.get(4),
-            })
-            .collect())
+        Ok(l.iter().map(|r| SuiteManuelDto { id: r.get(0), eleve: r.get(1), titre: r.get(2), code_barres: r.get(3), suite: r.get(4) }).collect())
     }
 
     /// Dossier traité : l'élève est détaché (R-CDI2).
-    pub async fn cdi_manuel_classer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
-            .await?;
+    pub async fn cdi_manuel_classer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_manuel_remise SET classe_le = now(), eleve_id = NULL WHERE etablissement_id = $1 AND id = $2 AND suite IS NOT NULL AND classe_le IS NULL",

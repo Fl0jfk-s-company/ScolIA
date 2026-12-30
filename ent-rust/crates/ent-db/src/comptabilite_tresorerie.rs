@@ -1433,13 +1433,10 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (caisse, sens, montant, annulee, regularisation) =
-            o.ok_or_else(|| refus("opération inconnue"))?;
+        let (caisse, sens, montant, annulee, regularisation) = o.ok_or_else(|| refus("opération inconnue"))?;
         // Elle a son écriture en comptabilité : l'annuler seule ferait diverger le livre de caisse et le compte 53.
         if regularisation {
-            return Err(conflit(
-                "la régularisation d'un écart ne s'annule pas : recomptez la caisse",
-            ));
+            return Err(conflit("la régularisation d'un écart ne s'annule pas : recomptez la caisse"));
         }
         sqlx::query(
             "SELECT 1 FROM ent_cg_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1646,19 +1643,13 @@ impl PgEnt {
             // L'écart consigné n'est plus sûr si le livre a changé depuis (opération oubliée saisie après coup, écart d'un autre
             // comptage déjà régularisé) : le constater le compterait deux fois.
             if depasse {
-                return Err(conflit(
-                    "la caisse a été corrigée depuis ce comptage : recomptez-la",
-                ));
+                return Err(conflit("la caisse a été corrigée depuis ce comptage : recomptez-la"));
             }
             let montant = c.ecart_centimes.abs();
             let manque = c.ecart_centimes < 0;
             let piece = format!("{PIECE_ECART}{}", c.date_comptage.format("%Y%m%d"));
             let motif = c.motif_ecart.clone().unwrap_or_default();
-            let libelle = format!(
-                "Écart de caisse {} ({})",
-                if manque { "en moins" } else { "en plus" },
-                motif.chars().take(120).collect::<String>()
-            );
+            let libelle = format!("Écart de caisse {} ({})", if manque { "en moins" } else { "en plus" }, motif.chars().take(120).collect::<String>());
             let ligne = |compte: &str, debit: i64, credit: i64| LigneOdBody {
                 compte_numero: compte.to_string(),
                 section_activite_id: None,
@@ -1733,18 +1724,15 @@ impl PgEnt {
         caisse: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::TresorerieGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::TresorerieGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let actif: bool = sqlx::query_scalar(
-            "SELECT actif FROM ent_cg_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(caisse)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(|| refus("caisse inconnue"))?;
+        let actif: bool = sqlx::query_scalar("SELECT actif FROM ent_cg_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(caisse)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(|| refus("caisse inconnue"))?;
         if !actif {
             return Err(conflit("caisse déjà close"));
         }
@@ -1752,10 +1740,7 @@ impl PgEnt {
         if solde != 0 {
             return Err(conflit("le solde de la caisse n'est pas nul : versez-le en banque (sortie) avant de la clôturer"));
         }
-        let dernier = comptages(&mut tx, etab, Some(caisse), None)
-            .await?
-            .into_iter()
-            .next();
+        let dernier = comptages(&mut tx, etab, Some(caisse), None).await?.into_iter().next();
         match dernier {
             None => return Err(conflit("aucun comptage : comptez la caisse (et faites vérifier le comptage) avant de la clôturer")),
             Some(c) if c.verifie_par.is_none() => {
@@ -1763,25 +1748,14 @@ impl PgEnt {
             }
             Some(_) => {}
         }
-        sqlx::query(
-            "UPDATE ent_cg_caisse SET actif = false WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(caisse)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_cg_caisse SET actif = false WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(caisse)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         // Action déjà admise par la contrainte du journal des gestes (migration 2973) ; le détail dit la clôture.
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "caisse_operation",
-            Some(caisse),
-            Some("cloture"),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "caisse_operation", Some(caisse), Some("cloture"), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -2060,10 +2034,7 @@ fn echeances_attendues(
 ) -> Vec<(NaiveDate, bool, i64)> {
     let mut groupes: BTreeMap<(&str, Option<Uuid>), Vec<&LigneOuverte>> = BTreeMap::new();
     for l in lignes {
-        groupes
-            .entry((l.numero.as_str(), l.tiers_id))
-            .or_default()
-            .push(l);
+        groupes.entry((l.numero.as_str(), l.tiers_id)).or_default().push(l);
     }
     let mut attendues = Vec::new();
     for ((numero, _), lignes) in groupes {
@@ -2096,9 +2067,7 @@ fn echeances_attendues(
             regle -= pris;
             du -= pris;
             while du > 0 {
-                let Some((_, reste)) = contraires.peek_mut() else {
-                    break;
-                };
+                let Some((_, reste)) = contraires.peek_mut() else { break };
                 let pris = du.min(*reste);
                 du -= pris;
                 *reste -= pris;
@@ -2411,41 +2380,20 @@ mod tests {
     }
 
     fn ligne(numero: &str, tiers: Uuid, echeance: Option<NaiveDate>, montant: i64) -> LigneOuverte {
-        LigneOuverte {
-            numero: numero.into(),
-            tiers_id: Some(tiers),
-            echeance,
-            montant,
-            facture_id: None,
-        }
+        LigneOuverte { numero: numero.into(), tiers_id: Some(tiers), echeance, montant, facture_id: None }
     }
 
     #[test]
     fn facture_suit_son_echeancier_et_le_reglement_eteint_les_premieres() {
-        let (famille, autre, facture) =
-            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let (famille, autre, facture) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let mut f = ligne("411000", famille, Some(j(1, 5)), 300);
         f.facture_id = Some(facture);
-        let echeanciers = BTreeMap::from([(
-            facture,
-            vec![(j(1, 5), 100), (j(2, 5), 100), (j(3, 5), 100)],
-        )]);
+        let echeanciers = BTreeMap::from([(facture, vec![(j(1, 5), 100), (j(2, 5), 100), (j(3, 5), 100)])]);
         // 150 réglés, pas encore lettrés ; l'autre famille n'en profite pas.
-        let lignes = [
-            f,
-            ligne("411000", famille, None, -150),
-            ligne("411000", autre, Some(j(1, 9)), 40),
-        ];
+        let lignes = [f, ligne("411000", famille, None, -150), ligne("411000", autre, Some(j(1, 9)), 40)];
         let mut a = echeances_attendues(&lignes, &echeanciers);
         a.sort_unstable();
-        assert_eq!(
-            a,
-            vec![
-                (j(1, 9), true, 40),
-                (j(2, 5), true, 50),
-                (j(3, 5), true, 100)
-            ]
-        );
+        assert_eq!(a, vec![(j(1, 9), true, 40), (j(2, 5), true, 50), (j(3, 5), true, 100)]);
     }
 
     #[test]
@@ -2453,29 +2401,13 @@ mod tests {
         let t = Uuid::from_u128(1);
         let vide = BTreeMap::new();
         // Règlement puis son annulation : la facture reste due en entier.
-        let lignes = [
-            ligne("411000", t, Some(j(1, 5)), 100),
-            ligne("411000", t, None, -100),
-            ligne("411000", t, None, 100),
-        ];
-        assert_eq!(
-            echeances_attendues(&lignes, &vide),
-            vec![(j(1, 5), true, 100)]
-        );
+        let lignes = [ligne("411000", t, Some(j(1, 5)), 100), ligne("411000", t, None, -100), ligne("411000", t, None, 100)];
+        assert_eq!(echeances_attendues(&lignes, &vide), vec![(j(1, 5), true, 100)]);
         // Fournisseur : l'avoir de 70 éteint la facture de 50 ; il reste 20 à recevoir, à la date de l'avoir.
-        let lignes = [
-            ligne("401000", t, Some(j(1, 5)), -50),
-            ligne("401000", t, Some(j(2, 5)), 70),
-        ];
-        assert_eq!(
-            echeances_attendues(&lignes, &vide),
-            vec![(j(2, 5), false, 20)]
-        );
+        let lignes = [ligne("401000", t, Some(j(1, 5)), -50), ligne("401000", t, Some(j(2, 5)), 70)];
+        assert_eq!(echeances_attendues(&lignes, &vide), vec![(j(2, 5), false, 20)]);
         // Payée d'avance : plus rien d'attendu.
-        let lignes = [
-            ligne("401000", t, Some(j(1, 5)), -50),
-            ligne("401000", t, None, 80),
-        ];
+        let lignes = [ligne("401000", t, Some(j(1, 5)), -50), ligne("401000", t, None, 80)];
         assert!(echeances_attendues(&lignes, &vide).is_empty());
     }
 }

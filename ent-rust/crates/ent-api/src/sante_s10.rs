@@ -27,10 +27,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -42,26 +39,14 @@ async fn avertissement(State(st): State<AppState>, _s: EntSession) -> Json<Avert
     Json(st.ent.sante_messagerie_avertissement())
 }
 
-async fn verifier(
-    State(st): State<AppState>,
-    _s: EntSession,
-    Json(t): Json<TexteAVerifier>,
-) -> Res<Json<Verification>> {
+async fn verifier(State(st): State<AppState>, _s: EntSession, Json(t): Json<TexteAVerifier>) -> Res<Json<Verification>> {
     json(st.ent.sante_messagerie_verifier(&t))
 }
 
 async fn etat(State(st): State<AppState>, s: EntSession) -> Res<Json<EtatBoite>> {
-    json(
-        st.ent
-            .sante_messagerie_etat_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+    json(st.ent.sante_messagerie_etat_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn aligner(State(st): State<AppState>, s: EntSession) -> Res<Json<EtatBoite>> {
-    json(
-        st.ent
-            .sante_messagerie_aligner_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+    json(st.ent.sante_messagerie_aligner_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }

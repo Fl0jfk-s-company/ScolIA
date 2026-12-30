@@ -44,20 +44,12 @@ async fn en_securite_suit_l_heure_de_l_etablissement() {
     .await
     .unwrap();
     let ecart = ent.maintenant_etablissement(etab).await.unwrap() - ici;
-    assert!(
-        (119..=181).contains(&ecart.num_minutes()),
-        "deux ou trois heures de plus : {ecart}"
-    );
+    assert!((119..=181).contains(&ecart.num_minutes()), "deux ou trois heures de plus : {ecart}");
 
     // 8 h 30 là-bas, en temps universel : la séance du matin est en cours.
     let instant = |m| aujourdhui().and_hms_opt(4, m, 0).unwrap().and_utc();
-    let saisie = AlerteSaisieDto {
-        kind: "incendie".into(),
-        exercice: true,
-    };
-    ent.declencher_alerte_a(etab, d.user_id, d.role.as_str(), &saisie, instant(26))
-        .await
-        .unwrap();
+    let saisie = AlerteSaisieDto { kind: "incendie".into(), exercice: true };
+    ent.declencher_alerte_a(etab, d.user_id, d.role.as_str(), &saisie, instant(26)).await.unwrap();
     let (surs, _) = ent
         .portail_en_securite(etab, p.user_id, p.role.as_str(), &[], &[], instant(30))
         .await
@@ -87,18 +79,9 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     assert!(sans.is_err(), "aucune alerte ouverte");
 
     // Exercice : le personnel le voit, la famille garde son accueil.
-    let saisie = |exercice| AlerteSaisieDto {
-        kind: "incendie".into(),
-        exercice,
-    };
+    let saisie = |exercice| AlerteSaisieDto { kind: "incendie".into(), exercice };
     let ex = ent
-        .declencher_alerte_a(
-            etab,
-            d.user_id,
-            d.role.as_str(),
-            &saisie(true),
-            utc(jour, 8, 20),
-        )
+        .declencher_alerte_a(etab, d.user_id, d.role.as_str(), &saisie(true), utc(jour, 8, 20))
         .await
         .unwrap();
     assert_eq!(page(p).await.mode, ModePortail::Alerte);
@@ -109,13 +92,7 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     assert_ne!(page(p).await.mode, ModePortail::Alerte);
 
     let al = ent
-        .declencher_alerte_a(
-            etab,
-            d.user_id,
-            d.role.as_str(),
-            &saisie(false),
-            utc(jour, 8, 26),
-        )
+        .declencher_alerte_a(etab, d.user_id, d.role.as_str(), &saisie(false), utc(jour, 8, 26))
         .await
         .unwrap();
     let pg = page(p).await;
@@ -123,29 +100,20 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     assert!(!en_charge.is_empty(), "les élèves de la séance en cours");
     let ids: Vec<Uuid> = en_charge.iter().filter_map(|e| e.eleve_id).collect();
     assert!(ids.contains(&cast.eleve_lea_id), "élève de la 4B");
-    assert!(
-        !ids.contains(&cast.eleve_tom_id),
-        "élève d'une autre classe"
-    );
+    assert!(!ids.contains(&cast.eleve_tom_id), "élève d'une autre classe");
 
     let fam = page(&cast.parent_lea).await;
     assert_eq!(fam.mode, ModePortail::Alerte);
     let txt = serde_json::to_string(&fam).unwrap();
     assert!(fam.alerte.unwrap().eleves_en_charge.is_empty());
-    assert!(
-        !txt.to_lowercase().contains("incendie"),
-        "la nature n'est pas dite aux familles"
-    );
+    assert!(!txt.to_lowercase().contains("incendie"), "la nature n'est pas dite aux familles");
 
     // L'établissement peut ne pas montrer l'alerte aux familles.
     ent.portail_reglage_etab_enregistrer(
         etab,
         d.user_id,
         d.role.as_str(),
-        ReglagePortailEtab {
-            mesure_active: true,
-            alerte_familles: false,
-        },
+        ReglagePortailEtab { mesure_active: true, alerte_familles: false },
     )
     .await
     .unwrap();
@@ -154,47 +122,22 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     // Un élève d'une autre classe est refusé, rien n'est écrit ; sinon, un geste pointe toute la séance.
     let r = p.role.as_str();
     let ailleurs = ent
-        .portail_en_securite(
-            etab,
-            p.user_id,
-            r,
-            &[cast.eleve_tom_id],
-            &[],
-            utc(jour, 8, 30),
-        )
+        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_tom_id], &[], utc(jour, 8, 30))
         .await;
     assert!(est_forbidden(&ailleurs));
     let parent = &cast.parent_lea;
     assert!(est_forbidden(
-        &ent.portail_en_securite(
-            etab,
-            parent.user_id,
-            parent.role.as_str(),
-            &[],
-            &[],
-            utc(jour, 8, 30)
-        )
-        .await
+        &ent.portail_en_securite(etab, parent.user_id, parent.role.as_str(), &[], &[], utc(jour, 8, 30))
+            .await
     ));
     let (surs, manquants) = ent
-        .portail_en_securite(
-            etab,
-            p.user_id,
-            r,
-            &[cast.eleve_lea_id],
-            &[],
-            utc(jour, 8, 31),
-        )
+        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_lea_id], &[], utc(jour, 8, 31))
         .await
         .unwrap();
     assert_eq!((surs as usize, manquants), (ids.len() - 1, 1));
     let e = page(p).await.alerte.unwrap().eleves_en_charge;
     for x in &e {
-        let attendu = if x.eleve_id == Some(cast.eleve_lea_id) {
-            "signalé manquant"
-        } else {
-            "en sécurité"
-        };
+        let attendu = if x.eleve_id == Some(cast.eleve_lea_id) { "signalé manquant" } else { "en sécurité" };
         assert_eq!(x.presence, attendu, "{}", x.libelle);
     }
     // Un second geste ne fait pas disparaître l'élève cherchée ; après la sonnerie, le professeur garde sa classe ; il dit
@@ -205,29 +148,14 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
         .unwrap();
     assert_eq!(manquants, 1, "toujours cherchée");
     let (surs, manquants) = ent
-        .portail_en_securite(
-            etab,
-            p.user_id,
-            r,
-            &[],
-            &[cast.eleve_lea_id],
-            utc(jour, 12, 31),
-        )
+        .portail_en_securite(etab, p.user_id, r, &[], &[cast.eleve_lea_id], utc(jour, 12, 31))
         .await
         .unwrap();
     assert_eq!((surs as usize, manquants), (ids.len(), 0));
     // La consigne suit la personne sur tous les écrans ; la famille ne la voit pas ici (réglage ci-dessus).
     let a_1230 = jour.and_hms_opt(12, 30, 0).unwrap();
-    assert!(ent
-        .portail_alerte_consigne(etab, r, a_1230)
-        .await
-        .unwrap()
-        .is_some());
-    assert!(ent
-        .portail_alerte_consigne(etab, "parent", a_1230)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(ent.portail_alerte_consigne(etab, r, a_1230).await.unwrap().is_some());
+    assert!(ent.portail_alerte_consigne(etab, "parent", a_1230).await.unwrap().is_none());
     ent.lever_alerte_a(etab, d.user_id, d.role.as_str(), al.id, utc(jour, 13, 0))
         .await
         .unwrap();
@@ -242,10 +170,7 @@ async fn composition_modele_liens_et_langue() {
     };
     let etab = cast.etablissement_id;
     let (d, p, f) = (&cast.direction, &cast.prof, &cast.parent_lea);
-    let mut prefs = ent
-        .portail_preferences(etab, p.user_id, p.role.as_str())
-        .await
-        .unwrap();
+    let mut prefs = ent.portail_preferences(etab, p.user_id, p.role.as_str()).await.unwrap();
     assert!(!prefs.personnalise && !prefs.mode_discret && prefs.langue == "fr");
     assert!(prefs.tuiles.len() > 2);
 
@@ -253,34 +178,16 @@ async fn composition_modele_liens_et_langue() {
     let derniere = prefs.tuiles.last().unwrap().code.clone();
     let modele = EnregistrerModele {
         ordre: vec![derniere.clone()],
-        raccourcis: vec![RaccourciPortail {
-            libelle: "Mes classes".into(),
-            chemin: "/web/classes".into(),
-        }],
+        raccourcis: vec![RaccourciPortail { libelle: "Mes classes".into(), chemin: "/web/classes".into() }],
     };
     assert!(est_forbidden(
-        &ent.portail_modele_enregistrer(
-            etab,
-            p.user_id,
-            p.role.as_str(),
-            ProfilPortail::Professeur,
-            &modele
-        )
-        .await
+        &ent.portail_modele_enregistrer(etab, p.user_id, p.role.as_str(), ProfilPortail::Professeur, &modele)
+            .await
     ));
-    ent.portail_modele_enregistrer(
-        etab,
-        d.user_id,
-        d.role.as_str(),
-        ProfilPortail::Professeur,
-        &modele,
-    )
-    .await
-    .unwrap();
-    prefs = ent
-        .portail_preferences(etab, p.user_id, p.role.as_str())
+    ent.portail_modele_enregistrer(etab, d.user_id, d.role.as_str(), ProfilPortail::Professeur, &modele)
         .await
         .unwrap();
+    prefs = ent.portail_preferences(etab, p.user_id, p.role.as_str()).await.unwrap();
     assert_eq!(prefs.tuiles[0].code, derniere);
 
     // Son propre choix l'emporte, et se remet au modèle en envoyant une liste vide.
@@ -288,59 +195,33 @@ async fn composition_modele_liens_et_langue() {
     choix.reverse();
     let masquee = choix.iter().position(|t| t.masquable).unwrap();
     choix[masquee].masquee = true;
-    let b = EnregistrerPreferences {
-        tuiles: Some(choix.clone()),
-        mode_discret: Some(true),
-        ..Default::default()
-    };
+    let b = EnregistrerPreferences { tuiles: Some(choix.clone()), mode_discret: Some(true), ..Default::default() };
     let apres = ent
         .portail_preferences_enregistrer(etab, p.user_id, p.role.as_str(), &b)
         .await
         .unwrap();
     assert!(apres.personnalise && apres.mode_discret);
-    assert!(apres
-        .tuiles
-        .iter()
-        .any(|t| t.code == choix[masquee].code && t.masquee));
+    assert!(apres.tuiles.iter().any(|t| t.code == choix[masquee].code && t.masquee));
 
     // Une famille ne masque pas son « À faire ».
-    let mut fam = ent
-        .portail_preferences(etab, f.user_id, f.role.as_str())
-        .await
-        .unwrap()
-        .tuiles;
-    let i = fam
-        .iter()
-        .position(|t| t.code == "afaire.famille")
-        .expect("à faire famille");
+    let mut fam = ent.portail_preferences(etab, f.user_id, f.role.as_str()).await.unwrap().tuiles;
+    let i = fam.iter().position(|t| t.code == "afaire.famille").expect("à faire famille");
     fam[i].masquee = true;
-    let b = EnregistrerPreferences {
-        tuiles: Some(fam),
-        ..Default::default()
-    };
+    let b = EnregistrerPreferences { tuiles: Some(fam), ..Default::default() };
     assert!(ent
         .portail_preferences_enregistrer(etab, f.user_id, f.role.as_str(), &b)
         .await
         .is_err());
 
     // Langue : les titres et les phrases connues sont traduits.
-    let b = EnregistrerPreferences {
-        langue: Some("en".into()),
-        ..Default::default()
-    };
+    let b = EnregistrerPreferences { langue: Some("en".into()), ..Default::default() };
     ent.portail_preferences_enregistrer(etab, f.user_id, f.role.as_str(), &b)
         .await
         .unwrap();
     let quand = aujourdhui().and_hms_opt(10, 0, 0).unwrap();
-    let pg = ent
-        .portail_aujourdhui(etab, f.user_id, f.role.as_str(), quand)
-        .await
-        .unwrap();
+    let pg = ent.portail_aujourdhui(etab, f.user_id, f.role.as_str(), quand).await.unwrap();
     assert_eq!(pg.langue, "en");
-    let b = EnregistrerPreferences {
-        langue: Some("xx".into()),
-        ..Default::default()
-    };
+    let b = EnregistrerPreferences { langue: Some("xx".into()), ..Default::default() };
     assert!(ent
         .portail_preferences_enregistrer(etab, f.user_id, f.role.as_str(), &b)
         .await
@@ -348,17 +229,9 @@ async fn composition_modele_liens_et_langue() {
 
     // Liens : réservés à leur public, https seulement.
     let lien = |url: &str, profils: Vec<ProfilPortail>| LiensEtablissement {
-        liens: vec![LienEtablissement {
-            libelle: "Cantine".into(),
-            url: url.into(),
-            profils,
-        }],
+        liens: vec![LienEtablissement { libelle: "Cantine".into(), url: url.into(), profils }],
     };
-    for mauvais in [
-        "http://exemple.fr",
-        "javascript:alert(1)",
-        "https://a@exemple.fr",
-    ] {
+    for mauvais in ["http://exemple.fr", "javascript:alert(1)", "https://a@exemple.fr"] {
         assert!(ent
             .portail_liens_enregistrer(etab, d.user_id, d.role.as_str(), &lien(mauvais, vec![]))
             .await
@@ -368,23 +241,14 @@ async fn composition_modele_liens_et_langue() {
         etab,
         d.user_id,
         d.role.as_str(),
-        &lien(
-            "https://cantine.exemple.fr/menu",
-            vec![ProfilPortail::Famille],
-        ),
+        &lien("https://cantine.exemple.fr/menu", vec![ProfilPortail::Famille]),
     )
     .await
     .unwrap();
     let voit = |p: &crate::seed::LaboPersona| {
         let (u, r) = (p.user_id, p.role.as_str());
         let ent = &ent;
-        async move {
-            ent.portail_aujourdhui(etab, u, r, quand)
-                .await
-                .unwrap()
-                .liens
-                .len()
-        }
+        async move { ent.portail_aujourdhui(etab, u, r, quand).await.unwrap().liens.len() }
     };
     assert_eq!((voit(f).await, voit(p).await), (1, 0));
     assert!(!ent
@@ -395,26 +259,14 @@ async fn composition_modele_liens_et_langue() {
 
     // « Voir comme » : des exemples, jamais la donnée d'une famille.
     let v = ent
-        .portail_voir_comme(
-            etab,
-            d.user_id,
-            d.role.as_str(),
-            ProfilPortail::Famille,
-            aujourdhui(),
-        )
+        .portail_voir_comme(etab, d.user_id, d.role.as_str(), ProfilPortail::Famille, aujourdhui())
         .await
         .unwrap();
     let txt = serde_json::to_string(&v).unwrap();
     assert!(!txt.contains("Potter") && !txt.contains("Malefoy"));
     assert!(est_forbidden(
-        &ent.portail_voir_comme(
-            etab,
-            p.user_id,
-            p.role.as_str(),
-            ProfilPortail::Famille,
-            aujourdhui()
-        )
-        .await
+        &ent.portail_voir_comme(etab, p.user_id, p.role.as_str(), ProfilPortail::Famille, aujourdhui())
+            .await
     ));
 }
 
@@ -425,24 +277,16 @@ async fn poste_partage_reconnu_puis_retire() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (etab, d) = (cast.etablissement_id, &cast.direction);
-    let b = CreerPostePartage {
-        libelle: "Accueil".into(),
-        inactivite_minutes: 5,
-    };
+    let b = CreerPostePartage { libelle: "Accueil".into(), inactivite_minutes: 5 };
     let p = &cast.prof;
     assert!(est_forbidden(
-        &ent.portail_poste_declarer(etab, p.user_id, p.role.as_str(), &b)
-            .await
+        &ent.portail_poste_declarer(etab, p.user_id, p.role.as_str(), &b).await
     ));
     let (poste, jeton) = ent
         .portail_poste_declarer(etab, d.user_id, d.role.as_str(), &b)
         .await
         .unwrap();
-    let r = ent
-        .portail_poste_reconnu(etab, &jeton)
-        .await
-        .unwrap()
-        .expect("reconnu");
+    let r = ent.portail_poste_reconnu(etab, &jeton).await.unwrap().expect("reconnu");
     assert_eq!(r.inactivite_minutes, 5);
     // La session s'éteint côté serveur au délai du poste ; un délai plus long ne la rallonge pas.
     let session = Uuid::new_v4();
@@ -460,31 +304,18 @@ async fn poste_partage_reconnu_puis_retire() {
     .unwrap();
     ent.portail_poste_borner(session, 5).await.unwrap();
     ent.portail_poste_borner(session, 60).await.unwrap();
-    let delai: Option<i32> =
-        sqlx::query_scalar("SELECT inactivite_max_secs FROM ent_session WHERE id = $1")
-            .bind(session)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+    let delai: Option<i32> = sqlx::query_scalar("SELECT inactivite_max_secs FROM ent_session WHERE id = $1")
+        .bind(session)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
     assert_eq!(delai, Some(300));
-    assert!(ent
-        .portail_poste_reconnu(Uuid::new_v4(), &jeton)
-        .await
-        .unwrap()
-        .is_none());
-    assert!(ent
-        .portail_poste_reconnu(etab, "autre")
-        .await
-        .unwrap()
-        .is_none());
+    assert!(ent.portail_poste_reconnu(Uuid::new_v4(), &jeton).await.unwrap().is_none());
+    assert!(ent.portail_poste_reconnu(etab, "autre").await.unwrap().is_none());
     ent.portail_poste_retirer(etab, d.user_id, d.role.as_str(), poste.id)
         .await
         .unwrap();
-    assert!(ent
-        .portail_poste_reconnu(etab, &jeton)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(ent.portail_poste_reconnu(etab, &jeton).await.unwrap().is_none());
 }
 
 /// Rappels : lus par leur seul auteur, direction comprise ; l'élève doit être dans la portée ; effacés à la fin de l'année.
@@ -502,29 +333,14 @@ async fn rappels_lus_par_leur_seul_auteur_et_effaces() {
         fait: false,
     };
     let id = ent
-        .rappel_creer(
-            etab,
-            f.user_id,
-            f.role.as_str(),
-            &r(Some(cast.eleve_lea_id)),
-            jour,
-        )
+        .rappel_creer(etab, f.user_id, f.role.as_str(), &r(Some(cast.eleve_lea_id)), jour)
         .await
         .unwrap();
     assert!(est_forbidden(
-        &ent.rappel_creer(
-            etab,
-            f.user_id,
-            f.role.as_str(),
-            &r(Some(cast.eleve_tom_id)),
-            jour
-        )
-        .await
+        &ent.rappel_creer(etab, f.user_id, f.role.as_str(), &r(Some(cast.eleve_tom_id)), jour)
+            .await
     ));
-    let mut miens = ent
-        .rappels_miens(etab, f.user_id, f.role.as_str(), jour)
-        .await
-        .unwrap();
+    let mut miens = ent.rappels_miens(etab, f.user_id, f.role.as_str(), jour).await.unwrap();
     assert_eq!(miens.len(), 1);
     assert!(!miens[0].en_retard && miens[0].eleve.is_some());
     miens = ent
@@ -539,37 +355,22 @@ async fn rappels_lus_par_leur_seul_auteur_et_effaces() {
         .await
         .unwrap()
         .is_empty());
-    assert!(ent
-        .rappel_modifier(etab, d.user_id, id, &r(None))
-        .await
-        .is_err());
+    assert!(ent.rappel_modifier(etab, d.user_id, id, &r(None)).await.is_err());
     assert!(ent.rappel_supprimer(etab, d.user_id, id).await.is_err());
 
     let mut fait = r(None);
     fait.fait = true;
-    ent.rappel_modifier(etab, f.user_id, id, &fait)
-        .await
-        .unwrap();
-    assert!(
-        ent.rappels_miens(etab, f.user_id, f.role.as_str(), jour)
-            .await
-            .unwrap()[0]
-            .fait
-    );
+    ent.rappel_modifier(etab, f.user_id, id, &fait).await.unwrap();
+    assert!(ent.rappels_miens(etab, f.user_id, f.role.as_str(), jour).await.unwrap()[0].fait);
 
     // L'effacement de fin d'année passe sans auteur posé.
     ent.portail_nettoyer(etab, jour).await.unwrap();
     assert_eq!(
-        ent.rappels_miens(etab, f.user_id, f.role.as_str(), jour)
-            .await
-            .unwrap()
-            .len(),
+        ent.rappels_miens(etab, f.user_id, f.role.as_str(), jour).await.unwrap().len(),
         1,
         "pas avant la fin de l'année"
     );
-    ent.portail_nettoyer(etab, jour + Duration::days(800))
-        .await
-        .unwrap();
+    ent.portail_nettoyer(etab, jour + Duration::days(800)).await.unwrap();
     assert!(ent
         .rappels_miens(etab, f.user_id, f.role.as_str(), jour)
         .await
@@ -599,14 +400,10 @@ async fn signalements_et_mesure_sans_personne() {
         .await
         .unwrap();
     assert!(est_forbidden(
-        &ent.retours_a_traiter(etab, f.user_id, f.role.as_str())
-            .await
+        &ent.retours_a_traiter(etab, f.user_id, f.role.as_str()).await
     ));
     assert!(ent.retours_miens(etab, p.user_id).await.unwrap().is_empty());
-    let l = ent
-        .retours_a_traiter(etab, d.user_id, d.role.as_str())
-        .await
-        .unwrap();
+    let l = ent.retours_a_traiter(etab, d.user_id, d.role.as_str()).await.unwrap();
     assert_eq!(l.len(), 1);
     assert_eq!(l[0].ecran, "eleves", "aucun identifiant dans l'écran");
     let t = |etat: &str, rep: Option<&str>| TraiterRetour {
@@ -617,59 +414,31 @@ async fn signalements_et_mesure_sans_personne() {
         .retour_traiter(etab, d.user_id, d.role.as_str(), id, &t("ecarte", None))
         .await
         .is_err());
-    ent.retour_traiter(
-        etab,
-        d.user_id,
-        d.role.as_str(),
-        id,
-        &t("resolu", Some("Corrigé, merci.")),
-    )
-    .await
-    .unwrap();
-    let m = ent.retours_miens(etab, f.user_id).await.unwrap();
-    assert_eq!(
-        (m[0].etat.as_str(), m[0].reponse.as_deref()),
-        ("resolu", Some("Corrigé, merci."))
-    );
-
-    let c = CompterEcran {
-        ecran: "/web/accueil".into(),
-        support: "web".into(),
-    };
-    for _ in 0..3 {
-        ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour)
-            .await
-            .unwrap();
-    }
-    let a = ent
-        .portail_audience(etab, d.user_id, d.role.as_str(), 30, jour)
+    ent.retour_traiter(etab, d.user_id, d.role.as_str(), id, &t("resolu", Some("Corrigé, merci.")))
         .await
         .unwrap();
+    let m = ent.retours_miens(etab, f.user_id).await.unwrap();
+    assert_eq!((m[0].etat.as_str(), m[0].reponse.as_deref()), ("resolu", Some("Corrigé, merci.")));
+
+    let c = CompterEcran { ecran: "/web/accueil".into(), support: "web".into() };
+    for _ in 0..3 {
+        ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour).await.unwrap();
+    }
+    let a = ent.portail_audience(etab, d.user_id, d.role.as_str(), 30, jour).await.unwrap();
     assert!(a.active && a.par_ecran.len() == 1);
     assert!(a.par_ecran[0].nombre.is_none(), "trop peu pour être montré");
     for _ in 0..20 {
-        ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour)
-            .await
-            .unwrap();
+        ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour).await.unwrap();
     }
-    let refuse = EnregistrerPreferences {
-        mesure_refusee: Some(true),
-        ..Default::default()
-    };
+    let refuse = EnregistrerPreferences { mesure_refusee: Some(true), ..Default::default() };
     ent.portail_preferences_enregistrer(etab, f.user_id, f.role.as_str(), &refuse)
         .await
         .unwrap();
     assert!(!ent.portail_mesure_permise(etab, f.user_id).await.unwrap());
-    ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour)
-        .await
-        .unwrap();
-    let a = ent
-        .portail_audience(etab, d.user_id, d.role.as_str(), 30, jour)
-        .await
-        .unwrap();
+    ent.portail_mesurer(etab, f.user_id, f.role.as_str(), &c, jour).await.unwrap();
+    let a = ent.portail_audience(etab, d.user_id, d.role.as_str(), 30, jour).await.unwrap();
     assert_eq!(a.par_ecran[0].nombre, Some(23));
     assert!(est_forbidden(
-        &ent.portail_audience(etab, p.user_id, p.role.as_str(), 30, jour)
-            .await
+        &ent.portail_audience(etab, p.user_id, p.role.as_str(), 30, jour).await
     ));
 }

@@ -12,8 +12,8 @@ use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
 use ent_types::paie_rh::{
-    AffecterProfilBody, AnnulerCalculBody, CalculPaieDto, CalculerPaieBody, PrecontroleDto,
-    ProfilDto, ProfilsContratDto,
+    AffecterProfilBody, AnnulerCalculBody, CalculPaieDto, CalculerPaieBody, PrecontroleDto, ProfilDto,
+    ProfilsContratDto,
 };
 use ent_types::paie_rh16::{CalculsPaieDto, ValidationCalculDto};
 use uuid::Uuid;
@@ -31,10 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paie/calculs/{id}/validation", post(valider))
         .route("/paie/calculs/{id}/annulation", post(annuler))
         .route("/paie/precontrole", get(precontrole))
-        .route(
-            "/rh/contrats/{id}/profil",
-            get(profils).put(affecter_profil),
-        )
+        .route("/rh/contrats/{id}/profil", get(profils).put(affecter_profil))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -152,14 +149,7 @@ async fn precontrole(
     Query(f): Query<FiltreMois>,
 ) -> Res<Json<PrecontroleDto>> {
     st.ent
-        .paie_precontrole_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            f.employeur,
-            f.annee,
-            f.mois,
-        )
+        .paie_precontrole_a(s.etablissement_id, s.user_id, &s.role, f.employeur, f.annee, f.mois)
         .await
         .map(Json)
         .map_err(map_db)

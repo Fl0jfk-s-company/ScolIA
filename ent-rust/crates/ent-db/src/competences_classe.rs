@@ -7,8 +7,7 @@
 use chrono::NaiveDate;
 use ent_auth::{Action, Role};
 use ent_types::competences_suivi::{
-    BilanSynthesesLotDto, CoursCompetencesDto, EleveCoursDto, LigneSyntheseCoursDto,
-    RefusSyntheseDto, SynthesesLotDto,
+    BilanSynthesesLotDto, CoursCompetencesDto, EleveCoursDto, LigneSyntheseCoursDto, RefusSyntheseDto, SynthesesLotDto,
 };
 use uuid::Uuid;
 
@@ -24,12 +23,7 @@ const LOT_MAX: usize = 200;
 
 impl PgEnt {
     /// Les cours du jour sur lesquels l'acteur enseigne ; la direction les voit tous.
-    pub async fn competences_mes_cours_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CoursCompetencesDto>, EntDbError> {
+    pub async fn competences_mes_cours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CoursCompetencesDto>, EntDbError> {
         let parsed = Role::parse(role);
         if !parsed.is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
@@ -54,27 +48,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(lignes
-            .into_iter()
-            .map(
-                |(id, libelle, cible_code, matiere_id)| CoursCompetencesDto {
-                    id,
-                    libelle,
-                    cible_code,
-                    matiere_id,
-                },
-            )
-            .collect())
+        Ok(lignes.into_iter().map(|(id, libelle, cible_code, matiere_id)| CoursCompetencesDto { id, libelle, cible_code, matiere_id }).collect())
     }
 
     /// Le cours doit être l'un de ceux de l'acteur : sinon « introuvable », sans dire s'il existe.
-    async fn competences_exiger_cours(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cours: Uuid,
-    ) -> Result<CoursCompetencesDto, EntDbError> {
+    async fn competences_exiger_cours(&self, etab: Uuid, acteur: Uuid, role: &str, cours: Uuid) -> Result<CoursCompetencesDto, EntDbError> {
         self.competences_mes_cours_for_actor(etab, acteur, role)
             .await?
             .into_iter()
@@ -83,15 +61,8 @@ impl PgEnt {
     }
 
     /// Élèves du cours que l'acteur a le droit d'évaluer (public du jour, classe ou groupe).
-    pub async fn competences_cours_eleves_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cours: Uuid,
-    ) -> Result<Vec<EleveCoursDto>, EntDbError> {
-        self.competences_exiger_cours(etab, acteur, role, cours)
-            .await?;
+    pub async fn competences_cours_eleves_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cours: Uuid) -> Result<Vec<EleveCoursDto>, EntDbError> {
+        self.competences_exiger_cours(etab, acteur, role, cours).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour: NaiveDate = jour_etab(&mut tx, etab).await?;
         let lignes: Vec<(Uuid, String, String)> = sqlx::query_as(
@@ -109,49 +80,21 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut out = Vec::with_capacity(lignes.len());
         for (eleve_id, nom, prenom) in lignes {
-            if self
-                .autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve_id)
-                .await?
-            {
-                out.push(EleveCoursDto {
-                    eleve_id,
-                    nom,
-                    prenom,
-                });
+            if self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve_id).await? {
+                out.push(EleveCoursDto { eleve_id, nom, prenom });
             }
         }
         Ok(out)
     }
 
     /// Une ligne par élève du cours : proposition expliquée et synthèse déjà saisie pour la période.
-    pub async fn competences_syntheses_cours_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cours: Uuid,
-        periode: Uuid,
-    ) -> Result<Vec<LigneSyntheseCoursDto>, EntDbError> {
-        let matiere = self
-            .competences_exiger_cours(etab, acteur, role, cours)
-            .await?
-            .matiere_id
-            .ok_or_else(|| {
-                refus(
-                    RefusMetier::Invalide,
-                    "ce cours n'a pas de matière : il n'a pas de synthèse",
-                )
-            })?;
-        let eleves = self
-            .competences_cours_eleves_for_actor(etab, acteur, role, cours)
-            .await?;
+    pub async fn competences_syntheses_cours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cours: Uuid, periode: Uuid) -> Result<Vec<LigneSyntheseCoursDto>, EntDbError> {
+        let matiere = self.competences_exiger_cours(etab, acteur, role, cours).await?.matiere_id
+            .ok_or_else(|| refus(RefusMetier::Invalide, "ce cours n'a pas de matière : il n'a pas de synthèse"))?;
+        let eleves = self.competences_cours_eleves_for_actor(etab, acteur, role, cours).await?;
         let mut out = Vec::with_capacity(eleves.len());
         for e in eleves {
-            let prop = self
-                .competences_synthese_proposer_for_actor(
-                    etab, acteur, role, e.eleve_id, matiere, periode,
-                )
-                .await?;
+            let prop = self.competences_synthese_proposer_for_actor(etab, acteur, role, e.eleve_id, matiere, periode).await?;
             let saisie = self
                 .competences_syntheses_for_actor(etab, acteur, role, e.eleve_id, periode)
                 .await?
@@ -172,24 +115,9 @@ impl PgEnt {
 
     /// Enregistre les synthèses choisies par le professeur. Chaque élève est traité à part : un refus (période close, droit)
     /// est rendu avec son motif et n'annule pas les autres.
-    pub async fn competences_syntheses_lot_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cours: Uuid,
-        lot: SynthesesLotDto,
-    ) -> Result<BilanSynthesesLotDto, EntDbError> {
-        let matiere = self
-            .competences_exiger_cours(etab, acteur, role, cours)
-            .await?
-            .matiere_id
-            .ok_or_else(|| {
-                refus(
-                    RefusMetier::Invalide,
-                    "ce cours n'a pas de matière : il n'a pas de synthèse",
-                )
-            })?;
+    pub async fn competences_syntheses_lot_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cours: Uuid, lot: SynthesesLotDto) -> Result<BilanSynthesesLotDto, EntDbError> {
+        let matiere = self.competences_exiger_cours(etab, acteur, role, cours).await?.matiere_id
+            .ok_or_else(|| refus(RefusMetier::Invalide, "ce cours n'a pas de matière : il n'a pas de synthèse"))?;
         if lot.lignes.is_empty() || lot.lignes.len() > LOT_MAX {
             return Err(refus(RefusMetier::Invalide, "choisissez de 1 à 200 élèves"));
         }
@@ -202,32 +130,14 @@ impl PgEnt {
         let mut bilan = BilanSynthesesLotDto::default();
         for l in lot.lignes {
             if !publics.contains(&l.eleve_id) {
-                bilan.refus.push(RefusSyntheseDto {
-                    eleve_id: l.eleve_id,
-                    motif: "élève hors de ce cours".into(),
-                });
+                bilan.refus.push(RefusSyntheseDto { eleve_id: l.eleve_id, motif: "élève hors de ce cours".into() });
                 continue;
             }
-            let cmd = ValiderSynthese {
-                eleve_id: l.eleve_id,
-                matiere_id: matiere,
-                periode_id: lot.periode_id,
-                statut: l.statut,
-                niveau: l.niveau,
-            };
-            match self
-                .competences_synthese_valider_for_actor(etab, acteur, role, cmd)
-                .await
-            {
+            let cmd = ValiderSynthese { eleve_id: l.eleve_id, matiere_id: matiere, periode_id: lot.periode_id, statut: l.statut, niveau: l.niveau };
+            match self.competences_synthese_valider_for_actor(etab, acteur, role, cmd).await {
                 Ok(_) => bilan.enregistrees += 1,
-                Err(EntDbError::Refus(_, message)) => bilan.refus.push(RefusSyntheseDto {
-                    eleve_id: l.eleve_id,
-                    motif: message.to_string(),
-                }),
-                Err(EntDbError::Forbidden) => bilan.refus.push(RefusSyntheseDto {
-                    eleve_id: l.eleve_id,
-                    motif: "action non autorisée".into(),
-                }),
+                Err(EntDbError::Refus(_, message)) => bilan.refus.push(RefusSyntheseDto { eleve_id: l.eleve_id, motif: message.to_string() }),
+                Err(EntDbError::Forbidden) => bilan.refus.push(RefusSyntheseDto { eleve_id: l.eleve_id, motif: "action non autorisée".into() }),
                 Err(e) => return Err(e),
             }
         }

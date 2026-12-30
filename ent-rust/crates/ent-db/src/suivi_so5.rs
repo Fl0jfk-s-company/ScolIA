@@ -168,17 +168,7 @@ impl PgEnt {
             .psy_ouvrir(etab, acteur, role, Action::SuiviPsySaisir)
             .await?;
         let l = Self::psy_titulaires_de(&mut tx, etab, eleve).await?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            CERCLE,
-            "titulaires_lus",
-            Some(eleve),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, CERCLE, "titulaires_lus", Some(eleve), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
     }

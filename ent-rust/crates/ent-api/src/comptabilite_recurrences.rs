@@ -27,196 +27,66 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/recurrences/{id}/suspendre", post(suspendre))
         .route("/comptabilite/recurrences/{id}/reprendre", post(reprendre))
         .route("/comptabilite/recurrences/{id}/terminer", post(terminer))
-        .route(
-            "/comptabilite/achats/relances/parametres",
-            get(parametres).put(modifier_parametres),
-        )
+        .route("/comptabilite/achats/relances/parametres", get(parametres).put(modifier_parametres))
         .route("/comptabilite/achats/relances/en-attente", get(en_attente))
-        .route(
-            "/comptabilite/achats/relances/{id}/relancer",
-            post(relancer),
-        )
+        .route("/comptabilite/achats/relances/{id}/relancer", post(relancer))
         .route("/comptabilite/achats/regroupables", get(regroupables))
 }
 
-async fn liste(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<FiltreRecurrences>,
-) -> Res<Json<Vec<RecurrenceDto>>> {
-    Ok(Json(
-        st.ent
-            .cg_recurrences_a(s.etablissement_id, s.user_id, &s.role, &f)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn liste(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreRecurrences>) -> Res<Json<Vec<RecurrenceDto>>> {
+    Ok(Json(st.ent.cg_recurrences_a(s.etablissement_id, s.user_id, &s.role, &f).await.map_err(map_db)?))
 }
 
-async fn creer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<CreerRecurrenceBody>,
-) -> Res<(StatusCode, Json<RecurrenceDetailDto>)> {
-    let d = st
-        .ent
-        .cg_creer_recurrence_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
-        .await
-        .map_err(map_db)?;
+async fn creer(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerRecurrenceBody>) -> Res<(StatusCode, Json<RecurrenceDetailDto>)> {
+    let d = st.ent.cg_creer_recurrence_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(d)))
 }
 
-async fn detail(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<RecurrenceDetailDto>> {
-    Ok(Json(
-        st.ent
-            .cg_recurrence_a(s.etablissement_id, s.user_id, &s.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn detail(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecurrenceDetailDto>> {
+    Ok(Json(st.ent.cg_recurrence_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
-async fn modifier(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<CreerRecurrenceBody>,
-) -> Res<Json<RecurrenceDetailDto>> {
-    Ok(Json(
-        st.ent
-            .cg_modifier_recurrence_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn modifier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<CreerRecurrenceBody>) -> Res<Json<RecurrenceDetailDto>> {
+    Ok(Json(st.ent.cg_modifier_recurrence_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn generer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<GenerationRecurrenceDto>> {
-    Ok(Json(
-        st.ent
-            .cg_generer_recurrence_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn generer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<GenerationRecurrenceDto>> {
+    Ok(Json(st.ent.cg_generer_recurrence_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn changer(
-    st: AppState,
-    s: EntSession,
-    id: Uuid,
-    geste: &str,
-    b: Option<EtatRecurrenceBody>,
-) -> Res<Json<RecurrenceDetailDto>> {
+async fn changer(st: AppState, s: EntSession, id: Uuid, geste: &str, b: Option<EtatRecurrenceBody>) -> Res<Json<RecurrenceDetailDto>> {
     let b = b.unwrap_or_default();
-    Ok(Json(
-        st.ent
-            .cg_changer_etat_recurrence_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                geste,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(st.ent.cg_changer_etat_recurrence_a(s.etablissement_id, s.user_id, &s.role, id, geste, &b, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn suspendre(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    b: Option<Json<EtatRecurrenceBody>>,
-) -> Res<Json<RecurrenceDetailDto>> {
+async fn suspendre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, b: Option<Json<EtatRecurrenceBody>>) -> Res<Json<RecurrenceDetailDto>> {
     changer(st, s, id, "suspendre", b.map(|j| j.0)).await
 }
 
-async fn reprendre(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<RecurrenceDetailDto>> {
+async fn reprendre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecurrenceDetailDto>> {
     changer(st, s, id, "reprendre", None).await
 }
 
-async fn terminer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    b: Option<Json<EtatRecurrenceBody>>,
-) -> Res<Json<RecurrenceDetailDto>> {
+async fn terminer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, b: Option<Json<EtatRecurrenceBody>>) -> Res<Json<RecurrenceDetailDto>> {
     changer(st, s, id, "terminer", b.map(|j| j.0)).await
 }
 
 async fn parametres(State(st): State<AppState>, s: EntSession) -> Res<Json<AchatsParametreDto>> {
-    Ok(Json(
-        st.ent
-            .cg_achats_relance_parametres_a(s.etablissement_id, s.user_id, &s.role)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(st.ent.cg_achats_relance_parametres_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
 }
 
-async fn modifier_parametres(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<ModifierAchatsParametreBody>,
-) -> Res<Json<AchatsParametreDto>> {
-    Ok(Json(
-        st.ent
-            .cg_achats_relance_parametres_modifier_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
-    ))
+async fn modifier_parametres(State(st): State<AppState>, s: EntSession, Json(b): Json<ModifierAchatsParametreBody>) -> Res<Json<AchatsParametreDto>> {
+    Ok(Json(st.ent.cg_achats_relance_parametres_modifier_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn en_attente(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<FiltreEnAttente>,
-) -> Res<Json<Vec<DemandeEnAttenteDto>>> {
-    Ok(Json(
-        st.ent
-            .cg_demandes_en_attente_a(s.etablissement_id, s.user_id, &s.role, &f, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn en_attente(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEnAttente>) -> Res<Json<Vec<DemandeEnAttenteDto>>> {
+    Ok(Json(st.ent.cg_demandes_en_attente_a(s.etablissement_id, s.user_id, &s.role, &f, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn relancer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<RelanceResultatDto>> {
-    Ok(Json(
-        st.ent
-            .cg_relancer_demande_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn relancer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RelanceResultatDto>> {
+    Ok(Json(st.ent.cg_relancer_demande_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
 }
 
-async fn regroupables(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<GroupeRegroupableDto>>> {
-    Ok(Json(
-        st.ent
-            .cg_demandes_regroupables_a(s.etablissement_id, s.user_id, &s.role)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn regroupables(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<GroupeRegroupableDto>>> {
+    Ok(Json(st.ent.cg_demandes_regroupables_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
 }

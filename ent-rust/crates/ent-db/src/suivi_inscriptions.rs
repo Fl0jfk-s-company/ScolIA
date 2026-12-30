@@ -48,8 +48,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<InvitationARenvoyerDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = sqlx::query(SQL_A_RENVOYER)
             .bind(etab)
@@ -59,27 +58,16 @@ impl PgEnt {
             .map_err(db)?;
         drop(tx);
         // Un élève protégé n'est pas nommé à un membre du personnel tiers.
-        let eleves: Vec<Uuid> = lignes
-            .iter()
-            .filter_map(|l| l.get::<Option<Uuid>, _>("eleve_id"))
-            .collect();
-        let caches = self
-            .eleves_caches_au_tiers(etab, actor, role, &eleves)
-            .await?;
+        let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.get::<Option<Uuid>, _>("eleve_id")).collect();
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &eleves).await?;
         let mut out = Vec::new();
         for l in lignes {
-            if l.get::<Option<Uuid>, _>("eleve_id")
-                .is_some_and(|e| caches.contains(&e))
-            {
+            if l.get::<Option<Uuid>, _>("eleve_id").is_some_and(|e| caches.contains(&e)) {
                 continue;
             }
             let dossier: Uuid = l.get("dossier_id");
             // Un membre du personnel écarté d'un dossier (proche) ne le voit pas ici non plus.
-            if self
-                .refuser_si_ecarte(etab, actor, role, dossier)
-                .await
-                .is_err()
-            {
+            if self.refuser_si_ecarte(etab, actor, role, dossier).await.is_err() {
                 continue;
             }
             let expire: chrono::DateTime<Utc> = l.get("expire_le");
@@ -105,9 +93,7 @@ impl PgEnt {
         id: Uuid,
         b: &RenvoiInvitationBody,
     ) -> Result<(), EntDbError> {
-        let visibles = self
-            .invitations_a_renvoyer_for_actor(etab, actor, role)
-            .await?;
+        let visibles = self.invitations_a_renvoyer_for_actor(etab, actor, role).await?;
         let Some(v) = visibles.into_iter().find(|v| v.id == id) else {
             return Err(introuvable());
         };
@@ -118,12 +104,7 @@ impl PgEnt {
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Même durée de validité qu'au premier envoi : celle réglée par l'établissement.
-        let validite = crate::structure_etab::structure::entier(
-            &mut tx,
-            etab,
-            "inscriptions.invitation_jours",
-        )
-        .await?;
+        let validite = crate::structure_etab::structure::entier(&mut tx, etab, "inscriptions.invitation_jours").await?;
         let expire = Utc::now() + Duration::days(validite);
         let ancien: Option<(String, String)> = sqlx::query_as(
             "SELECT sujet, corps FROM ent_inscription_envoi
@@ -152,8 +133,8 @@ impl PgEnt {
             id
         } else {
             let neuf = Uuid::new_v4();
-            let jeton =
-                crate::inscriptions_reactions::jeton_invitation(neuf).map_err(|_| conflit())?;
+            let jeton = crate::inscriptions_reactions::jeton_invitation(neuf)
+                .map_err(|_| conflit())?;
             sqlx::query(
                 "WITH retiree AS (
                      DELETE FROM ent_inscription_invitation WHERE etablissement_id = $1 AND id = $2
@@ -291,20 +272,9 @@ impl PgEnt {
             ));
         };
         // La réponse a une échéance : la personne qui a coupé l'e-mail est tout de même prévenue dans l'ENT.
-        let corps_ent = format!(
-            "Une place vous est proposée : réponse attendue avant le {}.",
-            limite.format("%d/%m/%Y")
-        );
+        let corps_ent = format!("Une place vous est proposée : réponse attendue avant le {}.", limite.format("%d/%m/%Y"));
         if !self
-            .courriel_voulu(
-                etab,
-                &to,
-                "inscriptions.place",
-                None,
-                "Place proposée : votre réponse est attendue",
-                &corps_ent,
-                Uuid::new_v4(),
-            )
+            .courriel_voulu(etab, &to, "inscriptions.place", None, "Place proposée : votre réponse est attendue", &corps_ent, Uuid::new_v4())
             .await?
         {
             return Ok(());

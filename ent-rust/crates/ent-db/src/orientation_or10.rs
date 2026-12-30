@@ -66,13 +66,7 @@ pub struct EvenementFil {
 
 impl PgEnt {
     /// Le tableau du professeur principal (ses élèves) ou d'un gestionnaire (tous) ; `a_relancer` ne garde que les élèves à relancer.
-    pub async fn orientation_tableau_pp_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        a_relancer: bool,
-    ) -> Result<Vec<LigneTableau>, EntDbError> {
+    pub async fn orientation_tableau_pp_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a_relancer: bool) -> Result<Vec<LigneTableau>, EntDbError> {
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !gestion {
@@ -83,20 +77,7 @@ impl PgEnt {
             }
         }
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
-        type Brut = (
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            i64,
-            i64,
-            i64,
-            bool,
-            Option<String>,
-            Option<String>,
-            bool,
-            bool,
-        );
+        type Brut = (Uuid, String, String, Option<String>, i64, i64, i64, bool, Option<String>, Option<String>, bool, bool);
         let l: Vec<Brut> = sqlx::query_as(&format!(
             "SELECT e.id, e.nom, e.prenom,
                     (SELECT r.etat FROM ent_ori_rencontre r JOIN ent_ori_rencontre_campagne c ON c.etablissement_id = r.etablissement_id AND c.id = r.campagne_id AND c.annee_id = $3
@@ -121,69 +102,20 @@ impl PgEnt {
             .bind(etab).bind(acteur).bind(annee).bind(gestion).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(
-                    eleve_id,
-                    nom,
-                    prenom,
-                    rencontre,
-                    activites_manquees,
-                    carnet_recent,
-                    voeux_affelnet,
-                    affelnet_saisi,
-                    admission,
-                    fiche_avenir,
-                    sans_solution,
-                    reorientation_en_cours,
-                )| {
-                    let relancer = matches!(rencontre.as_deref(), Some("attendue" | "proposee"))
-                        || (voeux_affelnet > 0 && !affelnet_saisi)
-                        || sans_solution;
-                    LigneTableau {
-                        eleve_id,
-                        nom,
-                        prenom,
-                        rencontre,
-                        activites_manquees,
-                        carnet_recent,
-                        voeux_affelnet,
-                        affelnet_saisi,
-                        admission,
-                        fiche_avenir,
-                        sans_solution,
-                        reorientation_en_cours,
-                        a_relancer: relancer,
-                    }
-                },
-            )
+            .map(|(eleve_id, nom, prenom, rencontre, activites_manquees, carnet_recent, voeux_affelnet, affelnet_saisi, admission, fiche_avenir, sans_solution, reorientation_en_cours)| {
+                let relancer = matches!(rencontre.as_deref(), Some("attendue" | "proposee")) || (voeux_affelnet > 0 && !affelnet_saisi) || sans_solution;
+                LigneTableau { eleve_id, nom, prenom, rencontre, activites_manquees, carnet_recent, voeux_affelnet, affelnet_saisi, admission, fiche_avenir, sans_solution, reorientation_en_cours, a_relancer: relancer }
+            })
             .filter(|t| !a_relancer || t.a_relancer)
             .collect())
     }
 
     /// Le tableau de bord de la direction, par niveau, pour l'année courante.
-    pub async fn orientation_tableau_direction_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<LigneNiveau>, EntDbError> {
+    pub async fn orientation_tableau_direction_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneNiveau>, EntDbError> {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
-        type Brut = (
-            Uuid,
-            String,
-            i64,
-            Option<i16>,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-        );
+        type Brut = (Uuid, String, i64, Option<i16>, i64, i64, i64, i64, i64, i64, i64, i64);
         let l: Vec<Brut> = sqlx::query_as(
             "WITH el AS (
                 SELECT DISTINCT c.niveau_id, a.eleve_id FROM ent_affectation a JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
@@ -205,50 +137,15 @@ impl PgEnt {
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(
-                    niveau_id,
-                    libelle,
-                    eleves,
-                    demi_journees_prevues,
-                    demi_journees_tenues,
-                    rencontres_attendues,
-                    rencontres_faites,
-                    affelnet_saisis,
-                    fiches_validees,
-                    fiches_reportees,
-                    avis_a_donner,
-                    sans_solution_ouverts,
-                )| LigneNiveau {
-                    niveau_id,
-                    libelle,
-                    eleves,
-                    demi_journees_prevues,
-                    demi_journees_tenues,
-                    rencontres_attendues,
-                    rencontres_faites,
-                    affelnet_saisis,
-                    fiches_validees,
-                    fiches_reportees,
-                    avis_a_donner,
-                    sans_solution_ouverts,
-                },
-            )
+            .map(|(niveau_id, libelle, eleves, demi_journees_prevues, demi_journees_tenues, rencontres_attendues, rencontres_faites, affelnet_saisis, fiches_validees, fiches_reportees, avis_a_donner, sans_solution_ouverts)|
+                LigneNiveau { niveau_id, libelle, eleves, demi_journees_prevues, demi_journees_tenues, rencontres_attendues, rencontres_faites, affelnet_saisis, fiches_validees, fiches_reportees, avis_a_donner, sans_solution_ouverts })
             .collect())
     }
 
     /// Le fil de parcours d'un élève (ORI-352) : lui-même, l'équipe habilitée ou la famille d'un mineur ; plus récent d'abord, 300 événements au plus.
-    pub async fn orientation_fil_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-    ) -> Result<Vec<EvenementFil>, EntDbError> {
+    pub async fn orientation_fil_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<EvenementFil>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cible, lecteur) = self
-            .psup_lecteur(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let (cible, lecteur) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(DateTime<Utc>, String, String, Option<String>)> = sqlx::query_as(
             "SELECT quand, nature, titre, detail FROM (
                 SELECT a.debut AS quand, 'activite' AS nature, a.titre AS titre, p.presence AS detail
@@ -292,13 +189,6 @@ impl PgEnt {
              ) x ORDER BY quand DESC, nature, titre LIMIT 300")
             .bind(etab).bind(cible).bind(lecteur == Lecteur::Eleve).bind(lecteur == Lecteur::Equipe).bind(lecteur == Lecteur::Famille).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(quand, nature, titre, detail)| EvenementFil {
-                quand,
-                nature,
-                titre,
-                detail,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(quand, nature, titre, detail)| EvenementFil { quand, nature, titre, detail }).collect())
     }
 }

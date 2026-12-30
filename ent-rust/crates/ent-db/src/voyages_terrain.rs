@@ -149,32 +149,15 @@ impl PgEnt {
             .await?;
         }
         let action = format!("terrain_{}", saisie.type_);
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                apres: Some(if saisie.proposer_avis {
-                    "avis proposé".into()
-                } else {
-                    "sans avis".into()
-                }),
-                ..Fait::simple(&action)
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(if saisie.proposer_avis { "avis proposé".into() } else { "sans avis".into() }), ..Fait::simple(&action) })
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
     }
 
     /// VOY-186 / VOY-188 : la direction (`voyages.valider`) envoie l'avis aux titulaires des participants encore en route
     /// (retard ou incident de transport). Texte fixe, sans nom ni détail. Une fois par événement.
-    pub async fn voyage_terrain_avis_familles(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        terrain_id: Uuid,
-    ) -> Result<i32, EntDbError> {
+    pub async fn voyage_terrain_avis_familles(&self, a: &Acteur<'_>, id: Uuid, terrain_id: Uuid) -> Result<i32, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesValider) {
@@ -229,14 +212,7 @@ impl PgEnt {
         let maintenant = Utc::now();
         let mut nb = 0_i32;
         for eleve in eleves {
-            for user in crate::internat_sorties::avis::comptes_famille_tx(
-                &mut t,
-                a.etablissement_id,
-                eleve,
-                jour,
-            )
-            .await?
-            {
+            for user in crate::internat_sorties::avis::comptes_famille_tx(&mut t, a.etablissement_id, eleve, jour).await? {
                 crate::notifications::notifier_personne(
                     &mut t,
                     crate::notifications::EnvoiAPlanifier {
@@ -277,26 +253,13 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit());
         }
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                apres: Some(format!("{nb} avis")),
-                ..Fait::simple("terrain_avis_familles")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(format!("{nb} avis")), ..Fait::simple("terrain_avis_familles") }).await?;
         t.commit().await.map_err(db)?;
         Ok(nb)
     }
 
     /// Les événements de terrain d'une sortie, du plus ancien au plus récent.
-    pub async fn voyage_terrain_lister(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Vec<TerrainVue>, EntDbError> {
+    pub async fn voyage_terrain_lister(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<TerrainVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_suivre(&acces) {
@@ -318,11 +281,7 @@ impl PgEnt {
     }
 
     /// VOY-208 / VOY-209 : l'alerte « non remis à l'heure + 30 minutes », en nombres.
-    pub async fn voyage_alerte_remise(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<AlerteRemise, EntDbError> {
+    pub async fn voyage_alerte_remise(&self, a: &Acteur<'_>, id: Uuid) -> Result<AlerteRemise, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_suivre(&acces) {
@@ -371,11 +330,7 @@ impl PgEnt {
         if !(acces.porteur || acces.a(Action::VoyagesValider)) {
             return Err(interdit());
         }
-        if matches!(
-            s.etat.as_str(),
-            "en_cours" | "rentree" | "close" | "refusee" | "annulee"
-        ) || saisie.planifiee_le >= s.debut
-        {
+        if matches!(s.etat.as_str(), "en_cours" | "rentree" | "close" | "refusee" | "annulee") || saisie.planifiee_le >= s.debut {
             return Err(conflit());
         }
         let vue: ReunionVue = sqlx::query_as(
@@ -395,26 +350,13 @@ impl PgEnt {
         .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                apres: Some(format!("v{}", vue.version)),
-                ..Fait::simple("reunion_parents_planifiee")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(format!("v{}", vue.version)), ..Fait::simple("reunion_parents_planifiee") }).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
     }
 
     /// La réunion des parents planifiée, s'il y en a une.
-    pub async fn voyage_reunion(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Option<ReunionVue>, EntDbError> {
+    pub async fn voyage_reunion(&self, a: &Acteur<'_>, id: Uuid) -> Result<Option<ReunionVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(peut_suivre(&acces) || acces.a(Action::VoyagesParticipants)) {

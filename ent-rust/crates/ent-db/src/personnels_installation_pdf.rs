@@ -9,9 +9,7 @@ use crate::personnels_etat_service_pdf::{habillage, une};
 pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     let (agent, installe) = (une(d, "agent"), une(d, "installe_le"));
     if agent.is_empty() || installe.is_empty() {
-        return Err(ErreurRendu::Impossible(
-            "agent ou date absents du procès-verbal d'installation".into(),
-        ));
+        return Err(ErreurRendu::Impossible("agent ou date absents du procès-verbal d'installation".into()));
     }
     let champs = [
         ("Nom et prénom", agent),
@@ -26,23 +24,11 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
             "Le {installe}, {agent} a pris ses fonctions dans l'établissement {}.",
             d.entite_raison_sociale
         )),
-        Bloc::Champs(
-            champs
-                .iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(l, v)| (l.to_string(), v.to_string()))
-                .collect(),
-        ),
-        Bloc::Paragraphe(
-            "Le présent procès-verbal est établi pour servir et valoir ce que de droit.".into(),
-        ),
+        Bloc::Champs(champs.iter().filter(|(_, v)| !v.is_empty()).map(|(l, v)| (l.to_string(), v.to_string())).collect()),
+        Bloc::Paragraphe("Le présent procès-verbal est établi pour servir et valoir ce que de droit.".into()),
     ];
     Ok(rendre_document(
-        Meta {
-            titre: "Procès-verbal d'installation".into(),
-            auteur: d.entite_raison_sociale.to_string(),
-            creation: None,
-        },
+        Meta { titre: "Procès-verbal d'installation".into(), auteur: d.entite_raison_sociale.to_string(), creation: None },
         &habillage(d),
         &Contenu {
             gabarit: Gabarit::Contrat,
@@ -50,14 +36,8 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
             reference: Some(format!("N° {}", d.numero_affiche)),
             blocs,
             signatures: vec![
-                Signature {
-                    qualite: "L'agent".into(),
-                    nom: Some(agent.to_string()),
-                },
-                Signature {
-                    qualite: "La direction".into(),
-                    nom: None,
-                },
+                Signature { qualite: "L'agent".into(), nom: Some(agent.to_string()) },
+                Signature { qualite: "La direction".into(), nom: None },
             ],
             ..Contenu::default()
         },

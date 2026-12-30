@@ -25,10 +25,7 @@ use uuid::Uuid;
 use crate::outbox::Publier;
 use crate::ref_commun::{db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, journaliser_par, refus, texte, texte_opt, tx, Fait,
-    SortieLigne,
-};
+use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, journaliser_par, refus, texte, texte_opt, tx, Fait, SortieLigne};
 
 // ───────────────────────── Types ─────────────────────────
 
@@ -164,21 +161,15 @@ pub struct ListeDsden {
 const JOURS_ALERTE: i64 = 3;
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-        .bind(etab)
-        .fetch_one(conn)
-        .await
-        .map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
 }
 
 async fn exige(conn: &mut PgConnection, etab: Uuid) -> Result<(bool, bool), EntDbError> {
-    let v: Option<bool> = sqlx::query_scalar(
-        "SELECT exige FROM ent_sortie_fijais_reglage WHERE etablissement_id = $1",
-    )
-    .bind(etab)
-    .fetch_optional(conn)
-    .await
-    .map_err(db)?;
+    let v: Option<bool> = sqlx::query_scalar("SELECT exige FROM ent_sortie_fijais_reglage WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?;
     // (exigé, défaut en vigueur) : sans règle, exigé.
     Ok((v.unwrap_or(true), v.is_none()))
 }
@@ -195,11 +186,7 @@ fn a_controler(l: &LigneBrute) -> bool {
     }
 }
 
-async fn lignes(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    s: &SortieLigne,
-) -> Result<Vec<LigneBrute>, EntDbError> {
+async fn lignes(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<Vec<LigneBrute>, EntDbError> {
     sqlx::query_as::<_, LigneBrute>(
         "SELECT en.personne_id, p.nom, p.prenom, en.role, en.cree_le AS encadrant_depuis,
                 f.etat, f.accord_le, f.transmise_le, f.avis_le, f.motif_exemption,
@@ -227,11 +214,7 @@ async fn lignes(
     .map_err(db)
 }
 
-async fn derogation(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-) -> Result<Option<DerogationVue>, EntDbError> {
+async fn derogation(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Option<DerogationVue>, EntDbError> {
     sqlx::query_as::<_, DerogationVue>(
         "SELECT motif, cree_le FROM ent_sortie_fijais_derogation
           WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY cree_le DESC, id LIMIT 1",
@@ -243,34 +226,15 @@ async fn derogation(
     .map_err(db)
 }
 
-async fn calcul(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    s: &SortieLigne,
-) -> Result<FijaisEtat, EntDbError> {
+async fn calcul(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<FijaisEtat, EntDbError> {
     calcul_au(conn, etab, s, Utc::now()).await
 }
 
-async fn calcul_au(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    s: &SortieLigne,
-    maintenant: DateTime<Utc>,
-) -> Result<FijaisEtat, EntDbError> {
+async fn calcul_au(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, maintenant: DateTime<Utc>) -> Result<FijaisEtat, EntDbError> {
     let (exige_regle, _) = exige(conn, etab).await?;
     let brutes = lignes(conn, etab, s).await?;
-    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
-        .bind(etab)
-        .bind(maintenant)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
-    let depart: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
-        .bind(etab)
-        .bind(s.debut)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)").bind(etab).bind(maintenant).fetch_one(&mut *conn).await.map_err(db)?;
+    let depart: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)").bind(etab).bind(s.debut).fetch_one(&mut *conn).await.map_err(db)?;
     let jours = (depart - jour).num_days();
     let applicable = exige_regle && s.forme == "voyage";
     let der = derogation(conn, etab, s.id).await?;
@@ -279,16 +243,8 @@ async fn calcul_au(
     let nb_sans_avis = brutes.iter().filter(sans_avis).count() as i64;
     // La décision de la direction porte sur les accompagnateurs qu'elle avait sous les yeux : une personne ajoutée ensuite sans
     // avis reçu demande une nouvelle décision.
-    let couvert = der.as_ref().is_some_and(|d| {
-        brutes
-            .iter()
-            .filter(sans_avis)
-            .all(|l| l.encadrant_depuis <= d.cree_le)
-    });
-    let alerte = applicable
-        && !sortie_en_cours_ou_close(&s.etat)
-        && jours <= JOURS_ALERTE
-        && nb_sans_avis > 0;
+    let couvert = der.as_ref().is_some_and(|d| brutes.iter().filter(sans_avis).all(|l| l.encadrant_depuis <= d.cree_le));
+    let alerte = applicable && !sortie_en_cours_ou_close(&s.etat) && jours <= JOURS_ALERTE && nb_sans_avis > 0;
     let accompagnateurs = brutes
         .iter()
         .map(|l| AccompagnateurVue {
@@ -324,11 +280,7 @@ fn sortie_en_cours_ou_close(etat: &str) -> bool {
 }
 
 /// Garde CV-28 : appelée là où une sortie deviendrait `prete`.
-pub(crate) async fn exiger_avant_prete(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    s: &SortieLigne,
-) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_avant_prete(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
     if s.forme != "voyage" {
         return Ok(());
     }
@@ -344,14 +296,7 @@ pub(crate) async fn exiger_avant_prete(
 }
 
 /// Supprime l'état civil des suivis donnés et laisse une trace sans nom.
-async fn effacer(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    suivis: Vec<Uuid>,
-    cause: &str,
-    par: Option<Uuid>,
-) -> Result<u64, EntDbError> {
+async fn effacer(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, suivis: Vec<Uuid>, cause: &str, par: Option<Uuid>) -> Result<u64, EntDbError> {
     if suivis.is_empty() {
         return Ok(0);
     }
@@ -368,14 +313,7 @@ async fn effacer(
     Ok(n)
 }
 
-async fn trace(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    cause: &str,
-    nb: i32,
-    par: Option<Uuid>,
-) -> Result<(), EntDbError> {
+async fn trace(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, cause: &str, nb: i32, par: Option<Uuid>) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_sortie_fijais_effacement (id, etablissement_id, sortie_id, cause, nb_lignes, fait_par_user_id)
          VALUES ($1,$2,$3,$4,$5,$6)",
@@ -394,24 +332,11 @@ async fn trace(
 
 /// La personne quitte l'encadrement : son état civil n'a plus de raison d'être (minimisation) et est effacé avec sa trace. Un accord
 /// non encore transmis retombe à `a_demander` : si elle revient, l'accord et l'état civil se redemandent.
-pub(crate) async fn encadrant_retire(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    sortie: Uuid,
-    personne: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn encadrant_retire(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, personne: Uuid) -> Result<(), EntDbError> {
     let Some(l) = suivi(conn, a.etablissement_id, sortie, personne).await? else {
         return Ok(());
     };
-    effacer(
-        conn,
-        a.etablissement_id,
-        sortie,
-        vec![l.id],
-        "retrait_encadrant",
-        Some(a.user_id),
-    )
-    .await?;
+    effacer(conn, a.etablissement_id, sortie, vec![l.id], "retrait_encadrant", Some(a.user_id)).await?;
     if l.etat == "accord_recueilli" {
         sqlx::query(
             "UPDATE ent_sortie_fijais_suivi SET etat = 'a_demander', accord_le = NULL, accord_par_user_id = NULL, maj_le = now()
@@ -493,12 +418,7 @@ struct SuiviLigne {
     etat: String,
 }
 
-async fn suivi(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    personne: Uuid,
-) -> Result<Option<SuiviLigne>, EntDbError> {
+async fn suivi(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, personne: Uuid) -> Result<Option<SuiviLigne>, EntDbError> {
     sqlx::query_as::<_, SuiviLigne>(
         "SELECT id, etat FROM ent_sortie_fijais_suivi
           WHERE etablissement_id = $1 AND sortie_id = $2 AND personne_id = $3 FOR UPDATE",
@@ -511,12 +431,7 @@ async fn suivi(
     .map_err(db)
 }
 
-async fn est_encadrant(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    sortie: Uuid,
-    personne: Uuid,
-) -> Result<(), EntDbError> {
+async fn est_encadrant(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, personne: Uuid) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_sortie_encadrant WHERE etablissement_id = $1 AND sortie_id = $2 AND personne_id = $3)",
     )
@@ -529,19 +444,11 @@ async fn est_encadrant(
     if ok {
         Ok(())
     } else {
-        Err(refus(
-            RefusMetier::Invalide,
-            "Cette personne n'est pas accompagnateur de la sortie.",
-        ))
+        Err(refus(RefusMetier::Invalide, "Cette personne n'est pas accompagnateur de la sortie."))
     }
 }
 
-async fn creer_suivi(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    sortie: Uuid,
-    personne: Uuid,
-) -> Result<SuiviLigne, EntDbError> {
+async fn creer_suivi(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, personne: Uuid) -> Result<SuiviLigne, EntDbError> {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_fijais_suivi (id, etablissement_id, sortie_id, personne_id, etat, cree_par_user_id)
@@ -555,25 +462,17 @@ async fn creer_suivi(
     .execute(conn)
     .await
     .map_err(db)?;
-    Ok(SuiviLigne {
-        id,
-        etat: "a_demander".into(),
-    })
+    Ok(SuiviLigne { id, etat: "a_demander".into() })
 }
 
-fn valider_etat_civil(
-    e: &EtatCivilSaisie,
-    jour: NaiveDate,
-) -> Result<(String, String, Option<String>, String), EntDbError> {
+fn valider_etat_civil(e: &EtatCivilSaisie, jour: NaiveDate) -> Result<(String, String, Option<String>, String), EntDbError> {
     if !matches!(e.sexe.as_str(), "F" | "M") {
         return Err(invalide());
     }
     let nom = texte(&e.nom_naissance, 120)?;
     let lieu = texte(&e.lieu_naissance, 120)?;
     let prenom = texte_opt(e.premier_prenom.as_deref(), 80)?;
-    if e.date_naissance >= jour
-        || e.date_naissance < NaiveDate::from_ymd_opt(1900, 1, 1).ok_or_else(invalide)?
-    {
+    if e.date_naissance >= jour || e.date_naissance < NaiveDate::from_ymd_opt(1900, 1, 1).ok_or_else(invalide)? {
         return Err(invalide());
     }
     Ok((nom, lieu, prenom, e.sexe.clone()))
@@ -581,10 +480,7 @@ fn valider_etat_civil(
 
 fn ouverte(s: &SortieLigne) -> Result<(), EntDbError> {
     if terminal(&s.etat) {
-        Err(refus(
-            RefusMetier::Conflit,
-            "Ce dossier est clos : le suivi de l'honorabilité n'est plus modifiable.",
-        ))
+        Err(refus(RefusMetier::Conflit, "Ce dossier est clos : le suivi de l'honorabilité n'est plus modifiable."))
     } else {
         Ok(())
     }
@@ -593,12 +489,7 @@ fn ouverte(s: &SortieLigne) -> Result<(), EntDbError> {
 // ───────────────────────── Service ─────────────────────────
 
 impl PgEnt {
-    async fn fijais_etat_dans(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        droit_gestion: bool,
-    ) -> Result<FijaisEtat, EntDbError> {
+    async fn fijais_etat_dans(&self, a: &Acteur<'_>, id: Uuid, droit_gestion: bool) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let ok = acces.a(Action::VoyagesValider) || (droit_gestion && acces.porteur);
@@ -612,32 +503,17 @@ impl PgEnt {
 
     /// Réglage d'établissement : exigé ou non (direction).
     pub async fn voyage_fijais_reglage(&self, a: &Acteur<'_>) -> Result<ReglageVue, EntDbError> {
-        if !self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesValider)
-        {
+        if !self.voyages_droits(a).await?.contains(&Action::VoyagesValider) {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
         let (e, d) = exige(&mut t, a.etablissement_id).await?;
         t.commit().await.map_err(db)?;
-        Ok(ReglageVue {
-            exige: e,
-            par_defaut: d,
-        })
+        Ok(ReglageVue { exige: e, par_defaut: d })
     }
 
-    pub async fn voyage_fijais_regler(
-        &self,
-        a: &Acteur<'_>,
-        saisie: ReglageSaisie,
-    ) -> Result<ReglageVue, EntDbError> {
-        if !self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesValider)
-        {
+    pub async fn voyage_fijais_regler(&self, a: &Acteur<'_>, saisie: ReglageSaisie) -> Result<ReglageVue, EntDbError> {
+        if !self.voyages_droits(a).await?.contains(&Action::VoyagesValider) {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
@@ -669,10 +545,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(ReglageVue {
-            exige: saisie.exige,
-            par_defaut: false,
-        })
+        Ok(ReglageVue { exige: saisie.exige, par_defaut: false })
     }
 
     /// État du suivi d'une sortie (direction ; le porteur voit l'état de sa propre sortie).
@@ -681,12 +554,7 @@ impl PgEnt {
     }
 
     /// Ajoute (ou rétablit après une exemption) un accompagnateur au suivi, à l'état `a_demander`.
-    pub async fn voyage_fijais_suivre(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        personne: Uuid,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_suivre(&self, a: &Acteur<'_>, id: Uuid, personne: Uuid) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesValider) {
@@ -711,16 +579,7 @@ impl PgEnt {
             }
             Some(_) => {}
         }
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_apres: Some("a_demander"),
-                ..Fait::simple("fijais_suivi_ouvert")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { etat_apres: Some("a_demander"), ..Fait::simple("fijais_suivi_ouvert") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
@@ -728,13 +587,7 @@ impl PgEnt {
 
     /// Accord de la personne recueilli, avec l'état civil complémentaire (saisi par la direction ou le porteur). Rejouable tant que
     /// la liste n'est pas transmise (correction).
-    pub async fn voyage_fijais_accord(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        personne: Uuid,
-        saisie: AccordSaisie,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_accord(&self, a: &Acteur<'_>, id: Uuid, personne: Uuid, saisie: AccordSaisie) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !(acces.a(Action::VoyagesValider) || acces.gere(Action::VoyagesEncadrement)) {
@@ -744,10 +597,7 @@ impl PgEnt {
         est_encadrant(&mut t, a.etablissement_id, id, personne).await?;
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         if saisie.accord_le > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "L'accord n'est pas daté dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "L'accord n'est pas daté dans le futur."));
         }
         let (nom, lieu, prenom, sexe) = valider_etat_civil(&saisie.etat_civil, jour)?;
         let l = match suivi(&mut t, a.etablissement_id, id, personne).await? {
@@ -789,28 +639,14 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_apres: Some("accord_recueilli"),
-                ..Fait::simple("fijais_accord_recueilli")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { etat_apres: Some("accord_recueilli"), ..Fait::simple("fijais_accord_recueilli") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// La personne retire son accord : retour à `a_demander`, état civil effacé.
-    pub async fn voyage_fijais_retirer_accord(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        personne: Uuid,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_retirer_accord(&self, a: &Acteur<'_>, id: Uuid, personne: Uuid) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !(acces.a(Action::VoyagesValider) || acces.gere(Action::VoyagesEncadrement)) {
@@ -833,26 +669,8 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        effacer(
-            &mut t,
-            a.etablissement_id,
-            id,
-            vec![l.id],
-            "accord_retire",
-            Some(a.user_id),
-        )
-        .await?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_avant: Some(l.etat.as_str()),
-                etat_apres: Some("a_demander"),
-                ..Fait::simple("fijais_accord_retire")
-            },
-        )
-        .await?;
+        effacer(&mut t, a.etablissement_id, id, vec![l.id], "accord_retire", Some(a.user_id)).await?;
+        journaliser(&mut t, a, id, Fait { etat_avant: Some(l.etat.as_str()), etat_apres: Some("a_demander"), ..Fait::simple("fijais_accord_retire") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
@@ -860,12 +678,7 @@ impl PgEnt {
 
     /// Case « contrôle demandé le » (direction) : la liste a été transmise à la DSDEN. Sans liste de personnes : tous les
     /// accords recueillis.
-    pub async fn voyage_fijais_transmise(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        saisie: GesteSaisie,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_transmise(&self, a: &Acteur<'_>, id: Uuid, saisie: GesteSaisie) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesValider) {
@@ -874,10 +687,7 @@ impl PgEnt {
         ouverte(&s)?;
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         if saisie.date > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La date n'est pas dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La date n'est pas dans le futur."));
         }
         let n = sqlx::query(
             "UPDATE ent_sortie_fijais_suivi SET etat = 'liste_transmise', transmise_le = $3, transmise_par_user_id = $4, maj_le = now()
@@ -894,34 +704,16 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Aucun accord recueilli à marquer comme transmis.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Aucun accord recueilli à marquer comme transmis."));
         }
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_apres: Some("liste_transmise"),
-                apres: Some(n.to_string()),
-                ..Fait::simple("fijais_liste_transmise")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { etat_apres: Some("liste_transmise"), apres: Some(n.to_string()), ..Fait::simple("fijais_liste_transmise") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Case « avis reçu le » (direction) : le résultat n'est PAS stocké ; l'état civil est effacé dans la même transaction.
-    pub async fn voyage_fijais_avis_recu(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        saisie: GesteSaisie,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_avis_recu(&self, a: &Acteur<'_>, id: Uuid, saisie: GesteSaisie) -> Result<FijaisEtat, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesValider) {
@@ -930,10 +722,7 @@ impl PgEnt {
         ouverte(&s)?;
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         if saisie.date > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La date n'est pas dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La date n'est pas dans le futur."));
         }
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "UPDATE ent_sortie_fijais_suivi SET etat = 'avis_recu', avis_le = $3, avis_par_user_id = $4, maj_le = now()
@@ -950,45 +739,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ids.is_empty() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Aucune liste transmise en attente d'avis.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Aucune liste transmise en attente d'avis."));
         }
         let nb = ids.len();
-        effacer(
-            &mut t,
-            a.etablissement_id,
-            id,
-            ids,
-            "avis_recu",
-            Some(a.user_id),
-        )
-        .await?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_apres: Some("avis_recu"),
-                apres: Some(nb.to_string()),
-                ..Fait::simple("fijais_avis_recu")
-            },
-        )
-        .await?;
+        effacer(&mut t, a.etablissement_id, id, ids, "avis_recu", Some(a.user_id)).await?;
+        journaliser(&mut t, a, id, Fait { etat_apres: Some("avis_recu"), apres: Some(nb.to_string()), ..Fait::simple("fijais_avis_recu") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Correction manuelle : la personne est reconnue personnel de l'Éducation nationale (hors contrôle). Motif court, sans nom.
-    pub async fn voyage_fijais_exempter(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        personne: Uuid,
-        saisie: ExemptionSaisie,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_exempter(&self, a: &Acteur<'_>, id: Uuid, personne: Uuid, saisie: ExemptionSaisie) -> Result<FijaisEtat, EntDbError> {
         let motif = texte(&saisie.motif, 200)?;
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -1002,10 +764,7 @@ impl PgEnt {
             None => creer_suivi(&mut t, a, id, personne).await?,
         };
         if matches!(l.etat.as_str(), "liste_transmise" | "avis_recu") {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "La liste est déjà transmise : l'exemption n'est plus possible.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "La liste est déjà transmise : l'exemption n'est plus possible."));
         }
         sqlx::query(
             "UPDATE ent_sortie_fijais_suivi SET etat = 'exempte', motif_exemption = $3, accord_le = NULL, accord_par_user_id = NULL,
@@ -1018,38 +777,15 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        effacer(
-            &mut t,
-            a.etablissement_id,
-            id,
-            vec![l.id],
-            "exemption",
-            Some(a.user_id),
-        )
-        .await?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                etat_apres: Some("exempte"),
-                motif: Some(&motif),
-                ..Fait::simple("fijais_exemption")
-            },
-        )
-        .await?;
+        effacer(&mut t, a.etablissement_id, id, vec![l.id], "exemption", Some(a.user_id)).await?;
+        journaliser(&mut t, a, id, Fait { etat_apres: Some("exempte"), motif: Some(&motif), ..Fait::simple("fijais_exemption") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Décision de la direction d'avancer malgré l'absence d'avis (CV-28) : dérogation motivée, en ajout seul.
-    pub async fn voyage_fijais_deroger(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        saisie: DerogationSaisie,
-    ) -> Result<FijaisEtat, EntDbError> {
+    pub async fn voyage_fijais_deroger(&self, a: &Acteur<'_>, id: Uuid, saisie: DerogationSaisie) -> Result<FijaisEtat, EntDbError> {
         let motif = texte(&saisie.motif, 500)?;
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -1068,16 +804,7 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                motif: Some(&motif),
-                ..Fait::simple("fijais_derogation")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { motif: Some(&motif), ..Fait::simple("fijais_derogation") }).await?;
         let e = calcul(&mut t, a.etablissement_id, &s).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
@@ -1085,11 +812,7 @@ impl PgEnt {
 
     /// Liste à transmettre à la DSDEN (direction) : les seuls champs exigés, personnes dont l'accord est recueilli (liste non
     /// encore ou déjà transmise). Journalisée sans nom ; jamais envoyée par ScolIA.
-    pub async fn voyage_fijais_liste_dsden(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<ListeDsden, EntDbError> {
+    pub async fn voyage_fijais_liste_dsden(&self, a: &Acteur<'_>, id: Uuid) -> Result<ListeDsden, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.a(Action::VoyagesValider) {
@@ -1118,16 +841,7 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut t,
-            a,
-            id,
-            Fait {
-                apres: Some(rows.len().to_string()),
-                ..Fait::simple("fijais_liste_exportee")
-            },
-        )
-        .await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(rows.len().to_string()), ..Fait::simple("fijais_liste_exportee") }).await?;
         t.commit().await.map_err(db)?;
         Ok(ListeDsden {
             reference_sortie: s.reference,
@@ -1150,9 +864,7 @@ impl PgEnt {
     /// Fin de vie (à brancher au passage quotidien) : efface l'état civil resté en base quand l'avis est reçu, la personne exemptée,
     /// la sortie close, refusée ou annulée, ou l'année de la sortie terminée. Trace sans nom, sans acteur. Rend le nombre de lignes.
     pub async fn voyages_fijais_effacer_echus(&self, etab: Uuid) -> Result<usize, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(db)?;
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let faits: Vec<(Uuid, String, i64)> = sqlx::query_as(
             "WITH cibles AS (
                  SELECT ec.id, s.id AS sortie_id,
@@ -1187,11 +899,7 @@ impl PgEnt {
                 etab,
                 None,
                 sortie,
-                Fait {
-                    apres: Some(nb.to_string()),
-                    motif: Some(&cause),
-                    ..Fait::simple("fijais_etat_civil_efface")
-                },
+                Fait { apres: Some(nb.to_string()), motif: Some(&cause), ..Fait::simple("fijais_etat_civil_efface") },
             )
             .await?;
             total += nb as usize;

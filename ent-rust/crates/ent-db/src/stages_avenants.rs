@@ -323,16 +323,10 @@ impl PgEnt {
         let attend_signature = l.get::<String, _>("etat") == "a_signer";
         if b.accepter {
             if attend_signature {
-                return Err(refus(
-                    "cette demande est déjà acceptée : elle attend les signatures",
-                ));
+                return Err(refus("cette demande est déjà acceptée : elle attend les signatures"));
             }
-            if !["a_signer", "signe", "en_cours"]
-                .contains(&l.get::<String, _>("etat_stage").as_str())
-            {
-                return Err(refus(
-                    "la convention de ce stage n'est plus en vigueur : refusez la demande",
-                ));
+            if !["a_signer", "signe", "en_cours"].contains(&l.get::<String, _>("etat_stage").as_str()) {
+                return Err(refus("la convention de ce stage n'est plus en vigueur : refusez la demande"));
             }
             // Demandé avant le départ, traité après : décaler la seule fin allongerait le stage.
             if parti

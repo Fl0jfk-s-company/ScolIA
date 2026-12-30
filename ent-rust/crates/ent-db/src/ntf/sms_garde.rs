@@ -47,10 +47,7 @@ pub fn nuit_interdite(heure_locale: NaiveTime, urgence: Urgence, securite_compte
     if urgence == Urgence::U3 || securite_compte {
         return false;
     }
-    let (debut, fin) = (
-        NaiveTime::from_hms_opt(21, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
-    );
+    let (debut, fin) = (NaiveTime::from_hms_opt(21, 0, 0).unwrap(), NaiveTime::from_hms_opt(6, 0, 0).unwrap());
     heure_locale >= debut || heure_locale < fin
 }
 
@@ -64,11 +61,7 @@ pub enum EtatTransmis {
     Remis,
 }
 
-pub fn etat_transmis(
-    minutes_depuis_transmission: i64,
-    validite_min: i64,
-    accuse_recu: bool,
-) -> EtatTransmis {
+pub fn etat_transmis(minutes_depuis_transmission: i64, validite_min: i64, accuse_recu: bool) -> EtatTransmis {
     if accuse_recu {
         EtatTransmis::Remis
     } else if minutes_depuis_transmission > validite_min {
@@ -97,18 +90,14 @@ pub struct SeuilsDisjoncteur {
 
 impl Default for SeuilsDisjoncteur {
     fn default() -> Self {
-        SeuilsDisjoncteur {
-            effectif_min: 20,
-            taux_min_pct: 30,
-        }
+        SeuilsDisjoncteur { effectif_min: 20, taux_min_pct: 30 }
     }
 }
 
 /// `true` : disjoncteur ouvert, les avis U2 basculent vers un autre canal (R-N69) et un bandeau « SMS non
 /// confirmés » s'affiche ; l'ENT et les U3 ne sont jamais retenus par lui.
 pub fn disjoncteur_ouvert(f: FenetreAccuses, s: SeuilsDisjoncteur) -> bool {
-    f.attendus >= s.effectif_min
-        && u64::from(f.accuses) * 100 < u64::from(f.attendus) * u64::from(s.taux_min_pct)
+    f.attendus >= s.effectif_min && u64::from(f.accuses) * 100 < u64::from(f.attendus) * u64::from(s.taux_min_pct)
 }
 
 /// Budget mensuel de SMS (en segments) avec réserve réservée aux urgences (U3, sécurité du compte).
@@ -127,12 +116,7 @@ pub enum DecisionBudget {
     Epuise,
 }
 
-pub fn decider_budget(
-    b: Budget,
-    segments: u32,
-    urgence: Urgence,
-    securite_compte: bool,
-) -> DecisionBudget {
+pub fn decider_budget(b: Budget, segments: u32, urgence: Urgence, securite_compte: bool) -> DecisionBudget {
     let courant = b.mensuel.saturating_sub(b.reserve);
     let apres = b.consomme.saturating_add(segments);
     if apres <= courant {
@@ -155,9 +139,7 @@ pub fn etranger_autorise(urgence: Urgence) -> bool {
 
 /// Un numéro n'est joignable par SMS que s'il est un mobile (CN-53) : en France, 06 / 07 (+336 / +337).
 pub fn est_mobile_fr(numero_e164: &str) -> bool {
-    numero_e164
-        .strip_prefix("+33")
-        .is_some_and(|r| r.len() == 9 && (r.starts_with('6') || r.starts_with('7')))
+    numero_e164.strip_prefix("+33").is_some_and(|r| r.len() == 9 && (r.starts_with('6') || r.starts_with('7')))
         && numero_e164[1..].chars().all(|c| c.is_ascii_digit())
 }
 
@@ -177,13 +159,7 @@ mod tests {
         for t in ["START", "reprendre"] {
             assert_eq!(classer_reponse(t), ReponseEntrante::Reprise, "{t}");
         }
-        for t in [
-            "oui",
-            "Merci",
-            "stop les retards svp",
-            "",
-            "je veux arrêter de recevoir",
-        ] {
+        for t in ["oui", "Merci", "stop les retards svp", "", "je veux arrêter de recevoir"] {
             assert_eq!(classer_reponse(t), ReponseEntrante::Autre, "{t}");
         }
     }
@@ -217,85 +193,25 @@ mod tests {
     fn disjoncteur_sur_le_taux_d_accuses() {
         let s = SeuilsDisjoncteur::default();
         // Trop peu d'envois : un numéro faux ne coupe rien.
-        assert!(!disjoncteur_ouvert(
-            FenetreAccuses {
-                attendus: 5,
-                accuses: 0
-            },
-            s
-        ));
+        assert!(!disjoncteur_ouvert(FenetreAccuses { attendus: 5, accuses: 0 }, s));
         // Fournisseur silencieux (CN-63).
-        assert!(disjoncteur_ouvert(
-            FenetreAccuses {
-                attendus: 40,
-                accuses: 2
-            },
-            s
-        ));
+        assert!(disjoncteur_ouvert(FenetreAccuses { attendus: 40, accuses: 2 }, s));
         // Taux sain, et pile au seuil : fermé.
-        assert!(!disjoncteur_ouvert(
-            FenetreAccuses {
-                attendus: 40,
-                accuses: 30
-            },
-            s
-        ));
-        assert!(!disjoncteur_ouvert(
-            FenetreAccuses {
-                attendus: 100,
-                accuses: 30
-            },
-            s
-        ));
-        assert!(disjoncteur_ouvert(
-            FenetreAccuses {
-                attendus: 100,
-                accuses: 29
-            },
-            s
-        ));
+        assert!(!disjoncteur_ouvert(FenetreAccuses { attendus: 40, accuses: 30 }, s));
+        assert!(!disjoncteur_ouvert(FenetreAccuses { attendus: 100, accuses: 30 }, s));
+        assert!(disjoncteur_ouvert(FenetreAccuses { attendus: 100, accuses: 29 }, s));
     }
 
     #[test]
     fn budget_et_reserve_pour_les_urgences() {
-        let b = Budget {
-            mensuel: 1000,
-            reserve: 100,
-            consomme: 890,
-        };
-        assert_eq!(
-            decider_budget(b, 10, Urgence::U1, false),
-            DecisionBudget::Autorise
-        );
-        assert_eq!(
-            decider_budget(b, 11, Urgence::U1, false),
-            DecisionBudget::RefuseHorsReserve
-        );
-        assert_eq!(
-            decider_budget(b, 11, Urgence::U3, false),
-            DecisionBudget::Autorise
-        );
-        assert_eq!(
-            decider_budget(b, 11, Urgence::U2, true),
-            DecisionBudget::Autorise
-        );
+        let b = Budget { mensuel: 1000, reserve: 100, consomme: 890 };
+        assert_eq!(decider_budget(b, 10, Urgence::U1, false), DecisionBudget::Autorise);
+        assert_eq!(decider_budget(b, 11, Urgence::U1, false), DecisionBudget::RefuseHorsReserve);
+        assert_eq!(decider_budget(b, 11, Urgence::U3, false), DecisionBudget::Autorise);
+        assert_eq!(decider_budget(b, 11, Urgence::U2, true), DecisionBudget::Autorise);
         let vide = Budget { consomme: 995, ..b };
-        assert_eq!(
-            decider_budget(vide, 6, Urgence::U3, false),
-            DecisionBudget::Epuise
-        );
-        assert_eq!(
-            decider_budget(
-                Budget {
-                    consomme: u32::MAX,
-                    ..b
-                },
-                5,
-                Urgence::U3,
-                false
-            ),
-            DecisionBudget::Epuise
-        );
+        assert_eq!(decider_budget(vide, 6, Urgence::U3, false), DecisionBudget::Epuise);
+        assert_eq!(decider_budget(Budget { consomme: u32::MAX, ..b }, 5, Urgence::U3, false), DecisionBudget::Epuise);
     }
 
     #[test]

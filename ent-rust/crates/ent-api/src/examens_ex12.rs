@@ -6,10 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex12::{
-    Anomalie, CorrectionVue, InscriptionVue, MonInscription, NonSignee, NouvelleConfirmation,
-    NouvelleInscription, OptionInscription, Signature,
-};
+use ent_db::examens_ex12::{Anomalie, CorrectionVue, InscriptionVue, MonInscription, NonSignee, NouvelleConfirmation, NouvelleInscription, OptionInscription, Signature};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -26,19 +23,10 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/inscriptions/controle", get(controle))
         .route("/examens/inscriptions/non-signees", get(non_signees))
         .route("/examens/inscriptions/corrections", get(corrections))
-        .route(
-            "/examens/inscriptions/corrections/{id}/traitement",
-            post(traiter),
-        )
-        .route(
-            "/examens/inscriptions/{id}/options",
-            post(option_ajouter).delete(option_retirer),
-        )
+        .route("/examens/inscriptions/corrections/{id}/traitement", post(traiter))
+        .route("/examens/inscriptions/{id}/options", post(option_ajouter).delete(option_retirer))
         .route("/examens/inscriptions/{id}/saisie", post(saisie))
-        .route(
-            "/examens/inscriptions/{id}/confirmation",
-            post(confirmation),
-        )
+        .route("/examens/inscriptions/{id}/confirmation", post(confirmation))
         .route("/examens/inscriptions/{id}/reprise", post(reprendre))
         .route("/examens/inscriptions/{id}/relance", post(relancer))
         .route("/examens/inscriptions/{id}/depot", post(depot))
@@ -50,10 +38,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -99,276 +84,70 @@ struct Ouvertes {
     ouvertes: bool,
 }
 
-async fn liste(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<InscriptionVue>>> {
-    json(
-        st.ent
-            .examens_inscriptions_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.annee_id,
-                f.examen,
-            )
-            .await,
-    )
+async fn liste(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<InscriptionVue>>> {
+    json(st.ent.examens_inscriptions_for_actor(s.etablissement_id, s.user_id, &s.role, f.annee_id, f.examen).await)
 }
 
-async fn preparer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(n): Json<NouvelleInscription>,
-) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent
-        .examens_inscription_preparer_for_actor(s.etablissement_id, s.user_id, &s.role, n)
-        .await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
-        .map_err(map_db)
+async fn preparer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleInscription>) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent.examens_inscription_preparer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
-async fn controle(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<Anomalie>>> {
-    json(
-        st.ent
-            .examens_inscriptions_controle_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.annee_id,
-            )
-            .await,
-    )
+async fn controle(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<Anomalie>>> {
+    json(st.ent.examens_inscriptions_controle_for_actor(s.etablissement_id, s.user_id, &s.role, f.annee_id).await)
 }
 
-async fn non_signees(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<NonSignee>>> {
-    json(
-        st.ent
-            .examens_inscriptions_non_signees_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.annee_id,
-            )
-            .await,
-    )
+async fn non_signees(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<NonSignee>>> {
+    json(st.ent.examens_inscriptions_non_signees_for_actor(s.etablissement_id, s.user_id, &s.role, f.annee_id).await)
 }
 
-async fn corrections(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(q): Query<Ouvertes>,
-) -> Res<Json<Vec<CorrectionVue>>> {
-    json(
-        st.ent
-            .examens_inscription_corrections_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                q.ouvertes,
-            )
-            .await,
-    )
+async fn corrections(State(st): State<AppState>, s: EntSession, Query(q): Query<Ouvertes>) -> Res<Json<Vec<CorrectionVue>>> {
+    json(st.ent.examens_inscription_corrections_for_actor(s.etablissement_id, s.user_id, &s.role, q.ouvertes).await)
 }
 
-async fn traiter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(t): Json<Traitement>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_correction_traiter_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                t.acceptee,
-                t.reponse,
-            )
-            .await,
-    )
+async fn traiter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(t): Json<Traitement>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_correction_traiter_for_actor(s.etablissement_id, s.user_id, &s.role, id, t.acceptee, t.reponse).await)
 }
 
-async fn option_ajouter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(o): Json<OptionInscription>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_option_ajouter_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                o,
-            )
-            .await,
-    )
+async fn option_ajouter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(o): Json<OptionInscription>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_option_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, o).await)
 }
 
-async fn option_retirer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(o): Json<OptionInscription>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_option_retirer_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                o,
-            )
-            .await,
-    )
+async fn option_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(o): Json<OptionInscription>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_option_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, o).await)
 }
 
-async fn saisie(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_saisie_declarer_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-            )
-            .await,
-    )
+async fn saisie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_saisie_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn confirmation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<NouvelleConfirmation>,
-) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent
-        .examens_inscription_confirmation_deposer_for_actor(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            c,
-        )
-        .await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
-        .map_err(map_db)
+async fn confirmation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<NouvelleConfirmation>) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent.examens_inscription_confirmation_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
-async fn reprendre(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_reprendre_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn reprendre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_reprendre_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn relancer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn relancer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn depot(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_deposee_declarer_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-            )
-            .await,
-    )
+    vide(st.ent.examens_inscription_deposee_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn retirer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(m): Json<Motif>,
-) -> Res<StatusCode> {
-    vide(
-        st.ent
-            .examens_inscription_retirer_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                m.motif,
-            )
-            .await,
-    )
+async fn retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<Motif>) -> Res<StatusCode> {
+    vide(st.ent.examens_inscription_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, m.motif).await)
 }
 
-async fn demander(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(d): Json<Demande>,
-) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent
-        .examens_inscription_correction_demander_for_actor(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            d.nature,
-            d.texte,
-        )
-        .await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
-        .map_err(map_db)
+async fn demander(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<Demande>) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent.examens_inscription_correction_demander_for_actor(s.etablissement_id, s.user_id, &s.role, id, d.nature, d.texte).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
-async fn signer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Signature>> {
-    json(
-        st.ent
-            .examens_inscription_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn signer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Signature>> {
+    json(st.ent.examens_inscription_signer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn mes_inscriptions(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<MonInscription>>> {
-    json(
-        st.ent
-            .examens_mes_inscriptions_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+async fn mes_inscriptions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MonInscription>>> {
+    json(st.ent.examens_mes_inscriptions_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }

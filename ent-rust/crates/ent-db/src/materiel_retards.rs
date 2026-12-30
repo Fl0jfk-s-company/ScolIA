@@ -14,16 +14,10 @@ use crate::tenant_tx::TenantTx;
 pub const KIND_RETARD: &str = "materiel.pret_en_retard";
 
 impl PgEnt {
-    pub async fn materiel_rappels_retard_au(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
+    pub async fn materiel_rappels_retard_au(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if crate::cdi_avis_envois::jour_sans_envoi_tx(&mut tx, etab, jour).await?
-            || !crate::materiel_astreinte::reglages_de(&mut tx, etab)
-                .await?
-                .rappels_retard
+            || !crate::materiel_astreinte::reglages_de(&mut tx, etab).await?.rappels_retard
         {
             return Ok(0);
         }
@@ -51,11 +45,7 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                 comptes.extend(compte);
-                comptes.extend(
-                    crate::dossier_destinataires::comptes_a_prevenir(&mut tx, etab, e, None, false)
-                        .await
-                        .map_err(db)?,
-                );
+                comptes.extend(crate::dossier_destinataires::comptes_a_prevenir(&mut tx, etab, e, None, false).await.map_err(db)?);
             }
             if comptes.is_empty() {
                 continue;

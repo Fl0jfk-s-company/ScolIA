@@ -38,10 +38,7 @@ pub(crate) struct Lecteur {
     pub(crate) eleve: Option<Uuid>,
 }
 
-pub(crate) async fn reglages_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ReglagesPortailDto, EntDbError> {
+pub(crate) async fn reglages_tx(c: &mut PgConnection, etab: Uuid) -> Result<ReglagesPortailDto, EntDbError> {
     let r = sqlx::query(
         "SELECT avis_actifs, avis_anonymes, suggestions_eleves, selections_personnels, inscriptions_projets_personnels
            FROM ent_cdi_portail_reglage WHERE etablissement_id = $1",
@@ -110,11 +107,7 @@ async fn avis_tx(
         .collect())
 }
 
-async fn listes_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Vec<ListeDto>, EntDbError> {
+async fn listes_tx(c: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<ListeDto>, EntDbError> {
     let listes = sqlx::query("SELECT id, titre FROM ent_cdi_liste WHERE etablissement_id = $1 AND proprietaire_user_id = $2 ORDER BY titre, id")
         .bind(etab)
         .bind(user)
@@ -142,11 +135,7 @@ async fn listes_tx(
                 documents: docs
                     .iter()
                     .filter(|d| d.get::<Uuid, _>(0) == id)
-                    .map(|d| DocumentSelectionDto {
-                        notice_id: d.get(1),
-                        titre: d.get(2),
-                        commentaire: String::new(),
-                    })
+                    .map(|d| DocumentSelectionDto { notice_id: d.get(1), titre: d.get(2), commentaire: String::new() })
                     .collect(),
             }
         })
@@ -154,11 +143,7 @@ async fn listes_tx(
 }
 
 /// `auteur` : ses seules suggestions ; `None` : toutes (modération), avec le nom de qui propose.
-async fn suggestions_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    auteur: Option<Uuid>,
-) -> Result<Vec<SuggestionDto>, EntDbError> {
+async fn suggestions_tx(c: &mut PgConnection, etab: Uuid, auteur: Option<Uuid>) -> Result<Vec<SuggestionDto>, EntDbError> {
     let l = sqlx::query(&format!(
         "SELECT x.id, x.titre, x.auteur_ouvrage, x.isbn, x.motif, x.statut, x.reponse,
                 CASE WHEN $2::uuid IS NULL THEN {NOM_AUTEUR} END, x.cree_le
@@ -239,45 +224,24 @@ async fn notice_active(c: &mut PgConnection, etab: Uuid, notice: Uuid) -> Result
 
 impl PgEnt {
     /// Personnel du CDI (`cdi.lire`), documentaliste (`cdi.cataloguer`) ou compte élève ; refusé sinon.
-    pub(crate) async fn cdi_lecteur(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Lecteur, EntDbError> {
-        let moderateur = self
-            .a_action_etablissement(etab, user, role, Action::CdiCataloguer)
-            .await?;
-        let personnel = moderateur
-            || self
-                .a_action_etablissement(etab, user, role, Action::CdiLire)
-                .await?;
+    pub(crate) async fn cdi_lecteur(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Lecteur, EntDbError> {
+        let moderateur = self.a_action_etablissement(etab, user, role, Action::CdiCataloguer).await?;
+        let personnel = moderateur || self.a_action_etablissement(etab, user, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Option<Uuid> = sqlx::query_scalar(
-            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
-        )
-        .bind(etab)
-        .bind(user)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         if !personnel && eleve.is_none() {
             return Err(EntDbError::Forbidden);
         }
-        Ok(Lecteur {
-            moderateur,
-            personnel,
-            eleve,
-        })
+        Ok(Lecteur { moderateur, personnel, eleve })
     }
 
-    pub async fn cdi_portail_profil_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<ProfilPortailDto, EntDbError> {
+    pub async fn cdi_portail_profil_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<ProfilPortailDto, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -293,15 +257,8 @@ impl PgEnt {
         })
     }
 
-    pub async fn cdi_portail_regler_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        r: ReglagesPortailDto,
-    ) -> Result<ReglagesPortailDto, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiParametrer)
-            .await?;
+    pub async fn cdi_portail_regler_for_actor(&self, etab: Uuid, user: Uuid, role: &str, r: ReglagesPortailDto) -> Result<ReglagesPortailDto, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdi_portail_reglage (etablissement_id, avis_actifs, avis_anonymes, suggestions_eleves,
@@ -326,13 +283,7 @@ impl PgEnt {
     }
 
     /// Recherche du portail : titre ou auteur, disponibilité agrégée, aucune donnée d'emprunteur.
-    pub async fn cdi_portail_notices_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        q: &str,
-    ) -> Result<Vec<NoticePortailDto>, EntDbError> {
+    pub async fn cdi_portail_notices_for_actor(&self, etab: Uuid, user: Uuid, role: &str, q: &str) -> Result<Vec<NoticePortailDto>, EntDbError> {
         self.cdi_lecteur(etab, user, role).await?;
         if q.chars().count() > 100 {
             return Err(invalide("recherche : 100 caractères au plus"));
@@ -361,24 +312,13 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.iter()
-            .map(|r| NoticePortailDto {
-                id: r.get(0),
-                titre: r.get(1),
-                auteurs: r.get(2),
-                exemplaires: r.get(3),
-                disponibles: r.get(4),
-            })
+            .map(|r| NoticePortailDto { id: r.get(0), titre: r.get(1), auteurs: r.get(2), exemplaires: r.get(3), disponibles: r.get(4) })
             .collect())
     }
 
     // ── Sélections (CDI-215) ──
 
-    pub async fn cdi_selections_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<SelectionDto>, EntDbError> {
+    pub async fn cdi_selections_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<SelectionDto>, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -387,13 +327,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_selection_lire_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<DetailSelectionDto, EntDbError> {
+    pub async fn cdi_selection_lire_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<DetailSelectionDto, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -415,24 +349,13 @@ impl PgEnt {
         .map(|r| DocumentSelectionDto { notice_id: r.get(0), titre: r.get(1), commentaire: r.get(2) })
         .collect();
         tx.commit().await.map_err(db)?;
-        Ok(DetailSelectionDto {
-            selection,
-            documents,
-        })
+        Ok(DetailSelectionDto { selection, documents })
     }
 
-    pub async fn cdi_selection_creer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        n: NouvelleSelectionDto,
-    ) -> Result<SelectionDto, EntDbError> {
+    pub async fn cdi_selection_creer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleSelectionDto) -> Result<SelectionDto, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         if !texte_ligne(&n.titre, 1, 200) || n.description.chars().count() > 1000 {
-            return Err(invalide(
-                "un titre (200 caractères au plus) et une description de 1000 caractères au plus",
-            ));
+            return Err(invalide("un titre (200 caractères au plus) et une description de 1000 caractères au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -450,27 +373,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let v = selections_tx(&mut tx, etab, user, l.moderateur, l.personnel, Some(id))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+        let v = selections_tx(&mut tx, etab, user, l.moderateur, l.personnel, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// La sélection existe, et la session peut la modifier.
-    async fn cdi_selection_modifiable(
-        &self,
-        tx: &mut PgConnection,
-        etab: Uuid,
-        user: Uuid,
-        l: &Lecteur,
-        id: Uuid,
-    ) -> Result<SelectionDto, EntDbError> {
-        let s = selections_tx(tx, etab, user, l.moderateur, l.personnel, Some(id))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+    async fn cdi_selection_modifiable(&self, tx: &mut PgConnection, etab: Uuid, user: Uuid, l: &Lecteur, id: Uuid) -> Result<SelectionDto, EntDbError> {
+        let s = selections_tx(tx, etab, user, l.moderateur, l.personnel, Some(id)).await?.pop().ok_or_else(introuvable)?;
         if s.modifiable {
             Ok(s)
         } else {
@@ -478,22 +388,14 @@ impl PgEnt {
         }
     }
 
-    pub async fn cdi_selection_document_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        a: AjouterDocumentDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_selection_document_ajouter_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, a: AjouterDocumentDto) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         if a.commentaire.chars().count() > 300 {
             return Err(invalide("commentaire : 300 caractères au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id)
-            .await?;
+        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id).await?;
         notice_active(&mut tx, etab, a.notice_id).await?;
         sqlx::query(
             "INSERT INTO ent_cdi_selection_notice (id, etablissement_id, selection_id, notice_id, commentaire) VALUES ($1,$2,$3,$4,$5)
@@ -510,19 +412,11 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_selection_document_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        notice: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_selection_document_retirer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, notice: Uuid) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id)
-            .await?;
+        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id).await?;
         sqlx::query("DELETE FROM ent_cdi_selection_notice WHERE etablissement_id = $1 AND selection_id = $2 AND notice_id = $3")
             .bind(etab)
             .bind(id)
@@ -533,20 +427,11 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_selection_publier_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        publier: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_selection_publier_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, publier: bool) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        let s = self
-            .cdi_selection_modifiable(&mut tx, etab, user, &l, id)
-            .await?;
+        let s = self.cdi_selection_modifiable(&mut tx, etab, user, &l, id).await?;
         if publier && s.documents == 0 {
             return Err(conflit("ajoutez au moins un document avant de publier"));
         }
@@ -560,18 +445,11 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_selection_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_selection_retirer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
-        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id)
-            .await?;
+        self.cdi_selection_modifiable(&mut tx, etab, user, &l, id).await?;
         sqlx::query("UPDATE ent_cdi_selection SET retiree_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -584,13 +462,7 @@ impl PgEnt {
     // ── Avis d'élèves (CDI-219, CDI-220, R-CDI15) ──
 
     /// Les avis publiés d'une notice (et eux seuls).
-    pub async fn cdi_avis_publies_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        notice: Uuid,
-    ) -> Result<Vec<AvisPublieDto>, EntDbError> {
+    pub async fn cdi_avis_publies_for_actor(&self, etab: Uuid, user: Uuid, role: &str, notice: Uuid) -> Result<Vec<AvisPublieDto>, EntDbError> {
         self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -620,24 +492,12 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.iter()
-            .map(|r| AvisPublieDto {
-                id: r.get(0),
-                texte: r.get(1),
-                coup_de_coeur: r.get(2),
-                signature: r.get(3),
-            })
+            .map(|r| AvisPublieDto { id: r.get(0), texte: r.get(1), coup_de_coeur: r.get(2), signature: r.get(3) })
             .collect())
     }
 
     /// Un élève dépose ou réécrit son avis : il repart toujours en modération.
-    pub async fn cdi_avis_deposer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        notice: Uuid,
-        d: DeposerAvisDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_avis_deposer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, notice: Uuid, d: DeposerAvisDto) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         if l.eleve.is_none() {
             return Err(EntDbError::Forbidden);
@@ -650,9 +510,7 @@ impl PgEnt {
         exiger_module_actif(&mut tx, etab).await?;
         let r = reglages_tx(&mut tx, etab).await?;
         if !r.avis_actifs {
-            return Err(conflit(
-                "les avis ne sont pas ouverts dans cet établissement",
-            ));
+            return Err(conflit("les avis ne sont pas ouverts dans cet établissement"));
         }
         notice_active(&mut tx, etab, notice).await?;
         sqlx::query(
@@ -675,11 +533,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_mes_avis_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<Vec<AvisDto>, EntDbError> {
+    pub async fn cdi_mes_avis_for_user(&self, etab: Uuid, user: Uuid) -> Result<Vec<AvisDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = avis_tx(&mut tx, etab, Some(user), false).await?;
         tx.commit().await.map_err(db)?;
@@ -687,12 +541,7 @@ impl PgEnt {
     }
 
     /// L'auteur retire son avis, publié ou non.
-    pub async fn cdi_avis_supprimer_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_avis_supprimer_for_user(&self, etab: Uuid, user: Uuid, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_cdi_avis WHERE etablissement_id = $1 AND id = $2 AND auteur_user_id = $3")
             .bind(etab)
@@ -709,14 +558,8 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn cdi_avis_a_moderer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<AvisDto>, EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_avis_a_moderer_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<AvisDto>, EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = avis_tx(&mut tx, etab, None, true).await?;
         tx.commit().await.map_err(db)?;
@@ -724,21 +567,11 @@ impl PgEnt {
     }
 
     /// Publier (depuis « en attente ») ou refuser avec motif (aussi pour dépublier). `texte_lu` : on ne juge que ce qu'on a lu.
-    pub async fn cdi_avis_moderer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        m: ModererAvisDto,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_avis_moderer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, m: ModererAvisDto) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
         let motif = m.motif.trim();
         if !m.publier && !texte_ligne(motif, 1, 300) {
-            return Err(invalide(
-                "un refus se motive (300 caractères au plus, sur une ligne)",
-            ));
+            return Err(invalide("un refus se motive (300 caractères au plus, sur une ligne)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -759,21 +592,14 @@ impl PgEnt {
         .rows_affected();
         tx.commit().await.map_err(db)?;
         if n == 0 {
-            return Err(conflit(
-                "cet avis a changé entre-temps : actualisez la page",
-            ));
+            return Err(conflit("cet avis a changé entre-temps : actualisez la page"));
         }
         Ok(())
     }
 
     // ── Listes personnelles (CDI-221) : au seul propriétaire ──
 
-    pub async fn cdi_listes_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<ListeDto>, EntDbError> {
+    pub async fn cdi_listes_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<ListeDto>, EntDbError> {
         self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -782,13 +608,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_liste_creer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        n: NouvelleListeDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_liste_creer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleListeDto) -> Result<(), EntDbError> {
         self.cdi_lecteur(etab, user, role).await?;
         if !texte_ligne(&n.titre, 1, 100) {
             return Err(invalide("un nom de liste de 1 à 100 caractères"));
@@ -816,12 +636,7 @@ impl PgEnt {
     }
 
     /// La liste d'un autre est « introuvable ».
-    async fn cdi_liste_a_moi(
-        tx: &mut PgConnection,
-        etab: Uuid,
-        user: Uuid,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    async fn cdi_liste_a_moi(tx: &mut PgConnection, etab: Uuid, user: Uuid, id: Uuid) -> Result<(), EntDbError> {
         let ok: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_cdi_liste WHERE etablissement_id = $1 AND id = $2 AND proprietaire_user_id = $3 FOR UPDATE")
             .bind(etab)
             .bind(id)
@@ -832,14 +647,7 @@ impl PgEnt {
         ok.map(|_| ()).ok_or_else(introuvable)
     }
 
-    pub async fn cdi_liste_document_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        notice: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_liste_document_ajouter_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, notice: Uuid) -> Result<(), EntDbError> {
         self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -865,13 +673,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_liste_document_retirer_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        id: Uuid,
-        notice: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_liste_document_retirer_for_user(&self, etab: Uuid, user: Uuid, id: Uuid, notice: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::cdi_liste_a_moi(&mut tx, etab, user, id).await?;
         sqlx::query("DELETE FROM ent_cdi_liste_notice WHERE etablissement_id = $1 AND liste_id = $2 AND notice_id = $3")
@@ -884,12 +686,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_liste_supprimer_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_liste_supprimer_for_user(&self, etab: Uuid, user: Uuid, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::cdi_liste_a_moi(&mut tx, etab, user, id).await?;
         sqlx::query("DELETE FROM ent_cdi_liste WHERE etablissement_id = $1 AND id = $2")
@@ -903,12 +700,7 @@ impl PgEnt {
 
     // ── Suggestions d'achat (CDI-222, CDI-223) ──
 
-    pub async fn cdi_suggestions_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<SuggestionDto>, EntDbError> {
+    pub async fn cdi_suggestions_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<SuggestionDto>, EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
@@ -917,21 +709,10 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn cdi_suggerer_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        n: NouvelleSuggestionDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn cdi_suggerer_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleSuggestionDto) -> Result<(), EntDbError> {
         let l = self.cdi_lecteur(etab, user, role).await?;
-        if !texte_ligne(&n.titre, 1, 200)
-            || n.auteur_ouvrage.chars().count() > 200
-            || n.motif.chars().count() > 500
-        {
-            return Err(invalide(
-                "un titre (200 caractères), un auteur (200) et un motif (500) au plus",
-            ));
+        if !texte_ligne(&n.titre, 1, 200) || n.auteur_ouvrage.chars().count() > 200 || n.motif.chars().count() > 500 {
+            return Err(invalide("un titre (200 caractères), un auteur (200) et un motif (500) au plus"));
         }
         let isbn = match n.isbn.trim() {
             "" => None,
@@ -965,23 +746,13 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    pub async fn cdi_suggestion_repondre_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        id: Uuid,
-        r: RepondreSuggestionDto,
-    ) -> Result<(), EntDbError> {
-        self.pret_exiger(etab, user, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_suggestion_repondre_for_actor(&self, etab: Uuid, user: Uuid, role: &str, id: Uuid, r: RepondreSuggestionDto) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, user, role, Action::CdiCataloguer).await?;
         if !matches!(r.statut.as_str(), "retenue" | "refusee") {
             return Err(invalide("réponse : retenue ou refusée"));
         }
         if !texte_ligne(&r.reponse, 1, 300) {
-            return Err(invalide(
-                "la réponse se motive (300 caractères au plus, sur une ligne)",
-            ));
+            return Err(invalide("la réponse se motive (300 caractères au plus, sur une ligne)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -999,9 +770,7 @@ impl PgEnt {
         .rows_affected();
         tx.commit().await.map_err(db)?;
         if n == 0 {
-            return Err(conflit(
-                "cette suggestion est déjà commandée ou introuvable",
-            ));
+            return Err(conflit("cette suggestion est déjà commandée ou introuvable"));
         }
         Ok(())
     }
@@ -1009,20 +778,14 @@ impl PgEnt {
     // ── BIB13 : accès à ses propres données (CDI-256) ──
 
     /// Tout est déduit de la session : aucun identifiant reçu. Lisible même module fermé.
-    pub async fn cdi_mes_donnees_for_user(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<MesDonneesCdiDto, EntDbError> {
+    pub async fn cdi_mes_donnees_for_user(&self, etab: Uuid, user: Uuid) -> Result<MesDonneesCdiDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Option<Uuid> = sqlx::query_scalar(
-            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
-        )
-        .bind(etab)
-        .bind(user)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let personnes: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND (user_id = $2 OR ($3::uuid IS NOT NULL AND eleve_id = $3))",
         )

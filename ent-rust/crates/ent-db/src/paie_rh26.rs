@@ -20,35 +20,11 @@ use ent_auth::Action;
 use ent_types::paie_rh::*;
 use uuid::Uuid;
 
-pub const HABILITATIONS: [&str; 8] = [
-    "electrique",
-    "caces",
-    "sst",
-    "incendie",
-    "hygiene_alimentaire",
-    "travail_en_hauteur",
-    "produits_chimiques",
-    "autre",
-];
-pub const EPI: [&str; 8] = [
-    "chaussures",
-    "gants",
-    "casque",
-    "vetement",
-    "protection_auditive",
-    "lunettes",
-    "masque",
-    "autre",
-];
+pub const HABILITATIONS: [&str; 8] =
+    ["electrique", "caces", "sst", "incendie", "hygiene_alimentaire", "travail_en_hauteur", "produits_chimiques", "autre"];
+pub const EPI: [&str; 8] = ["chaussures", "gants", "casque", "vetement", "protection_auditive", "lunettes", "masque", "autre"];
 pub const LIEUX: [&str; 3] = ["etablissement", "trajet", "exterieur"];
-pub const CATEGORIES_ACCIDENT: [&str; 6] = [
-    "chute",
-    "manutention",
-    "outil",
-    "circulation",
-    "produit",
-    "autre",
-];
+pub const CATEGORIES_ACCIDENT: [&str; 6] = ["chute", "manutention", "outil", "circulation", "produit", "autre"];
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
@@ -66,25 +42,17 @@ fn mois_suivant(m: NaiveDate) -> NaiveDate {
 
 /// Protège une cellule CSV : jamais de séparateur ni de saut de ligne dans une valeur.
 fn csv_sur(v: &str) -> String {
-    v.chars()
-        .map(|c| if c == ';' || c.is_control() { ' ' } else { c })
-        .collect()
+    v.chars().map(|c| if c == ';' || c.is_control() { ' ' } else { c }).collect()
 }
 
 impl PgEnt {
-    async fn rh_agent_existe(
-        tx: &mut sqlx::PgConnection,
-        etab: Uuid,
-        agent: Uuid,
-    ) -> Result<(), EntDbError> {
-        let ok: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(agent)
-        .fetch_one(tx)
-        .await
-        .map_err(db)?;
+    async fn rh_agent_existe(tx: &mut sqlx::PgConnection, etab: Uuid, agent: Uuid) -> Result<(), EntDbError> {
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(agent)
+            .fetch_one(tx)
+            .await
+            .map_err(db)?;
         if ok {
             Ok(())
         } else {
@@ -102,8 +70,7 @@ impl PgEnt {
         s: &DeclarerHabilitationBody,
         maintenant: DateTime<Utc>,
     ) -> Result<HabilitationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         if !HABILITATIONS.contains(&s.type_habilitation.as_str()) {
             return Err(refus("type d'habilitation inconnu"));
         }
@@ -132,17 +99,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "habilitation_declaree",
-            None,
-            Some(id),
-            Some(&s.type_habilitation),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "habilitation_declaree", None, Some(id), Some(&s.type_habilitation), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(HabilitationDto {
             id,
@@ -150,9 +107,7 @@ impl PgEnt {
             type_habilitation: s.type_habilitation.clone(),
             obtenue_le: s.obtenue_le,
             valide_jusqu_au: s.valide_jusqu_au,
-            expiree: s
-                .valide_jusqu_au
-                .is_some_and(|v| v < domain_eleve::horloge::date_paris(maintenant)),
+            expiree: s.valide_jusqu_au.is_some_and(|v| v < domain_eleve::horloge::date_paris(maintenant)),
         })
     }
 
@@ -166,8 +121,7 @@ impl PgEnt {
         expirent_avant: Option<NaiveDate>,
         au: NaiveDate,
     ) -> Result<Vec<HabilitationDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, agent_id, type_habilitation, obtenue_le, valide_jusqu_au FROM ent_rh_habilitation \
@@ -183,14 +137,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, agent_id, t, o, v)| HabilitationDto {
-                id,
-                agent_id,
-                type_habilitation: t,
-                obtenue_le: o,
-                valide_jusqu_au: v,
-                expiree: v.is_some_and(|v| v < au),
-            })
+            .map(|(id, agent_id, t, o, v)| HabilitationDto { id, agent_id, type_habilitation: t, obtenue_le: o, valide_jusqu_au: v, expiree: v.is_some_and(|v| v < au) })
             .collect())
     }
 
@@ -204,8 +151,7 @@ impl PgEnt {
         s: &RemettreEpiBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EpiDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         if !EPI.contains(&s.categorie.as_str()) {
             return Err(refus("catégorie d'EPI inconnue"));
         }
@@ -230,17 +176,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "epi_remis",
-            None,
-            Some(id),
-            Some(&s.categorie),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "epi_remis", None, Some(id), Some(&s.categorie), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(EpiDto {
             id,
@@ -248,9 +184,7 @@ impl PgEnt {
             categorie: s.categorie.clone(),
             remis_le: s.remis_le,
             a_renouveler_le: s.a_renouveler_le,
-            a_renouveler: s
-                .a_renouveler_le
-                .is_some_and(|r| r <= domain_eleve::horloge::date_paris(maintenant)),
+            a_renouveler: s.a_renouveler_le.is_some_and(|r| r <= domain_eleve::horloge::date_paris(maintenant)),
         })
     }
 
@@ -264,8 +198,7 @@ impl PgEnt {
         seulement_a_renouveler: bool,
         au: NaiveDate,
     ) -> Result<Vec<EpiDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, agent_id, categorie, remis_le, a_renouveler_le FROM ent_rh_epi_agent \
@@ -282,14 +215,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, agent_id, categorie, remis_le, r)| EpiDto {
-                id,
-                agent_id,
-                categorie,
-                remis_le,
-                a_renouveler_le: r,
-                a_renouveler: r.is_some_and(|r| r <= au),
-            })
+            .map(|(id, agent_id, categorie, remis_le, r)| EpiDto { id, agent_id, categorie, remis_le, a_renouveler_le: r, a_renouveler: r.is_some_and(|r| r <= au) })
             .collect())
     }
 
@@ -303,10 +229,8 @@ impl PgEnt {
         s: &DeclarerAccidentServiceBody,
         maintenant: DateTime<Utc>,
     ) -> Result<AccidentServiceDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
-        if !LIEUX.contains(&s.lieu.as_str()) || !CATEGORIES_ACCIDENT.contains(&s.categorie.as_str())
-        {
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
+        if !LIEUX.contains(&s.lieu.as_str()) || !CATEGORIES_ACCIDENT.contains(&s.categorie.as_str()) {
             return Err(refus("lieu ou catégorie d'accident inconnu"));
         }
         if s.survenu_le > domain_eleve::horloge::date_paris(maintenant) {
@@ -330,26 +254,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "accident_service_declare",
-            None,
-            Some(id),
-            Some(&s.categorie),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "accident_service_declare", None, Some(id), Some(&s.categorie), maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(AccidentServiceDto {
-            id,
-            agent_id: agent,
-            survenu_le: s.survenu_le,
-            lieu: s.lieu.clone(),
-            categorie: s.categorie.clone(),
-            transmis_collectivite_le: None,
-        })
+        Ok(AccidentServiceDto { id, agent_id: agent, survenu_le: s.survenu_le, lieu: s.lieu.clone(), categorie: s.categorie.clone(), transmis_collectivite_le: None })
     }
 
     /// Note la transmission d'un accident à la collectivité (`rh.collectivite.gerer`), une seule fois.
@@ -362,8 +269,7 @@ impl PgEnt {
         le: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_rh_accident_service SET transmis_collectivite_le = $3 \
@@ -383,23 +289,9 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            return Err(if existe {
-                conflit("accident déjà transmis, ou date antérieure à l'accident")
-            } else {
-                introuvable()
-            });
+            return Err(if existe { conflit("accident déjà transmis, ou date antérieure à l'accident") } else { introuvable() });
         }
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "accident_service_transmis",
-            None,
-            Some(accident),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "accident_service_transmis", None, Some(accident), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -413,8 +305,7 @@ impl PgEnt {
         agent: Option<Uuid>,
         seulement_non_transmis: bool,
     ) -> Result<Vec<AccidentServiceDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, NaiveDate, String, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, agent_id, survenu_le, lieu, categorie, transmis_collectivite_le FROM ent_rh_accident_service \
@@ -429,16 +320,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, agent_id, survenu_le, lieu, categorie, t)| AccidentServiceDto {
-                    id,
-                    agent_id,
-                    survenu_le,
-                    lieu,
-                    categorie,
-                    transmis_collectivite_le: t,
-                },
-            )
+            .map(|(id, agent_id, survenu_le, lieu, categorie, t)| AccidentServiceDto { id, agent_id, survenu_le, lieu, categorie, transmis_collectivite_le: t })
             .collect())
     }
 
@@ -451,8 +333,7 @@ impl PgEnt {
         mois: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<ExportCollectiviteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         if mois.day() != 1 {
             return Err(refus("le mois s'indique par son premier jour"));
         }
@@ -484,34 +365,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "export_collectivite_lu",
-            None,
-            None,
-            Some("mensuel"),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "export_collectivite_lu", None, None, Some("mensuel"), maintenant).await?;
         tx.commit().await.map_err(db)?;
         let mut csv = String::from("agent;nature;du;au\n");
         let mut lignes = Vec::with_capacity(l.len());
         for (agent_id, nature_code, du, au) in l {
-            csv.push_str(&format!(
-                "{};{};{};{}\n",
-                agent_id,
-                csv_sur(&nature_code),
-                du,
-                au
-            ));
-            lignes.push(ExportCollectiviteLigneDto {
-                agent_id,
-                nature_code,
-                du,
-                au,
-            });
+            csv.push_str(&format!("{};{};{};{}\n", agent_id, csv_sur(&nature_code), du, au));
+            lignes.push(ExportCollectiviteLigneDto { agent_id, nature_code, du, au });
         }
         Ok(ExportCollectiviteDto { mois, lignes, csv })
     }

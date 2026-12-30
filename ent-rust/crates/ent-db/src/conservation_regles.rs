@@ -21,7 +21,9 @@ use crate::conservation::{
     self, bornes, categorie, categorie_de_nom, visa_exige, Categorie, Fiabilite, Profil, SortFinal,
     CATALOGUE, VERSION_CATALOGUE,
 };
-use crate::conservation_nettoyages::{durees_appliquees_tx, DureesAppliquees, CATEGORIE_TRACES};
+use crate::conservation_nettoyages::{
+    durees_appliquees_tx, DureesAppliquees, CATEGORIE_TRACES,
+};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Months, NaiveDate, Utc};
@@ -487,12 +489,7 @@ async fn charger_catalogue_tx(
         // Traces d'accès : la proposition reprend le réglage en cours, sinon une validation en bloc
         // raccourcirait la conservation que l'établissement a choisie.
         let utilite = if cat.code == CATEGORIE_TRACES {
-            Some(
-                crate::acces_controle::lire_reglage_acces(&mut *c, etab)
-                    .await?
-                    .trace_mois
-                    .clamp(12, 36),
-            )
+            Some(crate::acces_controle::lire_reglage_acces(&mut *c, etab).await?.trace_mois.clamp(12, 36))
         } else {
             cat.utilite_mois.map(i32::from)
         };
@@ -701,9 +698,7 @@ impl PgEnt {
             code,
             profil,
             utilite_mois.map(i32::from).or(base.utilite_mois),
-            intermediaire_mois
-                .map(i32::from)
-                .or(base.intermediaire_mois),
+            intermediaire_mois.map(i32::from).or(base.intermediaire_mois),
         )
         .map_err(invalide)?;
         let n = NouvelleVersion {
@@ -1014,9 +1009,7 @@ impl PgEnt {
                         sort_final: &l.sort_final,
                         critere_tri: None,
                         visa_exige: false,
-                        motif: Some(
-                            "Statut de l'établissement modifié : visa des archives non exigé",
-                        ),
+                        motif: Some("Statut de l'établissement modifié : visa des archives non exigé"),
                     };
                     proposer_version(&mut tx, etab, &l.categorie_code, n, "ajustee", acteur, role)
                         .await?;
@@ -1038,16 +1031,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if visa && l.etat == "validee" {
-                journaliser(
-                    &mut tx,
-                    etab,
-                    l.id,
-                    &l.categorie_code,
-                    "visa_exige",
-                    acteur,
-                    role,
-                )
-                .await?;
+                journaliser(&mut tx, etab, l.id, &l.categorie_code, "visa_exige", acteur, role)
+                    .await?;
             }
         }
         let (_, g) = lire_gouvernance(&mut tx, etab).await?;

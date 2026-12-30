@@ -108,8 +108,7 @@ impl PgEnt {
     pub async fn materiel_restitutions(&self, a: &Acteur<'_>) -> Result<Vec<PretVue>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
-        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "restitutions", None, None)
-            .await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "restitutions", None, None).await?;
         let l = sqlx::query_as::<_, PretVue>(SELECT_PRET_RESTITUTION)
             .bind(a.etablissement_id)
             .fetch_all(&mut *t)

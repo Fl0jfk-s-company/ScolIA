@@ -113,22 +113,15 @@ pub fn valider_motif_confidentialite(brut: &str) -> Result<String, ErreurProtect
     if m.chars().count() > MOTIF_CONFIDENTIALITE_MAX {
         return Err(ErreurProtection::MotifTropLong);
     }
-    if m.chars()
-        .any(|c| c == '\0' || (c.is_control() && c != '\n' && c != '\t'))
-    {
+    if m.chars().any(|c| c == '\0' || (c.is_control() && c != '\n' && c != '\t')) {
         return Err(ErreurProtection::MotifCaractere);
     }
     Ok(m.to_string())
 }
 
 /// Motifs codés d'une levée (liste du logiciel ; le code n'est pas sensible).
-pub const MOTIFS_LEVEE: [&str; 5] = [
-    "fin_de_mesure",
-    "decision_levee",
-    "erreur_de_saisie",
-    "changement_de_mesure",
-    "autre",
-];
+pub const MOTIFS_LEVEE: [&str; 5] =
+    ["fin_de_mesure", "decision_levee", "erreur_de_saisie", "changement_de_mesure", "autre"];
 
 pub fn valider_motif_levee(code: &str) -> Result<&'static str, ErreurProtection> {
     MOTIFS_LEVEE
@@ -179,9 +172,7 @@ impl StatutPhoto {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Proposee, Self::Validee, Self::Retiree, Self::Rejetee]
-            .into_iter()
-            .find(|x| x.code() == s)
+        [Self::Proposee, Self::Validee, Self::Retiree, Self::Rejetee].into_iter().find(|x| x.code() == s)
     }
 
     /// Transitions permises (miroir du déclencheur SQL) : proposée → validée | rejetée,
@@ -189,9 +180,7 @@ impl StatutPhoto {
     pub fn peut_passer_a(self, cible: Self) -> bool {
         matches!(
             (self, cible),
-            (Self::Proposee, Self::Validee)
-                | (Self::Proposee, Self::Rejetee)
-                | (Self::Validee, Self::Retiree)
+            (Self::Proposee, Self::Validee) | (Self::Proposee, Self::Rejetee) | (Self::Validee, Self::Retiree)
         )
     }
 }
@@ -304,11 +293,7 @@ pub fn normaliser_usages(
     if retenus[1] && type_ != TypeCoordonneeEleve::Email {
         return Err(ErreurProtection::UsageIncompatible);
     }
-    Ok(USAGES_COORDONNEE_ELEVE
-        .iter()
-        .zip(retenus)
-        .filter_map(|(u, r)| r.then_some(*u))
-        .collect())
+    Ok(USAGES_COORDONNEE_ELEVE.iter().zip(retenus).filter_map(|(u, r)| r.then_some(*u)).collect())
 }
 
 pub const MOTIFS_COORDONNEE: [&str; 8] = [
@@ -394,10 +379,7 @@ pub fn encoder_prenoms(prenoms: &[String]) -> String {
 
 /// Valeur descellée → liste de prénoms.
 pub fn decoder_prenoms(valeur: &str) -> Vec<String> {
-    valeur
-        .split(SEPARATEUR_PRENOMS)
-        .map(str::to_string)
-        .collect()
+    valeur.split(SEPARATEUR_PRENOMS).map(str::to_string).collect()
 }
 
 #[cfg(test)]
@@ -412,21 +394,8 @@ mod tests {
     fn les_effets_minimaux_sont_toujours_poses_et_dans_l_ordre_du_catalogue() {
         let m = normaliser_mesures(&[]).unwrap();
         assert_eq!(m, ["masquer_photo", "hors_annuaire"]);
-        let m = normaliser_mesures(&s(&[
-            "alerte_consultation",
-            "adresse_protegee",
-            "alerte_consultation",
-        ]))
-        .unwrap();
-        assert_eq!(
-            m,
-            [
-                "masquer_photo",
-                "hors_annuaire",
-                "adresse_protegee",
-                "alerte_consultation"
-            ]
-        );
+        let m = normaliser_mesures(&s(&["alerte_consultation", "adresse_protegee", "alerte_consultation"])).unwrap();
+        assert_eq!(m, ["masquer_photo", "hors_annuaire", "adresse_protegee", "alerte_consultation"]);
     }
 
     #[test]
@@ -435,44 +404,23 @@ mod tests {
             normaliser_mesures(&s(&["hors_annuaire", "invisible"])),
             Err(ErreurProtection::MesureInconnue)
         );
-        assert_eq!(
-            normaliser_mesures(&s(&[""])),
-            Err(ErreurProtection::MesureInconnue)
-        );
+        assert_eq!(normaliser_mesures(&s(&[""])), Err(ErreurProtection::MesureInconnue));
     }
 
     #[test]
     fn le_motif_est_obligatoire_borne_et_sans_caractere_de_controle() {
-        assert_eq!(
-            valider_motif_confidentialite("   "),
-            Err(ErreurProtection::MotifVide)
-        );
-        assert_eq!(
-            valider_motif_confidentialite(&"x".repeat(1001)),
-            Err(ErreurProtection::MotifTropLong)
-        );
-        assert_eq!(
-            valider_motif_confidentialite("a\0b"),
-            Err(ErreurProtection::MotifCaractere)
-        );
-        assert_eq!(
-            valider_motif_confidentialite("a\u{7}b"),
-            Err(ErreurProtection::MotifCaractere)
-        );
-        assert_eq!(
-            valider_motif_confidentialite("  jugement du 3 mai \n suite ").unwrap(),
-            "jugement du 3 mai \n suite"
-        );
+        assert_eq!(valider_motif_confidentialite("   "), Err(ErreurProtection::MotifVide));
+        assert_eq!(valider_motif_confidentialite(&"x".repeat(1001)), Err(ErreurProtection::MotifTropLong));
+        assert_eq!(valider_motif_confidentialite("a\0b"), Err(ErreurProtection::MotifCaractere));
+        assert_eq!(valider_motif_confidentialite("a\u{7}b"), Err(ErreurProtection::MotifCaractere));
+        assert_eq!(valider_motif_confidentialite("  jugement du 3 mai \n suite ").unwrap(), "jugement du 3 mai \n suite");
         assert!(valider_motif_confidentialite(&"é".repeat(1000)).is_ok());
     }
 
     #[test]
     fn la_levee_exige_un_motif_du_catalogue() {
         assert_eq!(valider_motif_levee("fin_de_mesure"), Ok("fin_de_mesure"));
-        assert_eq!(
-            valider_motif_levee("parce_que"),
-            Err(ErreurProtection::MotifLeveeInconnu)
-        );
+        assert_eq!(valider_motif_levee("parce_que"), Err(ErreurProtection::MotifLeveeInconnu));
     }
 
     #[test]
@@ -482,27 +430,12 @@ mod tests {
         assert!(valider_periode_mesure(jour, None, jour).is_ok());
         assert!(valider_periode_mesure(d(2026, 6, 1), Some(d(2027, 6, 30)), jour).is_ok());
         // Début trop ancien ou trop lointain.
-        assert_eq!(
-            valider_periode_mesure(d(2024, 1, 1), None, jour),
-            Err(ErreurProtection::PeriodeInvalide)
-        );
-        assert_eq!(
-            valider_periode_mesure(d(2028, 1, 1), None, jour),
-            Err(ErreurProtection::PeriodeInvalide)
-        );
+        assert_eq!(valider_periode_mesure(d(2024, 1, 1), None, jour), Err(ErreurProtection::PeriodeInvalide));
+        assert_eq!(valider_periode_mesure(d(2028, 1, 1), None, jour), Err(ErreurProtection::PeriodeInvalide));
         // Fin avant le début, égale au début, ou déjà échue.
-        assert_eq!(
-            valider_periode_mesure(jour, Some(d(2026, 11, 1)), jour),
-            Err(ErreurProtection::PeriodeInvalide)
-        );
-        assert_eq!(
-            valider_periode_mesure(jour, Some(jour), jour),
-            Err(ErreurProtection::PeriodeInvalide)
-        );
-        assert_eq!(
-            valider_periode_mesure(d(2026, 1, 1), Some(d(2026, 11, 17)), jour),
-            Err(ErreurProtection::PeriodeInvalide)
-        );
+        assert_eq!(valider_periode_mesure(jour, Some(d(2026, 11, 1)), jour), Err(ErreurProtection::PeriodeInvalide));
+        assert_eq!(valider_periode_mesure(jour, Some(jour), jour), Err(ErreurProtection::PeriodeInvalide));
+        assert_eq!(valider_periode_mesure(d(2026, 1, 1), Some(d(2026, 11, 17)), jour), Err(ErreurProtection::PeriodeInvalide));
     }
 
     #[test]
@@ -511,13 +444,7 @@ mod tests {
         assert!(Proposee.peut_passer_a(Validee));
         assert!(Proposee.peut_passer_a(Rejetee));
         assert!(Validee.peut_passer_a(Retiree));
-        for (a, b) in [
-            (Validee, Proposee),
-            (Retiree, Validee),
-            (Rejetee, Validee),
-            (Proposee, Retiree),
-            (Validee, Validee),
-        ] {
+        for (a, b) in [(Validee, Proposee), (Retiree, Validee), (Rejetee, Validee), (Proposee, Retiree), (Validee, Validee)] {
             assert!(!a.peut_passer_a(b), "{a:?} → {b:?}");
         }
         assert_eq!(StatutPhoto::parse("validee"), Some(Validee));
@@ -538,27 +465,12 @@ mod tests {
     #[test]
     fn usages_de_coordonnee() {
         use TypeCoordonneeEleve::*;
-        assert_eq!(
-            normaliser_usages(Email, &s(&["urgence", "notifications", "notifications"])).unwrap(),
-            ["notifications", "urgence"]
-        );
+        assert_eq!(normaliser_usages(Email, &s(&["urgence", "notifications", "notifications"])).unwrap(), ["notifications", "urgence"]);
         assert_eq!(normaliser_usages(Email, &[]).unwrap(), Vec::<&str>::new());
-        assert_eq!(
-            normaliser_usages(Email, &s(&["compte"])).unwrap(),
-            ["compte"]
-        );
-        assert_eq!(
-            normaliser_usages(Mobile, &s(&["compte"])),
-            Err(ErreurProtection::UsageIncompatible)
-        );
-        assert_eq!(
-            normaliser_usages(Mobile, &s(&["facturation"])),
-            Err(ErreurProtection::UsageInconnu)
-        );
-        assert_eq!(
-            TypeCoordonneeEleve::parse("fixe"),
-            Err(ErreurProtection::TypeInconnu)
-        );
+        assert_eq!(normaliser_usages(Email, &s(&["compte"])).unwrap(), ["compte"]);
+        assert_eq!(normaliser_usages(Mobile, &s(&["compte"])), Err(ErreurProtection::UsageIncompatible));
+        assert_eq!(normaliser_usages(Mobile, &s(&["facturation"])), Err(ErreurProtection::UsageInconnu));
+        assert_eq!(TypeCoordonneeEleve::parse("fixe"), Err(ErreurProtection::TypeInconnu));
         assert_eq!(Email.canal(), "email");
         assert_eq!(Mobile.canal(), "sms");
     }
@@ -574,10 +486,7 @@ mod tests {
     fn prenoms_scelles_aller_retour() {
         let p = s(&["Jean", "Pierre Marie", "Éloïse"]);
         assert_eq!(decoder_prenoms(&encoder_prenoms(&p)), p);
-        assert_eq!(
-            decoder_prenoms(&encoder_prenoms(&s(&["Seul"]))),
-            s(&["Seul"])
-        );
+        assert_eq!(decoder_prenoms(&encoder_prenoms(&s(&["Seul"]))), s(&["Seul"]));
         for c in ChampScelle::TOUS {
             assert_eq!(ChampScelle::parse(c.code()), Some(c));
         }

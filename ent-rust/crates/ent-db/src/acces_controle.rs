@@ -639,10 +639,8 @@ impl PgEnt {
             .await?;
         // Une seule durée pour les traces : la règle affichée suit le réglage, et le délégué revalide.
         if *code == "acces_trace_mois" {
-            crate::conservation_regles::suivre_reglage_traces_tx(
-                &mut tx, etab, acteur, role, valeur,
-            )
-            .await?;
+            crate::conservation_regles::suivre_reglage_traces_tx(&mut tx, etab, acteur, role, valeur)
+                .await?;
         }
         tx.commit().await?;
         self.acces_reglages_lire(etab, acteur, role).await
@@ -659,12 +657,10 @@ impl PgEnt {
         valeur: i32,
     ) -> Result<(), EntDbError> {
         // Deux changements en même temps se suivent : chacun journalise la vraie valeur d'avant.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('rgp_reglage:' || $1::text, 0))",
-        )
-        .bind(etab)
-        .execute(&mut **tx)
-        .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rgp_reglage:' || $1::text, 0))")
+            .bind(etab)
+            .execute(&mut **tx)
+            .await?;
         let avant = valeur_de(&lire_reglage_acces(tx, etab).await?, code);
         if avant == valeur {
             return Ok(());
@@ -708,11 +704,7 @@ impl PgEnt {
                 tx,
                 etab,
                 &[Action::AccesConsulterTraces, Action::ConformiteGerer],
-                (
-                    KIND_DUREE_RACCOURCIE,
-                    "Conservation des traces d'accès raccourcie",
-                    &corps,
-                ),
+                (KIND_DUREE_RACCOURCIE, "Conservation des traces d'accès raccourcie", &corps),
                 format!("acces:duree:{source}"),
                 source,
                 maintenant,
@@ -1658,16 +1650,8 @@ impl PgEnt {
         if lignes == 0 || deja {
             return Ok(());
         }
-        noter_effacement(
-            tx,
-            mois,
-            maintenant,
-            lignes,
-            "traces retenues : demande ouverte ou agent sous contrôle",
-            etab,
-            "differee",
-        )
-        .await?;
+        noter_effacement(tx, mois, maintenant, lignes, "traces retenues : demande ouverte ou agent sous contrôle", etab, "differee")
+            .await?;
         let corps = format!(
             "L'effacement des traces d'accès de {} est reporté : une demande de droit ou un contrôle est ouvert.",
             mois.format("%m/%Y")
@@ -1677,15 +1661,8 @@ impl PgEnt {
             tx,
             etab,
             &[Action::AccesConsulterTraces],
-            (
-                KIND_PURGE_DIFFEREE,
-                "Purge des traces d'accès reportée",
-                &corps,
-            ),
-            format!(
-                "acces:purge:{mois}:{}",
-                maintenant.date_naive().iso_week().week()
-            ),
+            (KIND_PURGE_DIFFEREE, "Purge des traces d'accès reportée", &corps),
+            format!("acces:purge:{mois}:{}", maintenant.date_naive().iso_week().week()),
             Uuid::new_v4(),
             maintenant,
         )
@@ -1796,15 +1773,8 @@ impl PgEnt {
                         &mut tx,
                         *e,
                         &[Action::AccesConsulterTraces],
-                        (
-                            KIND_PURGE_DIFFEREE,
-                            "Purge des traces d'accès reportée",
-                            &corps,
-                        ),
-                        format!(
-                            "acces:purge:{m}:{}",
-                            maintenant.date_naive().iso_week().week()
-                        ),
+                        (KIND_PURGE_DIFFEREE, "Purge des traces d'accès reportée", &corps),
+                        format!("acces:purge:{m}:{}", maintenant.date_naive().iso_week().week()),
                         Uuid::new_v4(),
                         maintenant,
                     )
@@ -1838,8 +1808,7 @@ impl PgEnt {
                 if traces_retenues(&mut tx, e, d, f, maintenant).await? {
                     // Partition commune déjà échue : son report vient d'être noté et signalé ci-dessus.
                     if m >= avant {
-                        self.acces_noter_retenue(&mut tx, e, m, (d, f), maintenant)
-                            .await?;
+                        self.acces_noter_retenue(&mut tx, e, m, (d, f), maintenant).await?;
                         tx.commit().await?;
                     }
                     continue;
@@ -1859,16 +1828,8 @@ impl PgEnt {
                     continue;
                 }
                 let n = i64::try_from(n).unwrap_or(i64::MAX);
-                noter_effacement(
-                    &mut tx,
-                    m,
-                    maintenant,
-                    n,
-                    "durée de conservation d'un établissement (S-541)",
-                    e,
-                    "purgee",
-                )
-                .await?;
+                noter_effacement(&mut tx, m, maintenant, n, "durée de conservation d'un établissement (S-541)", e, "purgee")
+                    .await?;
                 tx.commit().await?;
                 rapport.effacees += n;
             }

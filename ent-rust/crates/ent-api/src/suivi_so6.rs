@@ -9,8 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::suivi_so6::{
-    AAppliquer, BudgetLigne, CommissionLigne, DemandeNominative, DossierAnonyme, DossierEnAttente,
-    MonAide, UrgenceARatifier,
+    AAppliquer, BudgetLigne, CommissionLigne, DemandeNominative, DossierAnonyme,
+    DossierEnAttente, MonAide, UrgenceARatifier,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -61,10 +61,7 @@ pub fn routes() -> Router<AppState> {
             post(ratifier),
         )
         .route("/suivi/fonds-social/dossiers/{id}/retrait", post(retirer))
-        .route(
-            "/suivi/fonds-social/commissions/{id}/proces-verbal",
-            get(proces_verbal),
-        )
+        .route("/suivi/fonds-social/commissions/{id}/proces-verbal", get(proces_verbal))
         .route("/suivi/fonds-social/a-appliquer", get(a_appliquer))
         .route(
             "/suivi/fonds-social/decisions/{id}/application",
@@ -255,7 +252,10 @@ async fn commission(
         .map_err(map_db)
 }
 
-async fn commissions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CommissionLigne>>> {
+async fn commissions(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<CommissionLigne>>> {
     json(
         st.ent
             .so6_commissions(s.etablissement_id, s.user_id, &s.role)
@@ -263,7 +263,10 @@ async fn commissions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<
     )
 }
 
-async fn en_attente(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DossierEnAttente>>> {
+async fn en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<DossierEnAttente>>> {
     json(
         st.ent
             .so6_en_attente(s.etablissement_id, s.user_id, &s.role)
@@ -359,16 +362,8 @@ async fn ratifier(
     )
 }
 
-async fn retirer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    sans_contenu(
-        st.ent
-            .so6_retirer(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    sans_contenu(st.ent.so6_retirer(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn proces_verbal(
@@ -376,11 +371,7 @@ async fn proces_verbal(
     s: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_db::suivi_so6::LignePv>>> {
-    json(
-        st.ent
-            .so6_proces_verbal(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+    json(st.ent.so6_proces_verbal(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn a_appliquer(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AAppliquer>>> {

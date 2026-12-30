@@ -85,16 +85,10 @@ async fn lignes_calculees_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let relevees: Vec<&(NaiveDate, String)> =
-        faits.iter().filter(|(_, m)| m != "infirmerie").collect();
+    let relevees: Vec<&(NaiveDate, String)> = faits.iter().filter(|(_, m)| m != "infirmerie").collect();
     let presentes = relevees
         .iter()
-        .filter(|(_, m)| {
-            matches!(
-                m.as_str(),
-                "present" | "vu" | "retard" | "non_attendu_present"
-            )
-        })
+        .filter(|(_, m)| matches!(m.as_str(), "present" | "vu" | "retard" | "non_attendu_present"))
         .count() as i64;
     if !relevees.is_empty() {
         out.push((
@@ -106,10 +100,7 @@ async fn lignes_calculees_tx(
         ));
     }
     for (nuit, _) in faits.iter().filter(|(_, m)| m == "retard") {
-        out.push((
-            "retard",
-            format!("Retard au retour la nuit du {}.", jj_mm(*nuit)),
-        ));
+        out.push(("retard", format!("Retard au retour la nuit du {}.", jj_mm(*nuit))));
     }
 
     // Absences annoncées (statuts en vigueur), jamais le motif.
@@ -151,11 +142,7 @@ async fn lignes_calculees_tx(
     for (d,) in sorties {
         out.push((
             "sortie_a_venir",
-            format!(
-                "Sortie prévue le {} à {}.",
-                jj_mm(d.date()),
-                d.format("%H:%M")
-            ),
+            format!("Sortie prévue le {} à {}.", jj_mm(d.date()), d.format("%H:%M")),
         ));
     }
     Ok(out)
@@ -168,13 +155,7 @@ async fn bilan_dto_tx(
     etab: Uuid,
     id: Uuid,
 ) -> Result<BilanDto, EntDbError> {
-    let b: Option<(
-        Uuid,
-        NaiveDate,
-        String,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
-    )> = sqlx::query_as(
+    let b: Option<(Uuid, NaiveDate, String, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT eleve_id, semaine_du, etat, genere_le, publie_le FROM ent_internat_bilan \
           WHERE etablissement_id = $1 AND id = $2",
     )
@@ -183,10 +164,8 @@ async fn bilan_dto_tx(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let (eleve_id, semaine_du, etat, genere_le, publie_le) = b.ok_or(EntDbError::Refus(
-        RefusMetier::Invalide,
-        "bilan introuvable",
-    ))?;
+    let (eleve_id, semaine_du, etat, genere_le, publie_le) =
+        b.ok_or(EntDbError::Refus(RefusMetier::Invalide, "bilan introuvable"))?;
     let lignes: Vec<LigneBrute> = sqlx::query_as(
         "SELECT id, nature, texte, liaison_id FROM ent_internat_bilan_ligne \
           WHERE etablissement_id = $1 AND bilan_id = $2 ORDER BY rang, id",
@@ -205,12 +184,7 @@ async fn bilan_dto_tx(
         publie_le,
         lignes: lignes
             .into_iter()
-            .map(|(id, nature, texte, liaison_id)| BilanLigneDto {
-                id,
-                nature,
-                texte,
-                liaison_id,
-            })
+            .map(|(id, nature, texte, liaison_id)| BilanLigneDto { id, nature, texte, liaison_id })
             .collect(),
     })
 }
@@ -287,11 +261,7 @@ async fn generer_tx(
             id
         }
     };
-    for (rang, (nature, texte)) in lignes_calculees_tx(conn, etab, eleve, lundi)
-        .await?
-        .into_iter()
-        .enumerate()
-    {
+    for (rang, (nature, texte)) in lignes_calculees_tx(conn, etab, eleve, lundi).await?.into_iter().enumerate() {
         sqlx::query(
             "INSERT INTO ent_internat_bilan_ligne (id, etablissement_id, bilan_id, nature, texte, rang) \
              VALUES ($1,$2,$3,$4,$5,$6)",
@@ -311,25 +281,12 @@ async fn generer_tx(
 
 impl PgEnt {
     /// Portée du personnel et visibilité d'un élève protégé (R-IT30, E7) pour une action sur le bilan d'un élève.
-    async fn exiger_portee_bilan(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.personnel_exiger(etab, actor, role, &[Action::InternatGerer], eleve)
-            .await
+    async fn exiger_portee_bilan(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+        self.personnel_exiger(etab, actor, role, &[Action::InternatGerer], eleve).await
     }
 
-    async fn exiger_gerer_bilan(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await
+    async fn exiger_gerer_bilan(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer).await
     }
 
     /// INT-203 : génère le brouillon d'un élève pour une semaine (le lundi). Idempotent tant que le bilan est un
@@ -344,14 +301,11 @@ impl PgEnt {
     ) -> Result<BilanDto, EntDbError> {
         self.exiger_gerer_bilan(etab, actor, role).await?;
         verifier_lundi(s.semaine_du)?;
-        self.exiger_portee_bilan(etab, actor, role, s.eleve_id)
-            .await?;
+        self.exiger_portee_bilan(etab, actor, role, s.eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let aujourdhui = jour_local_tx(&mut tx, etab, maintenant).await?;
         if s.semaine_du + Duration::days(3) > aujourdhui {
-            return Err(invalide(
-                "le bilan se prépare à partir du jeudi de la semaine",
-            ));
+            return Err(invalide("le bilan se prépare à partir du jeudi de la semaine"));
         }
         let loge: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_internat_affectation \
@@ -365,9 +319,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !loge {
-            return Err(invalide(
-                "l'élève n'est pas logé à l'internat cette semaine",
-            ));
+            return Err(invalide("l'élève n'est pas logé à l'internat cette semaine"));
         }
         let id = generer_tx(&mut tx, etab, actor, s.eleve_id, s.semaine_du, maintenant)
             .await?
@@ -391,9 +343,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let aujourdhui = jour_local_tx(&mut tx, etab, maintenant).await?;
         if s.semaine_du + Duration::days(3) > aujourdhui {
-            return Err(invalide(
-                "le bilan se prépare à partir du jeudi de la semaine",
-            ));
+            return Err(invalide("le bilan se prépare à partir du jeudi de la semaine"));
         }
         let eleves: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT eleve_id FROM ent_internat_affectation \
@@ -407,28 +357,17 @@ impl PgEnt {
         .map_err(db)?;
         let (mut generes, mut deja) = (0_i64, 0_i64);
         for e in eleves {
-            if self
-                .exiger_portee_bilan(etab, actor, role, e)
-                .await
-                .is_err()
-            {
+            if self.exiger_portee_bilan(etab, actor, role, e).await.is_err() {
                 continue;
             }
-            if generer_tx(&mut tx, etab, actor, e, s.semaine_du, maintenant)
-                .await?
-                .is_some()
-            {
+            if generer_tx(&mut tx, etab, actor, e, s.semaine_du, maintenant).await?.is_some() {
                 generes += 1;
             } else {
                 deja += 1;
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(BilanSemaineResultatDto {
-            semaine_du: s.semaine_du,
-            generes,
-            deja_publies: deja,
-        })
+        Ok(BilanSemaineResultatDto { semaine_du: s.semaine_du, generes, deja_publies: deja })
     }
 
     /// Bilans d'une semaine (brouillons et publiés), pour le responsable.
@@ -453,11 +392,7 @@ impl PgEnt {
         let mut out = Vec::new();
         for id in ids {
             let d = bilan_dto_tx(&mut tx, etab, id).await?;
-            if self
-                .exiger_portee_bilan(etab, actor, role, d.eleve_id)
-                .await
-                .is_ok()
-            {
+            if self.exiger_portee_bilan(etab, actor, role, d.eleve_id).await.is_ok() {
                 out.push(d);
             }
         }
@@ -476,8 +411,7 @@ impl PgEnt {
         self.exiger_gerer_bilan(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let dto = bilan_dto_tx(&mut tx, etab, id).await?;
-        self.exiger_portee_bilan(etab, actor, role, dto.eleve_id)
-            .await?;
+        self.exiger_portee_bilan(etab, actor, role, dto.eleve_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -499,9 +433,7 @@ impl PgEnt {
         .map_err(db)?;
         match r {
             None => Err(invalide("bilan introuvable")),
-            Some((_, _, etat)) if etat != "brouillon" => {
-                Err(conflit("le bilan est publié : il ne change plus"))
-            }
+            Some((_, _, etat)) if etat != "brouillon" => Err(conflit("le bilan est publié : il ne change plus")),
             Some((e, s, _)) => Ok((e, s)),
         }
     }
@@ -529,8 +461,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (f_eleve, nuit, masque, libelle) =
-            f.ok_or_else(|| invalide("fait de liaison introuvable"))?;
+        let (f_eleve, nuit, masque, libelle) = f.ok_or_else(|| invalide("fait de liaison introuvable"))?;
         if f_eleve != eleve {
             return Err(invalide("ce fait concerne un autre élève"));
         }
@@ -662,9 +593,7 @@ impl PgEnt {
         let (eleve, lundi) = Self::brouillon_tx(&mut tx, etab, bilan).await?;
         let aujourdhui = jour_local_tx(&mut tx, etab, maintenant).await?;
         if lundi + Duration::days(3) > aujourdhui {
-            return Err(invalide(
-                "le bilan se publie à partir du jeudi de la semaine",
-            ));
+            return Err(invalide("le bilan se publie à partir du jeudi de la semaine"));
         }
         self.exiger_portee_bilan(etab, actor, role, eleve).await?;
         // R-IT9 : un fait masqué depuis son ajout ne part pas aux titulaires.
@@ -696,9 +625,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if stockees.iter().any(|t| !fraiches.contains(t)) {
-            return Err(conflit(
-                "les données de la semaine ont changé : régénérez le brouillon avant de publier",
-            ));
+            return Err(conflit("les données de la semaine ont changé : régénérez le brouillon avant de publier"));
         }
         let n: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_internat_bilan_ligne WHERE etablissement_id = $1 AND bilan_id = $2",
