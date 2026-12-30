@@ -249,6 +249,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "examens.campagnes_relances",
+        38,
+        "Relances avant la date limite des demandes d'aménagement",
+        3600,
+        false,
+    ),
+    t(
         "examens.rappel_veille",
         38,
         "Rappel la veille d'une épreuve aux candidats et aux surveillants",
@@ -413,6 +420,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         39,
         "Stages : en cours, terminés, évalués selon le calendrier",
         3600,
+        false,
+    ),
+    t(
+        "stages.conventions_incompletes",
+        39,
+        "Avis à J-7, J-3 et J-1 des conventions de stage non signées",
+        3600,
+        false,
+    ),
+    t(
+        "stages.purge",
+        39,
+        "Stages : purge des liens, contacts et offres qui n'ont plus d'utilité",
+        86400,
         false,
     ),
     t(

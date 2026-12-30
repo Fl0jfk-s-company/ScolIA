@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/epreuves/{id}/copies/repartition", post(repartir))
         .route("/examens/epreuves/{id}/copies/mes-copies", get(mes_copies))
         .route("/examens/epreuves/{id}/anonymat/levee", post(lever))
+        .route("/examens/epreuves/{id}/evaluations", post(evaluations))
         .route("/examens/copies/{id}/correcteur", post(reaffecter))
         .route("/examens/copies/{id}/corrigee", post(corrigee))
         .route("/examens/copies/{id}/perdue", post(perdue))
@@ -98,4 +99,19 @@ async fn corrigee(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 
 async fn perdue(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     vide(st.ent.examens_copie_perdue_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+#[derive(Deserialize)]
+struct Bareme {
+    /// Barème en millièmes de point (20 000 = sur 20).
+    bareme_m: i64,
+}
+
+/// EXA-250 : évaluation commune et évaluations par cours au 21.
+async fn evaluations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<Bareme>) -> Result<Json<ent_db::examens_ex8b::EvaluationsEpreuve>, (StatusCode, String)> {
+    st.ent
+        .examens_epreuve_evaluations_creer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.bareme_m)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

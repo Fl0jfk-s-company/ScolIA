@@ -88,6 +88,7 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
     }));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Activites eleve=eleve famille=famille/>
         <h3 class="vs-sous-titre">"Rencontre obligatoire"</h3>
         {move || match rencontres.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -121,6 +122,55 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
             }).collect_view().into_any(),
         }}
         {(!famille).then(|| view! { <NouvelleEntree ecriture=ecriture/> })}
+    }
+}
+
+/// Les activités d'orientation : l'élève s'y inscrit, sa famille les consulte.
+#[component]
+fn Activites(eleve: Uuid, famille: bool) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().ori_activites_eleve(eleve).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <h3 class="vs-sous-titre">"Activités d'orientation"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune activité pour le moment."</p> }.into_any(),
+            Some(Ok(l)) => view! { <ul class="voy-liste voy-liste--simple">{l.into_iter().map(|a| {
+                let id = a.id;
+                let inscrit = a.inscription.is_some();
+                let etat = match (a.presence.as_deref(), a.inscription.as_deref()) {
+                    (Some("present"), _) => "présent",
+                    (Some("absent"), _) => "absent",
+                    (Some("excuse"), _) => "excusé",
+                    (_, Some("attente")) => "sur liste d'attente",
+                    (_, Some("imposee")) => "attendu",
+                    (_, Some(_)) => "inscrit",
+                    _ if a.complet => "complet, liste d'attente ouverte",
+                    _ => "",
+                };
+                let agir = !famille && a.volontaires && a.ouverte;
+                view! {
+                    <li>
+                        <strong>{a.titre.clone()}</strong> " " {plage_fr(a.debut, a.fin)}
+                        {a.lieu.clone().map(|l| format!(", {l}"))}
+                        {(!etat.is_empty()).then(|| format!(" ({etat})"))}
+                        {a.description.clone().map(|d| view! { <p>{d}</p> })}
+                        {agir.then(|| view! {
+                            <Bouton variante=Variante::Secondaire desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().ori_m_inscrire(eleve, id, !inscrit).await.map(|()| {
+                                    if inscrit { "Inscription annulée." } else { "Inscription enregistrée." }.to_string()
+                                })
+                            }))>{if inscrit { "Me désinscrire" } else { "M'inscrire" }}</Bouton>
+                        })}
+                    </li>
+                }
+            }).collect_view()}</ul> }.into_any(),
+        }}
     }
 }
 

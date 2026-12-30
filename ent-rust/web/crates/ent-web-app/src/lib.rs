@@ -157,6 +157,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
                         <Route path=path!("examens/certifications-passages") view=modules::examens_certifs::PageCertificationsGestion/>
                         <Route path=path!("examens/mes-certifications") view=modules::examens_certifs::PageMesCertifications/>
+                        <Route path=path!("examens/demandes-amenagement") view=modules::examens_certifs::PageCampagnes/>
+                        <Route path=path!("examens/mes-demandes-amenagement") view=modules::examens_certifs::PageMesDemandes/>
                         <Route path=path!("examens/ceremonies") view=modules::examens_certifs::PageCeremonies/>
                         <Route path=path!("examens/mes-invitations") view=modules::examens_certifs::PageMesInvitations/>
                         <Route path=path!("delegations") view=modules::delegations::PageDelegations/>

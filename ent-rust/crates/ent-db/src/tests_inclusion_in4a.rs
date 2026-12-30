@@ -176,6 +176,41 @@ async fn in4a_affectation_plages_notes_et_fin_de_l_accompagnement() {
     assert!(interdit(ent.inclusion_accompagnement_noter_for_actor(etab, user_a, "personnel", futur.id, note("Trop tôt")).await));
     assert!(interdit(ent.inclusion_accompagnement_notes_for_actor(etab, user_a, "personnel", futur.id).await));
     ent.inclusion_accompagnement_terminer_for_actor(etab, dir, "direction", futur.id, TerminerAccompagnement { motif: "autre".into() }).await.unwrap();
+    // Remplacement (INC-187, INC-188) : le remplaçant reprend les plages et voit l'élève jusqu'à la date, pas au-delà.
+    let agent_b = agent_de(&ent, etab, Some(user_b), "Remplaçante B").await;
+    let base = ent.inclusion_accompagnement_affecter_for_actor(etab, dir, "direction", aff(lea, agent_a, "individuelle", 600)).await.unwrap();
+    let rempl = |agent_id: Uuid, jusqu_au: chrono::NaiveDate| crate::inclusion_in4a::Remplacer { agent_id, jusqu_au };
+    assert!(refus(ent.inclusion_accompagnement_remplacer_for_actor(etab, dir, "direction", base.id, rempl(agent_b, jour - chrono::Duration::days(1))).await));
+    assert!(refus(ent.inclusion_accompagnement_remplacer_for_actor(etab, dir, "direction", base.id, rempl(agent_a, jour)).await));
+    assert!(interdit(ent.inclusion_accompagnement_remplacer_for_actor(etab, prof, "prof", base.id, rempl(agent_b, jour)).await));
+    let r = ent.inclusion_accompagnement_remplacer_for_actor(etab, dir, "direction", base.id, rempl(agent_b, jour + chrono::Duration::days(3))).await.unwrap();
+    assert!(r.temporaire && r.fin_prevue == Some(jour + chrono::Duration::days(3)));
+    assert!(ent.inclusion_mes_accompagnes_for_actor(etab, user_b, "personnel").await.unwrap().iter().any(|m| m.eleve_id == lea));
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = 'replica'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_inc_accompagnement SET du = $2, fin_prevue = $2 WHERE id = $1")
+        .bind(r.id).bind(jour - chrono::Duration::days(1)).execute(&mut *tx).await.unwrap();
+    // La ligne en regard échoit à la même date que le remplacement.
+    sqlx::query("UPDATE ent_aesh_affectation f SET date_debut = $2, date_fin = $2 FROM ent_inc_reprise x
+                  WHERE x.source = 'aesh' AND x.cible_id = $1 AND f.id = x.source_id")
+        .bind(r.id).bind(jour - chrono::Duration::days(1)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(ent.inclusion_mes_accompagnes_for_actor(etab, user_b, "personnel").await.unwrap().is_empty(), "l'accès s'éteint seul");
+    assert!(!ent.inclusion_mes_acces_for_actor(etab, user_b, "cpe").await.unwrap().accompagnant, "le menu se ferme aussi");
+    // Échu : la même personne s'affecte ensuite pour de bon.
+    let durable = ent.inclusion_accompagnement_affecter_for_actor(etab, dir, "direction", aff(lea, agent_b, "individuelle", 300)).await.unwrap();
+    ent.inclusion_accompagnement_terminer_for_actor(etab, dir, "direction", durable.id, TerminerAccompagnement { motif: "autre".into() }).await.unwrap();
+    // Les synthèses ne comptent pas le remplacement en double, et la fin de l'origine l'emporte.
+    let r2 = ent.inclusion_accompagnement_remplacer_for_actor(etab, dir, "direction", base.id, rempl(agent_b, jour + chrono::Duration::days(3))).await.unwrap();
+    let synthese = ent.inclusion_accompagnement_synthese_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!(synthese.iter().find(|x| x.eleve_id == lea).map(|x| x.minutes_notifiees), Some(600));
+    ent.inclusion_accompagnement_terminer_for_actor(etab, dir, "direction", base.id, TerminerAccompagnement { motif: "depart_eleve".into() }).await.unwrap();
+    assert!(ent.inclusion_mes_accompagnes_for_actor(etab, user_b, "personnel").await.unwrap().is_empty(), "le remplaçant s'arrête avec l'origine");
+    let ouverts: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_accompagnement WHERE id = $1 AND au IS NULL").bind(r2.id).fetch_one(pool).await.unwrap();
+    assert_eq!(ouverts, 0);
+    let miroirs: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_aesh_affectation WHERE etablissement_id = $1 AND eleve_id = $2 AND (date_fin IS NULL OR date_fin >= $3)")
+        .bind(etab).bind(lea).bind(jour).fetch_one(pool).await.unwrap();
+    assert_eq!(miroirs, 0, "plus d'affectation lue par les autres modules");
     // Chaque acte est tracé sans contenu.
     let traces: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_acces WHERE objet = 'accompagnement' AND acteur_user_id = $1").bind(dir).fetch_one(pool).await.unwrap();
     assert!(traces >= 8);

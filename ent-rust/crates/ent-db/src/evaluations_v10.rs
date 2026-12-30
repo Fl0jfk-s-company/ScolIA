@@ -397,8 +397,8 @@ async fn journaliser_tx(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, c: Cons
 
 /// Une évaluation commune lue (en-tête).
 #[derive(Debug, Clone)]
-struct CommuneLue {
-    id: Uuid,
+pub(crate) struct CommuneLue {
+    pub(crate) id: Uuid,
     annee_id: Uuid,
     libelle: String,
     date_eval: NaiveDate,
@@ -469,6 +469,60 @@ fn liste_evaluations(ids: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
         return Err(refus("trop d'évaluations pour une évaluation commune (60 au plus)"));
     }
     Ok(ids)
+}
+
+/// Ce qu'il faut pour ouvrir une évaluation commune.
+pub(crate) struct NouvelleCommune<'a> {
+    pub annee: Uuid,
+    pub libelle: &'a str,
+    pub date_eval: NaiveDate,
+    pub bareme_m: i64,
+    pub examen_blanc: bool,
+}
+
+/// Insère la commune, y rattache `ids` et publie l'événement (CE-46). Partagé avec les examens (EXA-250).
+pub(crate) async fn creer_commune_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    acteur: Uuid,
+    n: &NouvelleCommune<'_>,
+    ids: &[Uuid],
+) -> Result<CommuneLue, EntDbError> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO eva_evaluation_commune (id, etablissement_id, annee_id, libelle, date_eval, bareme, examen_blanc, cree_par)
+         VALUES ($1, $2, $3, $4, $5, ($6::bigint)::numeric / 1000, $7, $8)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(n.annee)
+    .bind(n.libelle)
+    .bind(n.date_eval)
+    .bind(n.bareme_m)
+    .bind(n.examen_blanc)
+    .bind(acteur)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    let c = commune_tx(tx, etab, id, true).await?;
+    let faits = rattacher_tx(tx, etab, &c, ids).await?;
+    let nb = faits.len();
+    tx.publier(MetierEventDraft {
+        etablissement_id: etab,
+        type_name: types_v10::COMMUNE_CREEE.to_string(),
+        aggregate: AggregateKind::Devoir,
+        aggregate_id: id,
+        eleve_id: None,
+        payload: json!({
+            "commune_id": id,
+            "rattachees": nb,
+            "examen_blanc": n.examen_blanc,
+            "evaluations": faits,
+        }),
+        actor_user_id: Some(acteur.to_string()),
+    })
+    .await?;
+    Ok(c)
 }
 
 /// Rattache des évaluations à une commune (verrou sur la commune puis sur chaque évaluation). Tout ou rien. Rend
@@ -578,7 +632,7 @@ impl PgEnt {
         self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller).await
     }
 
-    async fn eva_v10_exiger_direction(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn eva_v10_exiger_direction(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if !self.eva_v10_direction(etab, acteur, role).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -647,40 +701,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("aucune année scolaire ne contient cette date"))?;
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO eva_evaluation_commune (id, etablissement_id, annee_id, libelle, date_eval, bareme, examen_blanc, cree_par)
-             VALUES ($1, $2, $3, $4, $5, ($6::bigint)::numeric / 1000, $7, $8)",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(annee)
-        .bind(&libelle)
-        .bind(body.date_eval)
-        .bind(body.bareme_m)
-        .bind(body.examen_blanc)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let c = commune_tx(&mut tx, etab, id, true).await?;
-        let faits = rattacher_tx(&mut tx, etab, &c, &ids).await?;
-        let n = faits.len();
-        tx.publier(MetierEventDraft {
-            etablissement_id: etab,
-            type_name: types_v10::COMMUNE_CREEE.to_string(),
-            aggregate: AggregateKind::Devoir,
-            aggregate_id: id,
-            eleve_id: None,
-            payload: json!({
-                "commune_id": id,
-                "rattachees": n,
-                "examen_blanc": body.examen_blanc,
-                "evaluations": faits,
-            }),
-            actor_user_id: Some(acteur.to_string()),
-        })
-        .await?;
+        let c = creer_commune_tx(&mut tx, etab, acteur, &NouvelleCommune { annee, libelle: &libelle, date_eval: body.date_eval, bareme_m: body.bareme_m, examen_blanc: body.examen_blanc }, &ids).await?;
         let dto = Self::eva_v10_commune_dto(&mut tx, etab, &c, &HashSet::new()).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)

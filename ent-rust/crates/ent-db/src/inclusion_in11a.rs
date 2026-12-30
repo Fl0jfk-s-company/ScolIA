@@ -142,13 +142,13 @@ impl PgEnt {
                (SELECT count(*) FROM ent_inc_reunion r WHERE r.etablissement_id = $1 AND r.statut = 'planifiee' AND r.jour < $2::date),
                (SELECT count(*) FROM ent_inc_reunion r WHERE r.etablissement_id = $1 AND r.statut = 'planifiee' AND r.jour >= $2::date
                    AND r.jour <= $2::date + 30),
-               (SELECT count(*) FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL),
-               (SELECT count(*) FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL
+               (SELECT count(*) FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.fin_prevue IS NULL),
+               (SELECT count(*) FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.fin_prevue IS NULL
                    AND NOT EXISTS (SELECT 1 FROM ent_inc_plage p WHERE p.etablissement_id = a.etablissement_id AND p.accompagnement_id = a.id AND p.retire_le IS NULL)),
-               (SELECT coalesce(sum(a.minutes_notifiees), 0)::bigint FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL),
+               (SELECT coalesce(sum(a.minutes_notifiees), 0)::bigint FROM ent_inc_accompagnement a WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.fin_prevue IS NULL),
                (SELECT coalesce(sum((extract(epoch FROM (p.fin - p.debut)) / 60)::bigint), 0)::bigint
                   FROM ent_inc_plage p JOIN ent_inc_accompagnement a ON a.etablissement_id = p.etablissement_id AND a.id = p.accompagnement_id
-                 WHERE p.etablissement_id = $1 AND p.retire_le IS NULL AND a.au IS NULL)")
+                 WHERE p.etablissement_id = $1 AND p.retire_le IS NULL AND a.au IS NULL AND a.fin_prevue IS NULL)")
             .bind(etab).bind(jour).bind(crate::inclusion_in3b::RELANCE_JOURS as i32).fetch_one(&mut *tx).await.map_err(db)?;
         let vus: Vec<Uuid> = echeances.iter().map(|x| x.1).collect();
         Self::in2_tracer_lot(&mut tx, etab, acteur, role, &vus).await?;
@@ -195,7 +195,7 @@ impl PgEnt {
             v.push(CelluleStat { rubrique: "mesures_diffusees".into(), cle, nombre: masque(n) });
         }
         let acc: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT type, count(DISTINCT eleve_id) FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND au IS NULL GROUP BY type ORDER BY type")
+            "SELECT type, count(DISTINCT eleve_id) FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND au IS NULL AND fin_prevue IS NULL GROUP BY type ORDER BY type")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         for (cle, n) in acc {
             v.push(CelluleStat { rubrique: "accompagnements".into(), cle, nombre: masque(n) });
@@ -246,7 +246,7 @@ impl PgEnt {
         let (reunions_tenues, derniere_reunion): (i64, Option<NaiveDate>) = sqlx::query_as(
             "SELECT count(*), max(jour) FROM ent_inc_reunion WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'tenue'")
             .bind(etab).bind(f.eleve).fetch_one(&mut *tx).await.map_err(db)?;
-        let accompagnements_en_cours: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND eleve_id = $2 AND au IS NULL")
+        let accompagnements_en_cours: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND eleve_id = $2 AND au IS NULL AND fin_prevue IS NULL")
             .bind(etab).bind(f.eleve).fetch_one(&mut *tx).await.map_err(db)?;
         let signalements_ouverts: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_signalement WHERE etablissement_id = $1 AND eleve_id = $2 AND traite_le IS NULL")
             .bind(etab).bind(f.eleve).fetch_one(&mut *tx).await.map_err(db)?;

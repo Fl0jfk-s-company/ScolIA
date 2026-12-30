@@ -187,6 +187,11 @@ impl PgEnt {
     /// mesure en vigueur ; ceux dont je n'ai pas encore accusé lecture passent en premier. Ne sert pas les mesures détaillées
     /// d'un élève hors de ma portée ; la lecture est tracée par élève (comme les autres listes nominatives).
     pub async fn inclusion_mes_eleves_amenages_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EleveAmenage>, EntDbError> {
+        self.inclusion_amenages_parmi_for_actor(etab, acteur, role, None).await
+    }
+
+    /// Même liste, restreinte aux élèves d'une feuille d'appel (INC-162) : seules ces lectures sont tracées.
+    pub async fn inclusion_amenages_parmi_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, parmi: Option<&[Uuid]>) -> Result<Vec<EleveAmenage>, EntDbError> {
         if !self.a_action_quelconque(etab, acteur, role, Action::AmenagementsLire).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -198,8 +203,9 @@ impl PgEnt {
                                AND l.version_id = a.inc_version_id AND l.user_id = $2) AS lu
                FROM ent_amenagement a JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
               WHERE a.etablissement_id = $1 AND a.actif AND a.inc_version_id IS NOT NULL
+                AND ($3::uuid[] IS NULL OR a.eleve_id = ANY($3))
               ORDER BY e.nom, e.prenom, a.eleve_id, a.code")
-            .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+            .bind(etab).bind(acteur).bind(parmi).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v: Vec<EleveAmenage> = Vec::new();
         for (eleve_id, nom, prenom, classe, code, lu) in lignes {
             if limite.as_ref().is_some_and(|ens| !ens.contains(&eleve_id)) {

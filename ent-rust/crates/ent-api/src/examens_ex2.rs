@@ -33,6 +33,8 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/epreuves/{id}/public", get(public).post(public_ajouter))
         .route("/examens/epreuves/{id}/public/{public}/retrait", post(public_retirer))
         .route("/examens/epreuves/{id}/candidats", get(candidats))
+        .route("/examens/epreuves/{id}/seances-touchees", get(seances_touchees))
+        .route("/examens/epreuves/{id}/neutralisation", post(neutraliser))
         .route("/examens/epreuves/{id}/candidats/recalcul", post(recalculer))
         .route("/examens/candidats/{id}/exemption", post(exempter))
         .layer(axum::middleware::map_response(sans_cache))
@@ -132,4 +134,22 @@ async fn recalculer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uu
 async fn exempter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<Motif>) -> Res<StatusCode> {
     st.ent.examens_candidat_exempter_for_actor(s.etablissement_id, s.user_id, &s.role, id, m).await
         .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+/// EXA-126 : cours touchés par l'épreuve.
+async fn seances_touchees(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::examens_ex2b::SeanceTouchee>>> {
+    st.ent
+        .examens_seances_touchees_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// EXA-127 : neutraliser les cours entièrement concernés.
+async fn neutraliser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::examens_ex2b::Neutralisation>> {
+    st.ent
+        .examens_seances_neutraliser_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

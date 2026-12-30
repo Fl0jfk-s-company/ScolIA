@@ -161,6 +161,7 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod evenements_invitations;
 mod examens;
+mod examens_campagnes;
 mod examens_centre;
 mod examens_certifs_ceremonie;
 mod examens_conformite;
@@ -297,8 +298,8 @@ pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
-    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
-    TypeActiviteOri,
+    LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
+    SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
     CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
@@ -545,6 +546,7 @@ pub use ent_types::sante::{
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
 pub use evaluations_v4::MatiereCatalogue;
+pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeExamenDto, MesureServieDto};
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
@@ -560,7 +562,7 @@ pub use examens_conformite::{
 pub use examens_gestes::{
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
     MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, ReponsesCeremonie, SujetExamen, SujetPublie,
+    PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetExamen, SujetPublie,
 };
 pub use examens_inscriptions::{
     AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,

@@ -16,6 +16,7 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::commun::GardeExamens;
+use super::cours_touches::CoursTouches;
 use super::gestes::{AmenagementsEpreuve, IncidentsEpreuve};
 use super::organisation_modele::{
     est_pret, libelle_role, options_role, phrase_place, places_de_salle, remplissage,
@@ -68,6 +69,7 @@ fn Contenu() -> impl IntoView {
                         OptionSegment::new("sujets", "Sujets"),
                         OptionSegment::new("copies", "Copies"),
                         OptionSegment::new("errata", "Errata"),
+                        OptionSegment::new("cours", "Cours touchés"),
                     ]/>
                 {move || match section.get().as_str() {
                     "placement" => view! { <Placement epreuve=id/> }.into_any(),
@@ -78,6 +80,7 @@ fn Contenu() -> impl IntoView {
                     "copies" => view! { <CopiesEpreuve epreuve=id/> }.into_any(),
                     "controle" => view! { <Controle epreuve=id/> }.into_any(),
                     "errata" => view! { <Errata epreuve=id/> }.into_any(),
+                    "cours" => view! { <CoursTouches epreuve=id/> }.into_any(),
                     _ => view! { <Salles epreuve=id/> }.into_any(),
                 }}
             }.into_any(),

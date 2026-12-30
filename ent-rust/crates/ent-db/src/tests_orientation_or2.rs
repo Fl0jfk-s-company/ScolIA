@@ -107,6 +107,39 @@ async fn or2_plan_activites_participations() {
     // Élève protégé : absent pour le secrétariat, présent pour l'encadrant qui en répond ce jour-là.
     let p = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "volontaires", Some(5))).await.unwrap();
     ent.orientation_activite_publier_for_actor(etab, adm, "administratif", p).await.unwrap();
+    // ORI-125 : l'élève voit l'activité et s'inscrit lui-même ; sa famille la voit sans pouvoir inscrire.
+    let lui = cast.eleves.iter().find(|e| e.id == lea).and_then(|e| e.compte.as_ref()).expect("compte élève").user_id;
+    let liste = ent.orientation_activites_eleve_for_actor(etab, lui, "eleve", lea).await.unwrap();
+    assert!(liste.iter().any(|a| a.id == p && a.volontaires && a.ouverte && a.inscription.is_none()));
+    assert!(interdit(ent.orientation_m_inscrire_for_actor(etab, par, "parent", p, lea).await));
+    assert!(ent.orientation_activites_eleve_for_actor(etab, par, "parent", el2).await.is_err(), "parent d'un autre élève");
+    assert!(ent.orientation_m_inscrire_for_actor(etab, lui, "eleve", p, el2).await.is_err(), "pour un autre élève");
+    assert_eq!(ent.orientation_m_inscrire_for_actor(etab, lui, "eleve", p, lea).await.unwrap(), "volontaire");
+    assert!(ent.orientation_activites_eleve_for_actor(etab, par, "parent", lea).await.unwrap().iter().any(|a| a.id == p && a.inscription.as_deref() == Some("volontaire")));
+    ent.orientation_me_desinscrire_for_actor(etab, lui, "eleve", p, lea).await.unwrap();
+    // Public défini sur une activité de volontaires : hors public, ni proposée ni ouverte à l'inscription.
+    let hors = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "volontaires", Some(1))).await.unwrap();
+    ent.orientation_activite_publier_for_actor(etab, adm, "administratif", hors).await.unwrap();
+    sqlx::query("INSERT INTO ent_ori_activite_public (id, etablissement_id, activite_id, niveau_id, cree_par) VALUES ($1, $2, $3, $4, $5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(hors).bind(niveau).bind(adm).execute(pool).await.unwrap();
+    assert!(!ent.orientation_activites_eleve_for_actor(etab, lui, "eleve", lea).await.unwrap().iter().any(|a| a.id == hors));
+    assert!(ent.orientation_m_inscrire_for_actor(etab, lui, "eleve", hors, lea).await.is_err(), "hors public");
+    // Liste d'attente : le départ d'un élève en attente ne promeut personne ; celui d'un inscrit en promeut un.
+    let plein = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "volontaires", Some(1))).await.unwrap();
+    ent.orientation_activite_publier_for_actor(etab, adm, "administratif", plein).await.unwrap();
+    let tom = cast.eleve_tom_id;
+    let troisieme = cast.eleves.iter().map(|e| e.id).find(|e| *e != lea && *e != tom).expect("troisième élève");
+    for e in [lea, tom, troisieme] {
+        ent.orientation_inscrire_for_actor(etab, adm, "administratif", plein, e).await.unwrap();
+    }
+    let statut = |e: Uuid| async move {
+        sqlx::query_scalar::<_, String>("SELECT inscription FROM ent_ori_participation WHERE activite_id = $1 AND eleve_id = $2")
+            .bind(plein).bind(e).fetch_one(pool).await.unwrap()
+    };
+    ent.orientation_desinscrire_for_actor(etab, adm, "administratif", plein, tom).await.unwrap();
+    assert_eq!(statut(troisieme).await, "attente", "départ d'un élève en attente : aucune promotion");
+    ent.orientation_desinscrire_for_actor(etab, adm, "administratif", plein, lea).await.unwrap();
+    assert_eq!(statut(troisieme).await, "volontaire", "départ d'un inscrit : promotion");
     for e in [lea, el2] {
         ent.orientation_inscrire_for_actor(etab, adm, "administratif", p, e).await.unwrap();
     }
