@@ -239,6 +239,15 @@ pub struct DetailEpisodeDto {
     pub propositions: Vec<PropositionDto>,
 }
 
+/// Une classe de la feuille d'appel de secours (AS-197) : le strict nécessaire pour appeler sur papier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeuilleSecoursClasseDto {
+    pub classe: String,
+    /// « 08:00-09:00 Mathématiques ».
+    pub seances: Vec<String>,
+    pub eleves: Vec<String>,
+}
+
 /// Mission de représentation d'un élève délégué (AS-168) : ni absence, ni au bulletin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclarerMissionBody {

@@ -9,9 +9,9 @@ use ent_types::assiduite::{
     ApercuMasseDto, AppelV2Dto, AvisDemiJourneeDto, BilanMasseDto, CommunicationFamilleDto,
     ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeclarerMissionBody,
     DeposerJustificatifBody, DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto,
-    EpisodeVueFamilleDto, EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto,
-    JustificatifDto, LienJustificatifDto, LigneMaClasseDto, LotFeuilleBody, LotFeuilleDto,
-    MissionDelegueDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
+    EpisodeVueFamilleDto, EpisodeVueProfesseurDto, FeuilleSecoursClasseDto, HistoLigneDto,
+    IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, LigneMaClasseDto, LotFeuilleBody,
+    LotFeuilleDto, MissionDelegueDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
     PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
     RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
@@ -242,6 +242,12 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `GET /assiduite/feuille-secours` (AS-197).
+    pub async fn feuille_secours(&self) -> Result<Vec<FeuilleSecoursClasseDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/feuille-secours", None)
+            .await
     }
 
     /// `GET /assiduite/ma-classe` : comptes par élève des classes dont on est professeur principal (AS-237).

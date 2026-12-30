@@ -1100,3 +1100,13 @@ async fn as3_mission_de_delegue_declaree_par_la_vie_scolaire_et_vue_de_l_eleve_s
     assert_eq!(vue.len(), 1);
     assert_eq!((vue[0].jour, vue[0].heure_debut), (jour, Some(t(10, 0))));
 }
+
+#[tokio::test]
+async fn as3_feuille_de_secours_pour_qui_verifie_l_appel_seulement() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let jour = aujourdhui(&ent, &cast).await;
+    assert!(interdit(ent.assiduite_feuille_secours_for_actor(etab, cast.parent_lea.user_id, "parent", jour).await));
+    let f = ent.assiduite_feuille_secours_for_actor(etab, cast.cpe.user_id, "cpe", jour).await.unwrap();
+    assert!(f.iter().all(|c| !c.seances.is_empty()));
+}

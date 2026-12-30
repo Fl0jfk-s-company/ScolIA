@@ -1103,6 +1103,44 @@ impl PgEnt {
             .collect())
     }
 
+    // ── Feuille d'appel de secours (AS-197) ──────────────────────────────────────────────────
+
+    /// Les classes qui ont cours ce jour, leurs séances et leurs élèves, à imprimer en cas de panne (CA-62). Réservée à
+    /// qui vérifie l'appel ; aucune information sur l'élève hors son nom ; préparée à la demande, jamais d'office.
+    pub async fn assiduite_feuille_secours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate)
+        -> Result<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        let seances = self.seances_du_jour(etab, jour).await?;
+        let mut par_classe: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for s in seances {
+            par_classe.entry(s.classe).or_default().push(format!(
+                "{}-{} {}",
+                s.heure_debut.format("%H:%M"),
+                s.heure_fin.format("%H:%M"),
+                s.matiere
+            ));
+        }
+        let classes: Vec<String> = par_classe.keys().cloned().collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<(String, String)> = sqlx::query_as(
+            "SELECT classe, btrim(concat_ws(' ', nom, prenom)) FROM ent_eleve
+              WHERE etablissement_id = $1 AND classe = ANY($2) ORDER BY classe, nom, prenom",
+        )
+        .bind(etab)
+        .bind(&classes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(par_classe
+            .into_iter()
+            .map(|(classe, seances)| {
+                let eleves = eleves.iter().filter(|e| e.0 == classe).map(|e| e.1.clone()).collect();
+                ent_types::assiduite::FeuilleSecoursClasseDto { classe, seances, eleves }
+            })
+            .collect())
+    }
+
     // ── Vue de classe du professeur principal (AS-237) ────────────────────────────────────────
 
     /// Élèves des classes dont l'acteur est professeur principal aujourd'hui, avec leurs comptes de l'année scolaire.

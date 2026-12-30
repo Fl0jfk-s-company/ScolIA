@@ -83,6 +83,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/episodes/{id}/propositions", post(proposer))
         .route("/assiduite/mes-episodes", get(mes_episodes))
         .route("/assiduite/ma-classe", get(ma_classe))
+        .route("/assiduite/feuille-secours", get(feuille_secours))
         .route("/assiduite/eleves/{eleve_id}/episodes", get(episodes_famille))
         .route("/assiduite/episodes/{id}/justificatifs", get(justificatifs).post(deposer_justificatif).layer(corps_fichier()))
         .route("/assiduite/episodes/{id}/justificatifs/lectures", get(lectures_justificatifs))
@@ -383,6 +384,16 @@ async fn apercu_masse(State(state): State<AppState>, session: EntSession, Json(s
 
 async fn qualifier_masse(State(state): State<AppState>, session: EntSession, Json(s): Json<SelectionMasse>) -> Res<Json<BilanMasse>> {
     state.ent.qualifier_masse_for_actor(session.etablissement_id, session.user_id, &session.role, s).await.map(Json).map_err(map_db)
+}
+
+/// Feuille d'appel de secours du jour (AS-197).
+async fn feuille_secours(State(state): State<AppState>, session: EntSession, Query(q): Query<JourQuery>)
+    -> Res<Json<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>>> {
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state.ent.assiduite_feuille_secours_for_actor(session.etablissement_id, session.user_id, &session.role, jour).await.map(Json).map_err(map_db)
 }
 
 /// Vue de classe du professeur principal : des comptes, aucun motif (AS-237).

@@ -153,6 +153,51 @@ pub fn MissionDelegue(eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Feuille d'appel de secours du jour (AS-197) : préparée à la demande, puis imprimée.
+#[component]
+pub fn FeuilleSecours() -> impl IntoView {
+    let demandee = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let d = demandee.get();
+        async move {
+            if d {
+                session::client().feuille_secours().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let imprimer = move |_| {
+        #[cfg(feature = "hydrate")]
+        if let Some(w) = web_sys::window() {
+            let _ = w.print();
+        }
+    };
+    view! {
+        <section class="ra-section" aria-labelledby="asd-secours">
+            <h2 id="asd-secours" class="vs-section-titre">"Feuille d'appel de secours"</h2>
+            <p class="texte-attenue">"En cas de panne : les classes du jour et leurs élèves, à imprimer puis à saisir au retour."</p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| demandee.set(true))>"Préparer la feuille"</Bouton>
+            {move || match liste.get() {
+                None | Some(Ok(None)) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune classe n'a cours aujourd'hui."</p> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(imprimer)>"Imprimer"</Bouton>
+                    <div class="feuille-secours">
+                        {l.into_iter().map(|c| view! {
+                            <section class="feuille-secours__classe">
+                                <h3>{format!("{} — {}", c.classe, c.seances.join(" · "))}</h3>
+                                <ul class="jvs-liste">{c.eleves.into_iter().map(|n| view! { <li>"☐ " {n}</li> }).collect_view()}</ul>
+                            </section>
+                        }).collect_view()}
+                    </div>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
 /// « 2026-11 » → premier jour du mois.
 pub fn lire_mois(texte: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&format!("{}-01", texte.trim()), "%Y-%m-%d").ok()
