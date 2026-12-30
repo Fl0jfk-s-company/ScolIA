@@ -274,6 +274,25 @@ async fn un_eleve_reserve_et_annule_sa_place() {
     assert!(ent.cdi_place_reserver_for_actor(&eleve, d.clone()).await.is_err());
     let p = ent.cdi_places_for_actor(&eleve).await.unwrap().into_iter().find(|p| p.jour == demain && p.debut == n.debut).unwrap();
     assert_eq!(p.restantes, 0);
-    ent.cdi_place_annuler_for_actor(&eleve, p.ma_venue.unwrap()).await.unwrap();
+    // Créneau passé : la réservation non honorée ne s'efface pas.
+    let venue = p.ma_venue.unwrap();
+    let dater = |jour: chrono::NaiveDate| {
+        let pool = ent.pool().clone();
+        async move {
+            let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab).await.unwrap();
+            sqlx::query("UPDATE ent_cdi_venue SET jour = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(venue)
+                .bind(jour)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    dater(demain - chrono::Duration::days(3)).await;
+    assert!(ent.cdi_place_annuler_for_actor(&eleve, venue).await.is_err());
+    dater(demain).await;
+    ent.cdi_place_annuler_for_actor(&eleve, venue).await.unwrap();
     assert!(ent.cdi_places_for_actor(&eleve).await.unwrap().iter().any(|x| x.jour == demain && x.debut == n.debut && x.restantes == 1 && x.ma_venue.is_none()));
 }
