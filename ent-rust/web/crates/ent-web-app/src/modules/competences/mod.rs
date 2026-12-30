@@ -20,6 +20,7 @@ use ent_types::competences::{
     ElementDto, NouvelElementDto, ReferentielDto, ReferentielNationalDto, VersionDetailDto,
 };
 use ent_types::referentiel_admin::{AnneeStatutDto, NiveauDto};
+use ent_web_api::competences::CorrespondanceDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
@@ -28,7 +29,6 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
-use ent_web_api::competences::CorrespondanceDto;
 use uuid::Uuid;
 
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
@@ -893,7 +893,11 @@ fn Correspondances(version_id: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn TableCorrespondances(version_id: Uuid, c: CorrespondanceDto, ecriture: Ecriture) -> impl IntoView {
+fn TableCorrespondances(
+    version_id: Uuid,
+    c: CorrespondanceDto,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let mut options = vec![(String::new(), "Aucun équivalent".to_string())];
     options.extend(
         c.nouveaux

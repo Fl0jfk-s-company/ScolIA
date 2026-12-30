@@ -142,6 +142,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_asd_vigilance", &["id"], "drapeau de vigilance posé par une personne (un seul vivant par élève, déclencheur) : décision sur la fiche, ne suit pas la fusion"),
     d("ent_auto_regle_exclusion", &["id"]),
     d("ent_bilan_cycle", &["id"]),
+    d("ent_bilan_cycle_demande", &["id"]),
     r("ent_bts_attestation", &["id"], "attestation descriptive de BTS (socle 51, PBA3) : document délivré en ajout seul, reste sur la fiche concernée"),
     r("ent_bts_benefice", &["id"], "bénéfice de note de BTS (socle 51, PBA3) : seule la renonciation s'écrit, reste sur la fiche concernée"),
     r("ent_bts_candidat", &["id"], "candidature d'un étudiant à une session de BTS (socle 51, PBA3) : élève et forme immuables, reste sur la fiche concernée"),

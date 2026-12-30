@@ -399,6 +399,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_attestation_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("cmp_attestation_type", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_correspondance", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_bilan_cycle_demande", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),

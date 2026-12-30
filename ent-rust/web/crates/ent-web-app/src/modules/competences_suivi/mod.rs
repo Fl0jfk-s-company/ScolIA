@@ -281,7 +281,8 @@ fn AppreciationProjet(eleve: Uuid, p: ProjetEleve, ecriture: Ecriture) -> impl I
 /// CMP-149 : l'aperçu avant publication, marqué comme tel.
 #[component]
 fn SectionApercu(eleve: Uuid) -> impl IntoView {
-    let projets = LocalResource::new(move || async move { session::client().proj_eleve(eleve).await });
+    let projets =
+        LocalResource::new(move || async move { session::client().proj_eleve(eleve).await });
     let liste =
         LocalResource::new(
             move || async move { session::client().cmpsv_apercu_famille(eleve).await },

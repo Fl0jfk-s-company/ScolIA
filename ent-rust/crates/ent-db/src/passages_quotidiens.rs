@@ -136,6 +136,8 @@ pub struct BilanPassagesQuotidiens {
     pub etablissements: usize,
     /// Conseils de classe dont le rappel de préparation (J-3) a été passé (rejoué sans doublon d'avis).
     pub conseils_rappels: usize,
+    /// Bilans de fin de cycle dont les responsables ont été relancés (J+15, J+30).
+    pub bilans_relances: usize,
     /// Alertes d'échéance d'acomptes fournisseurs émises.
     pub acomptes_alertes: usize,
     /// Fichiers d'export de l'argent des voyages détruits (30 jours).
@@ -199,6 +201,7 @@ pub struct BilanPassagesQuotidiens {
 impl BilanPassagesQuotidiens {
     fn ajouter(&mut self, autre: &Self) {
         self.conseils_rappels += autre.conseils_rappels;
+        self.bilans_relances += autre.bilans_relances;
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
         self.journaux_voyage_purges += autre.journaux_voyage_purges;
@@ -418,6 +421,15 @@ impl PgEnt {
                 }
             },
         };
+        if let Ok(j) = jour_eval.as_ref().copied() {
+            match self.c4_relances_automatiques(etab, j).await {
+                Ok(n) => b.bilans_relances += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances des bilans en échec");
+                }
+            }
+        }
         match self.conseils_rappels_preparation(etab, maintenant).await {
             Ok(n) => b.conseils_rappels += n,
             Err(e) => {
