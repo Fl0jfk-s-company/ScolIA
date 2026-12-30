@@ -63,7 +63,10 @@ impl ApiClient {
             .await
     }
 
-    pub async fn creer_acces_prestataire(&self, b: &AccesTemporaireSaisieDto) -> Result<(), ApiError> {
+    pub async fn creer_acces_prestataire(
+        &self,
+        b: &AccesTemporaireSaisieDto,
+    ) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(Methode::Post, "/accueil/acces-temporaires", corps(b)?)
             .await
             .map(|_| ())

@@ -172,7 +172,9 @@ fn NouveauTemporaire(ecriture: Ecriture) -> impl IntoView {
     let intervenants = RwSignal::new(String::new());
     let creer = move |_| {
         let (Ok(d), Ok(f)) = (debut.get_untracked().parse(), fin.get_untracked().parse()) else {
-            ecriture.erreur.set(Some("Indiquez les deux dates.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Indiquez les deux dates.".to_string()));
             return;
         };
         let b = AccesTemporaireSaisieDto {

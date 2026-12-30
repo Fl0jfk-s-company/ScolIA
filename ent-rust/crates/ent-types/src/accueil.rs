@@ -491,7 +491,10 @@ pub const RUBRIQUES_PPMS: [(&str, &str); 9] = [
 /// Niveaux de la posture de vigilance saisis par la direction.
 pub const POSTURES: [(&str, &str); 3] = [
     ("vigilance", "Vigilance"),
-    ("securite_renforcee", "Sécurité renforcée, risque d'attentat"),
+    (
+        "securite_renforcee",
+        "Sécurité renforcée, risque d'attentat",
+    ),
     ("urgence_attentat", "Urgence attentat"),
 ];
 
