@@ -156,10 +156,28 @@ public final class ApiClient: @unchecked Sendable {
     func enrolerAppareil(nom: String, plateforme: String) async throws {
         guard let s = signataire else { return }
         let cle = try s.clePublique() ?? s.creerCle()
-        let corps = try JSONSerialization.data(withJSONObject: [
+        var champs: [String: Any] = [
             "nom": String(nom.trimmingCharacters(in: .whitespaces).prefix(80)), "plateforme": plateforme, "cle_publique": cle,
-        ] as [String: String], options: [.sortedKeys])
+            "verrou_configure": s.verrouConfigure(),
+        ]
+        if let courante = s.cleCourante() { champs["cle_courante"] = courante }
+        let corps = try JSONSerialization.data(withJSONObject: champs, options: [.sortedKeys])
         _ = try await envoyer("POST", SignatureAppareil.cheminEnrolement, corps: corps)
+    }
+
+    /// MB4 : signature d'appareil. Geste ★ (ou enrôlement) : clé de présence ; toute autre requête : clé courante, sans
+    /// rien demander. Sans clé ou si le titulaire refuse, la requête part sans signature : le serveur juge, jamais de repli
+    /// d'une clé sur l'autre.
+    private func signer(_ methode: String, _ chemin: String, _ corps: Data, _ entetes: inout [String: String]) async {
+        guard let s = signataire else { return }
+        let sensible = SignatureAppareil.estGesteSensible(methode: methode, chemin: chemin)
+        let enrolement = methode == "POST" && chemin == SignatureAppareil.cheminEnrolement
+        let t = maintenantS()
+        let message = SignatureAppareil.message(methode: methode, cheminEtRequete: chemin, corps: corps,
+                                                cleIdempotence: entetes["Idempotency-Key"], instant: t, presence: sensible)
+        let sig: Data?
+        if sensible || enrolement { sig = await s.signer(message, presence: sensible) } else { sig = s.signerCourant(message) }
+        if let sig { entetes[SignatureAppareil.enTete] = SignatureAppareil.valeurEnTete(instant: t, presence: sensible, signature: sig) }
     }
 
     // MARK: Authentification
@@ -366,19 +384,7 @@ public final class ApiClient: @unchecked Sendable {
                 entetes["Idempotency-Key"] = cle ?? nouvelleCle()
             }
         }
-        // MB4c : geste ★ (ou enrôlement) = signature d'appareil. Sans clé ou si le titulaire refuse, la requête part
-        // sans signature : le serveur la refuse (`appareil.non_lie` / `presence.requise`), jamais de repli silencieux.
-        if authentifie, let s = signataire,
-           SignatureAppareil.estGesteSensible(methode: methode, chemin: chemin)
-            || (methode == "POST" && chemin == SignatureAppareil.cheminEnrolement) {
-            let presence = chemin != SignatureAppareil.cheminEnrolement
-            let t = maintenantS()
-            let message = SignatureAppareil.message(methode: methode, cheminEtRequete: chemin, corps: corps ?? Data(),
-                                                    cleIdempotence: entetes["Idempotency-Key"], instant: t, presence: presence)
-            if let sig = await s.signer(message, presence: presence) {
-                entetes[SignatureAppareil.enTete] = SignatureAppareil.valeurEnTete(instant: t, presence: presence, signature: sig)
-            }
-        }
+        if authentifie { await signer(methode, chemin, corps ?? Data(), &entetes) }
         let reponse: ReponseHttp
         do {
             reponse = try await transport.executer(RequeteHttp(methode: methode, url: url, entetes: entetes, corps: corps))
@@ -410,7 +416,9 @@ public final class ApiClient: @unchecked Sendable {
         if adresse.hasPrefix("/") {
             guard let t = jeton() else { throw ErreurApi.nonAuthentifie }
             entetes["Authorization"] = "Bearer \(t)"
+            entetes["Idempotency-Key"] = nouvelleCle()
             complete = baseURL.absoluteString.trimmingSuffix("/") + adresse
+            await signer("PUT", adresse, octets, &entetes)
         }
         guard let url = URL(string: complete) else { throw ErreurApi.format }
         _ = try await executerHorsApi(RequeteHttp(methode: "PUT", url: url, entetes: entetes, corps: octets))
