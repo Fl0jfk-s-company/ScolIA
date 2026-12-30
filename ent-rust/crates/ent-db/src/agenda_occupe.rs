@@ -113,7 +113,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !connu {
-            return Err(EntDbError::NotFound);
+            return Err(domain_eleve::DomainError::NotFound.into());
         }
         sqlx::query("DELETE FROM ent_agenda_occupe WHERE etablissement_id = $1 AND user_id = $2 AND id = $3")
             .bind(a.etablissement_id)

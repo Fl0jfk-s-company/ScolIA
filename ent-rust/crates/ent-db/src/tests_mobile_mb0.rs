@@ -822,7 +822,12 @@ async fn migration_2220_ramene_les_sessions_mobiles_sans_passkey_et_se_rejoue_sa
         .execute(ent.pool())
         .await
         .expect("empreinte absente");
-    let sql = include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql");
+    // 2233 après 2220 : 2220 seule réinstallerait l'ancien déclencheur d'empreinte pour les essais voisins.
+    let sql = concat!(
+        include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql"),
+        "\n",
+        include_str!("../../../migrations/2233_mob_mb0_jeton_scelle.sql")
+    );
     sqlx::raw_sql(sql)
         .execute(ent.pool())
         .await
@@ -915,7 +920,12 @@ async fn verifier_resolution(ent: &PgEnt, s: &SessionInfo) -> bool {
 #[tokio::test]
 async fn migration_2220_remplace_la_cle_en_cascade_d_une_base_deja_migree() {
     let Some(ent) = ent().await else { return };
-    let sql = include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql");
+    // 2233 après 2220 : 2220 seule réinstallerait l'ancien déclencheur d'empreinte pour les essais voisins.
+    let sql = concat!(
+        include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql"),
+        "\n",
+        include_str!("../../../migrations/2233_mob_mb0_jeton_scelle.sql")
+    );
     // État de l'ancienne version : clé en CASCADE.
     sqlx::raw_sql(
         "ALTER TABLE ent_push_device DROP CONSTRAINT IF EXISTS ent_push_device_session_id_fkey;

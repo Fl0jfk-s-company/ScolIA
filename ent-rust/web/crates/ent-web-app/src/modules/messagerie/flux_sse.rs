@@ -21,12 +21,11 @@ impl FluxSse {
     pub(crate) fn actif(self) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
-            return self
-                .source
+            self.source
                 .and_then(|s| {
                     s.try_with_value(|o| o.source.ready_state() != web_sys::EventSource::CLOSED)
                 })
-                .unwrap_or(false);
+                .unwrap_or(false)
         }
         #[cfg(not(target_arch = "wasm32"))]
         false

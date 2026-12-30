@@ -700,7 +700,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !connue {
-            return Err(EntDbError::NotFound);
+            return Err(domain_eleve::DomainError::NotFound.into());
         }
         let n = ordonner(
             &mut tx,
