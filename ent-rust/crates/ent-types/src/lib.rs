@@ -156,6 +156,7 @@ pub mod inscriptions_import;
 pub mod inscriptions_justification;
 pub mod inscriptions_pieces;
 pub mod inscriptions_recours;
+pub mod inscriptions_tests;
 pub mod internat;
 pub mod internat_argent;
 pub mod internat_bilan;

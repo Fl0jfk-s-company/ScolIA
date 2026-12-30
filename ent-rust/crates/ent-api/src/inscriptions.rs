@@ -138,6 +138,13 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/dossiers/{id}/avis-externes",
             get(avis_externes).post(demander_avis_externe),
         )
+        .route(
+            "/inscriptions/campagnes/{id}/sessions-tests",
+            get(sessions_tests).post(creer_session_test),
+        )
+        .route("/inscriptions/sessions-tests/{id}/candidats", post(ajouter_candidats_test))
+        .route("/inscriptions/sessions-tests/{id}/convocations", post(convoquer_session_test))
+        .route("/inscriptions/sessions-tests/{id}/presence", post(noter_presence_test))
         // Page publique, sans compte.
         .route("/public/avis-externe/consulter", post(consulter_avis_externe))
         .route("/public/avis-externe/repondre", post(repondre_avis_externe))
@@ -819,6 +826,83 @@ async fn repondre_avis_externe(
 ) -> Res<StatusCode> {
     let etab = tenant.etablissement_effectif(q.etablissement_id)?;
     state.ent.repondre_avis_externe(etab, &b).await.map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+type Sessions = Vec<ent_types::inscriptions_tests::SessionTestDto>;
+
+async fn sessions_tests(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Sessions>> {
+    let l = state
+        .ent
+        .sessions_tests_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn creer_session_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::SessionTestBody>,
+) -> Res<Json<Sessions>> {
+    let l = state
+        .ent
+        .creer_session_test_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn ajouter_candidats_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::CandidatsTestBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .ajouter_candidats_test_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.dossiers)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn convoquer_session_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<u32>> {
+    let n = state
+        .ent
+        .convoquer_session_test_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(n))
+}
+
+async fn noter_presence_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::PresenceTestBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .noter_presence_test_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.dossier_id,
+            b.presence.as_deref(),
+        )
+        .await
+        .map_err(map)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

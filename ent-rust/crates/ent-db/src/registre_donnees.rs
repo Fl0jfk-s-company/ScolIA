@@ -1904,6 +1904,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_reprise_rapport", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_resolution", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_responsable", "inscriptions", Portee::Etablissement).perso().export(),
+    t("ent_inscription_session_candidat", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_inscription_session_test", "inscriptions", Portee::Etablissement),
     t("ent_inscription_suivi", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_suivi_dossier", "inscriptions", Portee::Etablissement).perso().export().hors_export(&["texte", "auteur_user_id", "decision_id", "visible_famille"])
         // Une ligne rattachée à une décision n'est exportée qu'une fois cette décision publiée : ni `statut_avant` ni

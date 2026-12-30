@@ -34,6 +34,7 @@ pub mod modele_pieces;
 pub(crate) mod pieces;
 mod recours;
 mod reglages;
+mod sessions_tests;
 mod regles_pieces;
 mod validation;
 
@@ -106,6 +107,11 @@ pub fn PageInscriptions() -> impl IntoView {
             }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(liste)) => {
+                let admissions: Vec<Uuid> = liste
+                    .iter()
+                    .filter(|c| c.nature == "admission")
+                    .map(|c| c.id)
+                    .collect();
                 let affectes: Vec<Uuid> = liste
                     .iter()
                     .filter(|c| c.nature == "affectes" && c.statut != "fermee" && c.statut != "archivee")
@@ -116,6 +122,9 @@ pub fn PageInscriptions() -> impl IntoView {
                 <NouvelleCampagne recharger=recharger/>
                 {move || choisie.get().filter(|c| affectes.contains(c)).map(|c| view! {
                     <importation::ImportAffectes campagne_id=c recharger=recharger/>
+                })}
+                {move || choisie.get().filter(|c| admissions.contains(c)).map(|c| view! {
+                    <sessions_tests::SessionsTests campagne_id=c/>
                 })}
                 {move || choisie.get().map(|c| view! { <lot::PretsAValider campagne_id=c/> })}
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}

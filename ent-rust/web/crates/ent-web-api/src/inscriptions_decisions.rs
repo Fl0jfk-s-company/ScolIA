@@ -223,6 +223,60 @@ impl ApiClient {
         .await
     }
 
+    pub async fn inscription_sessions_tests(
+        &self,
+        campagne: uuid::Uuid,
+    ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/inscriptions/campagnes/{campagne}/sessions-tests"), None)
+            .await
+    }
+
+    pub async fn inscription_creer_session_test(
+        &self,
+        campagne: uuid::Uuid,
+        b: &crate::SessionTestBody,
+    ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/inscriptions/campagnes/{campagne}/sessions-tests"), Some(corps))
+            .await
+    }
+
+    pub async fn inscription_ajouter_candidats_test(
+        &self,
+        session: uuid::Uuid,
+        dossiers: Vec<uuid::Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "dossiers": dossiers });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/candidats"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn inscription_convoquer_session_test(&self, session: uuid::Uuid) -> Result<u32, ApiError> {
+        self.appel(Methode::Post, &format!("/inscriptions/sessions-tests/{session}/convocations"), None)
+            .await
+    }
+
+    pub async fn inscription_presence_test(
+        &self,
+        session: uuid::Uuid,
+        dossier: uuid::Uuid,
+        presence: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "dossier_id": dossier, "presence": presence });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/presence"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn inscription_publier_sur_le_site(
         &self,
         campagne: uuid::Uuid,

@@ -1339,6 +1339,7 @@ mod inscriptions_import;
 mod inscriptions_recours;
 mod inscriptions_justification;
 mod inscriptions_reprise;
+mod inscriptions_sessions_tests;
 mod suivi_inscriptions;
 mod options_reconduites;
 pub mod imports;

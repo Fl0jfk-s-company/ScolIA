@@ -569,3 +569,59 @@ async fn avis_externe_par_lien_unique() {
         .unwrap();
     assert_eq!(apres[0].sens.as_deref(), Some("favorable"));
 }
+
+/// INS-53 : session, candidats, une seule convocation, présence ; refusé aux familles.
+#[tokio::test]
+async fn session_de_tests_d_admission() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Tests','2070-2071','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, etat, statut, eleve_nom, eleve_prenom, deposant_email)
+         VALUES ($1,$2,$3,'admission','en_instruction','en_instruction','Test','Lou','famille.test@exemple.fr')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let b = ent_types::inscriptions_tests::SessionTestBody {
+        libelle: "Maths".into(),
+        debut: chrono::Utc::now() + chrono::Duration::days(10),
+        lieu: "Salle 12".into(),
+        surveillants: None,
+        consignes: None,
+        dossiers: vec![dossier],
+    };
+    assert!(matches!(
+        ent.creer_session_test_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent.creer_session_test_for_actor(etab, dir, role, camp, &b).await.unwrap();
+    let session = l[0].id;
+    assert_eq!(l[0].candidats.len(), 1);
+    assert_eq!(ent.convoquer_session_test_for_actor(etab, dir, role, session).await.unwrap(), 1);
+    assert_eq!(ent.convoquer_session_test_for_actor(etab, dir, role, session).await.unwrap(), 0);
+    ent.noter_presence_test_for_actor(etab, dir, role, session, dossier, Some("present"))
+        .await
+        .unwrap();
+    let apres = ent.sessions_tests_for_actor(etab, dir, role, camp).await.unwrap();
+    assert_eq!(apres[0].candidats[0].presence.as_deref(), Some("present"));
+    assert!(apres[0].candidats[0].convoque_le.is_some());
+}
