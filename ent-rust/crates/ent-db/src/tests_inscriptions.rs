@@ -1223,6 +1223,38 @@ async fn campagne_de_reinscription(avis: bool) {
         )
         .await
         .is_err());
+    // Pièces : le responsable de l'enfant les voit et les dépose ; un autre responsable ou le personnel non.
+    let pieces = ent
+        .pieces_reinscription_famille(etab, lea.0, lea.1, harry.id)
+        .await
+        .unwrap();
+    assert!(ent
+        .pieces_reinscription_famille(etab, tom.0, tom.1, harry.id)
+        .await
+        .is_err());
+    assert!(matches!(
+        ent.pieces_reinscription_famille(etab, d, dr, harry.id).await,
+        Err(EntDbError::Forbidden)
+    ));
+    if let Some(p) = pieces.first() {
+        let r = ent
+            .deposer_fichiers_reinscription_famille(
+                etab,
+                lea.0,
+                lea.1,
+                harry.id,
+                &p.code,
+                vec![crate::tests_inscriptions_i3_i4::pdf_simple()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.code, p.code);
+    }
+    let code = pieces.first().map_or("aucune", |p| p.code.as_str());
+    assert!(ent
+        .deposer_fichiers_reinscription_famille(etab, tom.0, tom.1, harry.id, code, vec![b"%PDF".to_vec()])
+        .await
+        .is_err());
     // La date limite famille réglée sur la campagne est appliquée ; une prolongation du dossier la relève.
     let limiter = |sql: &'static str| sqlx::query(sql).bind(harry.id).execute(ent.pool_verif());
     limiter("UPDATE ent_inscription_campagne SET date_limite_famille = ent_aujourdhui_etab(etablissement_id) - 2 WHERE id = (SELECT campagne_id FROM ent_inscription_dossier WHERE id = $1)").await.unwrap();

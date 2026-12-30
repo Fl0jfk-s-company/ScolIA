@@ -355,6 +355,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.sans_reponse",
+        3,
+        "Réinscriptions sans réponse à l'échéance",
+        3600,
+        false,
+    ),
+    t(
         "internat.rappels",
         41,
         "Rappels d'appel de l'internat",
@@ -393,18 +400,18 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
-        "paiements.mandats_caducs",
-        25,
-        "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
-        3600,
-        true,
-    ),
-    t(
         "paie.heures_dsn",
         15,
         "Heures constatées, file DSN et rattrapages",
         300,
         false,
+    ),
+    t(
+        "paiements.mandats_caducs",
+        25,
+        "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
+        3600,
+        true,
     ),
     t(
         "personnel.echeances",

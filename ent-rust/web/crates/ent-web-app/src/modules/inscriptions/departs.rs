@@ -3,8 +3,9 @@
 use ent_web_api::sortie_acces_types::SortieAccesDto;
 use ent_web_api::types_inscriptions::{
     DepartConfirmationBody, DepartDto, DepartEcartBody, DepartLigneBody, DepartLigneDto,
+    DepartSaisieBody,
 };
-use ent_web_api::ApiError;
+use ent_web_api::{ApiError, FiltreListeEleves};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, Taille, TonEtat,
     Variante,
@@ -14,8 +15,10 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::message_echec;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 
 /// Motifs de sortie proposés (le décès a son propre parcours).
 pub const MOTIFS: [(&str, &str); 9] = [
@@ -48,8 +51,9 @@ pub fn SectionDeparts() -> impl IntoView {
             // Sans le droit de sortie d'élèves, la section n'apparaît pas.
             Some(Err(ApiError::Interdit(_))) => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(l)) if l.is_empty() => ().into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <DepartsDUneClasse recharger=recharger/> }.into_any(),
             Some(Ok(l)) => view! {
+                <DepartsDUneClasse recharger=recharger/>
                 <section aria-labelledby="ins-departs" class="pile">
                     <h2 id="ins-departs">"Départs"</h2>
                     {l.into_iter().map(|d| {
@@ -77,6 +81,87 @@ pub fn SectionDeparts() -> impl IntoView {
                 </section>
             }.into_any(),
         }}
+    }
+}
+
+fn motifs_options() -> Vec<(String, String)> {
+    MOTIFS
+        .iter()
+        .map(|(k, l)| (k.to_string(), l.to_string()))
+        .collect()
+}
+
+/// Départs de fin d'année ou de fin de cycle : toute une classe d'un coup, à confirmer ensuite
+/// fiche par fiche.
+#[component]
+fn DepartsDUneClasse(recharger: Callback<()>) -> impl IntoView {
+    let classes = LocalResource::new(|| async {
+        session::client()
+            .classes(aujourdhui())
+            .await
+            .unwrap_or_default()
+    });
+    let classe = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let motif = RwSignal::new("fin_de_cycle".to_string());
+    let bilan = RwSignal::new(None::<String>);
+    let erreur = RwSignal::new(None::<String>);
+    let preparer = Callback::new(move |_| {
+        let code = classe.get_untracked();
+        let Ok(date_depart) = date.get_untracked().parse::<chrono::NaiveDate>() else {
+            return erreur.set(Some("Indiquez la date de départ.".into()));
+        };
+        if code.is_empty() {
+            return erreur.set(Some("Choisissez une classe.".into()));
+        }
+        erreur.set(None);
+        bilan.set(None);
+        let motif = motif.get_untracked();
+        spawn_local(async move {
+            let filtre = FiltreListeEleves {
+                classe: code,
+                statut: "actif".into(),
+                limite: 200,
+                ..Default::default()
+            };
+            let eleves = match session::client().eleves_liste(&filtre).await {
+                Ok(l) => l.eleves,
+                Err(e) => return erreur.set(Some(message_echec(e))),
+            };
+            let (mut faits, mut echecs) = (0, Vec::new());
+            for e in eleves {
+                let b = DepartSaisieBody {
+                    eleve_id: e.id,
+                    date_depart,
+                    motif: Some(motif.clone()),
+                };
+                match session::client().saisir_depart(&b).await {
+                    Ok(()) => faits += 1,
+                    Err(_) => echecs.push(format!("{} {}", e.prenom, e.nom)),
+                }
+            }
+            let mut texte = format!("{faits} fiche(s) de départ à confirmer.");
+            if !echecs.is_empty() {
+                texte.push_str(&format!(" Non préparées : {}.", echecs.join(", ")));
+            }
+            bilan.set(Some(texte));
+            recharger.run(());
+        })
+    });
+    view! {
+        <details class="pile">
+            <summary>"Préparer les départs d'une classe"</summary>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            {move || bilan.get().map(|m| view! { <Alerte niveau=Niveau::Info titre=m/> })}
+            {move || {
+                let mut o = vec![(String::new(), "Choisir une classe".to_string())];
+                o.extend(classes.get().unwrap_or_default().into_iter().map(|c| (c.code.clone(), c.code)));
+                view! { <Selection id="dep-classe" libelle="Classe" valeur=classe options=o/> }
+            }}
+            <ChampTexte id="dep-date" libelle="Dernier jour" genre="date" valeur=date/>
+            <Selection id="dep-motif" libelle="Motif" valeur=motif options={motifs_options()}/>
+            <p><Bouton variante=Variante::Secondaire on_click=preparer>"Préparer les fiches"</Bouton></p>
+        </details>
     }
 }
 
@@ -196,6 +281,32 @@ pub fn restantes(lignes: &[DepartLigneDto]) -> usize {
 }
 
 #[component]
+fn CertificatRadiation(eleve_id: Uuid) -> impl IntoView {
+    let lien = RwSignal::new(None::<(String, String)>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    let produire = Callback::new(move |_| {
+        lien.set(None);
+        ecriture.lancer(async move {
+            let a = session::client().certificat_radiation(eleve_id).await?;
+            lien.set(Some((
+                format!("data:application/pdf;base64,{}", a.pdf_base64),
+                a.nom,
+            )));
+            Ok(if a.depose {
+                "Certificat émis et déposé dans l'espace de la famille.".to_string()
+            } else {
+                "Certificat émis : imprimez-le ou envoyez-le à la famille.".to_string()
+            })
+        });
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <p><Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=produire>"Certificat de radiation (PDF)"</Bouton></p>
+        {move || lien.get().map(|(href, nom)| view! { <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p> })}
+    }
+}
+
+#[component]
 fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
     let id = depart.id;
     let n = restantes(&depart.lignes);
@@ -208,6 +319,7 @@ fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
         <details class="carte pile">
             <summary>{format!("{} — {resume}", titre(&depart))}</summary>
             <p><a href=format!("/web/eleves/{}", depart.eleve_id)>"Fiche de l'élève"</a></p>
+            <CertificatRadiation eleve_id=depart.eleve_id/>
             <ul class="pile">
                 {depart.lignes.into_iter().map(|l| view! { <Ligne depart=id ligne=l recharger=recharger/> }).collect_view()}
             </ul>

@@ -60,7 +60,7 @@ import java.util.Base64
 private fun <T> lu(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
 /** Exécute une écriture et rend le message à afficher. */
-private suspend fun action(modele: AppModele, bloc: suspend () -> String): String? = try {
+internal suspend fun action(modele: AppModele, bloc: suspend () -> String): String? = try {
     bloc()
 } catch (e: ErreurApi.NonAuthentifie) {
     modele.sessionPerdue()

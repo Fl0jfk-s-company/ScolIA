@@ -253,6 +253,57 @@ pub fn transition_campagne_admise(de: &str, vers: &str) -> bool {
     )
 }
 
+/// Gestes de [`PgEnt::transition_for_actor`], avec le droit de direction quand il le faut.
+pub(crate) const GESTES_TRANSITION: [(&str, bool); 10] = [
+    ("sans_suite", false),
+    ("desister", false),
+    ("reprendre", false),
+    ("non_presente", false),
+    ("reaffecte", false),
+    ("sans_reponse", false),
+    ("reouvrir", false),
+    ("en_attente_passage", false),
+    ("non_reinscription_etablissement", true),
+    ("annuler", true),
+];
+
+/// État visé par un geste, selon la nature du dossier.
+pub(crate) fn etat_vise(action: &str, nature: &str) -> Option<&'static str> {
+    Some(match (action, nature) {
+        ("sans_suite", _) => "sans_suite",
+        ("annuler", _) => "annule",
+        ("desister", "reinscription") => "non_reinscription_famille",
+        ("desister", _) => "desiste",
+        ("reprendre", _) => "en_instruction",
+        ("non_presente", _) => "non_presente",
+        ("reaffecte", _) => "reaffecte",
+        ("non_reinscription_etablissement", _) => "non_reinscription_etablissement",
+        ("sans_reponse", _) => "sans_reponse",
+        ("reouvrir", _) => "a_confirmer",
+        ("en_attente_passage", _) => "en_attente_passage",
+        _ => return None,
+    })
+}
+
+/// Actions `transition:<geste>` proposées à ce lecteur : exactement celles que la table accepte.
+pub(crate) fn actions_transition(
+    nature: &str,
+    etat: &str,
+    gerer: bool,
+    decider: bool,
+) -> Vec<String> {
+    GESTES_TRANSITION
+        .iter()
+        .filter(|(_, direction)| if *direction { decider } else { gerer })
+        .filter(|(g, _)| {
+            etat_vise(g, nature).is_some_and(|v| {
+                inscriptions_etats::verifier_transition(nature, etat, v, Cause::Etape).is_ok()
+            })
+        })
+        .map(|(g, _)| format!("transition:{g}"))
+        .collect()
+}
+
 /// Règles d'une campagne : valeurs et bornes du logiciel.
 pub fn valider_regles(r: &ReglesCampagneDto, nature: &str) -> Result<(), EntDbError> {
     if !["un_seul", "tous_les_titulaires"].contains(&r.accord_responsables.as_str()) {
@@ -1232,19 +1283,8 @@ impl PgEnt {
         }
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
-        let vers = match (action, d.nature.as_str()) {
-            ("sans_suite", _) => "sans_suite",
-            ("annuler", _) => "annule",
-            ("desister", "reinscription") => "non_reinscription_famille",
-            ("desister", _) => "desiste",
-            ("reprendre", _) => "en_instruction",
-            ("non_presente", _) => "non_presente",
-            ("reaffecte", _) => "reaffecte",
-            ("non_reinscription_etablissement", _) => "non_reinscription_etablissement",
-            ("sans_reponse", _) => "sans_reponse",
-            ("reouvrir", _) => "a_confirmer",
-            ("en_attente_passage", _) => "en_attente_passage",
-            _ => return Err(invalide("action de transition inconnue")),
+        let Some(vers) = etat_vise(action, &d.nature) else {
+            return Err(invalide("action de transition inconnue"));
         };
         // Désistement après validation : l'inscription annuelle prévue est retirée (la fiche
         // élève, elle, reste : l'enfant a existé dans l'établissement).
@@ -2650,7 +2690,7 @@ impl PgEnt {
 
     /// Ligne de responsable d'un dossier. Une adresse à protéger n'est **jamais** en clair (colonne
     /// `adresse` vide, valeur scellée) ; la référence de « ne pas solliciter » est scellée.
-    async fn inserer_responsable_tx(
+    pub(crate) async fn inserer_responsable_tx(
         conn: &mut PgConnection,
         etab: Uuid,
         dossier_id: Uuid,
@@ -2717,3 +2757,19 @@ impl PgEnt {
 /// Valeur JSON des références de lecture (utilisée par les tests).
 #[allow(dead_code)]
 pub(crate) fn _json(_: Value) {}
+
+#[cfg(test)]
+mod tests_transitions {
+    use super::*;
+
+    #[test]
+    fn gestes_proposes_suivent_la_table() {
+        let a = actions_transition("reinscription", "a_confirmer", true, false);
+        assert!(a.contains(&"transition:desister".to_string()), "{a:?}");
+        assert!(!a.contains(&"transition:non_reinscription_etablissement".to_string()));
+        let d = actions_transition("reinscription", "a_confirmer", true, true);
+        assert!(d.contains(&"transition:non_reinscription_etablissement".to_string()));
+        assert!(actions_transition("admission", "desiste", true, true).is_empty());
+        assert!(actions_transition("admission", "deposee", false, false).is_empty());
+    }
+}

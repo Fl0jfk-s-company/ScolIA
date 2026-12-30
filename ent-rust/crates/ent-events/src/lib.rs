@@ -573,6 +573,7 @@ pub mod types {
     pub const ANNONCE_PUBLIEE: &str = "annonce.publiee";
     /// S2-1 (D-020) : personne (responsable, contact) distincte du compte.
     pub const PERSONNE_CREEE: &str = "personne.creee";
+    pub const PERSONNE_DECEDEE: &str = "personne.decedee";
     /// Socle 6 (personnels), lot P1 : agents et engagements. Charges utiles : identifiants, codes,
     /// dates, noms de champs — jamais de nom, de coordonnée ni de motif détaillé.
     pub const PERSONNEL_CREE: &str = "personnel.cree";
@@ -701,6 +702,8 @@ pub mod types {
     /// codes, dates ; jamais de nom, d'adresse, d'e-mail ni de motif rédigé.
     pub const ADMISSION_RETIREE: &str = "admission.retiree";
     pub const INSCRIPTION_DESISTEMENT: &str = "inscription.desistement";
+    pub const INSCRIPTION_RECOURS_RECU: &str = "inscription.recours_recu";
+    pub const INSCRIPTION_RECOURS_REPONDU: &str = "inscription.recours_repondu";
     pub const INSCRIPTION_BLOQUE_DESACCORD: &str = "inscription.bloque_desaccord";
     pub const INSCRIPTION_BLOCAGE_LEVE: &str = "inscription.blocage_leve";
     /// Lots I3 et I4 (socle 3) : pièces d'un dossier et accords des responsables. Charges utiles :

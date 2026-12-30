@@ -577,6 +577,7 @@ impl PgEnt {
             sqlx::query(
                 "UPDATE ent_personne_reserve
                     SET ne_pas_solliciter = false, ne_pas_solliciter_confirme_le = NULL,
+                        decede_le = NULL, decede_declare_le = NULL, decede_declare_par = NULL,
                         ne_pas_solliciter_confirme_par = NULL, updated_at = now()
                   WHERE etablissement_id = $1 AND personne_id = $2",
             )

@@ -1878,11 +1878,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_piece", "inscriptions", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_inscription_piece_regle", "inscriptions", Portee::Etablissement).export(),
     t("ent_inscription_piece_regle_condition", "inscriptions", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne fille : datée par la règle de pièce"),
+    t("ent_inscription_prevision_instantane", "inscriptions", Portee::Etablissement),
     t("ent_inscription_prolongation", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_proposition_place", "inscriptions", Portee::Etablissement).perso().export().hors_export(&["motif", "envoyee_par", "rang_au_moment", "place_no", "origine", "designee_le"])
         // Passe 3 (M-D) : la famille ne lit que les propositions **envoyées** et leur suite ; une place désignée, écartée
         // ou annulée est interne (elle porte une décision parfois non publiée).
         .export_si("x.statut IN ('envoyee', 'acceptee', 'declinee', 'expiree')"),
+    t("ent_inscription_recours", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_reference_compteur", "inscriptions", Portee::Etablissement).exc(Exception::SansHorodatage, "compteur technique (références de dossier), valeur seule"),
     t("ent_inscription_reprise_rapport", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_resolution", "inscriptions", Portee::Etablissement).perso().export(),

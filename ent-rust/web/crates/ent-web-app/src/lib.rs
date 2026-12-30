@@ -505,6 +505,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("pilotage/simulateur") view=modules::simulateur::PageSimulateur/>
                     <Route path=path!("etablissement-en-chiffres") view=modules::pilotage::PageEtablissementEnChiffres/>
                     <Route path=path!("moi/activite") view=modules::pilotage::PageMonActivite/>
+                    <Route path=path!("moi/parents") view=modules::mes_parents::PageMesParents/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>
                     <Route path=path!("autorisations/reglages") view=modules::accords_famille::reglages::PageReglagesAutorisations/>
@@ -769,6 +770,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/offre") view=modules::matieres_offre::PageMatieresOffre/>
                         <Route path=path!("referentiel/cours") view=modules::cours_enseignement::PageCours/>
                         <Route path=path!("referentiel/groupes") view=modules::groupes_structure::PageGroupes/>
+                        <Route path=path!("referentiel/a-affecter") view=modules::affectations::PageAAffecter/>
                         <Route path=path!("referentiel/heures") view=modules::heures_structure::PageHeuresStructure/>
                         <Route path=path!("referentiel/calendrier-annee") view=modules::calendrier_structure::PageCalendrierAnnee/>
                         <Route path=path!("referentiel/enseignements-controle") view=modules::enseignements_eleve::PageControleEnseignements/>
@@ -849,6 +851,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>
                         <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                         <Route path=path!("inscriptions/commissions") view=modules::inscriptions::PageCommissions/>
+                        <Route path=path!("inscriptions/reglages") view=modules::inscriptions::PageReglagesInscriptions/>
+                        <Route path=path!("inscriptions/effectifs") view=modules::inscriptions::PageEffectifsPrevisionnels/>
                         <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                         <Route path=path!("personnels/dossier-arrivee") view=modules::dossier_arrivee::PageMonDossierArrivee/>

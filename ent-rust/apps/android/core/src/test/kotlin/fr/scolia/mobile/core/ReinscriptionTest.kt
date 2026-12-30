@@ -108,7 +108,21 @@ class ReinscriptionTest {
                 "liste" to { c -> c.reinscriptions() },
                 "confirmer" to { c -> c.confirmerReinscription("00000000-0000-0000-0000-000000000001", "demi_pension") },
                 "depart" to { c -> c.annoncerDepart("00000000-0000-0000-0000-000000000001", CorpsDepart("Déménagement", "2027-07-05")) },
+                "pieces" to { c -> c.piecesReinscription("00000000-0000-0000-0000-000000000001") },
+                "deposer" to { c -> c.deposerPieceReinscription("00000000-0000-0000-0000-000000000001", "assurance", DepotFichiers(listOf("AQID"))) },
             ),
         )
+    }
+
+    @Test
+    fun depotDePieces() {
+        val p = PieceADeposer(code = "assurance", statut = "refusee", motifRefus = "Illisible")
+        assertEquals("Refusée : Illisible", Reinscription.etatPiece(p))
+        assertEquals(true, Reinscription.aDeposer(p))
+        assertEquals(false, Reinscription.aDeposer(p.copy(statut = "acceptee")))
+        assertEquals(null, Reinscription.corpsDepot(emptyList()))
+        assertEquals("10 pages au plus.", Reinscription.erreurPages(List(11) { byteArrayOf(1) }))
+        assertEquals(listOf("AQID"), Reinscription.corpsDepot(listOf(byteArrayOf(1, 2, 3)))?.fichiers)
+        assertEquals(null, Reinscription.corpsDepot(listOf(ByteArray(Reinscription.OCTETS_MAX + 1))))
     }
 }

@@ -96,6 +96,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                     }
                 }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("inscriptions.sans_reponse", &instance_id(), || {
+                        ent.clore_reinscriptions_echues_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("réinscriptions sans réponse : {e}");
+                }
                 if let Err(e) = ent.expedier_envois_accueil_public(50).await {
                     tracing::warn!("expédition des envois d'accueil : {e}");
                 }

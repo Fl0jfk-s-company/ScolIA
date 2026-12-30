@@ -37,6 +37,7 @@ mod acces_traces;
 mod accords_renouvellement;
 mod accueil_public;
 mod afaire;
+mod affectations;
 mod agenda;
 mod agenda_reunion;
 mod agenda_sessions;
@@ -200,6 +201,7 @@ mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod inscriptions_reglages;
 mod instances;
 mod instances_l28;
 mod vie_eleves;
@@ -726,6 +728,7 @@ pub use vie_scolaire::DecisionApi;
 pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
+pub use affectations::{AAffecterApi, LotAffectationApi, LotAffectationBody};
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_financement::{
     AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
@@ -797,8 +800,10 @@ pub use ent_types::dossier::{
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     ResumeSectionsDto, SectionsDto,
 };
+pub use ent_types::dossier_deces::{DecesPersonneBody, DecesPersonneDto};
 pub use ent_types::dossier_droits_parents::{
-    ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
+    MaRubriqueDto, MonParentDto, ReglageRubrique, ReglerMonParentBody, ReglerRubriquesBody,
+    RubriqueLienDto, RubriquesLienDto,
 };
 pub use ent_types::echanges_ecrans as types_echanges;
 pub use ent_types::ecole::{
@@ -825,7 +830,14 @@ pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
+pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
+pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
+pub use ent_types::inscriptions_import::{
+    ImportAffectesBody, ImportAffectesDto, LigneImportAffectesDto, COLONNES_AFFECTES,
+};
+pub use ent_types::inscriptions_justification::{JustificationDto, SectionJustification};
+pub use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::plan_classe as plan_classe_types;

@@ -112,6 +112,19 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
             {p.dispense_motif.clone().map(|m| view! { <p>"Motif de la dispense : "{m}</p> })}
             {(!p.conseil.is_empty()).then(|| view! { <p class="texte-attenue">{p.conseil.clone()}</p> })}
             <RetourEcriture ecriture=ecriture/>
+            {p.proposition_dossier_id.map(|source| view! {
+                <p>"Une pièce valable a déjà été fournie pour un autre enfant de la famille. "
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| {
+                        let c = code.get_value();
+                        ecriture.lancer(async move {
+                            session::client()
+                                .inscription_reutiliser_piece(dossier_id, &c, source)
+                                .await
+                                .map(|_| "Pièce reprise : elle reste à contrôler.".to_string())
+                        });
+                    })>"Reprendre cette pièce"</Bouton>
+                </p>
+            })}
             {etat_fichier(&p).map(|m| view! { <p class="texte-attenue">{m}</p> })}
             {lisible(&p).then(|| view! {
                 <p><a href=chemin_fichier(dossier_id, &p.code) download="piece.pdf">

@@ -423,6 +423,33 @@ pub(crate) async fn decider_tx(
         }
     }
 
+    // INS-64 : des enfants d'une même démarche dont l'un est pris et l'autre non : jamais sans le dire.
+    if b.sens != "ajourne" && !b.confirmer_ecart_fratrie {
+        let autre: Option<String> = sqlx::query_scalar(
+            "SELECT o.eleve_prenom FROM ent_inscription_dossier o
+               JOIN ent_inscription_decision x
+                 ON x.etablissement_id = o.etablissement_id AND x.dossier_id = o.id
+              WHERE o.etablissement_id = $1 AND o.demarche_id = $2 AND o.id <> $3 AND o.nature = 'admission'
+                AND x.caduque_le IS NULL AND x.sens <> 'ajourne'
+                AND (x.sens IN ('admis', 'admis_sous_reserve')) <> $4
+                AND NOT EXISTS (SELECT 1 FROM ent_inscription_decision y
+                                 WHERE y.etablissement_id = x.etablissement_id AND y.remplace_decision_id = x.id)
+              LIMIT 1",
+        )
+        .bind(etab)
+        .bind(d.demarche_id)
+        .bind(id)
+        .bind(matches!(b.sens.as_str(), "admis" | "admis_sous_reserve"))
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        if let Some(prenom) = autre {
+            return Err(EntDbError::ConflitDossierDetail(format!(
+                "la décision diffère de celle de {prenom}, inscrit par la même démarche : confirmez-le"
+            )));
+        }
+    }
+
     // Offre (vœu) actuellement retenue : sert à libérer la place si la décision la déplace.
     let offre_avant: Option<Uuid> =
         crate::inscriptions_attente::offre_du_dossier_tx(conn, etab, id).await?;

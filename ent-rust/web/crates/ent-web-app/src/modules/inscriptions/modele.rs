@@ -71,6 +71,36 @@ pub fn libelle_regime(r: &str) -> &'static str {
 
 pub const REGIMES: [&str; 3] = ["externe", "demi_pension", "interne"];
 
+/// Capacité saisie : vide = sans limite.
+pub fn capacite_saisie(texte: &str) -> Result<Option<i32>, String> {
+    match texte.trim() {
+        "" => Ok(None),
+        t => match t.parse::<i32>() {
+            Ok(n) if n >= 0 => Ok(Some(n)),
+            _ => Err("La capacité est un nombre de places (ou vide).".into()),
+        },
+    }
+}
+
+/// « 30, dont 4 libres » ; un dépassement assumé se voit.
+pub fn libelle_places(capacite: Option<i32>, disponibles: Option<i64>) -> String {
+    match (capacite, disponibles) {
+        (Some(c), Some(d)) if d < 0 => format!("{c}, dépassement de {}", -d),
+        (Some(c), Some(d)) => format!("{c}, dont {d} libre(s)"),
+        (Some(c), None) => c.to_string(),
+        (None, _) => "Sans limite".into(),
+    }
+}
+
+pub fn libelle_lien(lien: &str) -> &'static str {
+    match lien {
+        "mere" => "Mère",
+        "pere" => "Père",
+        "tuteur" => "Tuteur",
+        _ => "Autre personne",
+    }
+}
+
 /// Pièces obligatoires qui attendent encore une action de la famille.
 pub fn pieces_a_fournir(pieces: &[PieceDossierDto]) -> Vec<&PieceDossierDto> {
     pieces
@@ -644,6 +674,15 @@ pub fn libelle_statut_campagne(statut: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_et_capacite() {
+        assert_eq!(capacite_saisie(" "), Ok(None));
+        assert_eq!(capacite_saisie("28"), Ok(Some(28)));
+        assert!(capacite_saisie("-1").is_err());
+        assert_eq!(libelle_places(Some(30), Some(-2)), "30, dépassement de 2");
+        assert_eq!(libelle_places(None, None), "Sans limite");
+    }
 
     #[test]
     fn regles_de_campagne_laissees_au_serveur_si_rien_n_est_saisi() {
