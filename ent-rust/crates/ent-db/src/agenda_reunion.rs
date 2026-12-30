@@ -1284,20 +1284,22 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("la réunion est annulée"));
         }
         controler_personnels(&mut tx, etab, &BTreeSet::from([n.responsable_user_id])).await?;
+        let suite = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_reunion_suite
                 (id, etablissement_id, reunion_id, texte, responsable_user_id, echeance)
              VALUES ($1,$2,$3,$4,$5,$6)",
         )
-        .bind(Uuid::new_v4())
+        .bind(suite)
         .bind(etab)
         .bind(id)
-        .bind(texte)
+        .bind(&texte)
         .bind(n.responsable_user_id)
         .bind(n.echeance)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        suite_afaire(&mut tx, etab, suite, &texte, n.responsable_user_id, n.echeance).await?;
         tx.commit().await.map_err(db)?;
         self.reunion_lire(etab, acteur, role, id).await
     }
@@ -1331,9 +1333,65 @@ impl PgEnt {
         if ecrit.rows_affected() == 0 {
             return Err(introuvable());
         }
+        let (texte, responsable, echeance): (String, Uuid, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT texte, responsable_user_id, echeance FROM ent_reunion_suite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(suite_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if faite {
+            let maintenant = Utc::now();
+            crate::afaire::fermer_tache(
+                &mut tx,
+                &crate::afaire::FermetureTache {
+                    etablissement_id: etab,
+                    nature: "agenda.suite_reunion",
+                    objet_id: suite_id,
+                    destinataire: None,
+                    motif: crate::afaire::MotifClotureAfaire::Faite,
+                    par_compte_id: Some(acteur),
+                    version_source: crate::afaire::version_de(maintenant),
+                    maintenant,
+                },
+            )
+            .await?;
+        } else {
+            suite_afaire(&mut tx, etab, suite_id, &texte, responsable, echeance).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
+}
+
+/// AG7 : la suite d'une réunion apparaît dans « à faire » de son responsable.
+async fn suite_afaire(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    suite: Uuid,
+    texte: &str,
+    responsable: Uuid,
+    echeance: Option<NaiveDate>,
+) -> Result<(), EntDbError> {
+    let maintenant = Utc::now();
+    crate::afaire::ouvrir_tache(
+        conn,
+        &crate::afaire::OuvertureTache {
+            etablissement_id: etab,
+            nature: "agenda.suite_reunion",
+            objet_id: suite,
+            eleve_id: None,
+            valeurs: vec![(crate::afaire::Var::Libelle, texte.chars().take(100).collect())],
+            destinataires: vec![crate::afaire::Destinataire::Compte(responsable)],
+            echeance_le: echeance.and_then(|j| j.and_hms_opt(17, 0, 0)).map(|d| d.and_utc()),
+            version_source: crate::afaire::version_de(maintenant),
+            par_compte_id: None,
+            maintenant,
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

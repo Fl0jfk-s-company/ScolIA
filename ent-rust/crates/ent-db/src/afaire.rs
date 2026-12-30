@@ -456,6 +456,19 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "agenda.suite_reunion",
+        socle: 19,
+        objet_type: "suite_reunion",
+        gabarit: "Suite de réunion : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "la personne désignée responsable de la suite",
+        action: Some(ActionDeclaree::Lien { libelle: "Voir la réunion", lien: "/web/reunions" }),
+        file_repli: FILE_ADMIN,
+        // Ouverte à l'ajout de la suite, close quand elle est cochée faite : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "compta.bap_comptable",
         socle: 48,
         objet_type: "facture_fournisseur",

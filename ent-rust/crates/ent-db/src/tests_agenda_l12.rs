@@ -188,6 +188,32 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
         .reunion_lire(etab, prof, "prof", Uuid::new_v4())
         .await
         .is_err());
+    // Une suite apparaît dans « à faire » de son responsable, se ferme quand elle est faite, revient si on la décoche.
+    let r = ent
+        .reunion_suite_ajouter(etab, dir, role, r.id, ent_types::agenda_reunion::NouvelleSuite {
+            texte: "Envoyer le relevé".into(),
+            responsable_user_id: prof,
+            echeance: None,
+        })
+        .await
+        .unwrap();
+    let suite = r.suites[0].id;
+    let ouvertes = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND nature_code = 'agenda.suite_reunion' AND objet_id = $2
+                AND etat NOT IN ('faite', 'sans_objet', 'annulee', 'expiree')",
+        )
+        .bind(etab)
+        .bind(suite)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    assert_eq!(ouvertes().await, 1);
+    ent.reunion_suite_marquer(etab, prof, suite, true).await.unwrap();
+    assert_eq!(ouvertes().await, 0);
+    ent.reunion_suite_marquer(etab, prof, suite, false).await.unwrap();
+    assert_eq!(ouvertes().await, 1);
 }
 
 #[tokio::test]
