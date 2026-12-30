@@ -18,7 +18,7 @@ use crate::noyau::temps::{aujourdhui, date_complete, date_heure_paris};
 pub(super) fn a_un_cours(type_espace: &str) -> bool {
     matches!(
         type_espace,
-        "cours" | "groupe" | "classe" | "equipe" | "projet"
+        "cours" | "groupe" | "classe" | "equipe" | "projet" | "service" | "instance" | "delegues"
     )
 }
 
@@ -331,6 +331,8 @@ fn Historique(espace: Uuid) -> impl IntoView {
 pub(super) fn NouveauxEspaces(aller: Callback<Uuid>) -> impl IntoView {
     let classes =
         LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
+    let ancres = LocalResource::new(|| async { session::client().espaces_ancres().await });
+    let ancre = RwSignal::new(String::new());
     let projet = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -368,6 +370,31 @@ pub(super) fn NouveauxEspaces(aller: Callback<Uuid>) -> impl IntoView {
                         Ok("Espace de la classe créé.".to_string())
                     });
                 })>"Créer l'espace de la classe"</Bouton>
+            }
+        })}
+        {move || ancres.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| {
+            let mut options = vec![(String::new(), "Choisir…".to_string())];
+            options.extend(l.iter().map(|a| (
+                format!("{}:{}", a.genre, a.cible),
+                format!("{} : {}", if a.genre == "service" { "Service" } else { "Instance" }, a.libelle),
+            )));
+            let liste = StoredValue::new(l);
+            view! {
+                <h3>"L'espace d'un service ou d'une instance"</h3>
+                <Selection id="doc-ancre" libelle="Service ou instance" valeur=ancre options=options/>
+                <p>"Les personnes du service, ou les membres en cours de l'instance, y sont ajoutés automatiquement. Vous en serez animateur."</p>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                    let choix = ancre.get_untracked();
+                    let Some(a) = liste.get_value().into_iter().find(|a| format!("{}:{}", a.genre, a.cible) == choix) else {
+                        ecriture.erreur.set(Some("Choisissez un service ou une instance.".into()));
+                        return;
+                    };
+                    ecriture.lancer(async move {
+                        let id = session::client().espace_ancre_possible_creer(&a).await?;
+                        aller.run(id);
+                        Ok("Espace créé.".to_string())
+                    });
+                })>"Créer l'espace"</Bouton>
             }
         })}
     }

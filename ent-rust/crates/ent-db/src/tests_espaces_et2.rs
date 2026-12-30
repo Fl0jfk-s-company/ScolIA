@@ -567,6 +567,57 @@ async fn cours_ouvert_avec_eleves() -> Option<(Monde, Uuid, Vec<crate::seed::Lab
     Some((m, espace, comptes))
 }
 
+/// ET3 : un espace de service (famille de fonctions) et un espace d'instance ont des membres calculés ; seul un membre ou la
+/// direction les crée ; une instance confidentielle n'en a pas ; un seul par cible.
+#[tokio::test]
+async fn et3_espaces_de_service_et_d_instance() {
+    let Some(m) = monde().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (c, cr) = (m.cpe.user_id, m.cpe.role.as_str());
+    let (p, pr) = (m.prof.user_id, m.prof.role.as_str());
+    let service = m.ent.espaces_ancre_creer(etab, c, cr, CibleAncree::Service("education"), None, t).await.unwrap();
+    assert!(conflit(m.ent.espaces_ancre_creer(etab, c, cr, CibleAncree::Service("education"), None, t).await));
+    assert!(introuvable(m.ent.espaces_ancre_creer(etab, p, pr, CibleAncree::Service("sante_social"), None, t).await));
+    assert!(m.ent.espaces_lister(etab, c, cr, t).await.unwrap().iter().any(|e| e.id == service));
+    assert!(!m.ent.espaces_lister(etab, p, pr, t).await.unwrap().iter().any(|e| e.id == service));
+    // Une instance : membres = mandats en cours.
+    let (instance, siege) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_instance (id, etablissement_id, libelle, annee_id, du, cree_par) VALUES ($1, $2, 'Commission cantine', $3, DATE '2020-01-01', $4)")
+        .bind(instance)
+        .bind(etab)
+        .bind(m.annee)
+        .bind(m.p_cpe)
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_instance_siege (id, etablissement_id, instance_id, rang, qualite, voix) VALUES ($1, $2, $3, 1, 'titulaire', 'deliberative')")
+        .bind(siege)
+        .bind(etab)
+        .bind(instance)
+        .execute(m.ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_mandat (id, etablissement_id, instance_id, siege_id, personne_id, fondement, du, saisi_par)
+         VALUES ($1, $2, $3, $4, $5, 'de_droit', DATE '2020-01-01', $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(instance)
+    .bind(siege)
+    .bind(m.p_prof)
+    .bind(m.p_cpe)
+    .execute(m.ent.pool_verif())
+    .await
+    .unwrap();
+    let possibles = m.ent.espaces_ancres_possibles(etab, p, pr, t).await.unwrap();
+    assert!(possibles.iter().any(|a| a.genre == "instance" && a.cible == instance.to_string()));
+    let esp = m.ent.espaces_ancre_creer(etab, p, pr, CibleAncree::Instance(instance), None, t).await.unwrap();
+    assert!(m.ent.espaces_lister(etab, p, pr, t).await.unwrap().iter().any(|e| e.id == esp));
+    assert!(!m.ent.espaces_lister(etab, m.autre.user_id, m.autre.role.as_str(), t).await.unwrap().iter().any(|e| e.id == esp));
+    assert!(!m.ent.espaces_ancres_possibles(etab, p, pr, t).await.unwrap().iter().any(|a| a.cible == instance.to_string()));
+}
+
 /// ET4 : liens et pages : sans fichier ni version, mêmes droits que le dépôt ; l'auteur ou l'animateur modifie ; l'adresse
 /// non web est refusée ; un nom est unique ; un élève lit mais ne change pas ce que le professeur a posé.
 #[tokio::test]

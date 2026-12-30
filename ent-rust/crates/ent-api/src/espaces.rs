@@ -23,7 +23,7 @@ use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageMod
 use ent_db::{FichePortfolio, Portfolio, TableauEspaces};
 use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
 use ent_db::{Acteur, NoteVue};
-use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
+use ent_db::espaces_cours::{AncrePossible, CibleAncree, FAMILLES_SERVICE, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -133,7 +133,7 @@ pub fn routes() -> Router<AppState> {
         // Groupes d'élèves dans un espace de cours (lot ET3 : ETR-103, ETR-104).
         .route("/espaces/{espace_id}/groupes/apercu", post(groupes_apercu))
         .route("/espaces/{espace_id}/groupes", post(groupes_creer))
-        .route("/espaces/ancres", post(ancre_creer))
+        .route("/espaces/ancres", get(ancres).post(ancre_creer))
         .route("/espaces/projets", post(projet_creer))
 }
 
@@ -731,6 +731,8 @@ async fn groupes_creer(State(s): State<AppState>, se: EntSession, Path(id): Path
 enum CibleAncreeCorps {
     Classe(Uuid),
     Equipe(Uuid),
+    Service(String),
+    Instance(Uuid),
 }
 
 #[derive(Debug, Deserialize)]
@@ -740,10 +742,22 @@ struct AncreCorps {
     libelle: Option<String>,
 }
 
+async fn ancres(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AncrePossible>>> {
+    s.ent.espaces_ancres_possibles(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+}
+
 async fn ancre_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<AncreCorps>) -> Res<(StatusCode, Json<Uuid>)> {
     let cible = match b.cible {
         CibleAncreeCorps::Classe(i) => CibleAncree::Classe(i),
         CibleAncreeCorps::Equipe(i) => CibleAncree::Equipe(i),
+        CibleAncreeCorps::Instance(i) => CibleAncree::Instance(i),
+        CibleAncreeCorps::Service(f) => CibleAncree::Service(
+            FAMILLES_SERVICE
+                .iter()
+                .find(|x| x.0 == f)
+                .map(|x| x.0)
+                .ok_or((StatusCode::BAD_REQUEST, "Service inconnu.".to_string()))?,
+        ),
     };
     s.ent.espaces_ancre_creer(se.etablissement_id, se.user_id, &se.role, cible, b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
 }

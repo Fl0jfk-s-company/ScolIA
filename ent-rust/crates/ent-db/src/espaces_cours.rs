@@ -86,7 +86,7 @@ async fn annee_de(conn: &mut sqlx::PgConnection, etab: Uuid, espace: Uuid) -> Re
     let r = sqlx::query(
         "SELECT COALESCE(y.date_debut, DATE '0001-01-01'), COALESCE(y.date_fin, DATE '9999-12-31') FROM ent_espace e
            LEFT JOIN ent_annee_scolaire y ON y.id = e.annee_id AND y.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND e.id = $2 AND e.type IN ('cours', 'groupe', 'classe', 'equipe', 'projet')
+          WHERE e.etablissement_id = $1 AND e.id = $2 AND e.type IN ('cours', 'groupe', 'classe', 'equipe', 'projet', 'service', 'instance', 'delegues')
             AND (e.annee_id IS NULL) = (y.id IS NULL)",
     )
     .bind(etab)
@@ -441,8 +441,8 @@ impl PgEnt {
         .flatten();
         match eleve {
             Some(eleve_id) => {
-                if e.type_espace == "equipe" {
-                    return Err(invalide("Un espace d'équipe n'accueille pas d'élève."));
+                if e.type_espace == "equipe" || e.type_espace == "service" {
+                    return Err(invalide("Un espace d'équipe ou de service n'accueille pas d'élève."));
                 }
                 if m.role == RoleEspace::Animateur {
                     return Err(invalide("Un élève n'est jamais animateur d'un espace."));
@@ -1041,11 +1041,42 @@ impl PgEnt {
     }
 }
 
-/// Ce qu'on ancre à un espace (lot ET3b). Les autres ancrages (service, instance, délégués) viendront avec leurs tables.
+/// Familles de fonctions qui peuvent avoir leur espace de service (lot ET3).
+pub const FAMILLES_SERVICE: &[(&str, &str)] = &[
+    ("direction", "Direction"),
+    ("enseignement", "Enseignement"),
+    ("education", "Vie scolaire"),
+    ("administration", "Administration"),
+    ("sante_social", "Santé et social"),
+    ("accompagnement", "Accompagnement"),
+    ("service_agents", "Services généraux"),
+    ("technique", "Technique"),
+    ("intervention", "Intervenants"),
+];
+
+/// Types d'instance qui n'ont **pas** d'espace partagé : leurs pièces sont confidentielles.
+const INSTANCES_SANS_ESPACE: &[&str] = &["conseil_discipline", "commission_educative"];
+/// Types d'instance d'élèves : espace de délégués, où les élèves contribuent.
+const INSTANCES_DE_DELEGUES: &[&str] = &["cvl", "cvc", "ag_delegues"];
+
+/// Ce qu'on ancre à un espace (lots ET3b et ET3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CibleAncree {
     Classe(Uuid),
     Equipe(Uuid),
+    /// Famille de fonctions, parmi [`FAMILLES_SERVICE`].
+    Service(&'static str),
+    Instance(Uuid),
+}
+
+/// Une ancre pour laquelle l'appelant peut créer un espace.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AncrePossible {
+    /// `service` ou `instance`.
+    pub genre: String,
+    /// Code de la famille, ou identifiant de l'instance.
+    pub cible: String,
+    pub libelle: String,
 }
 
 impl PgEnt {
@@ -1105,15 +1136,48 @@ impl PgEnt {
                 }
                 ("equipe", r.get(0), r.get(1), "orange", "equipe")
             }
+            CibleAncree::Service(famille) => {
+                exiger_personnel(role)?;
+                let libelle = FAMILLES_SERVICE.iter().find(|f| f.0 == famille).ok_or_else(|| invalide("Service inconnu."))?.1;
+                ("service", None, libelle.to_string(), "orange", "equipe")
+            }
+            CibleAncree::Instance(id) => {
+                exiger_personnel(role)?;
+                let r = sqlx::query(
+                    "SELECT i.annee_id, i.libelle, i.etat, i.au, COALESCE(t.code, '') FROM ent_instance i
+                       LEFT JOIN ref_instance_type t ON t.id = i.type_id
+                      WHERE i.etablissement_id = $1 AND i.id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or_else(introuvable)?;
+                let etat: String = r.get(2);
+                let au: Option<NaiveDate> = r.get(3);
+                let code: String = r.get(4);
+                if etat == "close" || au.is_some_and(|d| d < jour) {
+                    return Err(conflit("Cette instance est close."));
+                }
+                if INSTANCES_SANS_ESPACE.contains(&code.as_str()) {
+                    return Err(conflit("Cette instance est confidentielle : elle n'a pas d'espace partagé."));
+                }
+                let type_code = if INSTANCES_DE_DELEGUES.contains(&code.as_str()) { "delegues" } else { "instance" };
+                (type_code, r.get(0), r.get(1), "violet", "equipe")
+            }
         };
         let existe: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_espace_ancrage
-              WHERE etablissement_id = $1 AND type = $2 AND COALESCE(classe_id, equipe_id) = $3)",
+            "SELECT EXISTS (SELECT 1 FROM ent_espace_ancrage a
+               JOIN ent_espace e ON e.etablissement_id = a.etablissement_id AND e.id = a.espace_id AND e.etat <> 'efface'
+              WHERE a.etablissement_id = $1 AND a.type = $2
+                AND COALESCE(a.classe_id::text, a.equipe_id::text, a.instance_id::text, a.service_famille) = $3)",
         )
         .bind(etab)
         .bind(type_code)
         .bind(match cible {
-            CibleAncree::Classe(i) | CibleAncree::Equipe(i) => i,
+            CibleAncree::Classe(i) | CibleAncree::Equipe(i) | CibleAncree::Instance(i) => i.to_string(),
+            CibleAncree::Service(f) => f.to_string(),
         })
         .fetch_one(&mut *tx)
         .await
@@ -1125,7 +1189,7 @@ impl PgEnt {
             Some(l) => nom_propre(&l, NOM_MAX).map_err(invalide)?,
             None => nom_propre(&libelle_ref, NOM_MAX).unwrap_or_else(|_| "Espace".to_string()),
         };
-        let quota = quota_du_profil(&mut tx, etab, if type_code == "equipe" { "equipe" } else { "classe" }).await?;
+        let quota = quota_du_profil(&mut tx, etab, if type_code == "classe" { "classe" } else { "equipe" }).await?;
         let id = Uuid::new_v4();
         let ouvert_le = if type_code == "classe" { Some(jour) } else { None };
         sqlx::query(
@@ -1169,6 +1233,55 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
             }
+            CibleAncree::Service(f) => {
+                sqlx::query("INSERT INTO ent_espace_ancrage (espace_id, etablissement_id, type, service_famille, cree_le) VALUES ($1, $2, 'service', $3, $4)")
+                    .bind(id)
+                    .bind(etab)
+                    .bind(f)
+                    .bind(maintenant)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+            CibleAncree::Instance(i) => {
+                sqlx::query("INSERT INTO ent_espace_ancrage (espace_id, etablissement_id, type, instance_id, cree_le) VALUES ($1, $2, $3, $4, $5)")
+                    .bind(id)
+                    .bind(etab)
+                    .bind(type_code)
+                    .bind(i)
+                    .bind(maintenant)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+        }
+        // Un service ou une instance n'a pas d'animateur calculé : la personne qui le crée (membre ou direction) l'anime.
+        if matches!(cible, CibleAncree::Service(_) | CibleAncree::Instance(_)) {
+            let membre: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_espace_membres_a($1, $2, $3) WHERE personne_id = $4)")
+                .bind(etab)
+                .bind(id)
+                .bind(jour)
+                .bind(moi.personne)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if !membre && !est_direction(role) {
+                return Err(introuvable());
+            }
+            sqlx::query(
+                "INSERT INTO ent_espace_membre_ajoute
+                    (id, etablissement_id, espace_id, personne_id, role, debut, motif_code, ajoute_par_personne_id, vu_le, cree_le)
+                 VALUES ($1, $2, $3, $4, 'animateur', $5, 'createur', $4, $6, $6)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(moi.personne)
+            .bind(jour)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         let animateurs: Vec<Uuid> = sqlx::query_scalar("SELECT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'")
             .bind(etab)
@@ -1203,6 +1316,72 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Services et instances pour lesquels je peux créer un espace (et qui n'en ont pas encore) : les miens, ou tous pour la
+    /// direction.
+    pub async fn espaces_ancres_possibles(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<AncrePossible>, EntDbError> {
+        exiger_personnel(role)?;
+        let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
+        let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let dir = est_direction(role);
+        let pris: Vec<String> = sqlx::query_scalar(
+            "SELECT COALESCE(a.instance_id::text, a.service_famille) FROM ent_espace_ancrage a
+               JOIN ent_espace e ON e.etablissement_id = a.etablissement_id AND e.id = a.espace_id AND e.etat <> 'efface'
+              WHERE a.etablissement_id = $1 AND a.type IN ('service', 'instance', 'delegues')",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let miennes: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT fo.famille FROM ent_agent ag
+               JOIN ent_agent_fonction af ON af.etablissement_id = $1 AND af.agent_id = ag.id AND af.annule_le IS NULL
+                AND af.du <= $3 AND (af.au IS NULL OR af.au >= $3)
+               JOIN ent_fonction fo ON fo.id = af.fonction_id
+              WHERE ag.etablissement_id = $1 AND ag.personne_id = $2",
+        )
+        .bind(etab)
+        .bind(moi.personne)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut out: Vec<AncrePossible> = FAMILLES_SERVICE
+            .iter()
+            .filter(|(code, _)| (dir || miennes.iter().any(|m| m == code)) && !pris.iter().any(|p| p == code))
+            .map(|(code, libelle)| AncrePossible { genre: "service".into(), cible: code.to_string(), libelle: libelle.to_string() })
+            .collect();
+        let instances = sqlx::query(
+            "SELECT i.id, i.libelle, COALESCE(t.code, ''),
+                    EXISTS (SELECT 1 FROM ent_mandat m WHERE m.etablissement_id = $1 AND m.instance_id = i.id AND m.personne_id = $2
+                             AND m.du <= $3 AND (m.clos_le IS NULL OR m.clos_le > $3))
+               FROM ent_instance i LEFT JOIN ref_instance_type t ON t.id = i.type_id
+              WHERE i.etablissement_id = $1 AND i.etat <> 'close' AND (i.au IS NULL OR i.au >= $3)
+              ORDER BY i.libelle",
+        )
+        .bind(etab)
+        .bind(moi.personne)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for r in &instances {
+            let id: Uuid = r.get(0);
+            let code: String = r.get(2);
+            let mandat: bool = r.get(3);
+            if (dir || mandat) && !INSTANCES_SANS_ESPACE.contains(&code.as_str()) && !pris.contains(&id.to_string()) {
+                out.push(AncrePossible { genre: "instance".into(), cible: id.to_string(), libelle: r.get(1) });
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(out)
     }
 
     /// ETR-105 : crée un espace de **projet** (membres ajoutés nominativement, personnel uniquement ; le créateur en est

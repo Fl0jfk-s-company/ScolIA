@@ -9,6 +9,14 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AncrePossible {
+    /// `service` ou `instance`.
+    pub genre: String,
+    pub cible: String,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct MembreEffectif {
     pub personne_id: Uuid,
     pub nom_affiche: String,
@@ -206,6 +214,21 @@ impl ApiClient {
             Methode::Post,
             "/espaces/ancres",
             Some(json!({ "type": genre, "id": id })),
+        )
+        .await
+    }
+
+    /// Services et instances pour lesquels je peux créer un espace.
+    pub async fn espaces_ancres(&self) -> Result<Vec<AncrePossible>, ApiError> {
+        self.appel(Methode::Get, "/espaces/ancres", None).await
+    }
+
+    /// Crée l'espace d'un service (`famille`) ou d'une instance (identifiant).
+    pub async fn espace_ancre_possible_creer(&self, a: &AncrePossible) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/espaces/ancres",
+            Some(json!({ "type": a.genre, "id": a.cible })),
         )
         .await
     }

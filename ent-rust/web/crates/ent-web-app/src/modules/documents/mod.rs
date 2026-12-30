@@ -87,7 +87,7 @@ pub fn PageDocuments() -> impl IntoView {
                 "Nouvel espace partagé"
             </Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| autres.set(true))>
-                "Projet ou classe"
+                "Projet, classe, service"
             </Bouton>
         </div>
         <h2>"Espaces"</h2>
@@ -111,7 +111,7 @@ pub fn PageDocuments() -> impl IntoView {
                 view! { <ListePartages partages=l/> }.into_any()
             }
         }}
-        <Dialogue ouvert=autres titre="Projet ou classe" id="doc-autres">
+        <Dialogue ouvert=autres titre="Projet, classe, service ou instance" id="doc-autres">
             <Show when=move || autres.get()>
                 <NouveauxEspaces aller=ouvrir_espace/>
             </Show>
