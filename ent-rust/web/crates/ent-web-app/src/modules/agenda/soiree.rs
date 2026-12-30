@@ -50,7 +50,7 @@ pub fn planning_a_imprimer(titre: &str, lignes: &[LigneSoiree]) -> String {
         "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><title>Planning</title>\
          <style>body{{font-family:sans-serif}}table{{width:100%;border-collapse:collapse}}\
          td,th{{border:1px solid #000;padding:6px;text-align:left}}</style><h1>{}</h1>\
-         <table><tr><th>Heure</th><th>Personnel</th><th>Élève</th><th>Salle</th></tr>{corps}</table></html>",
+         <table><caption>Planning</caption><tr><th scope=\"col\">Heure</th><th scope=\"col\">Personnel</th><th scope=\"col\">Élève</th><th scope=\"col\">Salle</th></tr>{corps}</table></html>",
         echapper(titre),
     )
 }
