@@ -3,14 +3,14 @@
 //!
 //! Flux : ouverture idempotente (`POST /appels`), lecture v2 pré-remplie (`GET /appels/{id}/v2` :
 //! situations connues, libellés courts sans motif), saisie locale, puis à « Appel fait » envoi **des
-//! seules lignes modifiées** (`POST /appels/{id}/v2/lignes`) et validation (`…/valider`). En cas d'échec
+//! seules lignes modifiées et de la validation en une requête** (`POST /appels/{id}/v2/lot`). En cas d'échec
 //! partiel, l'appel n'est pas validé et les échecs sont listés. Corrections après validation :
 //! `…/v2/corrections` avec la version lue (conflit signalé). Qui peut corriger, dans quel délai : le
 //! serveur décide ; l'écran traite le refus.
 //! Réactivité fine : un jeu de signaux par ligne.
 
 use chrono::NaiveDate;
-use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto};
+use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto, LotFeuilleBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Annonce, Avatar, Badge, BarreAction, Bouton, Case, ChampTexte, Dialogue, EtatVide,
@@ -282,57 +282,48 @@ fn EcranFeuille(
         echec.set(None);
         let total_envois = liste.len();
         envoi.set(Some((0, total_envois)));
+        let lot = LotFeuilleBody {
+            lignes: liste.iter().map(|e| e.corps.clone()).collect(),
+            confirme_non_pointes: non_pointes,
+        };
+        let noms: Vec<(Uuid, String)> = liste.iter().map(|e| (e.eleve_id, e.nom.clone())).collect();
         spawn_local(async move {
-            let client = session::client();
-            let mut echecs = Vec::new();
-            let mut arret = None;
-            let mut tentees = 0;
-            for (i, e) in liste.iter().enumerate() {
-                tentees = i + 1;
-                if let Err(err) = client.pointer_ligne(appel_id, &e.corps).await {
-                    if let Some(a) = arret_apres(&err) {
-                        arret = Some(a);
-                        break;
-                    }
-                    echecs.push((e.nom.clone(), err.message_utilisateur()));
-                }
-                envoi.set(Some((i + 1, total_envois)));
-            }
-            if let Some(a) = arret {
-                envoi.set(None);
-                if a == Arret::SessionExpiree {
-                    reconnexion::signaler_session_perdue();
-                }
-                echec.set(Some(EchecEnvoi {
-                    message: message_arret(a, total_envois - tentees),
-                    echecs,
-                }));
-                recharger.run(());
-                return;
-            }
-            if !echecs.is_empty() {
-                envoi.set(None);
-                echec.set(Some(EchecEnvoi {
-                    message:
-                        "Certaines lignes n'ont pas été enregistrées. L'appel n'a pas été validé."
-                            .into(),
-                    echecs,
-                }));
-                recharger.run(());
-                return;
-            }
-            match client.valider_appel_v2(appel_id, non_pointes).await {
-                Ok(_) => {
-                    envoi.set(None);
-                    on_fait.run(());
+            let resultat = session::client().envoyer_feuille(appel_id, &lot).await;
+            envoi.set(None);
+            match resultat {
+                Ok(r) if r.valide => on_fait.run(()),
+                Ok(r) => {
+                    let message = match r.refus_validation {
+                        Some(m) => format!("Les lignes sont enregistrées mais l'appel n'a pas pu être validé : {m}"),
+                        None => "Certaines lignes n'ont pas été enregistrées. L'appel n'a pas été validé.".into(),
+                    };
+                    let echecs = r
+                        .echecs
+                        .into_iter()
+                        .map(|e| {
+                            let nom = noms
+                                .iter()
+                                .find(|(id, _)| *id == e.eleve_id)
+                                .map(|(_, n)| n.clone())
+                                .unwrap_or_default();
+                            (nom, e.message)
+                        })
+                        .collect();
+                    echec.set(Some(EchecEnvoi { message, echecs }));
+                    recharger.run(());
                 }
                 Err(err) => {
-                    envoi.set(None);
+                    let message = match arret_apres(&err) {
+                        Some(a) => {
+                            if a == Arret::SessionExpiree {
+                                reconnexion::signaler_session_perdue();
+                            }
+                            message_arret(a, total_envois)
+                        }
+                        None => format!("L'envoi n'est pas confirmé : {} La feuille est rechargée, vérifiez ce qui est enregistré.", message_echec(err)),
+                    };
                     echec.set(Some(EchecEnvoi {
-                        message: format!(
-                            "Les lignes sont enregistrées mais l'appel n'a pas pu être validé : {}",
-                            message_echec(err)
-                        ),
+                        message,
                         echecs: vec![],
                     }));
                     recharger.run(());
@@ -687,7 +678,7 @@ fn EcranFeuille(
                     <BarreAction libelle="Validation de l'appel">
                         <p class="ui-barre-action__texte" aria-live="polite">
                             {move || match envoi.get() {
-                                Some((fait, total)) => format!("Enregistrement… {fait}/{total}"),
+                                Some((_, total)) => format!("Enregistrement de {total} ligne(s)…"),
                                 None => {
                                     let c = compteurs.get();
                                     match nb_modifications.get() {

@@ -67,6 +67,31 @@ pub struct AppelV2Dto {
     pub consignes: Vec<String>,
 }
 
+/// Corps de `POST /appels/{id}/v2/lot` : la feuille du web part en une fois, avec « Appel fait ».
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotFeuilleBody {
+    pub lignes: Vec<PointerLigneBody>,
+    #[serde(default)]
+    pub confirme_non_pointes: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchecLigneDto {
+    pub eleve_id: Uuid,
+    pub message: String,
+}
+
+/// Réponse : `valide` seulement si toutes les lignes sont enregistrées **et** l'appel validé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotFeuilleDto {
+    pub valide: bool,
+    #[serde(default)]
+    pub echecs: Vec<EchecLigneDto>,
+    /// Refus de la validation alors que les lignes sont enregistrées.
+    #[serde(default)]
+    pub refus_validation: Option<String>,
+}
+
 /// Corps de `POST /appels/{id}/v2/lignes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PointerLigneBody {

@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use ent_types::assiduite::{EchecLigneDto, LotFeuilleBody, LotFeuilleDto};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -50,6 +51,7 @@ pub fn routes() -> Router<AppState> {
         .route("/appels/activites", post(ouvrir_activite))
         .route("/appels/{id}/v2", get(appel_v2))
         .route("/appels/{id}/v2/lignes", post(pointer))
+        .route("/appels/{id}/v2/lot", post(lot_feuille))
         .route("/appels/{id}/v2/valider", post(valider))
         .route("/appels/{id}/v2/corrections", post(corriger))
         .route("/appels/{id}/lignes/{eleve_id}/historique", get(historique))
@@ -208,6 +210,39 @@ async fn valider(State(state): State<AppState>, session: EntSession, Path(id): P
     v.canal = Some(if hors_ligne { "hors_ligne".into() } else { canal(&session).into() });
     let a = state.ent.valider_appel_v2(session.etablissement_id, id, session.user_id, &session.role, v).await.map_err(map_db)?;
     avec_noms(&state, session.etablissement_id, a).await
+}
+
+/// La feuille du web en une requête : une coupure ne laisse plus un appel à moitié envoyé. Le traitement se poursuit
+/// même si le navigateur abandonne la connexion (tâche détachée) ; les droits sont ceux du pointage et de la validation.
+async fn lot_feuille(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<LotFeuilleBody>) -> Res<Json<LotFeuilleDto>> {
+    if b.lignes.len() > ent_db::assiduite_as10::MAX_OPERATIONS {
+        return Err((StatusCode::BAD_REQUEST, "trop de lignes pour un seul appel".into()));
+    }
+    let canal = canal(&session);
+    let tache = tokio::spawn(async move {
+        let (etab, user, role) = (session.etablissement_id, session.user_id, session.role.clone());
+        let mut echecs = Vec::new();
+        for l in b.lignes {
+            let saisie = SaisieLigne { etat: l.etat, minutes: l.minutes, lieu_code: l.lieu_code };
+            if let Err(e) = state.ent.pointer_ligne_v2(etab, id, l.eleve_id, user, &role, saisie, canal).await {
+                let (statut, message) = map_db(e);
+                // Droit ou appel : inutile d'essayer les lignes suivantes.
+                if matches!(statut, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED) {
+                    return Err((statut, message));
+                }
+                echecs.push(EchecLigneDto { eleve_id: l.eleve_id, message });
+            }
+        }
+        if !echecs.is_empty() {
+            return Ok(LotFeuilleDto { valide: false, echecs, refus_validation: None });
+        }
+        let v = ValidationAppel { confirme_non_pointes: b.confirme_non_pointes, canal: Some(canal.into()) };
+        match state.ent.valider_appel_v2(etab, id, user, &role, v).await {
+            Ok(_) => Ok(LotFeuilleDto { valide: true, echecs: Vec::new(), refus_validation: None }),
+            Err(e) => Ok(LotFeuilleDto { valide: false, echecs: Vec::new(), refus_validation: Some(map_db(e).1) }),
+        }
+    });
+    tache.await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "l'envoi de l'appel a été interrompu".to_string()))?.map(Json)
 }
 
 #[derive(Deserialize)]

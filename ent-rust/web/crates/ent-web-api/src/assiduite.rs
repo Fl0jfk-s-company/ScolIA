@@ -10,9 +10,9 @@ use ent_types::assiduite::{
     ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeposerJustificatifBody,
     DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto,
     EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto,
-    MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody,
-    QualifierEpisodeBody, RectificationDto, RegleAsdDto, RequalifierEpisodeBody,
-    SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
+    LotFeuilleBody, LotFeuilleDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
+    PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
+    RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -94,6 +94,20 @@ impl ApiClient {
     }
 
     /// `POST /appels/{id}/v2/valider` : « Appel fait ».
+    /// `POST /appels/{id}/v2/lot` : les lignes modifiées et « Appel fait » en une requête.
+    pub async fn envoyer_feuille(
+        &self,
+        appel_id: Uuid,
+        lot: &LotFeuilleBody,
+    ) -> Result<LotFeuilleDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/appels/{appel_id}/v2/lot"),
+            Some(corps(lot)?),
+        )
+        .await
+    }
+
     pub async fn valider_appel_v2(
         &self,
         appel_id: Uuid,
