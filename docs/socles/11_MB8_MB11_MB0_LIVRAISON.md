@@ -4,6 +4,7 @@
 
 - MB11 : accepter, refuser ou accuser un remplacement proposé ; qualifier une absence d'élève.
 - MB8 : la famille ou l'élève majeur prévient d'une absence, présente ou à venir (`/vs/declarations/famille`).
+- MB6 : le professeur voit ce que la classe a déjà à l'échéance avant de donner un devoir.
 - MB0 : le jeton de notification est chiffré au repos (migration 2233) ; les lignes anciennes le sont à la prochaine
   ouverture de l'appli ou par le rechiffrement des champs sensibles.
 

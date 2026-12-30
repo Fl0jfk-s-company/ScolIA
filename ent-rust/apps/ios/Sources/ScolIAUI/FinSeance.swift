@@ -73,6 +73,7 @@ private struct SeanceCahierVue: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var resultat: String?
+    @State private var dejaPrevu: String?
 
     init(modele: AppModele, seance: SeanceCahier, fini: @escaping () -> Void) {
         self.modele = modele; self.seance = seance; self.fini = fini
@@ -106,6 +107,8 @@ private struct SeanceCahierVue: View {
                 TextField("Titre", text: $travail.titre)
                 TextField("Consigne", text: $travail.consigne, axis: .vertical).lineLimit(3...10)
                 TextField("Pour le (jj/mm/aaaa)", text: $travail.pourLe).keyboardType(.numbersAndPunctuation)
+                    .task(id: travail.pourLe) { await relireCharge() }
+                if let d = dejaPrevu { Text(d) }
                 TextField("Durée estimée en minutes (facultatif)", text: $travail.duree).keyboardType(.numberPad)
                 if tente, let e = erreurTravail { Text(e).foregroundStyle(.red) }
                 Button("Donner ce travail") {
@@ -133,6 +136,17 @@ private struct SeanceCahierVue: View {
     }
 
     @MainActor
+    /// Ce que la classe a déjà le jour d'échéance saisi (socle 11 MB6, MQ-113).
+    private func relireCharge() async {
+        dejaPrevu = nil
+        guard let classe = seance.classeId, let jour = Formulaires.dateIso(travail.pourLe), let client = modele.client else { return }
+        do {
+            dejaPrevu = FinSeance.libelleDejaPrevu(try await client.chargeClasse(classeId: classe, jour: jour))
+        } catch {
+            dejaPrevu = nil
+        }
+    }
+
     private func lancer(_ quoi: Envoi) async {
         envoi = true
         erreur = nil
