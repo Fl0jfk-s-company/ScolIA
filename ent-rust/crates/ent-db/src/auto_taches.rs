@@ -380,6 +380,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "repas.inscriptions",
+        40,
+        "Inscription à la restauration des élèves dont l'inscription vient d'être validée",
+        900,
+        false,
+    ),
+    t(
+        "repas.previsions",
+        40,
+        "Prévisions de repas figées à J-7, J-1 et le jour même",
+        900,
+        false,
+    ),
+    t(
         "rgpd.conformite",
         27,
         "Gels, sorties d'élèves et effacements validés",
