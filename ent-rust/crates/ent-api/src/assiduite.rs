@@ -399,7 +399,7 @@ async fn feuille_secours(State(state): State<AppState>, session: EntSession, Que
 /// Vue de classe du professeur principal : des comptes, aucun motif (AS-237).
 async fn ma_classe(State(state): State<AppState>, session: EntSession)
     -> Res<Json<Vec<ent_types::assiduite::LigneMaClasseDto>>> {
-    Ok(Json(state.ent.assiduite_ma_classe_for_actor(session.etablissement_id, session.user_id, &session.role).await?))
+    state.ent.assiduite_ma_classe_for_actor(session.etablissement_id, session.user_id, &session.role).await.map(Json).map_err(map_db)
 }
 
 /// Vue du professeur : l'état de régularisation des épisodes de ses séances, sans motif (R-AS21).
