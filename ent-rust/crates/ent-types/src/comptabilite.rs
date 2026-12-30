@@ -1637,3 +1637,105 @@ pub struct LivreInventaireDto {
     /// `Some(true)` : identique au livre scellé à la clôture ; `None` : exercice pas encore clos.
     pub conforme_au_sceau: Option<bool>,
 }
+
+// --- CG13b : affectation du résultat, annexe et paquet de publication -----------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneAffectationBody {
+    /// Compte de fonds propres ou de report à nouveau (classes 10 et 11).
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AffecterResultatBody {
+    pub organe: String,
+    pub date_deliberation: NaiveDate,
+    /// Référence du procès-verbal de la délibération.
+    pub reference: String,
+    pub lignes: Vec<LigneAffectationBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffectationDto {
+    pub organe: String,
+    pub date_deliberation: NaiveDate,
+    pub reference: String,
+    pub ecriture_id: Uuid,
+    /// `brouillard` ou `validee`.
+    pub etat: String,
+}
+
+/// Variation d'un compte sur l'exercice, chaque montant dans le sens naturel du compte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariationCompteDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub ouverture_centimes: i64,
+    pub augmentations_centimes: i64,
+    pub diminutions_centimes: i64,
+    pub cloture_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcheanceTiersDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    /// `creance` ou `dette`.
+    pub sens: String,
+    pub a_un_an_centimes: i64,
+    pub au_dela_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TexteAnnexeDto {
+    pub rubrique: String,
+    pub texte: String,
+    /// Repris de l'exercice précédent et pas encore enregistré sur celui-ci.
+    pub repris: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnexeDto {
+    pub exercice_id: Uuid,
+    pub resultat_centimes: i64,
+    pub immobilisations: Vec<VariationCompteDto>,
+    pub amortissements: Vec<VariationCompteDto>,
+    pub fonds_propres: Vec<VariationCompteDto>,
+    pub provisions: Vec<VariationCompteDto>,
+    pub fonds_dedies: Vec<VariationCompteDto>,
+    pub echeances: Vec<EcheanceTiersDto>,
+    pub contributions_volontaires: Vec<VariationCompteDto>,
+    pub textes: Vec<TexteAnnexeDto>,
+    pub affectation: Option<AffectationDto>,
+    /// Subventions de l'exercice (comptes 74) : au-delà du seuil légal, commissaire aux comptes et publication (L612-4).
+    pub subventions_centimes: i64,
+    pub publication_obligatoire: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TexteAnnexeBody {
+    pub rubrique: String,
+    pub texte: String,
+}
+
+/// Recensement d'une contribution volontaire en nature (classe 8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionVolontaireBody {
+    /// `benevolat`, `mise_a_disposition`, `prestation` ou `don_en_nature`.
+    pub nature: String,
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub date: NaiveDate,
+    pub piece_ref: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaquetPublicationDto {
+    pub nom: String,
+    pub contenu: String,
+}

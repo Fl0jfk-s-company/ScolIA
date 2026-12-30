@@ -35,7 +35,7 @@ async fn vider(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
-        "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
+        "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
         "ent_cg_fonds_dedie", "ent_cg_subvention_reprise", "ent_cg_amortissement", "ent_cg_immobilisation", "ent_cg_subvention",
         "ent_cg_sceau_tete", "ent_cg_sceau", "ent_cg_etat_annuel_ligne", "ent_cg_etat_annuel", "ent_cg_fec", "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_lettrage_ligne", "ent_cg_lettrage", "ent_cg_balance_cabinet_justification", "ent_cg_balance_cabinet_ligne",
@@ -3263,4 +3263,82 @@ async fn inventaire_arrete_extourne_et_livre() {
         .soldes
         .iter()
         .any(|s| s.compte_numero == "486000" && s.solde_centimes == 12_200));
+
+    // CG13b : annexe, affectation du résultat et publication.
+    donner(&ent, c.etab, c.compta, &["comptabilite.valider", "comptabilite.exporter"]).await;
+    let texte = ent_types::comptabilite::TexteAnnexeBody {
+        rubrique: "effectif".into(),
+        texte: "12 salariés".into(),
+    };
+    ent.cg_ecrire_annexe_a(c.etab, c.sec, SEC, c.exercice, &texte, t(9, 18))
+        .await
+        .unwrap();
+    en_conflit(
+        ent.cg_paquet_publication_a(c.etab, c.compta, COMPTA, c.exercice)
+            .await,
+    );
+    let etat = ent
+        .cg_generer_etats_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 19))
+        .await
+        .unwrap();
+    ent.cg_figer_etats_a(c.etab, c.sec, SEC, etat.id, t(9, 19))
+        .await
+        .unwrap();
+    en_conflit(
+        ent.cg_ecrire_annexe_a(c.etab, c.sec, SEC, c.exercice, &texte, t(9, 19))
+            .await,
+    );
+    let mut affecter = ent_types::comptabilite::AffecterResultatBody {
+        organe: "Assemblée générale".into(),
+        date_deliberation: d(2027, 12, 15),
+        reference: "PV AG 2027".into(),
+        lignes: vec![ent_types::comptabilite::LigneAffectationBody {
+            compte_numero: "110000".into(),
+            montant_centimes: 11_000,
+        }],
+    };
+    assert!(ent
+        .cg_affecter_resultat_a(c.etab, c.sec, SEC, c.exercice, &affecter, t(9, 20))
+        .await
+        .is_err());
+    affecter.lignes[0].montant_centimes = 11_700;
+    let a = ent
+        .cg_affecter_resultat_a(c.etab, c.sec, SEC, c.exercice, &affecter, t(9, 20))
+        .await
+        .unwrap();
+    assert_eq!(a.resultat_centimes, 11_700);
+    assert_eq!(
+        a.affectation.as_ref().map(|f| f.etat.as_str()),
+        Some("brouillard")
+    );
+    en_conflit(
+        ent.cg_affecter_resultat_a(c.etab, c.sec, SEC, c.exercice, &affecter, t(9, 20))
+            .await,
+    );
+    let paquet = ent
+        .cg_paquet_publication_a(c.etab, c.compta, COMPTA, c.exercice)
+        .await
+        .unwrap();
+    assert!(paquet.contenu.contains("12 salariés") && paquet.contenu.contains("Assemblée générale"));
+    // L'exercice suivant reprend le texte, et la contribution volontaire ne touche pas le résultat.
+    ent.cg_recenser_contribution_a(
+        c.etab,
+        c.sec,
+        SEC,
+        &ent_types::comptabilite::ContributionVolontaireBody {
+            nature: "benevolat".into(),
+            libelle: "Kermesse".into(),
+            montant_centimes: 50_000,
+            date: d(2027, 12, 20),
+            piece_ref: "Feuille de présence".into(),
+        },
+        t(9, 21),
+    )
+    .await
+    .unwrap();
+    let n1 = ent
+        .cg_annexe_a(c.etab, c.compta, COMPTA, suivant.id)
+        .await
+        .unwrap();
+    assert!(n1.textes.iter().any(|x| x.rubrique == "effectif" && x.repris));
 }

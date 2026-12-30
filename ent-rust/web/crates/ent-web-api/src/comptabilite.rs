@@ -277,6 +277,70 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /comptabilite/exercices/{id}/annexe`.
+    pub async fn cg_annexe(&self, exercice: Uuid) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/annexe"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/exercices/{id}/annexe` : un texte de l'annexe.
+    pub async fn cg_ecrire_annexe(
+        &self,
+        exercice: Uuid,
+        b: &TexteAnnexeBody,
+    ) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/exercices/{exercice}/annexe"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/affectation` (`comptabilite.parametrer`).
+    pub async fn cg_affecter_resultat(
+        &self,
+        exercice: Uuid,
+        b: &AffecterResultatBody,
+    ) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/affectation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/publication` (`comptabilite.exporter`).
+    pub async fn cg_paquet_publication(
+        &self,
+        exercice: Uuid,
+    ) -> Result<PaquetPublicationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/publication"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/contributions-volontaires`.
+    pub async fn cg_recenser_contribution(
+        &self,
+        b: &ContributionVolontaireBody,
+    ) -> Result<EcritureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/contributions-volontaires",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(

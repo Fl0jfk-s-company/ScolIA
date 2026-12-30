@@ -3,6 +3,7 @@
 //! L'écran n'ajoute aucune règle : droits `comptabilite.*`, équilibre, période ouverte, pièce, auteur différent du valideur et
 //! immuabilité sont ceux du serveur. Montants en centimes ; aucun nom de famille ni d'élève (R-CG21).
 
+mod annexe;
 mod budget;
 mod cloture;
 mod ddfip;
@@ -30,6 +31,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use annexe::Annexe;
 use budget::Budget;
 use cloture::Cloture;
 use ddfip::EnvoiDdfip;
@@ -122,6 +124,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <FinExercice exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <Annexe exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <EnvoiDdfip exercice=exercice/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>

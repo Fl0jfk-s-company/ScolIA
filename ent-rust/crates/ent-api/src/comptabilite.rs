@@ -34,6 +34,10 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/exercices/{id}/arrete/lever", post(lever_arrete))
         .route("/comptabilite/exercices/{id}/livre-inventaire", get(livre_inventaire))
         .route("/comptabilite/reglages-cloture", axum::routing::put(regler_cloture))
+        .route("/comptabilite/exercices/{id}/annexe", get(annexe).put(ecrire_annexe))
+        .route("/comptabilite/exercices/{id}/affectation", post(affecter_resultat))
+        .route("/comptabilite/exercices/{id}/publication", get(paquet_publication))
+        .route("/comptabilite/contributions-volontaires", post(recenser_contribution))
         .route("/comptabilite/ecritures/post-arrete", post(saisir_post_arrete))
         .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
         .route("/comptabilite/exercices/{id}/sceller", post(sceller))
@@ -611,6 +615,26 @@ async fn livre_inventaire(State(st): State<AppState>, s: EntSession, Path(id): P
 
 async fn regler_cloture(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglagesCloture>) -> Res<Json<ReglagesCloture>> {
     Ok(Json(st.ent.cg_regler_cloture_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn annexe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<AnnexeDto>> {
+    Ok(Json(st.ent.cg_annexe_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn ecrire_annexe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<TexteAnnexeBody>) -> Res<Json<AnnexeDto>> {
+    Ok(Json(st.ent.cg_ecrire_annexe_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn affecter_resultat(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AffecterResultatBody>) -> Res<Json<AnnexeDto>> {
+    Ok(Json(st.ent.cg_affecter_resultat_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn paquet_publication(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PaquetPublicationDto>> {
+    Ok(Json(st.ent.cg_paquet_publication_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn recenser_contribution(State(st): State<AppState>, s: EntSession, Json(b): Json<ContributionVolontaireBody>) -> Res<Json<EcritureDto>> {
+    Ok(Json(st.ent.cg_recenser_contribution_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn saisir_post_arrete(State(st): State<AppState>, s: EntSession, Json(b): Json<PostArreteBody>) -> Res<Json<EcritureDto>> {
