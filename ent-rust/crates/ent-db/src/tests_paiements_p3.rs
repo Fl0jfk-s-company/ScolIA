@@ -417,7 +417,7 @@ async fn creancier_second_validateur_alerte_et_delai_de_24_heures() {
     let jour = d(annee_alea(), 1, 10);
     let lot = PreparerLotBody {
         mois: format!("{}-03", jour.format("%Y")),
-        serie: None,
+        serie: None, exclure_foyers: vec![],
     };
     let ecart = ent
         .preparer_lot(
@@ -506,7 +506,7 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
     .await;
     let lot_mars = PreparerLotBody {
         mois: format!("{an}-03"),
-        serie: None,
+        serie: None, exclure_foyers: vec![],
     };
 
     // 1. Sans pré-notification, aucune ligne : les échéances sont écartées avec leur explication.
@@ -687,6 +687,24 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
     );
 
     // 3. Le lot de mars : une ligne, l'échéance d'avril et de mai ne sont pas du mois.
+    // PAY-132 : retirer la famille à la main l'écarte avec l'explication ; le lot se refait sans elle.
+    let sans_elle = PreparerLotBody {
+        mois: lot_mars.mois.clone(),
+        serie: None,
+        exclure_foyers: vec![f.foyer],
+    };
+    let retire = ent
+        .preparer_lot(etab, gu, gr, &sans_elle, jour, maintenant)
+        .await
+        .unwrap();
+    assert!(retire.lignes.iter().all(|l| l.foyer_id != f.foyer));
+    assert!(retire
+        .ecartes
+        .iter()
+        .any(|e| e.foyer_id == f.foyer && e.code == "retire_a_la_main"), "{:?}", retire.ecartes);
+    ent.annuler_lot_for_actor(etab, vu, vr, retire.lot.id, "essai de retrait")
+        .await
+        .unwrap();
     let lot = ent
         .preparer_lot(etab, gu, gr, &lot_mars, jour, maintenant)
         .await
@@ -997,7 +1015,7 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
     assert!(!couvre(f.echeances[1], jour_avril, 40_000).await);
     let lot_avril = PreparerLotBody {
         mois: format!("{an}-04"),
-        serie: None,
+        serie: None, exclure_foyers: vec![],
     };
     let sans = ent
         .preparer_lot(etab, gu, gr, &lot_avril, jour, maintenant)
@@ -1077,7 +1095,7 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
         .unwrap();
     let lot_mai = PreparerLotBody {
         mois: format!("{an}-05"),
-        serie: None,
+        serie: None, exclure_foyers: vec![],
     };
     let susp = ent
         .preparer_lot(etab, gu, gr, &lot_mai, jour, maintenant)
@@ -1207,7 +1225,7 @@ async fn seconde_validation_au_dela_du_seuil() {
             gr,
             &PreparerLotBody {
                 mois: format!("{an}-03"),
-                serie: None,
+                serie: None, exclure_foyers: vec![],
             },
             jour,
             maintenant,
@@ -1368,7 +1386,7 @@ async fn l_arret_au_depart_tient_d_un_lot_a_l_autre_et_epargne_un_fichier_produi
             ent.remise_courrier(etab, gu, gr, p.id, &b, jour).await.unwrap();
         }
     }
-    let mars = PreparerLotBody { mois: format!("{an}-03"), serie: None };
+    let mars = PreparerLotBody { mois: format!("{an}-03"), serie: None, exclure_foyers: vec![] };
     let depart = d(an, 3, 1);
     let lot = ent.preparer_lot(etab, gu, gr, &mars, jour, maintenant).await.unwrap();
     assert_eq!(lot.lot.nb_lignes, 2, "{:?}", lot.ecartes);

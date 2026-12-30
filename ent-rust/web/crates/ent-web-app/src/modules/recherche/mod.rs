@@ -14,13 +14,13 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 
-use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
-use crate::noyau::coquille::use_droits_moteur;
-use crate::noyau::erreurs::ErreurChargement;
-use uuid::Uuid;
-use crate::noyau::session;
 use crate::modules::assiduite_vs::accueil::etats_accueil;
+use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
 use modele::{annonce, grouper, texte_valide, titre_source};
+use uuid::Uuid;
 
 /// « Où est cet élève maintenant ? » (POR-194) : réponse neutre, sans motif, réservée à qui peut déclarer une absence
 /// (accueil, vie scolaire) ; chaque lecture est journalisée par le serveur.
@@ -30,10 +30,12 @@ fn OuEst(eleve: Uuid) -> impl IntoView {
     let reponse = RwSignal::new(None::<Result<Vec<String>, String>>);
     let chercher = move |_| {
         spawn_local(async move {
-            reponse.set(Some(match session::client().situation_accueil(eleve).await {
-                Ok(s) => Ok(etats_accueil(&s).into_iter().map(|e| e.libelle).collect()),
-                Err(e) => Err(message_echec(e)),
-            }));
+            reponse.set(Some(
+                match session::client().situation_accueil(eleve).await {
+                    Ok(s) => Ok(etats_accueil(&s).into_iter().map(|e| e.libelle).collect()),
+                    Err(e) => Err(message_echec(e)),
+                },
+            ));
         });
     };
     view! {

@@ -4,9 +4,9 @@
 
 mod dictee;
 mod feuille;
-mod urgence;
 pub mod modele;
 pub mod modele_v2;
+mod urgence;
 
 use chrono::NaiveDate;
 use ent_web_api::{Creneau, EnseignementApi};

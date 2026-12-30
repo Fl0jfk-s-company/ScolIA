@@ -15,9 +15,10 @@ pub fn UrgenceEnClasse(eleves: Vec<(Uuid, String)>) -> impl IntoView {
     let eleve = RwSignal::new(String::new());
     let resultat = RwSignal::new(None::<Result<String, String>>);
     let envoi = RwSignal::new(false);
-    let options: Vec<(String, String)> = std::iter::once((String::new(), "Non précisé".to_string()))
-        .chain(eleves.into_iter().map(|(id, nom)| (id.to_string(), nom)))
-        .collect();
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Non précisé".to_string()))
+            .chain(eleves.into_iter().map(|(id, nom)| (id.to_string(), nom)))
+            .collect();
     let options = StoredValue::new(options);
     let alerter = move |_| {
         let l = lieu.get_untracked().trim().to_string();

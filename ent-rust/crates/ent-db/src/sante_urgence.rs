@@ -47,18 +47,33 @@ impl PgEnt {
         if lieu.is_empty() || lieu.chars().count() > 80 || lieu.chars().any(char::is_control) {
             return Err(EntDbError::SaisieInvalide("indiquez la salle ou le lieu (80 caractères au plus)"));
         }
-        if let Some(e) = u.eleve_id {
-            self.exiger_action_eleve(etab, acteur, role, Action::SanteEnvoyer, e).await?;
-        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if u.eleve_id.is_none()
-            && !self
-                .droits_effectifs_conn(&mut tx, etab, acteur, role)
-                .await?
-                .iter()
-                .any(|d| crate::droits_ctx::accorde(d.action, Action::SanteEnvoyer))
+        // Tout personnel qui envoie à l'infirmerie, fait l'appel ou suit les mouvements : en urgence, on ne
+        // bloque pas sur la classe de l'élève. Familles et élèves n'ont aucune de ces actions.
+        if !self
+            .droits_effectifs_conn(&mut tx, etab, acteur, role)
+            .await?
+            .iter()
+            .any(|d| {
+                [Action::SanteEnvoyer, Action::SanteMouvementsLire, Action::AppelFaire]
+                    .iter()
+                    .any(|a| crate::droits_ctx::accorde(d.action, *a))
+            })
         {
             return Err(EntDbError::Forbidden);
+        }
+        if let Some(e) = u.eleve_id {
+            let connu: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(etab)
+            .bind(e)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !connu {
+                return Err(EntDbError::Forbidden);
+            }
         }
         // Infirmerie (cercle en fonction) et vie scolaire ; à défaut de l'une et de l'autre, la direction.
         let mut comptes: Vec<Uuid> = sqlx::query_scalar(

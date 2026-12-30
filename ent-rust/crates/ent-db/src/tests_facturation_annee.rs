@@ -166,7 +166,7 @@ async fn monter_lot(
             gr,
             &PreparerLotBody {
                 mois: format!("{an}-{mois:02}"),
-                serie: None,
+                serie: None, exclure_foyers: vec![],
             },
             jour,
             maintenant,
