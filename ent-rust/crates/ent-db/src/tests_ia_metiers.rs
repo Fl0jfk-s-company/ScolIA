@@ -263,3 +263,18 @@ async fn les_visites_de_stage_taisent_un_eleve_protege() {
     .unwrap();
     assert!(!voir(sec, "administratif").await.contains("Potter"));
 }
+
+#[tokio::test]
+async fn les_lectures_d_assiduite_ne_nomment_personne_en_statistiques_et_gardent_le_droit() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
+    let stats = ent_ia::metier("assiduite.statistiques").unwrap();
+    let explication = ent_ia::metier("assiduite.expliquer_decompte").unwrap();
+    let cpe = cast.cpe.user_id;
+    let v = ent.ia_metier_vue(etab, cpe, "cpe", stats, None, "").await.unwrap();
+    assert!(!v.texte.contains("Harry") && !v.texte.contains("Potter"), "{}", v.texte);
+    ent.ia_metier_vue(etab, cpe, "cpe", explication, Some(eleve), "").await.unwrap();
+    assert!(ent.ia_metier_vue(etab, cast.parent_lea.user_id, "parent", stats, None, "").await.is_err());
+}
