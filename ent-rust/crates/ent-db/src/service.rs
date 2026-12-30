@@ -8305,7 +8305,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let membres: std::collections::HashSet<Uuid> = membres.into_iter().map(|(i,)| i).collect();
             effectif.retain(|e| membres.contains(&e.id));
         }
-        if !supervision {
+        // Emploi du temps importé sans cours ni service : aucun lien ne dit quels élèves le professeur « suit ». Le créneau
+        // qui lui est attribué (ou dont il assure le remplacement ce jour-là) fait alors foi : sans cela, appel vide.
+        let sans_structure: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_edt_creneau c
+              WHERE c.etablissement_id = $1 AND c.id = $2 AND c.service_id IS NULL AND c.cours_id IS NULL
+                AND (c.prof_user_id = $3 OR EXISTS (SELECT 1 FROM ent_edt_exception x
+                      WHERE x.etablissement_id = c.etablissement_id AND x.creneau_id = c.id
+                        AND x.remplacant_user_id = $3 AND x.jour = $4)))",
+        )
+        .bind(creneau.etablissement_id)
+        .bind(creneau.id)
+        .bind(acteur_user_id)
+        .bind(jour)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
+        .await?;
+        if !supervision && !sans_structure {
             let suivis: std::collections::HashSet<Uuid> = self
                 .eleves_suivis_par_prof(creneau.etablissement_id, acteur_user_id, jour)
                 .await?

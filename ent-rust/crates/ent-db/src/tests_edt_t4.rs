@@ -1173,3 +1173,90 @@ async fn t4_hall_accuse_sans_cours_et_etat_du_remplacement() {
         semaine.seances
     );
 }
+
+async fn presentes(ent: &PgEnt, cr: Uuid, jour: NaiveDate) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_edt_seance WHERE creneau_id = $1 AND jour = $2 AND statut <> 'retiree'")
+        .bind(cr)
+        .bind(jour)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn t2_les_seances_suivent_fermetures_et_poste_vacant_sans_geste() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let c = cadre(&ent, &cast).await;
+    let jour = c.lundi + Duration::days(7);
+    distribuer(&ent, e).await;
+    ent.edt_regenerer_en_attente().await.unwrap();
+    assert_eq!(presentes(&ent, c.cr, jour).await, 1);
+
+    // Fermeture ajoutée après coup : la séance disparaît sans bouton.
+    ent.ref_ajouter_jours(&adm(&cast), jour, jour, "ferme", "Pont", None).await.unwrap();
+    distribuer(&ent, e).await;
+    assert!(ent.edt_regenerer_en_attente().await.unwrap() >= 1);
+    assert_eq!(presentes(&ent, c.cr, jour).await, 0);
+    // La demande est consommée : rien à refaire.
+    let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_edt_regeneration WHERE etablissement_id = $1")
+        .bind(e)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(reste, 0);
+
+    // Fermeture levée : la séance revient.
+    ent.ref_retirer_jour(&adm(&cast), jour, None).await.unwrap();
+    distribuer(&ent, e).await;
+    ent.edt_regenerer_en_attente().await.unwrap();
+    assert_eq!(presentes(&ent, c.cr, jour).await, 1);
+
+    // Poste devenu vacant : la semaine de la classe dit « non assuré », sans motif.
+    let classe: Uuid = sqlx::query_scalar("SELECT classe_id FROM ent_edt_seance WHERE creneau_id = $1 AND jour = $2")
+        .bind(c.cr)
+        .bind(jour)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM ent_service_enseignement WHERE etablissement_id = $1 AND cours_id = $2")
+        .bind(e)
+        .bind(c.d.cours)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let semaine = ent.edt_semaine(&adm(&cast), crate::edt_admin::CibleEdt::Classe(classe), jour).await.unwrap();
+    let s = semaine.seances.iter().find(|s| s.creneau_id == c.cr && s.jour == jour).unwrap();
+    assert_eq!(s.remplacement_etat.as_deref(), Some("Cours non assuré (poste à pourvoir)"));
+}
+
+#[tokio::test]
+async fn t2_appel_d_un_emploi_du_temps_importe_sans_cours_n_est_pas_vide() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    let lundi = aujourdhui - Duration::days(i64::from(chrono::Datelike::weekday(&aujourdhui).num_days_from_monday()));
+    let cr = creneau(&ent, &cast, None, 1, h(8, 0), h(9, 0), Some("B12")).await;
+    let attendus: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT a.eleve_id) FROM ent_affectation a
+           JOIN ent_classe c ON c.id = a.classe_id AND c.etablissement_id = a.etablissement_id
+          WHERE a.etablissement_id = $1 AND c.code = '4B' AND a.date_debut <= $2 AND (a.date_fin IS NULL OR a.date_fin >= $2)",
+    )
+    .bind(e)
+    .bind(lundi)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert!(attendus > 0, "le décor affecte des élèves en 4B");
+    let (appel, lignes) = ent.ouvrir_appel(e, cr, lundi, cast.prof.user_id, "prof").await.unwrap();
+    assert_eq!(lignes.len() as i64, attendus, "{}", appel.classe);
+    // Un autre professeur n'ouvre toujours rien sur ce créneau.
+    let autre = cast.profs.iter().find(|p| p.user_id != cast.prof.user_id).unwrap().user_id;
+    assert!(ent.ouvrir_appel(e, cr, lundi, autre, "prof").await.is_err());
+}

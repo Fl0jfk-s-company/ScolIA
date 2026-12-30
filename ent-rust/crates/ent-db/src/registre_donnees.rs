@@ -1322,18 +1322,19 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 10, lot T5 : version individuelle d'un élève (l'effet est porté par `ent_cours_membre`).
     t("ent_edt_individuelle", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_individuelle_ligne", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
-    // Socle 10, lot T3 : journal du réel, lots et motifs internes (jamais exportés hors direction).
     // Socle 10, lot T4 : lectures de localisation d'un élève (qui, quand, pourquoi ; jamais le lieu).
     t("ent_edt_localisation_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    // Socle 10, lot T3 : journal du réel, lots et motifs internes (jamais exportés hors direction).
     t("ent_edt_lot", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_lot_cible", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_modification", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_modification_interne", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_piece", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_placement", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    t("ent_edt_placement_lieu", "emploi_du_temps_structure", Portee::Etablissement).export(),
     // Socle 10, lot T4 : lectures de présence d'un personnel (qui a regardé qui, quand).
     t("ent_edt_presence_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
-    t("ent_edt_placement_lieu", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    t("ent_edt_regeneration", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_seance", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_seance_intervenant", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_seance_lieu", "emploi_du_temps_structure", Portee::Etablissement).export(),

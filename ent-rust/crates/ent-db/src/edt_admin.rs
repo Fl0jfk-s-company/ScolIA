@@ -1355,6 +1355,26 @@ impl PgEnt {
             for s in &mut seances {
                 s.remplacement_etat = etats.get(&(s.prof_user_id, s.jour)).cloned();
             }
+            // Poste vacant (plus aucun service sur le cours) : dit « non assuré », jamais un motif.
+            let creneaux: Vec<Uuid> = seances.iter().map(|s| s.creneau_id).collect();
+            let vacants: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT c.id, j::date FROM ent_edt_creneau c
+                  CROSS JOIN generate_series($3::date, $4::date, interval '1 day') j
+                  WHERE c.etablissement_id = $1 AND c.id = ANY($2)
+                    AND c.cours_id IN (SELECT v.cours_id FROM ent_cours_vacants($1, j::date) v)",
+            )
+            .bind(etab)
+            .bind(&creneaux)
+            .bind(lundi)
+            .bind(dimanche)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for s in &mut seances {
+                if s.remplacant_user_id.is_none() && s.remplacement_etat.is_none() && vacants.contains(&(s.creneau_id, s.jour)) {
+                    s.remplacement_etat = Some("Cours non assuré (poste à pourvoir)".to_string());
+                }
+            }
         }
         let noms = self.noms_publics(etab, &ids).await?;
         for s in &mut seances {

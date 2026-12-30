@@ -1054,6 +1054,7 @@ pub mod edt_lots;
 pub mod edt_notifications;
 pub mod edt_demain;
 pub mod edt_t4_complements;
+pub mod edt_regeneration;
 mod edt_masse;
 mod edt_materialisation;
 pub mod edt_publication;

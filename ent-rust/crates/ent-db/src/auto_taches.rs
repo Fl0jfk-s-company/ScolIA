@@ -214,6 +214,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "edt.accuses",
+        10,
+        "Alerte des changements de dernière minute non vus",
+        300,
+        false,
+    ),
+    t(
+        "edt.regeneration",
+        10,
+        "Séances recalculées après un changement de calendrier, de grille ou de service",
+        60,
+        false,
+    ),
+    t(
         "eleve.doublons",
         2,
         "Détection des doublons d'élèves",
