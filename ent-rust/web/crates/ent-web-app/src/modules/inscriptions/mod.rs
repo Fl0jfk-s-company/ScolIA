@@ -18,6 +18,7 @@ mod commission;
 mod decision_famille;
 mod decisions;
 mod departs;
+mod frais;
 mod effectifs;
 mod famille;
 mod invitations;
@@ -605,6 +606,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
         {(dossier.nature == "admission").then(|| view! {
             <avis::PanneauAvis dossier_id=id/>
             <avis::PanneauConditions dossier_id=id recharger=recharger/>
+            <frais::PanneauFrais dossier_id=id/>
         })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
         {(dossier.nature == "admission").then(|| view! {

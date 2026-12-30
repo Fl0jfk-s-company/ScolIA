@@ -64,6 +64,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/dossiers/{id}/justification", get(justification))
+        .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
         .route("/inscriptions/effectifs", get(effectifs))
         .route("/inscriptions/effectifs/instantanes", post(prendre_instantane))
         .route("/inscriptions/dossiers", get(dossiers))
@@ -1178,6 +1179,35 @@ async fn justification(
         state
             .ent
             .justification_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn frais(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::inscriptions_frais::FraisInscriptionDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .frais_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn facturer_frais(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_frais::FraisInscriptionBody>,
+) -> Res<Json<Vec<ent_types::inscriptions_frais::FraisInscriptionDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .facturer_frais_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
             .await
             .map_err(map)?,
     ))

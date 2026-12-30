@@ -1201,6 +1201,7 @@ pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
 mod inscriptions_effectifs;
 mod inscriptions_echeances;
+mod inscriptions_frais;
 mod inscriptions_recours;
 mod inscriptions_justification;
 mod inscriptions_reprise;

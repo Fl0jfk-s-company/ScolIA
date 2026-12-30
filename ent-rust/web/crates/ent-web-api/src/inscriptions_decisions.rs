@@ -183,6 +183,25 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
+    pub async fn inscription_frais(
+        &self,
+        dossier: Uuid,
+    ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/inscriptions/dossiers/{dossier}/frais"), None)
+            .await
+    }
+
+    /// `POST /inscriptions/dossiers/{id}/frais`.
+    pub async fn inscription_facturer_frais(
+        &self,
+        dossier: Uuid,
+        b: &crate::FraisInscriptionBody,
+    ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
+        self.appel(Methode::Post, &format!("/inscriptions/dossiers/{dossier}/frais"), corps(b)?)
+            .await
+    }
+
     /// `POST /inscriptions/dossiers/{id}/conditions/{code}/remplir`.
     pub async fn inscription_remplir_condition(
         &self,

@@ -230,3 +230,108 @@ async fn fratrie_separee_confirmee_puis_justifiee() {
         .unwrap();
     assert!(j.sections.iter().any(|s| s.titre == "Décisions" && !s.lignes.is_empty()));
 }
+
+async fn remplie(ent: &PgEnt, dossier: uuid::Uuid) -> bool {
+    sqlx::query_scalar(
+        "SELECT remplie FROM ent_inscription_condition WHERE dossier_id = $1 AND code = 'frais_payes'",
+    )
+    .bind(dossier)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+/// I7 : les frais facturés depuis le dossier remplissent la condition quand la pièce est soldée, et pas avant.
+#[tokio::test]
+async fn frais_regles_remplissent_la_condition() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let (camp, id) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Frais','2065-2066','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier (id, etablissement_id, campagne_id, nature, etat, eleve_id, eleve_nom, eleve_prenom)
+         VALUES ($1,$2,$3,'admission','admis',$4,'Test','Léa')",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(camp)
+    .bind(cast.eleve_lea_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_condition (id, etablissement_id, dossier_id, code, libelle)
+         VALUES ($1,$2,$3,'frais_payes','Frais d''inscription payés')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = ent
+        .enregistrer_article_for_actor(
+            etab,
+            cast.direction.user_id,
+            role,
+            None,
+            &ent_types::finances::ArticleBody {
+                code: "FRAISINS".into(),
+                libelle: "Frais d'inscription".into(),
+                categorie: "frais".into(),
+                compte_produit: Some("706200".into()),
+                actif: None,
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let corps = ent_types::inscriptions_frais::FraisInscriptionBody {
+        nature: "frais".into(),
+        article_id: article,
+        montant_centimes: 15_000,
+    };
+    let r = ent
+        .facturer_frais_inscription_for_actor(etab, dir, role, id, &corps)
+        .await
+        .unwrap();
+    assert_eq!((r[0].montant_centimes, r[0].regle), (15_000, false));
+    // Rejouer ne facture pas deux fois.
+    let encore = ent
+        .facturer_frais_inscription_for_actor(etab, dir, role, id, &corps)
+        .await
+        .unwrap();
+    assert_eq!(encore[0].montant_centimes, 15_000);
+    ent.reevaluer_conditions_for_actor(etab, dir, role, id).await.unwrap();
+    assert!(!remplie(&ent, id).await, "rien n'est réglé");
+    let facture: uuid::Uuid = sqlx::query_scalar(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE source_cle LIKE $1",
+    )
+    .bind(format!("conso:inscription:{id}:frais:%"))
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE ent_fac_facture SET statut = 'soldee', soldee_at = now() WHERE id = $1")
+        .bind(facture)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    crate::inscriptions_frais::facture_soldee_tx(&mut tx, etab, facture)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(remplie(&ent, id).await);
+}
