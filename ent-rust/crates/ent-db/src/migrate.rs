@@ -960,6 +960,7 @@ mod tests {
         ("orn_defi", "assertion", "exception", "assertion webauthn-rs vérifiée, conservée comme preuve"),
         ("ent_eleve_orphelin", "ligne", "exception", "ligne mise en quarantaine, instantané figé"),
         ("ent_inscription_campagne_version", "instantane", "exception", "instantané d'historique de campagne"),
+        ("ent_inscription_prevision_instantane", "lignes", "exception", "photo figée d'une prévision d'effectifs, seulement comparée à la prévision du jour"),
         ("ent_structure_journal", "avant", "exception", "journal de structure en ajout seul (valeur avant)"),
         ("ent_structure_journal", "apres", "exception", "journal de structure en ajout seul (valeur après)"),
         ("ent_eleve_fusion", "resume", "exception", "registre de fusion en ajout seul (résumé figé)"),
