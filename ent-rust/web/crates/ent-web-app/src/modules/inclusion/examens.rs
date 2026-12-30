@@ -174,12 +174,21 @@ fn UneSession(s: SessionExamen, ecriture: Ecriture) -> impl IntoView {
 /// Liste de session pour le tableur (INC-315) : point-virgule, guillemets doublés, pas de formule exécutable.
 fn csv_accordes(l: &[AccordeExamen]) -> String {
     let case = |v: &str| {
-        let v = if v.starts_with(['=', '+', '-', '@']) { format!("'{v}") } else { v.to_string() };
+        let v = if v.starts_with(['=', '+', '-', '@']) {
+            format!("'{v}")
+        } else {
+            v.to_string()
+        };
         format!("\"{}\"", v.replace('"', "\"\""))
     };
     let mut s = String::from("\u{feff}Nom;Prénom;Aménagements accordés\r\n");
     for a in l {
-        s.push_str(&format!("{};{};{}\r\n", case(&a.nom), case(&a.prenom), case(&a.codes_accordes.join(", "))));
+        s.push_str(&format!(
+            "{};{};{}\r\n",
+            case(&a.nom),
+            case(&a.prenom),
+            case(&a.codes_accordes.join(", "))
+        ));
     }
     s
 }
