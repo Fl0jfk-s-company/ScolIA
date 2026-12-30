@@ -197,6 +197,31 @@ impl ApiClient {
         .await
     }
 
+    pub async fn inscription_contacts(&self) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/contacts", None).await
+    }
+
+    /// `id` absent : nouveau contact.
+    pub async fn inscription_enregistrer_contact(
+        &self,
+        id: Option<Uuid>,
+        b: &crate::ContactInscriptionBody,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        let chemin = match id {
+            Some(id) => format!("/inscriptions/contacts/{id}"),
+            None => "/inscriptions/contacts".to_string(),
+        };
+        self.appel(Methode::Post, &chemin, corps(b)?).await
+    }
+
+    pub async fn inscription_supprimer_contact(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        self.appel(Methode::Delete, &format!("/inscriptions/contacts/{id}"), None)
+            .await
+    }
+
     /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
     pub async fn inscription_frais(
         &self,

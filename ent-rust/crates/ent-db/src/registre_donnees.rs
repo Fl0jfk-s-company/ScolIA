@@ -1863,6 +1863,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Journal des levées (motif, auteur) : interne, jamais exporté.
     t("ent_inscription_condition_levee", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_condition_param", "inscriptions", Portee::Etablissement),
+    // Prospects (I10) : saisis par le secrétariat, purgés après trois ans sans geste.
+    t("ent_inscription_contact", "inscriptions", Portee::Etablissement).perso(),
     // F8 : le motif interne ne quitte jamais le personnel ; le déport (identité d'un agent) et le procès-verbal de
     // commission (document collectif de l'établissement) ne sont pas exportés non plus.
     t("ent_inscription_decision", "inscriptions", Portee::Etablissement).perso().export()

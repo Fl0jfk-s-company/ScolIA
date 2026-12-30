@@ -837,6 +837,9 @@ pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
+pub use ent_types::inscriptions_contacts::{
+    ContactInscriptionBody, ContactInscriptionDto, ETAPES_CONTACT, ORIGINES_CONTACT,
+};
 pub use ent_types::inscriptions_import::{
     ImportAffectesBody, ImportAffectesDto, LigneImportAffectesDto, COLONNES_AFFECTES,
 };

@@ -387,3 +387,40 @@ async fn import_des_eleves_affectes() {
         Err(EntDbError::Forbidden)
     ));
 }
+
+/// I10 : un contact se saisit, passe à « dossier » quand un dossier porte sa famille, s'efface ; jamais pour un parent.
+#[tokio::test]
+async fn contacts_et_entonnoir() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let corps = ent_types::inscriptions_contacts::ContactInscriptionBody {
+        nom: "Prospect".into(),
+        email: Some("Contact.I10@exemple.fr".into()),
+        origine: "porte_ouverte".into(),
+        ..Default::default()
+    };
+    assert!(ent
+        .enregistrer_contact_inscription_for_actor(etab, dir, role, None, &Default::default())
+        .await
+        .is_err());
+    let l = ent
+        .enregistrer_contact_inscription_for_actor(etab, dir, role, None, &corps)
+        .await
+        .unwrap();
+    let c = l.iter().find(|c| c.nom == "Prospect").unwrap();
+    assert_eq!((c.etape.as_str(), c.email.as_deref()), ("nouveau", Some("contact.i10@exemple.fr")));
+    assert!(matches!(
+        ent.contacts_inscription_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str())
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let reste = ent
+        .supprimer_contact_inscription_for_actor(etab, dir, role, c.id)
+        .await
+        .unwrap();
+    assert!(reste.iter().all(|x| x.nom != "Prospect"));
+    ent.clore_reinscriptions_echues_tache().await.unwrap();
+}

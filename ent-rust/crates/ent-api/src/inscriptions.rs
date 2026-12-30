@@ -65,6 +65,11 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/dossiers/{id}/justification", get(justification))
         .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
+        .route("/inscriptions/contacts", get(contacts).post(creer_contact))
+        .route(
+            "/inscriptions/contacts/{id}",
+            post(modifier_contact).delete(supprimer_contact),
+        )
         .route(
             "/inscriptions/campagnes/{id}/affectes",
             post(importer_affectes).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
@@ -1227,6 +1232,61 @@ async fn importer_affectes(
         state
             .ent
             .importer_affectes_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+type Contacts = Vec<ent_types::inscriptions_contacts::ContactInscriptionDto>;
+
+async fn contacts(State(state): State<AppState>, s: EntSession) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .contacts_inscription_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn creer_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ent_types::inscriptions_contacts::ContactInscriptionBody>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .enregistrer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, None, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn modifier_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_contacts::ContactInscriptionBody>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .enregistrer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, Some(id), &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn supprimer_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .supprimer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, id)
             .await
             .map_err(map)?,
     ))
