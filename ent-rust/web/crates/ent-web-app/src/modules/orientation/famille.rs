@@ -4,8 +4,8 @@
 
 use ent_web_api::{EntretienOri, RencontreOri};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -116,10 +116,39 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
                     </summary>
                     {e.contenu.clone().map(|c| view! { <p>{c}</p> })}
                     {e.commentaires.iter().map(|c| view! { <p><em>{c.texte.clone()}</em></p> }).collect_view()}
+                    {(!famille).then(|| view! { <GestesEntree e=e.clone() ecriture=ecriture/> })}
                 </details>
             }).collect_view().into_any(),
         }}
         {(!famille).then(|| view! { <NouvelleEntree ecriture=ecriture/> })}
+    }
+}
+
+/// Modifier ou supprimer une entrée de son carnet.
+#[component]
+fn GestesEntree(e: ent_web_api::EntreeCarnetOri, ecriture: Ecriture) -> impl IntoView {
+    let (id, titre, visibilite, version) = (e.id, e.titre.clone(), e.visibilite.clone(), e.version);
+    let contenu = RwSignal::new(e.contenu.clone().unwrap_or_default());
+    let confirmer = RwSignal::new(false);
+    let enregistrer = move |_| {
+        let (t, v, c) = (titre.clone(), visibilite.clone(), contenu.get_untracked());
+        ecriture.lancer(async move {
+            let c = c.trim().to_string();
+            session::client()
+                .ori_carnet_modifier(id, &t, (!c.is_empty()).then_some(c.as_str()), &v, version)
+                .await
+                .map(|()| "Entrée modifiée.".to_string())
+        });
+    };
+    view! {
+        <ZoneTexte id=format!("ori-carnet-{id}") libelle="Texte" valeur=contenu/>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer.set(true))>"Supprimer"</Bouton>
+        <Confirmation ouvert=confirmer id=format!("ori-suppr-{id}") titre="Supprimer l'entrée"
+            message="Elle ne sera plus visible dans votre carnet."
+            libelle_confirmer="Supprimer" on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                session::client().ori_carnet_supprimer(id).await.map(|()| "Entrée supprimée.".to_string())
+            }))/>
     }
 }
 

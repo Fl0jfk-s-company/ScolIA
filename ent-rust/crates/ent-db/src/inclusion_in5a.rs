@@ -4,7 +4,7 @@
 //! - **Planifier** (INC-200) : le référent ou la direction, pour un élève : nature, jour, heure, lieu ; reporter (au plus
 //!   5 fois), annuler avec un motif codé (INC-208).
 //! - **Convoquer** (INC-201) : chaque convoqué l'est **pour soi** : famille (titulaire d'un élève mineur), élève, agent avec
-//!   compte, ou intervenant extérieur sans compte. La notification effective viendra avec le socle 8 (événement publié).
+//!   compte, ou intervenant extérieur sans compte. Il est prévenu dans l'ENT (et par courriel ou push selon ses préférences).
 //! - **Tenir** (INC-204, 205) : présences puis **relevé de décisions codé** (mesure ajoutée ou retirée, demande MDPH,
 //!   orientation) ; le relevé ne modifie pas les mesures : elles passent par une version signée (IN2b).
 //! - **Compte rendu** (INC-206) : texte libre scellé, compléments ajoutés, jamais modifié ; avertissement doux si le texte
@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::accompagnement::amenagement_du_catalogue;
 use crate::inclusion_in1::{evenement, inc_tracer};
 use crate::inclusion_in2::nomme_un_diagnostic;
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::sante_s2c::jour_etab;
@@ -468,6 +469,7 @@ impl PgEnt {
         ins.map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "modifier").await?;
         evenement(&mut tx, etab, types::CONVOCATION, pid, Some(eleve), acteur).await?;
+        prevenir(&mut tx, etab, id, pid, false).await?;
         let v = charger(&mut tx, etab, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -622,6 +624,17 @@ impl PgEnt {
         }
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "modifier").await?;
         evenement(&mut tx, etab, types::RELEVE_DIFFUSE, id, Some(eleve), acteur).await?;
+        let convoques: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_inc_reunion_participant WHERE etablissement_id = $1 AND reunion_id = $2 AND retire_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for participant in convoques {
+            prevenir(&mut tx, etab, id, participant, true).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -702,4 +715,29 @@ impl PgEnt {
         tr.commit().await.map_err(db)?;
         Ok(v)
     }
+}
+
+/// Avis au convoqué qui a un compte : ni nom d'élève ni nature de la réunion (écran verrouillé). Les intervenants sans compte sont
+/// prévenus hors de l'ENT.
+async fn prevenir(conn: &mut PgConnection, etab: Uuid, reunion: Uuid, participant: Uuid, releve: bool) -> Result<(), EntDbError> {
+    let compte: Option<Uuid> = sqlx::query_scalar(
+        "SELECT COALESCE(x.user_id, p.user_id) FROM ent_inc_reunion_participant x
+           LEFT JOIN ent_agent g ON g.etablissement_id = x.etablissement_id AND g.id = x.agent_id
+           LEFT JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
+          WHERE x.etablissement_id = $1 AND x.id = $2",
+    )
+    .bind(etab)
+    .bind(participant)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some(compte) = compte else { return Ok(()) };
+    let (kind, titre, corps) = if releve {
+        ("inclusion.releve", "Un relevé de réunion est disponible", "Ouvrez ScolIA pour le consulter.")
+    } else {
+        ("inclusion.convocation", "Vous êtes convoqué à une réunion", "Ouvrez ScolIA pour voir la date et le lieu.")
+    };
+    let avis = Avis { etablissement_id: etab, kind, titre, corps, eleve_id: None, objet_id: reunion, cle: format!("{kind}:{participant}") };
+    notifier_comptes(conn, &avis, &[compte]).await?;
+    Ok(())
 }

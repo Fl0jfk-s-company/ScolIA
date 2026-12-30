@@ -68,13 +68,25 @@ fn ContenuFonds() -> impl IntoView {
                 Some(Ok(l)) => view! {
                     <ul class="jvs-liste">{l.into_iter().map(|d| {
                         let id = d.decision_id;
+                        let facture = RwSignal::new(String::new());
+                        let options: Vec<(String, String)> = std::iter::once((String::new(), "Hors facture".to_string()))
+                            .chain(d.factures.iter()
+                                .filter(|f| f.restant_centimes >= d.montant_accorde_centimes)
+                                .map(|f| (f.facture_id.to_string(), format!(
+                                    "{} · {} · reste {}", f.numero, f.foyer, montant_euros(f.restant_centimes)))))
+                            .collect();
                         view! {
                             <li class="jvs-ligne">
                                 <p>{format!("{} (dossier {}) : {} ({})", d.eleve_nom, d.numero_anonyme, montant_euros(d.montant_accorde_centimes), libelle_nature_aide(&d.nature_code))}</p>
+                                <Selection id=format!("fs-fac-{id}") libelle="Facture à créditer" valeur=facture options=options/>
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                    let f = uuid::Uuid::parse_str(&facture.get_untracked()).ok();
                                     ecriture.lancer(async move {
-                                        session::client().suivi_fonds_appliquer(id).await
-                                            .map(|()| "Aide appliquée (libellé neutre sur la facture).".to_string())
+                                        session::client().suivi_fonds_appliquer(id, f).await
+                                            .map(|()| match f {
+                                                Some(_) => "Aide appliquée : un avoir au libellé neutre attend son émission.",
+                                                None => "Aide notée comme appliquée, sans facture.",
+                                            }.to_string())
                                     });
                                 })>"Appliquer"</Bouton>
                             </li>

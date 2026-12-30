@@ -159,6 +159,7 @@ fn UneSession(s: SessionExamen, ecriture: Ecriture) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contenu.refetch())/> }.into_any(),
                 _ => ().into_any(),
             }}
+            <ListeAccordes session_id=id/>
             {(!ferme).then(|| view! {
                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
                     session::client().inclusion_session_examen_fermer(id).await?;
@@ -166,6 +167,40 @@ fn UneSession(s: SessionExamen, ecriture: Ecriture) -> impl IntoView {
                 }))>"Fermer la session"</Bouton>
             })}
         </details>
+    }
+}
+
+#[component]
+fn ListeAccordes(session_id: Uuid) -> impl IntoView {
+    let voir = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let v = voir.get();
+        async move {
+            if !v {
+                return Ok(None);
+            }
+            session::client()
+                .inclusion_accordes(session_id)
+                .await
+                .map(Some)
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| voir.set(true))>"Liste des aménagements accordés"</Bouton>
+        {move || match liste.get() {
+            Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun aménagement accordé."</p> }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <table class="ui-tableau">
+                    <caption>"Aménagements d'examen accordés"</caption>
+                    <thead><tr><th scope="col">"Élève"</th><th scope="col">"Aménagements accordés"</th></tr></thead>
+                    <tbody>{l.into_iter().map(|a| view! {
+                        <tr><th scope="row">{format!("{} {}", a.nom, a.prenom)}</th><td>{a.codes_accordes.join(", ")}</td></tr>
+                    }).collect_view()}</tbody>
+                </table>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 

@@ -218,6 +218,23 @@ impl ApiClient {
         Ok(r.ajoutes)
     }
 
+    /// `POST /examens/ceremonies/{id}/invites/laureats` : les admis publiés, hors opposants.
+    pub async fn examens_ceremonie_inviter_laureats(
+        &self,
+        id: Uuid,
+        examen_code: &str,
+        session_libelle: &str,
+    ) -> Result<usize, ApiError> {
+        let r: AjoutesDto = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/ceremonies/{id}/invites/laureats"),
+                Some(serde_json::json!({ "examen_code": examen_code, "session_libelle": session_libelle })),
+            )
+            .await?;
+        Ok(r.ajoutes)
+    }
+
     /// `POST /examens/ceremonies/{id}/etat` (204) : `convoquee`, `tenue` ou `annulee`.
     pub async fn examens_ceremonie_etat(&self, id: Uuid, vers: &str) -> Result<(), ApiError> {
         self.appel(

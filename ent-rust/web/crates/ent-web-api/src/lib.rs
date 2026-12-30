@@ -290,7 +290,9 @@ mod structure_l4;
 mod structure_lieux;
 pub use structure_l4::*;
 mod suivi;
+mod suivi_cercles;
 pub use orientation_suite::*;
+pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,

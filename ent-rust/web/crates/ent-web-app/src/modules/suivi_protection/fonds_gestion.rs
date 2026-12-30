@@ -307,6 +307,7 @@ fn Seance(
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| dossiers.refetch())/> }.into_any(),
             None => ().into_any(),
         }}
+        {gere.then(|| view! { <ProcesVerbal commission=commission version=version/> })}
     }
 }
 
@@ -332,6 +333,15 @@ fn Dossier(commission: Uuid, d: DossierAnonymeDto, ecriture: Ecriture) -> impl I
         }
         Err(m) => ecriture.erreur.set(Some(m)),
     };
+    let retirer = RwSignal::new(false);
+    let se_retirer = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .suivi_fonds_retirer(id)
+                .await
+                .map(|()| "Vous ne voyez plus ce dossier.".to_string())
+        });
+    };
     view! {
         <li class="jvs-ligne">
             <p>{format!(
@@ -351,7 +361,42 @@ fn Dossier(commission: Uuid, d: DossierAnonymeDto, ecriture: Ecriture) -> impl I
                         libelle_confirmer="Enregistrer" on_confirmer=Callback::new(decider)/>
                 }.into_any()
             }}
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| retirer.set(true))>"Je connais cette famille"</Bouton>
+            <Confirmation ouvert=retirer id=format!("fs-rt-{id}") titre="Vous retirer de ce dossier"
+                message="Le dossier disparaît de votre vue et vous ne pourrez plus le décider. Rappel : ce que vous savez reste confidentiel."
+                libelle_confirmer="Me retirer" on_confirmer=Callback::new(se_retirer)/>
         </li>
+    }
+}
+
+/// Procès-verbal anonyme de la séance, à copier ou imprimer pour le conseil et la comptabilité.
+#[component]
+fn ProcesVerbal(commission: Uuid, version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            session::client()
+                .suivi_fonds_proces_verbal(commission)
+                .await
+        }
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => {
+                let total: i64 = l.iter().map(|x| x.montant_accorde_centimes).sum();
+                view! {
+                    <details>
+                        <summary>"Procès-verbal anonyme"</summary>
+                        <ul>{l.into_iter().map(|x| view! {
+                            <li>{format!("{} · {} · demandé {} · accordé {}", x.numero_anonyme, libelle_nature_aide(&x.nature_code),
+                                montant_euros(x.montant_demande_centimes), montant_euros(x.montant_accorde_centimes))}</li>
+                        }).collect_view()}</ul>
+                        <p>{format!("Total accordé : {}", montant_euros(total))}</p>
+                    </details>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
     }
 }
 

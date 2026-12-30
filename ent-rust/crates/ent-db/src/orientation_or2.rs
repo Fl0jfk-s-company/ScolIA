@@ -477,6 +477,7 @@ impl PgEnt {
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         let (ajoutes, _) = recalculer_imposes(&mut tx, etab, id).await?;
         ori_evenement(&mut tx, etab, types::ACTIVITE_PUBLIEE, id, acteur).await?;
+        crate::orientation_avis::prevenir_participants(&mut tx, etab, id, "orientation.activite", "Une activité d'orientation est prévue", "Ouvrez ScolIA pour voir la date.").await?;
         tx.commit().await.map_err(db)?;
         Ok(ajoutes)
     }
@@ -492,6 +493,10 @@ impl PgEnt {
         sqlx::query("UPDATE ent_ori_activite SET etat = 'annulee', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::ACTIVITE_ANNULEE, id, acteur).await?;
+        // Un brouillon n'a jamais été annoncé : son abandon ne prévient personne.
+        if etat == "publiee" {
+            crate::orientation_avis::prevenir_participants(&mut tx, etab, id, "orientation.activite_annulee", "Une activité d'orientation est annulée", "Ouvrez ScolIA pour voir le détail.").await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }

@@ -350,6 +350,10 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        // Copie hors de la base (SOC-243) ; la tâche de fond rattrape un échec.
+        if let Err(e) = self.conservation_copier_registre(etab).await {
+            tracing::error!(etablissement = %etab, erreur = %e, "registre des destructions non copié");
+        }
         Ok(n)
     }
 

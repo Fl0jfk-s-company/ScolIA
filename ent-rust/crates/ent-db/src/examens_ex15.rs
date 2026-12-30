@@ -171,6 +171,33 @@ impl PgEnt {
         Ok(n)
     }
 
+    /// EXA-442 : invite les lauréats d'un examen (résultats officiels publiés, admis), sauf les élèves qui ont une opposition vivante.
+    pub async fn examens_ceremonie_inviter_laureats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, examen_code: &str, session_libelle: &str) -> Result<usize, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat = charger(&mut tx, etab, id).await?;
+        if etat != "preparee" && etat != "convoquee" {
+            return Err(refus(RefusMetier::Conflit, "Cette cérémonie n'accepte plus d'invités."));
+        }
+        let eleves: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT r.eleve_id FROM ent_exa_resultat_officiel r
+              WHERE r.etablissement_id = $1 AND r.examen_code = $2 AND r.session_libelle = $3 AND r.publie_le IS NOT NULL
+                AND r.decision IN ('admis', 'admis_apres_second_groupe')
+                AND NOT EXISTS (SELECT 1 FROM ent_exa_ceremonie_opposition o WHERE o.etablissement_id = r.etablissement_id AND o.eleve_id = r.eleve_id AND o.levee_le IS NULL)
+              ORDER BY r.eleve_id LIMIT 2000")
+            .bind(etab).bind(examen_code).bind(session_libelle.trim()).fetch_all(&mut *tx).await.map_err(db)?;
+        if eleves.is_empty() {
+            return Err(refus(RefusMetier::Invalide, "Aucun lauréat publié pour cet examen et cette session."));
+        }
+        let mut n = 0;
+        for e in eleves {
+            n += sqlx::query("INSERT INTO ent_exa_ceremonie_invite (id, etablissement_id, ceremonie_id, eleve_id, ajoute_par) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+                .bind(Uuid::new_v4()).bind(etab).bind(id).bind(e).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as usize;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
     /// EXA-442 : avance l'état (`convoquee`, `tenue`) ou annule (`annulee`).
     pub async fn examens_ceremonie_etat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, vers: String) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
