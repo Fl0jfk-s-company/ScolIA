@@ -217,7 +217,7 @@ impl PgEnt {
                 "nom" => ("nom_naissance", json!(d.fichier)),
                 "prenom" => {
                     // Seul le prénom usuel change : les autres prénoms restent.
-                    let v = crate::identite::PgIdentiteRepo::en_vigueur_a(&mut tx, etab, eleve_id, Utc::now().date_naive())
+                    let v = crate::identite::PgIdentiteRepo::en_vigueur_a(&mut tx, etab, eleve_id, domain_eleve::horloge::jour_paris())
                         .await?
                         .ok_or_else(crate::vie_scolaire::introuvable)?;
                     let mut prenoms = v.prenoms;

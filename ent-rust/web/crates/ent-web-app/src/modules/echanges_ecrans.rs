@@ -5,14 +5,14 @@
 
 use base64::Engine;
 use ent_types::echanges_ecrans::{
-    DeciderEcartBody,
-    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
+    AnnulationImportDto, DeciderEcartBody, EcartImportDto, ExportTraceDto, ImportAgendaBody,
+    LotImportResumeDto, PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
 };
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 
@@ -244,8 +244,15 @@ pub fn libelle_ecart(classe: &str) -> &'static str {
 
 /// X2a : les élèves reconnus par leur seul nom et date de naissance.
 #[component]
-fn Rapprochements(lot: uuid::Uuid, apercu: RwSignal<Option<LotImportDto>>, ecriture: Ecriture) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().import_rapprochements(lot).await });
+fn Rapprochements(
+    lot: uuid::Uuid,
+    apercu: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().import_rapprochements(lot).await },
+        );
     view! {
         {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
             <h3>"Même élève ?"</h3>
