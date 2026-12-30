@@ -11,9 +11,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_types::evaluations_v7::{
-    glossaire, AVenirDto, DemanderRevisionBody, EntreeGlossaireDto, ProjetEvaluationDto,
-    ReleveV7Dto, RepondreRevisionBody, RevisionDto, RevisionPersonnelDto, SimulationBody,
-    SimulationDto,
+    glossaire, AVenirDto, DemanderRevisionBody, EntreeGlossaireDto, ProjetEvaluationDto, ReleveV7Dto,
+    RepondreRevisionBody, RevisionDto, RevisionPersonnelDto, SimulationBody, SimulationDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -64,33 +63,16 @@ async fn releve(
 ) -> Res<Json<ReleveV7Dto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v7_releve_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            q.periode_id,
-            j,
-        )
+        .eva_v7_releve_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id, j)
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn a_venir(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<AVenirDto>> {
+async fn a_venir(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AVenirDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v7_a_venir_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            j,
-        )
+        .eva_v7_a_venir_for_actor(session.etablissement_id, session.user_id, &session.role, id, j)
         .await
         .map(Json)
         .map_err(map_db)
@@ -104,14 +86,7 @@ async fn projet(
 ) -> Res<Json<ProjetEvaluationDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v7_projet_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            q.periode_id,
-            j,
-        )
+        .eva_v7_projet_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id, j)
         .await
         .map(Json)
         .map_err(map_db)
@@ -125,14 +100,7 @@ async fn simuler(
 ) -> Res<Json<SimulationDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v7_simuler_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            j,
-            &b,
-        )
+        .eva_v7_simuler_for_actor(session.etablissement_id, session.user_id, &session.role, id, j, &b)
         .await
         .map(Json)
         .map_err(map_db)
@@ -144,12 +112,7 @@ async fn mes_revisions(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<RevisionDto>>> {
     s.ent
-        .eva_v7_mes_revisions_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .eva_v7_mes_revisions_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -161,12 +124,7 @@ async fn demander(
     Json(b): Json<DemanderRevisionBody>,
 ) -> Res<(StatusCode, Json<RevisionDto>)> {
     s.ent
-        .eva_v7_demander_revision_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-        )
+        .eva_v7_demander_revision_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
         .await
         .map(|r| (StatusCode::CREATED, Json(r)))
         .map_err(map_db)
@@ -180,30 +138,15 @@ async fn revisions_personnel(
     let j = jour(&s, &session).await?;
     let ouvertes = q.etat.as_deref() != Some("toutes");
     s.ent
-        .eva_v7_revisions_personnel_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            ouvertes,
-        )
+        .eva_v7_revisions_personnel_for_actor(session.etablissement_id, session.user_id, &session.role, j, ouvertes)
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn retirer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn retirer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent
-        .eva_v7_retirer_revision_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .eva_v7_retirer_revision_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -217,14 +160,7 @@ async fn repondre(
 ) -> Res<Json<RevisionPersonnelDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v7_repondre_revision_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            id,
-            &b,
-        )
+        .eva_v7_repondre_revision_for_actor(session.etablissement_id, session.user_id, &session.role, j, id, &b)
         .await
         .map(Json)
         .map_err(map_db)

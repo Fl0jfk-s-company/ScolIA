@@ -36,17 +36,21 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
 /// `GET /paie/dsn`
-async fn h_dsn_lister_a(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DsnDto>>> {
+async fn h_dsn_lister_a(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<DsnDto>>> {
     st.ent
-        .dsn_lister_a(s.etablissement_id, s.user_id, &s.role)
+        .dsn_lister_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -66,14 +70,7 @@ async fn h_dsn_preparer(
     Query(q): Query<Mois>,
 ) -> Res<Json<PreparationDsnDto>> {
     st.ent
-        .dsn_preparer_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            q.employeur_id,
-            q.annee,
-            q.mois,
-        )
+        .dsn_preparer_a(s.etablissement_id, s.user_id, &s.role, q.employeur_id, q.annee, q.mois)
         .await
         .map(Json)
         .map_err(map_db)
@@ -144,14 +141,8 @@ async fn h_dsn_fichier(
         .map_err(map_db)?;
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                "text/plain; charset=iso-8859-1".to_string(),
-            ),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{nom}\""),
-            ),
+            (header::CONTENT_TYPE, "text/plain; charset=iso-8859-1".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
         ],
         octets,
     ))
@@ -178,7 +169,13 @@ async fn h_dsn_deposer_a(
     Json(b): Json<DeposerDsnBody>,
 ) -> Res<Json<DsnDto>> {
     st.ent
-        .dsn_deposer_a(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .dsn_deposer_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -193,7 +190,14 @@ async fn h_dsn_retour_a(
 ) -> Res<Json<RetourDsnDto>> {
     let maintenant = Utc::now();
     st.ent
-        .dsn_retour_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
+        .dsn_retour_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+            maintenant,
+        )
         .await
         .map(Json)
         .map_err(map_db)

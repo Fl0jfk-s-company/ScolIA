@@ -48,10 +48,7 @@ pub fn routes() -> Router<AppState> {
         )
         // Génération et facturation (FIN-02 → FIN-06).
         .route("/finances/generation", post(generer))
-        .route(
-            "/finances/consommations",
-            get(consommations_eleve).post(consommation),
-        )
+        .route("/finances/consommations", get(consommations_eleve).post(consommation))
         .route("/finances/periodes", get(periodes))
         .route("/finances/periodes/clore", post(clore_periode))
         .route("/finances/periodes/rouvrir", post(rouvrir_periode))
@@ -84,14 +81,8 @@ pub fn routes() -> Router<AppState> {
             "/finances/exports-comptables",
             get(exports).post(exporter_comptabilite),
         )
-        .route(
-            "/finances/exports-comptables/{id}/contenu",
-            get(export_contenu),
-        )
-        .route(
-            "/finances/exports-comptables/{id}/annuler",
-            post(annuler_export),
-        )
+        .route("/finances/exports-comptables/{id}/contenu", get(export_contenu))
+        .route("/finances/exports-comptables/{id}/annuler", post(annuler_export))
         // Paiement en ligne (FIN-09) : désactivé.
         .route("/finances/paiement-en-ligne", get(etat_paiement))
         .route(
@@ -102,10 +93,7 @@ pub fn routes() -> Router<AppState> {
         .route("/scolarite/eleves/{id}/regime", post(regime))
         .route("/scolarite/eleves/{id}/sortie", post(sortie))
         .route("/scolarite/eleves/{id}/sortie/apercu", get(apercu_sortie))
-        .route(
-            "/scolarite/eleves/{id}/sortie/arret-prelevements",
-            post(arret_prelevements_sortie).delete(reprise_prelevements_sortie),
-        )
+        .route("/scolarite/eleves/{id}/sortie/arret-prelevements", post(arret_prelevements_sortie).delete(reprise_prelevements_sortie))
 }
 
 #[derive(Deserialize)]
@@ -362,13 +350,7 @@ async fn consommation(
 ) -> Res<Json<ResultatSourceDto>> {
     Ok(Json(
         st.ent
-            .facturer_consommation_controlee_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                &b,
-                f.confirmer,
-            )
+            .facturer_consommation_controlee_for_actor(s.etablissement_id, s.user_id, &s.role, &b, f.confirmer)
             .await
             .map_err(map_db)?,
     ))
@@ -379,9 +361,7 @@ async fn consommations_eleve(
     s: EntSession,
     Query(f): Query<FiltreConsommation>,
 ) -> Res<Json<Vec<ConsommationDejaDto>>> {
-    let eleve = f
-        .eleve
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "eleve obligatoire".to_string()))?;
+    let eleve = f.eleve.ok_or_else(|| (StatusCode::BAD_REQUEST, "eleve obligatoire".to_string()))?;
     Ok(Json(
         st.ent
             .consommations_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
@@ -716,14 +696,7 @@ async fn export_contenu(
         .export_comptable_contenu_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &st,
-        &s,
-        "export",
-        "comptabilite",
-        "Re-téléchargement d'un export comptable",
-    )
-    .await?;
+    tracer_acces(&st, &s, "export", "comptabilite", "Re-téléchargement d'un export comptable").await?;
     Ok(Json(e))
 }
 
@@ -735,13 +708,7 @@ async fn annuler_export(
 ) -> Res<Json<ExportComptableDto>> {
     Ok(Json(
         st.ent
-            .annuler_export_comptable_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                &b.motif,
-            )
+            .annuler_export_comptable_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
             .await
             .map_err(map_db)?,
     ))
@@ -809,23 +776,13 @@ async fn arret_prelevements_sortie(
 ) -> Res<Json<ArretPrelevementsDto>> {
     Ok(Json(
         st.ent
-            .arreter_prelevements_depart_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                q.date,
-            )
+            .arreter_prelevements_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
             .await
             .map_err(map_db)?,
     ))
 }
 
-async fn reprise_prelevements_sortie(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn reprise_prelevements_sortie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     st.ent
         .reprendre_prelevements_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
@@ -855,11 +812,7 @@ async fn periodes(State(st): State<AppState>, s: EntSession) -> Res<Json<Periode
         .map_err(map_db)
 }
 
-async fn clore_periode(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<PeriodeBody>,
-) -> Res<StatusCode> {
+async fn clore_periode(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<StatusCode> {
     st.ent
         .clore_periode_for_actor(s.etablissement_id, s.user_id, &s.role, b.mois)
         .await
@@ -867,11 +820,7 @@ async fn clore_periode(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn rouvrir_periode(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<PeriodeBody>,
-) -> Res<StatusCode> {
+async fn rouvrir_periode(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<StatusCode> {
     st.ent
         .rouvrir_periode_for_actor(s.etablissement_id, s.user_id, &s.role, b.mois, &b.motif)
         .await
@@ -884,11 +833,7 @@ struct Arret {
     arret: NaiveDate,
 }
 
-async fn produits_d_avance(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(q): Query<Arret>,
-) -> Res<Json<ProduitsAvanceDto>> {
+async fn produits_d_avance(State(st): State<AppState>, s: EntSession, Query(q): Query<Arret>) -> Res<Json<ProduitsAvanceDto>> {
     st.ent
         .produits_d_avance_for_actor(s.etablissement_id, s.user_id, &s.role, q.arret)
         .await

@@ -34,31 +34,14 @@ struct Filtre {
     a_remettre: Option<String>,
 }
 
-async fn lister(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<ReglementListeDto>>> {
+async fn lister(State(s): State<AppState>, se: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<ReglementListeDto>>> {
     if let Some(moyen) = &f.a_remettre {
-        return s
-            .ent
-            .reglements_a_remettre_for_actor(se.etablissement_id, se.user_id, &se.role, moyen)
-            .await
-            .map(Json)
-            .map_err(map_db);
+        return s.ent.reglements_a_remettre_for_actor(se.etablissement_id, se.user_id, &se.role, moyen).await.map(Json).map_err(map_db);
     }
-    s.ent
-        .reglements_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.reglements_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id).await.map(Json).map_err(map_db)
 }
 
-async fn encaisser(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<EncaisserBody>,
-) -> Res<(StatusCode, Json<EncaissementDto>)> {
+async fn encaisser(State(s): State<AppState>, se: EntSession, Json(b): Json<EncaisserBody>) -> Res<(StatusCode, Json<EncaissementDto>)> {
     s.ent
         .encaisser_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
         .await
@@ -66,11 +49,7 @@ async fn encaisser(
         .map_err(map_db)
 }
 
-async fn serie(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<SerieBody>,
-) -> Res<(StatusCode, Json<SerieDto>)> {
+async fn serie(State(s): State<AppState>, se: EntSession, Json(b): Json<SerieBody>) -> Res<(StatusCode, Json<SerieDto>)> {
     s.ent
         .encaisser_serie_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
         .await
@@ -84,41 +63,17 @@ async fn annuler(
     Path(id): Path<Uuid>,
     Json(b): Json<AnnulerReglementBody>,
 ) -> Res<Json<AnnulationDto>> {
-    s.ent
-        .annuler_reglement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.annuler_reglement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
 }
 
-async fn recus_du_reglement(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<RecuDto>>> {
-    s.ent
-        .recus_reglement_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn recus_du_reglement(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<RecuDto>>> {
+    s.ent.recus_reglement_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
-async fn recu(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<RecuDto>> {
-    s.ent
-        .recu_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn recu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecuDto>> {
+    s.ent.recu_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn mes_recus(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RecuDto>>> {
-    s.ent
-        .mes_recus(se.etablissement_id, se.user_id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.mes_recus(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
 }

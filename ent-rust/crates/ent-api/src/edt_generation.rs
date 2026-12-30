@@ -40,13 +40,8 @@ async fn generer(
     Json(b): Json<GenererBody>,
 ) -> Res<(StatusCode, Json<GenerationEdt>)> {
     let a = acteur(&session);
-    let g = s
-        .ent
-        .edt_generation_demander(&a, id, &b.mode, b.graine)
-        .await
-        .map_err(map_db)?;
-    let (ent, etab, role, generation) =
-        (s.ent.clone(), a.etablissement_id, a.role.to_string(), g.id);
+    let g = s.ent.edt_generation_demander(&a, id, &b.mode, b.graine).await.map_err(map_db)?;
+    let (ent, etab, role, generation) = (s.ent.clone(), a.etablissement_id, a.role.to_string(), g.id);
     tokio::spawn(async move {
         if let Err(e) = ent.edt_generation_executer(etab, &role, generation).await {
             tracing::error!(erreur = %e, %generation, "génération de l'emploi du temps échouée");
@@ -60,39 +55,16 @@ struct ListeQuery {
     annee_id: Uuid,
 }
 
-async fn lister(
-    State(s): State<AppState>,
-    session: EntSession,
-    Query(q): Query<ListeQuery>,
-) -> Res<Json<Vec<GenerationEdt>>> {
-    Ok(Json(
-        s.ent
-            .edt_generations(&acteur(&session), q.annee_id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn lister(State(s): State<AppState>, session: EntSession, Query(q): Query<ListeQuery>) -> Res<Json<Vec<GenerationEdt>>> {
+    Ok(Json(s.ent.edt_generations(&acteur(&session), q.annee_id).await.map_err(map_db)?))
 }
 
-async fn lire(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<GenerationEdt>> {
-    Ok(Json(
-        s.ent
-            .edt_generation(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn lire(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<GenerationEdt>> {
+    Ok(Json(s.ent.edt_generation(&acteur(&session), id).await.map_err(map_db)?))
 }
 
 async fn reglage_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageCalcul>> {
-    Ok(Json(
-        s.ent
-            .edt_calcul_reglage(&acteur(&session))
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_calcul_reglage(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn reglage_ecrire(
@@ -100,10 +72,5 @@ async fn reglage_ecrire(
     session: EntSession,
     Json(r): Json<ReglageCalcul>,
 ) -> Res<Json<ReglageCalcul>> {
-    Ok(Json(
-        s.ent
-            .edt_calcul_reglage_ecrire(&acteur(&session), r)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_calcul_reglage_ecrire(&acteur(&session), r).await.map_err(map_db)?))
 }

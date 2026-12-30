@@ -38,11 +38,8 @@ struct Correction {
     fiche: SaisieAccident,
 }
 
-async fn lister(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(p): Query<Periode>,
-) -> Res<impl IntoResponse> {
+async fn lister(State(st): State<AppState>, s: EntSession, Query(p): Query<Periode>)
+    -> Res<impl IntoResponse> {
     let l: Vec<AccidentVue> = st
         .ent
         .sante_accidents_for_actor(s.etablissement_id, s.user_id, &s.role, p.du, p.au)
@@ -51,11 +48,8 @@ async fn lister(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(l)))
 }
 
-async fn declarer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(f): Json<SaisieAccident>,
-) -> Res<StatusCode> {
+async fn declarer(State(st): State<AppState>, s: EntSession, Json(f): Json<SaisieAccident>)
+    -> Res<StatusCode> {
     st.ent
         .sante_accident_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, f)
         .await
@@ -63,32 +57,17 @@ async fn declarer(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn corriger(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Correction>,
-) -> Res<StatusCode> {
+async fn corriger(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Correction>)
+    -> Res<StatusCode> {
     st.ent
-        .sante_accident_corriger_for_actor(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            c.version,
-            c.fiche,
-            c.annule,
-        )
+        .sante_accident_corriger_for_actor(s.etablissement_id, s.user_id, &s.role, id, c.version, c.fiche, c.annule)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn exporter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(p): Query<Periode>,
-) -> Res<impl IntoResponse> {
+async fn exporter(State(st): State<AppState>, s: EntSession, Query(p): Query<Periode>)
+    -> Res<impl IntoResponse> {
     let x = st
         .ent
         .sante_accidents_export_for_actor(s.etablissement_id, s.user_id, &s.role, p.du, p.au)
@@ -97,10 +76,7 @@ async fn exporter(
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", x.nom_fichier),
-            ),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", x.nom_fichier)),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         x.contenu,
@@ -123,10 +99,8 @@ mod tests_contrat_mobile {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
         }
-        let lu: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
-        )
-        .unwrap();
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 
@@ -152,17 +126,7 @@ mod tests_contrat_mobile {
             motif_sortie: None,
             masques: Vec::new(),
         };
-        verifier(
-            "eleves",
-            "GET /eleves/search",
-            200,
-            serde_json::to_value(vec![eleve]).unwrap(),
-        );
-        verifier(
-            "declarer",
-            "POST /sante/accidents",
-            204,
-            serde_json::Value::Null,
-        );
+        verifier("eleves", "GET /eleves/search", 200, serde_json::to_value(vec![eleve]).unwrap());
+        verifier("declarer", "POST /sante/accidents", 204, serde_json::Value::Null);
     }
 }

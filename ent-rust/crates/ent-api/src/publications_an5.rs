@@ -18,18 +18,10 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
-    let limite = DefaultBodyLimit::max(
-        PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Photo),
-    );
+    let limite = DefaultBodyLimit::max(PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Photo));
     Router::new()
-        .route(
-            "/publications/{id}/images",
-            get(lister).post(ajouter).layer(limite),
-        )
-        .route(
-            "/publications/{id}/images/{image}",
-            get(octets).delete(supprimer),
-        )
+        .route("/publications/{id}/images", get(lister).post(ajouter).layer(limite))
+        .route("/publications/{id}/images/{image}", get(octets).delete(supprimer))
         .route("/publications/{id}/images/{image}/signaler", post(signaler))
         .route("/publications/signalements", get(signalements))
         .route("/publications/signalements/{id}/traiter", post(traiter))
@@ -51,16 +43,8 @@ struct TraiterBody {
     maintenir: bool,
 }
 
-async fn lister(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ImagePublication>>> {
-    s.ent
-        .pub_images_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn lister(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ImagePublication>>> {
+    s.ent.pub_images_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn ajouter(
@@ -71,12 +55,7 @@ async fn ajouter(
 ) -> Res<Json<ImagePublication>> {
     let octets = base64::engine::general_purpose::STANDARD
         .decode(b.contenu_base64.trim())
-        .map_err(|_| {
-            (
-                StatusCode::BAD_REQUEST,
-                "contenu_base64 invalide".to_string(),
-            )
-        })?;
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
     let a = AjoutImage {
         content_type: b.content_type,
         octets,
@@ -84,11 +63,7 @@ async fn ajouter(
         aucune_personne: b.aucune_personne,
         eleves: b.eleves,
     };
-    s.ent
-        .pub_image_ajouter_for_actor(se.etablissement_id, se.user_id, &se.role, id, a)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pub_image_ajouter_for_actor(se.etablissement_id, se.user_id, &se.role, id, a).await.map(Json).map_err(map_db)
 }
 
 async fn octets(
@@ -105,19 +80,12 @@ async fn octets(
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(&mime)
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "type".to_string()))?,
+        HeaderValue::from_str(&mime).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "type".to_string()))?,
     );
     // Jamais mise en cache : un retrait d'accord doit valoir au prochain affichage.
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(
-        "x-content-type-options",
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert(
-        "content-security-policy",
-        HeaderValue::from_static("default-src 'none'; sandbox"),
-    );
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; sandbox"));
     Ok(r)
 }
 
@@ -146,15 +114,8 @@ async fn signaler(
         .map_err(map_db)
 }
 
-async fn signalements(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<Vec<SignalementOuvert>>> {
-    s.ent
-        .pub_signalements_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn signalements(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SignalementOuvert>>> {
+    s.ent.pub_signalements_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn traiter(
@@ -164,13 +125,7 @@ async fn traiter(
     Json(b): Json<TraiterBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .pub_signalement_traiter_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            b.maintenir,
-        )
+        .pub_signalement_traiter_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.maintenir)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)

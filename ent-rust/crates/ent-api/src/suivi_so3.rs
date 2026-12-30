@@ -111,13 +111,7 @@ async fn signaler(
         )
         .await
         .map(|(id, personne_prevenue)| {
-            (
-                StatusCode::CREATED,
-                Json(Accuse {
-                    id,
-                    personne_prevenue,
-                }),
-            )
+            (StatusCode::CREATED, Json(Accuse { id, personne_prevenue }))
         })
         .map_err(map_db)
 }

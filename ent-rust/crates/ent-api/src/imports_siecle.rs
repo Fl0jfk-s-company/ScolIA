@@ -60,7 +60,10 @@ pub async fn previsualiser(
     let (eleves_b64, responsables_b64) = (b.eleves_xml_b64, b.responsables_xml_b64);
     let lecture = tokio::task::spawn_blocking(move || {
         let eleves = xml(&eleves_b64, "fichier des élèves")?;
-        let responsables = match responsables_b64.as_deref().filter(|r| !r.trim().is_empty()) {
+        let responsables = match responsables_b64
+            .as_deref()
+            .filter(|r| !r.trim().is_empty())
+        {
             Some(r) => Some(xml(r, "fichier des responsables")?),
             None => None,
         };

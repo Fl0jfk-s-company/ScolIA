@@ -18,9 +18,5 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn pilotage(State(s): State<AppState>, se: EntSession) -> Res<Json<PilotagePaiementsDto>> {
-    s.ent
-        .pilotage_paiements_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.pilotage_paiements_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }

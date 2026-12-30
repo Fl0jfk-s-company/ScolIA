@@ -20,19 +20,10 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/programmes/{id}", get(lire))
         .route("/agenda/programmes/{id}/responsables", put(responsables))
         .route("/agenda/programmes/{id}/seances", post(seance))
-        .route(
-            "/agenda/programmes/{id}/couverture.csv",
-            get(couverture_csv),
-        )
+        .route("/agenda/programmes/{id}/couverture.csv", get(couverture_csv))
         .route("/agenda/programmes/{id}/bilan.pdf", get(bilan_pdf))
-        .route(
-            "/agenda/programme-seances/{id}",
-            put(seance_modifier).delete(seance_supprimer),
-        )
-        .route(
-            "/agenda/programme-seances/{id}/positionnements",
-            post(positionner),
-        )
+        .route("/agenda/programme-seances/{id}", put(seance_modifier).delete(seance_supprimer))
+        .route("/agenda/programme-seances/{id}/positionnements", post(positionner))
         .route("/agenda/positionnements/{id}", put(reviser))
         .route("/agenda/positionnements/{id}/decision", post(decider))
         .route("/agenda/positionnements/{id}/retirer", post(retirer))
@@ -106,11 +97,7 @@ async fn couverture_csv(
         .programme_couverture_csv(se.etablissement_id, se.user_id, &se.role, id)
         .await
         .map_err(map_db)?;
-    attachment_response(
-        csv.into_bytes(),
-        "couverture-interventions.csv",
-        "text/csv; charset=utf-8",
-    )
+    attachment_response(csv.into_bytes(), "couverture-interventions.csv", "text/csv; charset=utf-8")
 }
 
 async fn bilan_pdf(

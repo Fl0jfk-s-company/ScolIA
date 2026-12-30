@@ -46,10 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/messagerie/fils/{fil_id}/scinder", post(scinder))
         // Cartes d'action (MSG-116) et réponse d'absence (CM-39).
         .route("/messagerie/fils/{fil_id}/contexte", get(contexte_fil))
-        .route(
-            "/messagerie/messages/{message_id}/actions",
-            post(joindre_action),
-        )
+        .route("/messagerie/messages/{message_id}/actions", post(joindre_action))
         .route("/messagerie/messages/{message_id}/corriger", post(corriger))
         .route("/messagerie/messages/{message_id}/retirer", post(retirer))
         .route(

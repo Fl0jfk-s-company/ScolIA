@@ -2,8 +2,8 @@
 //! ne font que traduire HTTP ↔ service.
 
 use axum::extract::{Path, State};
-use axum::http::header;
 use axum::http::StatusCode;
+use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -25,21 +25,12 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/sessions/{id}/ouvrir", post(ouvrir))
         .route("/agenda/sessions/{id}/fermer", post(fermer))
         .route("/agenda/sessions/{id}/annuler", post(annuler))
-        .route(
-            "/agenda/sessions/{id}/creneaux/{creneau}/annuler",
-            post(annuler_creneau),
-        )
+        .route("/agenda/sessions/{id}/creneaux/{creneau}/annuler", post(annuler_creneau))
         .route("/agenda/sessions/{id}/message", post(message))
         .route("/agenda/session-creneaux/{id}/inscrire", post(inscrire))
         .route("/agenda/session-creneaux/{id}/pointages", put(pointer))
-        .route(
-            "/agenda/session-inscriptions/{id}/annuler",
-            post(desinscrire),
-        )
-        .route(
-            "/agenda/sessions/{id}/lien",
-            get(lien_etat).post(lien_activer).delete(lien_revoquer),
-        )
+        .route("/agenda/session-inscriptions/{id}/annuler", post(desinscrire))
+        .route("/agenda/sessions/{id}/lien", get(lien_etat).post(lien_activer).delete(lien_revoquer))
         .route("/agenda/sessions/{id}/par-voeux", put(regler_voeux))
         .route("/agenda/sessions/{id}/voeux", put(deposer_voeux))
         .route("/agenda/sessions/{id}/repartition", post(repartir))
@@ -150,10 +141,7 @@ async fn export_inscrits(
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"inscrits.csv\"",
-            ),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"inscrits.csv\""),
             (header::CACHE_CONTROL, "private, no-store"),
         ],
         csv,
@@ -250,14 +238,7 @@ async fn annuler_creneau(
     Json(a): Json<AnnulationSession>,
 ) -> Res<ResultatEnvoi> {
     s.ent
-        .session_annuler(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            Some(creneau),
-            a,
-        )
+        .session_annuler(se.etablissement_id, se.user_id, &se.role, id, Some(creneau), a)
         .await
         .map(Json)
         .map_err(map_db)

@@ -6,12 +6,11 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_types::echanges_ecrans::{
-    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PreControleExportDto, RapportImportAgendaDto, RetourBanqueBody, RetourBanqueDto,
-};
-use serde::Deserialize;
+use ent_types::echanges_ecrans::{AnnulationImportDto, ExportTraceDto, LotImportResumeDto, PreControleExportDto,
+    RetourBanqueBody, RetourBanqueDto,
+    ImportAgendaBody, RapportImportAgendaDto, EcartImportDto};
 use uuid::Uuid;
+use serde::Deserialize;
 
 use crate::auth::EntSession;
 use crate::routes::{map_db, tracer_acces};
@@ -34,10 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/exports/reversibilite/{partie}", get(reversibilite))
 }
 
-async fn historique(
-    State(s): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<LotImportResumeDto>>> {
+async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
     s.ent
         .imports_historique_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -56,21 +52,13 @@ async fn pre_controle(
     Query(q): Query<FiltreClasse>,
 ) -> Res<Json<PreControleExportDto>> {
     s.ent
-        .exports_precontrole_a(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.classe.as_deref(),
-        )
+        .exports_precontrole_a(session.etablissement_id, session.user_id, &session.role, q.classe.as_deref())
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn registre(
-    State(s): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<ExportTraceDto>>> {
+async fn registre(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ExportTraceDto>>> {
     s.ent
         .exports_registre_a(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -89,10 +77,7 @@ async fn oneroster(State(s): State<AppState>, session: EntSession) -> Res<impl I
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"oneroster.zip\"",
-            ),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"oneroster.zip\""),
             (header::CACHE_CONTROL, "no-store"),
         ],
         octets,
@@ -105,32 +90,18 @@ async fn sds(State(s): State<AppState>, session: EntSession) -> Res<impl IntoRes
         .exports_sds_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &s,
-        &session,
-        "export",
-        "sds",
-        "Annuaire Microsoft School Data Sync",
-    )
-    .await?;
+    tracer_acces(&s, &session, "export", "sds", "Annuaire Microsoft School Data Sync").await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"sds.zip\"",
-            ),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"sds.zip\""),
             (header::CACHE_CONTROL, "no-store"),
         ],
         octets,
     ))
 }
 
-async fn defaire(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<AnnulationImportDto>> {
+async fn defaire(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AnnulationImportDto>> {
     s.ent
         .annuler_import_applique_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -138,28 +109,15 @@ async fn defaire(
         .map_err(map_db)
 }
 
-async fn retour_banque(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RetourBanqueBody>,
-) -> Res<Json<RetourBanqueDto>> {
+async fn retour_banque(State(s): State<AppState>, session: EntSession, Json(b): Json<RetourBanqueBody>) -> Res<Json<RetourBanqueDto>> {
     s.ent
-        .banque_traiter_retour_a(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b.contenu,
-        )
+        .banque_traiter_retour_a(session.etablissement_id, session.user_id, &session.role, &b.contenu)
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn importer_agenda(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<ImportAgendaBody>,
-) -> Res<Json<RapportImportAgendaDto>> {
+async fn importer_agenda(State(s): State<AppState>, session: EntSession, Json(b): Json<ImportAgendaBody>) -> Res<Json<RapportImportAgendaDto>> {
     s.ent
         .agenda_importer_ics_a(session.etablissement_id, session.user_id, &session.role, &b)
         .await
@@ -167,11 +125,7 @@ async fn importer_agenda(
         .map_err(map_db)
 }
 
-async fn ecarts(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<EcartImportDto>>> {
+async fn ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartImportDto>>> {
     s.ent
         .imports_ecarts_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -179,11 +133,7 @@ async fn ecarts(
         .map_err(map_db)
 }
 
-async fn noter_ecarts(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<i64>> {
+async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
     s.ent
         .imports_ecarts_noter_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
@@ -197,14 +147,7 @@ async fn apple(State(s): State<AppState>, session: EntSession) -> Res<impl IntoR
         .exports_apple_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &s,
-        &session,
-        "export",
-        "apple",
-        "Annuaire Apple School Manager",
-    )
-    .await?;
+    tracer_acces(&s, &session, "export", "apple", "Annuaire Apple School Manager").await?;
     Ok(archive(octets, "apple-school-manager.zip"))
 }
 
@@ -212,10 +155,7 @@ fn archive(octets: Vec<u8>, nom: &str) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{nom}\""),
-            ),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         octets,
@@ -230,30 +170,14 @@ async fn reversibilite(
 ) -> Res<impl IntoResponse> {
     let octets = s
         .ent
-        .reversibilite_zip_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &partie,
-            chrono::Utc::now(),
-        )
+        .reversibilite_zip_for_actor(session.etablissement_id, session.user_id, &session.role, &partie, chrono::Utc::now())
         .await
         .map_err(map_db)?;
-    tracer_acces(
-        &s,
-        &session,
-        "export",
-        "reversibilite",
-        "Paquet de réversibilité",
-    )
-    .await?;
+    tracer_acces(&s, &session, "export", "reversibilite", "Paquet de réversibilité").await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"reversibilite-{partie}.zip\""),
-            ),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"reversibilite-{partie}.zip\"")),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         octets,

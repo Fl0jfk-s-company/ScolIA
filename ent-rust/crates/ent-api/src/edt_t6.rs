@@ -25,42 +25,21 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/edt/annees/{id}/contraintes",
-            get(contraintes_lister).post(contrainte_creer),
-        )
+        .route("/edt/annees/{id}/contraintes", get(contraintes_lister).post(contrainte_creer))
         .route("/edt/contraintes/{id}", delete(contrainte_retirer))
-        .route(
-            "/edt/annees/{id}/contraintes/reconduire",
-            post(contraintes_reconduire),
-        )
-        .route(
-            "/edt/annees/{id}/contraintes/reprise-083",
-            post(contraintes_reprise),
-        )
+        .route("/edt/annees/{id}/contraintes/reconduire", post(contraintes_reconduire))
+        .route("/edt/annees/{id}/contraintes/reprise-083", post(contraintes_reprise))
         .route("/edt/versions/{id}/diagnostic", get(diagnostic))
         .route("/edt/annees/{id}/heures", get(heures_annuelles))
-        .route(
-            "/edt/voeux/campagnes",
-            get(campagnes_lister).post(campagne_creer),
-        )
+        .route("/edt/voeux/campagnes", get(campagnes_lister).post(campagne_creer))
         .route("/edt/voeux/campagnes/{id}/ouvrir", post(campagne_ouvrir))
-        .route(
-            "/edt/voeux/campagnes/{id}/relancer",
-            post(campagne_relancer),
-        )
+        .route("/edt/voeux/campagnes/{id}/relancer", post(campagne_relancer))
         .route("/edt/voeux/campagnes/{id}/clore", post(campagne_clore))
         .route("/edt/voeux/campagnes/{id}/synthese", get(synthese))
-        .route(
-            "/edt/voeux/campagnes/{id}/voeux",
-            get(voeux_lister).post(voeu_poser),
-        )
+        .route("/edt/voeux/campagnes/{id}/voeux", get(voeux_lister).post(voeu_poser))
         .route("/edt/voeux/campagnes/{id}/mes-voeux", get(mes_voeux))
         .route("/edt/voeux/campagnes/{id}/reconduction", get(propositions))
-        .route(
-            "/edt/voeux/campagnes/{id}/reconduire/{voeu}",
-            post(reconduire),
-        )
+        .route("/edt/voeux/campagnes/{id}/reconduire/{voeu}", post(reconduire))
         .route("/edt/voeux/{id}", put(voeu_modifier).delete(voeu_retirer))
         .route("/edt/voeux/{id}/arbitrage", post(arbitrer))
 }
@@ -77,12 +56,7 @@ async fn contraintes_lister(
     Path(annee): Path<Uuid>,
     Query(q): Query<RetireesQuery>,
 ) -> Res<Json<Vec<ContrainteEtab>>> {
-    Ok(Json(
-        s.ent
-            .edt_contraintes_etab_lister(&acteur(&session), annee, q.avec_retirees)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_contraintes_etab_lister(&acteur(&session), annee, q.avec_retirees).await.map_err(map_db)?))
 }
 
 async fn contrainte_creer(
@@ -92,23 +66,12 @@ async fn contrainte_creer(
     Json(mut cmd): Json<CmdContrainteEtab>,
 ) -> Res<(StatusCode, Json<ContrainteEtab>)> {
     cmd.annee_id = annee;
-    let c = s
-        .ent
-        .edt_contrainte_etab_creer(&acteur(&session), &cmd)
-        .await
-        .map_err(map_db)?;
+    let c = s.ent.edt_contrainte_etab_creer(&acteur(&session), &cmd).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(c)))
 }
 
-async fn contrainte_retirer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    s.ent
-        .edt_contrainte_etab_retirer(&acteur(&session), id)
-        .await
-        .map_err(map_db)?;
+async fn contrainte_retirer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.edt_contrainte_etab_retirer(&acteur(&session), id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -123,12 +86,7 @@ async fn contraintes_reconduire(
     Path(cible): Path<Uuid>,
     Json(b): Json<ReconduireBody>,
 ) -> Res<Json<RapportReconduction>> {
-    Ok(Json(
-        s.ent
-            .edt_contraintes_etab_reconduire(&acteur(&session), b.source_annee_id, cible)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_contraintes_etab_reconduire(&acteur(&session), b.source_annee_id, cible).await.map_err(map_db)?))
 }
 
 async fn contraintes_reprise(
@@ -136,24 +94,11 @@ async fn contraintes_reprise(
     session: EntSession,
     Path(annee): Path<Uuid>,
 ) -> Res<Json<RapportReprise083>> {
-    Ok(Json(
-        s.ent
-            .edt_contraintes_etab_reprendre_083(&acteur(&session), annee)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_contraintes_etab_reprendre_083(&acteur(&session), annee).await.map_err(map_db)?))
 }
 
-async fn campagnes_lister(
-    State(s): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<Campagne>>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_campagnes_lister(&acteur(&session))
-            .await
-            .map_err(map_db)?,
-    ))
+async fn campagnes_lister(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<Campagne>>> {
+    Ok(Json(s.ent.edt_voeu_campagnes_lister(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn campagne_creer(
@@ -161,64 +106,24 @@ async fn campagne_creer(
     session: EntSession,
     Json(cmd): Json<CmdCampagne>,
 ) -> Res<(StatusCode, Json<Campagne>)> {
-    let c = s
-        .ent
-        .edt_voeu_campagne_creer(&acteur(&session), &cmd)
-        .await
-        .map_err(map_db)?;
+    let c = s.ent.edt_voeu_campagne_creer(&acteur(&session), &cmd).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(c)))
 }
 
-async fn campagne_ouvrir(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Campagne>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_campagne_ouvrir(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn campagne_ouvrir(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Campagne>> {
+    Ok(Json(s.ent.edt_voeu_campagne_ouvrir(&acteur(&session), id).await.map_err(map_db)?))
 }
 
-async fn campagne_relancer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Relance>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_campagne_relancer(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn campagne_relancer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Relance>> {
+    Ok(Json(s.ent.edt_voeu_campagne_relancer(&acteur(&session), id).await.map_err(map_db)?))
 }
 
-async fn campagne_clore(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Campagne>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_campagne_clore(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn campagne_clore(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Campagne>> {
+    Ok(Json(s.ent.edt_voeu_campagne_clore(&acteur(&session), id).await.map_err(map_db)?))
 }
 
-async fn synthese(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SyntheseVoeux>> {
-    Ok(Json(
-        s.ent
-            .edt_voeux_synthese(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn synthese(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<SyntheseVoeux>> {
+    Ok(Json(s.ent.edt_voeux_synthese(&acteur(&session), id).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,12 +138,7 @@ async fn voeux_lister(
     Path(id): Path<Uuid>,
     Query(q): Query<AgentQuery>,
 ) -> Res<Json<Vec<Voeu>>> {
-    Ok(Json(
-        s.ent
-            .edt_voeux_lister_campagne(&acteur(&session), id, q.agent)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_voeux_lister_campagne(&acteur(&session), id, q.agent).await.map_err(map_db)?))
 }
 
 async fn voeu_poser(
@@ -247,38 +147,16 @@ async fn voeu_poser(
     Path(id): Path<Uuid>,
     Json(cmd): Json<CmdVoeu>,
 ) -> Res<(StatusCode, Json<Voeu>)> {
-    let v = s
-        .ent
-        .edt_voeu_poser(&acteur(&session), id, &cmd)
-        .await
-        .map_err(map_db)?;
+    let v = s.ent.edt_voeu_poser(&acteur(&session), id, &cmd).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
-async fn mes_voeux(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<Voeu>>> {
-    Ok(Json(
-        s.ent
-            .edt_voeux_mes(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn mes_voeux(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Voeu>>> {
+    Ok(Json(s.ent.edt_voeux_mes(&acteur(&session), id).await.map_err(map_db)?))
 }
 
-async fn propositions(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<Voeu>>> {
-    Ok(Json(
-        s.ent
-            .edt_voeux_reconduction_propositions(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn propositions(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Voeu>>> {
+    Ok(Json(s.ent.edt_voeux_reconduction_propositions(&acteur(&session), id).await.map_err(map_db)?))
 }
 
 async fn reconduire(
@@ -286,11 +164,7 @@ async fn reconduire(
     session: EntSession,
     Path((id, voeu)): Path<(Uuid, Uuid)>,
 ) -> Res<(StatusCode, Json<Voeu>)> {
-    let v = s
-        .ent
-        .edt_voeu_reconduire(&acteur(&session), id, voeu)
-        .await
-        .map_err(map_db)?;
+    let v = s.ent.edt_voeu_reconduire(&acteur(&session), id, voeu).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -300,23 +174,11 @@ async fn voeu_modifier(
     Path(id): Path<Uuid>,
     Json(cmd): Json<CmdVoeu>,
 ) -> Res<Json<Voeu>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_modifier(&acteur(&session), id, &cmd)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_voeu_modifier(&acteur(&session), id, &cmd).await.map_err(map_db)?))
 }
 
-async fn voeu_retirer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    s.ent
-        .edt_voeu_retirer(&acteur(&session), id)
-        .await
-        .map_err(map_db)?;
+async fn voeu_retirer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.edt_voeu_retirer(&acteur(&session), id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -333,12 +195,7 @@ async fn arbitrer(
     Path(id): Path<Uuid>,
     Json(b): Json<ArbitrageBody>,
 ) -> Res<Json<Voeu>> {
-    Ok(Json(
-        s.ent
-            .edt_voeu_arbitrer(&acteur(&session), id, &b.decision, b.reponse.as_deref())
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_voeu_arbitrer(&acteur(&session), id, &b.decision, b.reponse.as_deref()).await.map_err(map_db)?))
 }
 
 #[derive(serde::Deserialize)]
@@ -353,24 +210,10 @@ async fn heures_annuelles(
     Path(id): Path<Uuid>,
     axum::extract::Query(f): axum::extract::Query<FiltreHeures>,
 ) -> Res<Json<ent_types::edt_heures::HeuresAnnuellesDto>> {
-    Ok(Json(
-        s.ent
-            .edt_heures_annuelles(&acteur(&session), id, f.semaines)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.edt_heures_annuelles(&acteur(&session), id, f.semaines).await.map_err(map_db)?))
 }
 
 /// EDT-120 : diagnostic de faisabilité d'une version, sans écriture (`edt.publication_lire`).
-async fn diagnostic(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<RapportDiagnostic>> {
-    Ok(Json(
-        s.ent
-            .edt_diagnostic(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn diagnostic(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RapportDiagnostic>> {
+    Ok(Json(s.ent.edt_diagnostic(&acteur(&session), id).await.map_err(map_db)?))
 }

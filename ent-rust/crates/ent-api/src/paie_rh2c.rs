@@ -23,35 +23,17 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/rh/postes", post(h_rh_ouvrir_poste_a).get(h_rh_postes_a))
         .route("/rh/postes/{id}/fermeture", post(h_rh_fermer_poste_a))
-        .route(
-            "/rh/postes/{id}/candidats",
-            post(h_rh_enregistrer_candidat_a).get(h_rh_candidats_a),
-        )
+        .route("/rh/postes/{id}/candidats", post(h_rh_enregistrer_candidat_a).get(h_rh_candidats_a))
         .route("/rh/candidats/{id}/decision", post(h_rh_decider_candidat_a))
         .route("/rh/candidats/purge", post(h_rh_purger_candidats_a))
         .route("/rh/contrats/{id}/dpae", post(h_rh_attester_dpae_a))
         .route("/rh/dpae/manquantes", get(h_rh_dpae_manquantes_a))
-        .route(
-            "/rh/salaries/{id}/titre-sejour",
-            post(h_rh_saisir_titre_sejour_a),
-        )
-        .route(
-            "/rh/titres-sejour/echeances",
-            get(h_rh_titres_sejour_a_echeance_a),
-        )
-        .route(
-            "/rh/requalification/alertes",
-            get(h_rh_alertes_requalification_a),
-        )
+        .route("/rh/salaries/{id}/titre-sejour", post(h_rh_saisir_titre_sejour_a))
+        .route("/rh/titres-sejour/echeances", get(h_rh_titres_sejour_a_echeance_a))
+        .route("/rh/requalification/alertes", get(h_rh_alertes_requalification_a))
         .route("/rh/registre-unique", get(h_rh_registre_unique_a))
-        .route(
-            "/rh/salaries/{id}/lien-embauche",
-            post(h_rh_creer_lien_embauche_a),
-        )
-        .route(
-            "/rh/salaries/{id}/embauche-reponses",
-            get(h_rh_embauche_reponses_a),
-        )
+        .route("/rh/salaries/{id}/lien-embauche", post(h_rh_creer_lien_embauche_a))
+        .route("/rh/salaries/{id}/embauche-reponses", get(h_rh_embauche_reponses_a))
         // Routes publiques : le jeton du lien, dans le corps (jamais dans l'adresse), fait foi ; débit limité.
         .route("/public/rh/embauche/consulter", post(h_embauche_consulter))
         .route("/public/rh/embauche/repondre", post(h_embauche_repondre))
@@ -59,10 +41,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -74,16 +53,29 @@ async fn h_rh_ouvrir_poste_a(
 ) -> Res<(StatusCode, Json<PosteDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_ouvrir_poste_a(s.etablissement_id, s.user_id, &s.role, &b, maintenant)
+        .rh_ouvrir_poste_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            &b,
+            maintenant,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
 /// `GET /rh/postes`
-async fn h_rh_postes_a(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PosteDto>>> {
+async fn h_rh_postes_a(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<PosteDto>>> {
     st.ent
-        .rh_postes_a(s.etablissement_id, s.user_id, &s.role)
+        .rh_postes_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -126,7 +118,14 @@ async fn h_rh_enregistrer_candidat_a(
 ) -> Res<(StatusCode, Json<CandidatDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_enregistrer_candidat_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
+        .rh_enregistrer_candidat_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+            maintenant,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -139,7 +138,12 @@ async fn h_rh_candidats_a(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<CandidatDto>>> {
     st.ent
-        .rh_candidats_a(s.etablissement_id, s.user_id, &s.role, id)
+        .rh_candidats_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -154,7 +158,14 @@ async fn h_rh_decider_candidat_a(
 ) -> Res<StatusCode> {
     let maintenant = Utc::now();
     st.ent
-        .rh_decider_candidat_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
+        .rh_decider_candidat_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+            maintenant,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -176,13 +187,16 @@ async fn h_rh_purger_candidats_a(
     // Une date future effacerait des dossiers dont le délai de conservation n'est pas écoulé.
     let au = q.au.unwrap_or(aujourdhui);
     if au > aujourdhui {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "la date de purge ne peut pas être dans le futur".to_string(),
-        ));
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "la date de purge ne peut pas être dans le futur".to_string()));
     }
     st.ent
-        .rh_purger_candidats_a(s.etablissement_id, s.user_id, &s.role, au, maintenant)
+        .rh_purger_candidats_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            au,
+            maintenant,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -197,7 +211,14 @@ async fn h_rh_attester_dpae_a(
 ) -> Res<(StatusCode, Json<DpaeDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_attester_dpae_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
+        .rh_attester_dpae_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+            maintenant,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -236,7 +257,14 @@ async fn h_rh_saisir_titre_sejour_a(
 ) -> Res<StatusCode> {
     let maintenant = Utc::now();
     st.ent
-        .rh_saisir_titre_sejour_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
+        .rh_saisir_titre_sejour_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b,
+            maintenant,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)

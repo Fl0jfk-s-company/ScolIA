@@ -26,10 +26,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -48,37 +45,14 @@ struct Cible {
     eleve_id: Option<Uuid>,
 }
 
-async fn tableau_pp(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<LigneTableau>>> {
-    json(
-        st.ent
-            .orientation_tableau_pp_for_actor(s.etablissement_id, s.user_id, &s.role, f.a_relancer)
-            .await,
-    )
+async fn tableau_pp(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<LigneTableau>>> {
+    json(st.ent.orientation_tableau_pp_for_actor(s.etablissement_id, s.user_id, &s.role, f.a_relancer).await)
 }
 
-async fn tableau_direction(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<LigneNiveau>>> {
-    json(
-        st.ent
-            .orientation_tableau_direction_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+async fn tableau_direction(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<LigneNiveau>>> {
+    json(st.ent.orientation_tableau_direction_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
-async fn fil(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(q): Query<Cible>,
-) -> Res<Json<Vec<EvenementFil>>> {
-    json(
-        st.ent
-            .orientation_fil_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id)
-            .await,
-    )
+async fn fil(State(st): State<AppState>, s: EntSession, Query(q): Query<Cible>) -> Res<Json<Vec<EvenementFil>>> {
+    json(st.ent.orientation_fil_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id).await)
 }

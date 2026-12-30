@@ -34,10 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/participants/recalculer", post(recalculer))
         .route("/conseils/{id}/transitions", get(transitions))
         .route("/conseils/{id}/preparation", get(etat_preparation))
-        .route(
-            "/conseils/{id}/preparation/ouvrir",
-            post(ouvrir_preparation),
-        )
+        .route("/conseils/{id}/preparation/ouvrir", post(ouvrir_preparation))
         .route("/conseils/{id}/avis", get(avis).post(deposer_avis))
         .route("/conseils/{id}/avis/retirer", post(retirer_avis))
         .route("/conseils/{id}/marquages", get(a_discuter).post(marquer))
@@ -50,14 +47,8 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/delegues-sortis", post(delegues_sortis))
         .route("/conseils/{id}/pv", get(apercu_pv).post(noter_pv))
         .route("/conseils/{id}/pv/valider", post(valider_pv))
-        .route(
-            "/conseils/{id}/synthese-delegues",
-            get(synthese).post(noter_synthese),
-        )
-        .route(
-            "/conseils/{id}/synthese-delegues/valider",
-            post(valider_synthese),
-        )
+        .route("/conseils/{id}/synthese-delegues", get(synthese).post(noter_synthese))
+        .route("/conseils/{id}/synthese-delegues/valider", post(valider_synthese))
 }
 
 /// Les trois arguments d'identité de tous les services.
@@ -178,15 +169,7 @@ async fn secretaire(
     Path(id): Path<Uuid>,
     Json(b): Json<SecretaireBody>,
 ) -> Res<Json<ConseilDto>> {
-    svc!(
-        s,
-        session,
-        definir_secretaire_a,
-        id,
-        b.secretaire_user_id,
-        Utc::now()
-    )
-    .map(Json)
+    svc!(s, session, definir_secretaire_a, id, b.secretaire_user_id, Utc::now()).map(Json)
 }
 
 /// Délégation de la présidence : à partir de maintenant, jusqu'au lendemain du conseil.
@@ -250,17 +233,7 @@ async fn ouvrir_preparation(
 ) -> Res<StatusCode> {
     // La liste des professeurs est mise à jour à l'ouverture (rejouable, sans rien retirer), pour que personne ne
     // soit oublié. Celui qui ouvre sans avoir le droit de convoquer garde la liste existante.
-    match s
-        .ent
-        .calculer_participants_a(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            Utc::now(),
-        )
-        .await
-    {
+    match s.ent.calculer_participants_a(session.etablissement_id, session.user_id, &session.role, id, Utc::now()).await {
         Ok(_) | Err(ent_db::EntDbError::Forbidden) => {}
         // Conseil qui n'est plus modifiable : l'ouverture dira elle-même pourquoi elle est refusée.
         Err(e) => tracing::debug!(erreur = %e, "participants non recalculés"),
@@ -298,15 +271,7 @@ async fn retirer_avis(
     Path(id): Path<Uuid>,
     Json(q): Json<RetraitAvis>,
 ) -> Res<StatusCode> {
-    svc!(
-        s,
-        session,
-        retirer_avis_a,
-        id,
-        q.eleve_id,
-        &q.nature,
-        Utc::now()
-    )?;
+    svc!(s, session, retirer_avis_a, id, q.eleve_id, &q.nature, Utc::now())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -461,13 +426,5 @@ async fn valider_synthese(
     Path(id): Path<Uuid>,
     Json(b): Json<ModifieVu>,
 ) -> Res<Json<SyntheseDelegueDto>> {
-    svc!(
-        s,
-        session,
-        valider_synthese_delegues_a,
-        id,
-        b.modifie_le,
-        Utc::now()
-    )
-    .map(Json)
+    svc!(s, session, valider_synthese_delegues_a, id, b.modifie_le, Utc::now()).map(Json)
 }

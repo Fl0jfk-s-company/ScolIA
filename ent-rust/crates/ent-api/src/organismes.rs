@@ -24,11 +24,7 @@ pub fn routes() -> Router<AppState> {
 
 async fn lister(State(st): State<AppState>, s: EntSession) -> Res<Json<OrganismesDto>> {
     s.require_staff()?;
-    let l = st
-        .ent
-        .organismes_payeurs_for_actor(s.etablissement_id, s.user_id, &s.role)
-        .await
-        .map_err(map_db)?;
+    let l = st.ent.organismes_payeurs_for_actor(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
     Ok(Json(l))
 }
 
@@ -38,10 +34,7 @@ async fn creer(
     Json(b): Json<OrganismeSaisieBody>,
 ) -> Res<StatusCode> {
     s.require_staff()?;
-    st.ent
-        .creer_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
-        .await
-        .map_err(map_db)?;
+    st.ent.creer_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, &b).await.map_err(map_db)?;
     Ok(StatusCode::CREATED)
 }
 
@@ -52,10 +45,7 @@ async fn modifier(
     Json(b): Json<OrganismeSaisieBody>,
 ) -> Res<StatusCode> {
     s.require_staff()?;
-    st.ent
-        .modifier_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
-        .await
-        .map_err(map_db)?;
+    st.ent.modifier_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -73,16 +63,9 @@ async fn ajouter_contact(
     Ok(StatusCode::CREATED)
 }
 
-async fn clore_contact(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn clore_contact(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.require_staff()?;
-    st.ent
-        .clore_contact_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-        .await
-        .map_err(map_db)?;
+    st.ent.clore_contact_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -94,13 +77,7 @@ async fn rattacher_compte(
 ) -> Res<StatusCode> {
     s.require_staff()?;
     st.ent
-        .rattacher_compte_organisme_for_actor(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            b.compte_id,
-        )
+        .rattacher_compte_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.compte_id)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

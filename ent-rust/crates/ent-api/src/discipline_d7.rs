@@ -13,9 +13,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::discipline_d7::{
-    AccesDossier, AttestationEffacement, ContestationVue, DemandeVue, DemanderEffacement,
-    ExtraitDossier, FinScolariteVue, GelVue, GelerDossier, GesteGel, TableauEffacements,
-    TexteArchive,
+    AccesDossier, AttestationEffacement, ContestationVue, DemandeVue, DemanderEffacement, ExtraitDossier,
+    FinScolariteVue, GelVue, GelerDossier, GesteGel, TableauEffacements, TexteArchive,
 };
 use ent_discipline::{MotifConsultation, MotifGel, QualiteDemandeur};
 use serde::Deserialize;
@@ -34,35 +33,20 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/gels/{id}", post(geste_gel))
         // Effacement (DIS-222 à DIS-224, DIS-228)
         .route("/discipline/effacement", get(tableau))
-        .route(
-            "/discipline/effacement/demandes",
-            get(mes_demandes).post(demander),
-        )
-        .route(
-            "/discipline/effacement/demandes/{id}/decision",
-            post(decider_demande),
-        )
+        .route("/discipline/effacement/demandes", get(mes_demandes).post(demander))
+        .route("/discipline/effacement/demandes/{id}/decision", post(decider_demande))
         .route("/discipline/eleves/{id}/fin-scolarite", post(fin_scolarite))
-        .route(
-            "/discipline/sanctions/{id}/attestation-effacement",
-            get(attestation),
-        )
+        .route("/discipline/sanctions/{id}/attestation-effacement", get(attestation))
         // Archive chiffrée, droit d'accès, journal des accès (DIS-265, DIS-275)
         .route("/discipline/eleves/{id}/archive", post(consulter_archive))
         .route("/discipline/eleves/{id}/extraction", get(extraire))
         .route("/discipline/eleves/{id}/journal-acces", get(journal_acces))
         // Contestation des faits (DIS-316)
-        .route(
-            "/discipline/procedures/{id}/contestations",
-            get(contestations).post(contester),
-        )
+        .route("/discipline/procedures/{id}/contestations", get(contestations).post(contester))
 }
 
 fn code_inconnu(champ: &str) -> (StatusCode, String) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        format!("{champ} : valeur inconnue"),
-    )
+    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue"))
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -98,12 +82,7 @@ async fn geler(
     };
     state
         .ent
-        .discipline_geler_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_geler_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -130,13 +109,7 @@ async fn geste_gel(
     };
     state
         .ent
-        .discipline_gel_geste_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            geste,
-        )
+        .discipline_gel_geste_for_actor(session.etablissement_id, session.user_id, &session.role, id, geste)
         .await
         .map(Json)
         .map_err(map_db)
@@ -158,12 +131,7 @@ async fn tableau(
 ) -> Res<Json<TableauEffacements>> {
     state
         .ent
-        .discipline_effacements_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.jusqu_au,
-        )
+        .discipline_effacements_for_actor(session.etablissement_id, session.user_id, &session.role, q.jusqu_au)
         .await
         .map(Json)
         .map_err(map_db)
@@ -194,28 +162,16 @@ async fn demander(
     };
     state
         .ent
-        .discipline_demander_effacement_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_demander_effacement_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn mes_demandes(
-    State(state): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<DemandeVue>>> {
+async fn mes_demandes(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<DemandeVue>>> {
     state
         .ent
-        .discipline_mes_demandes_effacement_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-        )
+        .discipline_mes_demandes_effacement_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
@@ -235,14 +191,8 @@ async fn decider_demande(
 ) -> Res<Json<DemandeVue>> {
     state
         .ent
-        .discipline_decider_demande_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            e.accepter,
-            e.motif,
-        )
+        .discipline_decider_demande_for_actor(session.etablissement_id, session.user_id, &session.role, id, e.accepter,
+                                              e.motif)
         .await
         .map(Json)
         .map_err(map_db)
@@ -261,13 +211,8 @@ async fn fin_scolarite(
 ) -> Res<(StatusCode, Json<FinScolariteVue>)> {
     state
         .ent
-        .discipline_constater_fin_scolarite_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-            e.terme_le,
-        )
+        .discipline_constater_fin_scolarite_for_actor(session.etablissement_id, session.user_id, &session.role,
+                                                      eleve_id, e.terme_le)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -280,12 +225,7 @@ async fn attestation(
 ) -> Res<Json<AttestationEffacement>> {
     state
         .ent
-        .discipline_attestation_effacement_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .discipline_attestation_effacement_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -309,13 +249,8 @@ async fn consulter_archive(
     let motif = lire("motif", &e.motif, MotifConsultation::parse)?;
     state
         .ent
-        .discipline_consulter_archive_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-            motif,
-        )
+        .discipline_consulter_archive_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id,
+                                                motif)
         .await
         .map(Json)
         .map_err(map_db)
@@ -328,12 +263,7 @@ async fn extraire(
 ) -> Res<Json<ExtraitDossier>> {
     state
         .ent
-        .discipline_extraire_dossier_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
+        .discipline_extraire_dossier_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -346,12 +276,7 @@ async fn journal_acces(
 ) -> Res<Json<Vec<AccesDossier>>> {
     state
         .ent
-        .discipline_journal_acces_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
+        .discipline_journal_acces_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -374,13 +299,7 @@ async fn contester(
 ) -> Res<(StatusCode, Json<ContestationVue>)> {
     state
         .ent
-        .discipline_contester_faits_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &e.texte,
-        )
+        .discipline_contester_faits_for_actor(session.etablissement_id, session.user_id, &session.role, id, &e.texte)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -393,12 +312,7 @@ async fn contestations(
 ) -> Res<Json<Vec<ContestationVue>>> {
     state
         .ent
-        .discipline_contestations_faits_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .discipline_contestations_faits_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)

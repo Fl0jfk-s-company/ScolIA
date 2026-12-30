@@ -769,10 +769,8 @@ async fn mb4c_strict_un_jeton_vole_ne_remplace_pas_la_cle() {
     let enroler = |cle: String, quand: chrono::DateTime<Utc>| {
         let ent = ent.clone();
         async move {
-            ent.mob_appareil_enroler(
-                etab, user, session, "Tel", "android", &cle, false, quand, true,
-            )
-            .await
+            ent.mob_appareil_enroler(etab, user, session, "Tel", "android", &cle, false, quand, true)
+                .await
         }
     };
 

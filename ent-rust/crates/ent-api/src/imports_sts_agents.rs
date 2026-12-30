@@ -14,9 +14,8 @@ use axum::Json;
 use base64::Engine as _;
 use ent_echanges::sts::{controler_uai, decoder_xml, homonymes, lire, IndividuSts, RefusIdentite};
 use ent_types::personnels::{
-    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody,
-    IdentifiantAgentBody, ImportStsBody, LigneStsDto, PersonneAgentBody, RapportStsDto,
-    ResultatImportStsDto, TypeStsDto,
+    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, IdentifiantAgentBody, ImportStsBody, LigneStsDto,
+    PersonneAgentBody, RapportStsDto, ResultatImportStsDto, TypeStsDto,
 };
 
 use crate::auth::EntSession;

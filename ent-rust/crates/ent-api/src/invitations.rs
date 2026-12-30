@@ -26,10 +26,7 @@ pub fn routes() -> Router<AppState> {
         // Public.
         .route("/invitation-evenement/{slug}", get(publique))
         .route("/invitation-evenement/{slug}/reponses", post(repondre))
-        .route(
-            "/invitation-evenement/{slug}/lien/consulter",
-            post(consulter),
-        )
+        .route("/invitation-evenement/{slug}/lien/consulter", post(consulter))
         .route("/invitation-evenement/{slug}/lien/renvoyer", post(renvoyer))
         // Équipe.
         .route("/invitations-evenements", get(liste).post(creer))
@@ -43,10 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/invitations-evenements/{id}/export.csv", get(export))
         .route("/invitations-evenements/{id}/liens", post(envoyer_liens))
         .route("/invitations-evenements/invites/{id}", delete(retirer))
-        .route(
-            "/invitations-evenements/invites/{id}/lien",
-            post(creer_lien).delete(annuler_lien),
-        )
+        .route("/invitations-evenements/invites/{id}/lien", post(creer_lien).delete(annuler_lien))
         .route(
             "/invitations-evenements/reponses/{id}",
             delete(effacer_reponse),
@@ -100,11 +94,7 @@ async fn consulter(
     Json(b): Json<InvJetonBody>,
 ) -> Res<impl IntoResponse> {
     let e = t.etablissement_effectif(q.etablissement_id)?;
-    let d = s
-        .ent
-        .inv_lien_consulter(e, &slug, &b.jeton)
-        .await
-        .map_err(map)?;
+    let d = s.ent.inv_lien_consulter(e, &slug, &b.jeton).await.map_err(map)?;
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(d)))
 }
 
@@ -116,15 +106,11 @@ async fn renvoyer(
     Json(b): Json<InvRenvoiBody>,
 ) -> Res<(StatusCode, Json<AccuseDto>)> {
     let e = t.etablissement_effectif(q.etablissement_id)?;
-    s.ent
-        .inv_lien_renvoyer(e, &slug, &b.email)
-        .await
-        .map_err(map)?;
+    s.ent.inv_lien_renvoyer(e, &slug, &b.email).await.map_err(map)?;
     Ok((
         StatusCode::ACCEPTED,
         Json(AccuseDto {
-            message: "Si cette adresse est celle d'un invité, son lien vient de lui être envoyé."
-                .into(),
+            message: "Si cette adresse est celle d'un invité, son lien vient de lui être envoyé.".into(),
         }),
     ))
 }
@@ -148,10 +134,7 @@ async fn creer_lien(
 ) -> Res<impl IntoResponse> {
     let (e, u, r) = acteur!(se);
     let lien = s.ent.inv_lien_creer(e, u, r, id).await.map_err(map)?;
-    Ok((
-        [(header::CACHE_CONTROL, "private, no-store")],
-        Json(InvLienCreeDto { lien }),
-    ))
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(InvLienCreeDto { lien })))
 }
 
 async fn annuler_lien(

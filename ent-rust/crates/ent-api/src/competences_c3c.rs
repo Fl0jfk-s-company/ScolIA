@@ -28,10 +28,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -49,63 +46,22 @@ struct Cloture {
     au: NaiveDate,
 }
 
-async fn declarer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<DeclarerProjet>,
-) -> Res<Json<ProjetVue>> {
-    json(
-        st.ent
-            .competences_projet_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, c)
-            .await,
-    )
+async fn declarer(State(st): State<AppState>, s: EntSession, Json(c): Json<DeclarerProjet>) -> Res<Json<ProjetVue>> {
+    json(st.ent.competences_projet_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
 }
 
-async fn annee(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(a): Query<Annee>,
-) -> Res<Json<Vec<ProjetVue>>> {
-    json(
-        st.ent
-            .competences_projets_annee_for_actor(s.etablissement_id, &s.role, a.annee_id)
-            .await,
-    )
+async fn annee(State(st): State<AppState>, s: EntSession, Query(a): Query<Annee>) -> Res<Json<Vec<ProjetVue>>> {
+    json(st.ent.competences_projets_annee_for_actor(s.etablissement_id, &s.role, a.annee_id).await)
 }
 
-async fn clore(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Cloture>,
-) -> Res<Json<ProjetVue>> {
-    json(
-        st.ent
-            .competences_projet_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c.au)
-            .await,
-    )
+async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Cloture>) -> Res<Json<ProjetVue>> {
+    json(st.ent.competences_projet_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c.au).await)
 }
 
-async fn rattacher(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<RattacherEleve>,
-) -> Res<Json<RattachementVue>> {
-    json(
-        st.ent
-            .competences_projet_rattacher_for_actor(s.etablissement_id, s.user_id, &s.role, c)
-            .await,
-    )
+async fn rattacher(State(st): State<AppState>, s: EntSession, Json(c): Json<RattacherEleve>) -> Res<Json<RattachementVue>> {
+    json(st.ent.competences_projet_rattacher_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
 }
 
-async fn eleve(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ProjetVue>>> {
-    json(
-        st.ent
-            .competences_projets_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ProjetVue>>> {
+    json(st.ent.competences_projets_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

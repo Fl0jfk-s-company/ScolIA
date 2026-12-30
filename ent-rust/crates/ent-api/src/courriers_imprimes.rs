@@ -321,15 +321,9 @@ async fn masques_rendus(
     s: &AppState,
     se: &EntSession,
     c: &ChoixMasques,
-) -> Res<(
-    ent_db::courriers_imprimes::MasquesPrepares,
-    ent_pdf::RenduMasques,
-)> {
+) -> Res<(ent_db::courriers_imprimes::MasquesPrepares, ent_pdf::RenduMasques)> {
     if c.classes.len() > 4000 {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "liste de classes trop longue".into(),
-        ));
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "liste de classes trop longue".into()));
     }
     let classes: Vec<String> = c.classes.split(',').map(str::to_string).collect();
     let p = s

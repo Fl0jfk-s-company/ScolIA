@@ -518,14 +518,8 @@ mod tests_pilote {
         ] {
             assert!(reponse_sensible(p), "{p}");
         }
-        assert!(reponse_sensible(
-            "/remise/eleves/11111111-1111-1111-1111-111111111111/cartes"
-        ));
-        for p in [
-            "/repas/badges",
-            "/repas/badges/remplacer",
-            "/repas/cartes/lot",
-        ] {
+        assert!(reponse_sensible("/remise/eleves/11111111-1111-1111-1111-111111111111/cartes"));
+        for p in ["/repas/badges", "/repas/badges/remplacer", "/repas/cartes/lot"] {
             assert!(reponse_sensible(p), "{p}");
         }
         assert!(!reponse_sensible("/repas/self/geste"));

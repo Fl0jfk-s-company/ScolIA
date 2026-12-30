@@ -193,14 +193,12 @@ async fn l26_http_dossier_de_la_relecture_a_l_effacement() {
                 "DELETE FROM ent_eleve_scolarite_annee WHERE etablissement_id = $1 AND eleve_id = $2"
             };
             exec(&pool, ordre, &[etab, efface]).await;
-            sqlx::query_scalar::<_, bool>(
-                "SELECT public.cons_eleve_present($1, $2, public.ent_aujourdhui())",
-            )
-            .bind(etab)
-            .bind(efface)
-            .fetch_one(&pool)
-            .await
-            .unwrap()
+            sqlx::query_scalar::<_, bool>("SELECT public.cons_eleve_present($1, $2, public.ent_aujourdhui())")
+                .bind(etab)
+                .bind(efface)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
         }
     };
     assert!(present(true).await);

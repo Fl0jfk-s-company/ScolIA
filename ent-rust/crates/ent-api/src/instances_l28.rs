@@ -9,13 +9,8 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::elections_ca::{
-    Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection,
-    OuvrirElection, ProcesVerbal, SaisirElection,
-};
-use ent_db::seances_instances::{
-    AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter,
-};
+use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
+use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -31,20 +26,11 @@ pub fn routes() -> Router<AppState> {
         .route("/elections-ca", get(elections).post(ouvrir))
         .route("/elections-ca/{id}", get(election))
         .route("/elections-ca/{id}/corps", post(calculer_corps))
-        .route(
-            "/elections-ca/{id}/electeurs",
-            get(electeurs).post(ajouter_electeur),
-        )
-        .route(
-            "/elections-ca/{id}/electeurs/{electeur}/retrait",
-            post(retirer_electeur),
-        )
+        .route("/elections-ca/{id}/electeurs", get(electeurs).post(ajouter_electeur))
+        .route("/elections-ca/{id}/electeurs/{electeur}/retrait", post(retirer_electeur))
         .route("/elections-ca/{id}/figer", post(figer))
         .route("/elections-ca/{id}/reclamations", post(reclamer))
-        .route(
-            "/elections-ca/reclamations/{id}/decision",
-            post(decider_reclamation),
-        )
+        .route("/elections-ca/reclamations/{id}/decision", post(decider_reclamation))
         .route("/elections-ca/{id}/listes", post(deposer_liste))
         .route("/elections-ca/listes/{id}/statut", post(statuer_liste))
         .route("/elections-ca/{id}/etape/{etape}", post(etape))
@@ -74,19 +60,13 @@ pub fn routes() -> Router<AppState> {
         .route("/deliberations/{id}/transmission", post(transmettre))
         .route("/deliberations/{id}/suivi", post(suivre))
         .route("/mes-instances/elections", get(mes_elections))
-        .route(
-            "/mes-instances/elections/{id}/reclamation",
-            post(ma_reclamation),
-        )
+        .route("/mes-instances/elections/{id}/reclamation", post(ma_reclamation))
         .route("/mes-instances/seances", get(mes_seances))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -113,47 +93,27 @@ struct Filtre {
     instance: Option<Uuid>,
 }
 
-async fn elections(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<ElectionVue>>> {
+async fn elections(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<ElectionVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.elections_liste_for_actor(e, u, r, f.instance).await)
 }
 
-async fn ouvrir(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<OuvrirElection>,
-) -> Res<(StatusCode, Json<ElectionVue>)> {
+async fn ouvrir(State(st): State<AppState>, s: EntSession, Json(c): Json<OuvrirElection>) -> Res<(StatusCode, Json<ElectionVue>)> {
     let (e, u, r) = acteur!(s);
     cree(st.ent.election_ouvrir_for_actor(e, u, r, c).await)
 }
 
-async fn election(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ElectionDetail>> {
+async fn election(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ElectionDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_detail_for_actor(e, u, r, id).await)
 }
 
-async fn calculer_corps(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ElecteurVue>>> {
+async fn calculer_corps(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ElecteurVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_corps_calculer_for_actor(e, u, r, id).await)
 }
 
-async fn electeurs(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ElecteurVue>>> {
+async fn electeurs(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ElecteurVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_electeurs_for_actor(e, u, r, id).await)
 }
@@ -163,38 +123,17 @@ struct Personne {
     personne_id: Uuid,
 }
 
-async fn ajouter_electeur(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Personne>,
-) -> Res<StatusCode> {
+async fn ajouter_electeur(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Personne>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_electeur_ajouter_for_actor(e, u, r, id, c.personne_id)
-            .await,
-    )
+    fait(st.ent.election_electeur_ajouter_for_actor(e, u, r, id, c.personne_id).await)
 }
 
-async fn retirer_electeur(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, electeur)): Path<(Uuid, Uuid)>,
-) -> Res<StatusCode> {
+async fn retirer_electeur(State(st): State<AppState>, s: EntSession, Path((id, electeur)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_electeur_retirer_for_actor(e, u, r, id, electeur)
-            .await,
-    )
+    fait(st.ent.election_electeur_retirer_for_actor(e, u, r, id, electeur).await)
 }
 
-async fn figer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ElectionVue>> {
+async fn figer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ElectionVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_figer_for_actor(e, u, r, id).await)
 }
@@ -205,27 +144,13 @@ struct Reclamation {
     personne_id: Option<Uuid>,
 }
 
-async fn reclamer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Reclamation>,
-) -> Res<StatusCode> {
+async fn reclamer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Reclamation>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_reclamer(e, u, r, id, &c.objet, c.personne_id)
-            .await,
-    )
+    fait(st.ent.election_reclamer(e, u, r, id, &c.objet, c.personne_id).await)
 }
 
 /// Réclamation d'un électeur sur sa propre inscription (web des familles, mobile).
-async fn ma_reclamation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Reclamation>,
-) -> Res<StatusCode> {
+async fn ma_reclamation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Reclamation>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
     fait(st.ent.election_reclamer(e, u, r, id, &c.objet, None).await)
 }
@@ -239,32 +164,14 @@ struct Decision {
     motif: Option<String>,
 }
 
-async fn decider_reclamation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Decision>,
-) -> Res<StatusCode> {
+async fn decider_reclamation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Decision>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_reclamation_decider_for_actor(e, u, r, id, c.acceptee, c.retirer, c.motif)
-            .await,
-    )
+    fait(st.ent.election_reclamation_decider_for_actor(e, u, r, id, c.acceptee, c.retirer, c.motif).await)
 }
 
-async fn deposer_liste(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<DeposerListe>,
-) -> Res<StatusCode> {
+async fn deposer_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<DeposerListe>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_liste_deposer_for_actor(e, u, r, id, c)
-            .await,
-    )
+    fait(st.ent.election_liste_deposer_for_actor(e, u, r, id, c).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,25 +180,12 @@ struct Statut {
     motif: Option<String>,
 }
 
-async fn statuer_liste(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Statut>,
-) -> Res<StatusCode> {
+async fn statuer_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Statut>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_liste_statuer_for_actor(e, u, r, id, &c.etat, c.motif)
-            .await,
-    )
+    fait(st.ent.election_liste_statuer_for_actor(e, u, r, id, &c.etat, c.motif).await)
 }
 
-async fn etape(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, etape)): Path<(Uuid, String)>,
-) -> Res<Json<ElectionVue>> {
+async fn etape(State(st): State<AppState>, s: EntSession, Path((id, etape)): Path<(Uuid, String)>) -> Res<Json<ElectionVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_etape_for_actor(e, u, r, id, &etape).await)
 }
@@ -302,63 +196,32 @@ struct Emargement {
     modalite: String,
 }
 
-async fn emarger(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Emargement>,
-) -> Res<StatusCode> {
+async fn emarger(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Emargement>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_emarger_for_actor(e, u, r, id, c.electeur_id, &c.modalite)
-            .await,
-    )
+    fait(st.ent.election_emarger_for_actor(e, u, r, id, c.electeur_id, &c.modalite).await)
 }
 
-async fn saisir(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path((id, no)): Path<(Uuid, i16)>,
-    Json(c): Json<SaisirElection>,
-) -> Res<Json<ElectionVue>> {
+async fn saisir(State(st): State<AppState>, s: EntSession, Path((id, no)): Path<(Uuid, i16)>, Json(c): Json<SaisirElection>) -> Res<Json<ElectionVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_saisir_for_actor(e, u, r, id, no, c).await)
 }
 
-async fn calculer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ElectionDetail>> {
+async fn calculer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ElectionDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_calculer_for_actor(e, u, r, id).await)
 }
 
-async fn departager(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Departager>,
-) -> Res<Json<ElectionDetail>> {
+async fn departager(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Departager>) -> Res<Json<ElectionDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_departager_for_actor(e, u, r, id, c).await)
 }
 
-async fn proclamer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ElectionDetail>> {
+async fn proclamer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ElectionDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_proclamer_for_actor(e, u, r, id).await)
 }
 
-async fn pv_election(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ProcesVerbal>> {
+async fn pv_election(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ProcesVerbal>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_pv_for_actor(e, u, r, id).await)
 }
@@ -370,26 +233,9 @@ struct Recours {
     depose_le: NaiveDate,
 }
 
-async fn recours(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Recours>,
-) -> Res<StatusCode> {
+async fn recours(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Recours>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_recours_enregistrer_for_actor(
-                e,
-                u,
-                r,
-                id,
-                &c.depose_par,
-                &c.objet,
-                c.depose_le,
-            )
-            .await,
-    )
+    fait(st.ent.election_recours_enregistrer_for_actor(e, u, r, id, &c.depose_par, &c.objet, c.depose_le).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -397,62 +243,32 @@ struct SuiteRecours {
     annulation: bool,
 }
 
-async fn decider_recours(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<SuiteRecours>,
-) -> Res<StatusCode> {
+async fn decider_recours(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<SuiteRecours>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .election_recours_decider_for_actor(e, u, r, id, c.annulation)
-            .await,
-    )
+    fait(st.ent.election_recours_decider_for_actor(e, u, r, id, c.annulation).await)
 }
 
-async fn seances(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<SeanceVue>>> {
+async fn seances(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<SeanceVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seances_liste_for_actor(e, u, r, f.instance).await)
 }
 
-async fn creer_seance(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<CreerSeance>,
-) -> Res<(StatusCode, Json<SeanceVue>)> {
+async fn creer_seance(State(st): State<AppState>, s: EntSession, Json(c): Json<CreerSeance>) -> Res<(StatusCode, Json<SeanceVue>)> {
     let (e, u, r) = acteur!(s);
     cree(st.ent.seance_creer_for_actor(e, u, r, c).await)
 }
 
-async fn seance(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SeanceDetail>> {
+async fn seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_detail_for_actor(e, u, r, id).await)
 }
 
-async fn ajouter_point(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<AjouterPoint>,
-) -> Res<StatusCode> {
+async fn ajouter_point(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AjouterPoint>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
     fait(st.ent.seance_point_ajouter_for_actor(e, u, r, id, c).await)
 }
 
-async fn retirer_point(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn retirer_point(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
     fait(st.ent.seance_point_retirer_for_actor(e, u, r, id).await)
 }
@@ -463,26 +279,12 @@ struct Deport {
     motif: String,
 }
 
-async fn deporter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Deport>,
-) -> Res<StatusCode> {
+async fn deporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Deport>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .seance_deport_for_actor(e, u, r, id, c.mandat_id, &c.motif)
-            .await,
-    )
+    fait(st.ent.seance_deport_for_actor(e, u, r, id, c.mandat_id, &c.motif).await)
 }
 
-async fn voter(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Voter>,
-) -> Res<Json<Option<DeliberationVue>>> {
+async fn voter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Voter>) -> Res<Json<Option<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_voter_for_actor(e, u, r, id, c).await)
 }
@@ -492,18 +294,9 @@ struct Prevenus {
     prevenus: u32,
 }
 
-async fn convoquer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Prevenus>> {
+async fn convoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Prevenus>> {
     let (e, u, r) = acteur!(s);
-    json(
-        st.ent
-            .seance_convoquer_for_actor(e, u, r, id)
-            .await
-            .map(|prevenus| Prevenus { prevenus }),
-    )
+    json(st.ent.seance_convoquer_for_actor(e, u, r, id).await.map(|prevenus| Prevenus { prevenus }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -511,43 +304,22 @@ struct Presences {
     presences: Vec<Presence>,
 }
 
-async fn presences(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Presences>,
-) -> Res<StatusCode> {
+async fn presences(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Presences>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .seance_presences_for_actor(e, u, r, id, c.presences)
-            .await,
-    )
+    fait(st.ent.seance_presences_for_actor(e, u, r, id, c.presences).await)
 }
 
-async fn ouvrir_seance(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SeanceVue>> {
+async fn ouvrir_seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_ouvrir_for_actor(e, u, r, id).await)
 }
 
-async fn ajourner(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SeanceVue>> {
+async fn ajourner(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_fin_for_actor(e, u, r, id, true).await)
 }
 
-async fn cloturer(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SeanceVue>> {
+async fn cloturer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceVue>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_fin_for_actor(e, u, r, id, false).await)
 }
@@ -562,26 +334,12 @@ struct Pv {
     texte: String,
 }
 
-async fn pv_seance(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Texte>,
-) -> Res<Json<Pv>> {
+async fn pv_seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Texte>) -> Res<Json<Pv>> {
     let (e, u, r) = acteur!(s);
-    json(
-        st.ent
-            .seance_pv_for_actor(e, u, r, id, c.texte)
-            .await
-            .map(|texte| Pv { texte }),
-    )
+    json(st.ent.seance_pv_for_actor(e, u, r, id, c.texte).await.map(|texte| Pv { texte }))
 }
 
-async fn deliberations(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<Filtre>,
-) -> Res<Json<Vec<DeliberationVue>>> {
+async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_for_actor(e, u, r, f.instance).await)
 }
@@ -601,17 +359,9 @@ struct Delai {
     delai_jours: i64,
 }
 
-async fn regler_delai(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<Delai>,
-) -> Res<StatusCode> {
+async fn regler_delai(State(st): State<AppState>, s: EntSession, Json(c): Json<Delai>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(
-        st.ent
-            .actes_delai_regler_for_actor(e, u, r, &c.objet_type, c.delai_jours)
-            .await,
-    )
+    fait(st.ent.actes_delai_regler_for_actor(e, u, r, &c.objet_type, c.delai_jours).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -620,18 +370,9 @@ struct Transmission {
     accuse_ref: Option<String>,
 }
 
-async fn transmettre(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Transmission>,
-) -> Res<Json<DeliberationVue>> {
+async fn transmettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Transmission>) -> Res<Json<DeliberationVue>> {
     let (e, u, r) = acteur!(s);
-    json(
-        st.ent
-            .deliberation_transmettre_for_actor(e, u, r, id, c.transmise_le, c.accuse_ref)
-            .await,
-    )
+    json(st.ent.deliberation_transmettre_for_actor(e, u, r, id, c.transmise_le, c.accuse_ref).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -642,32 +383,15 @@ struct Suivi {
     publier: bool,
 }
 
-async fn suivre(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<Suivi>,
-) -> Res<Json<DeliberationVue>> {
+async fn suivre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Suivi>) -> Res<Json<DeliberationVue>> {
     let (e, u, r) = acteur!(s);
-    json(
-        st.ent
-            .deliberation_suivre_for_actor(e, u, r, id, c.etat, c.observation, c.publier)
-            .await,
-    )
+    json(st.ent.deliberation_suivre_for_actor(e, u, r, id, c.etat, c.observation, c.publier).await)
 }
 
 async fn mes_elections(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MonElection>>> {
-    json(
-        st.ent
-            .mes_elections_for_actor(s.etablissement_id, s.user_id)
-            .await,
-    )
+    json(st.ent.mes_elections_for_actor(s.etablissement_id, s.user_id).await)
 }
 
 async fn mes_seances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SeanceDetail>>> {
-    json(
-        st.ent
-            .mes_seances_for_actor(s.etablissement_id, s.user_id)
-            .await,
-    )
+    json(st.ent.mes_seances_for_actor(s.etablissement_id, s.user_id).await)
 }

@@ -25,19 +25,10 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/entretiens", get(h_rh_entretiens_a))
         .route("/rh/suivi/salaries", get(h_rh_suivi_salaries_a))
         .route("/rh/moi/suivi", get(h_rh_mon_suivi_a))
-        .route(
-            "/rh/obligations",
-            get(h_rh_obligations).post(h_rh_definir_obligation),
-        )
-        .route(
-            "/rh/obligations/{id}/retrait",
-            post(h_rh_retirer_obligation),
-        )
+        .route("/rh/obligations", get(h_rh_obligations).post(h_rh_definir_obligation))
+        .route("/rh/obligations/{id}/retrait", post(h_rh_retirer_obligation))
         .route("/rh/obligations/suivi", get(h_rh_suivi_obligations))
-        .route(
-            "/rh/obligations/attestations",
-            post(h_rh_attester_obligation),
-        )
+        .route("/rh/obligations/attestations", post(h_rh_attester_obligation))
         .route("/rh/moi/obligations", get(h_rh_mes_obligations))
         .route(
             "/rh/reglages-suivi",
@@ -139,22 +130,11 @@ async fn h_rh_fixer_reglages_suivi_a(
         .map_err(map_db)
 }
 
-async fn h_rh_obligations(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<ObligationDto>>> {
-    st.ent
-        .rh_obligations_a(s.etablissement_id, s.user_id, &s.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn h_rh_obligations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ObligationDto>>> {
+    st.ent.rh_obligations_a(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }
 
-async fn h_rh_definir_obligation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<DefinirObligationBody>,
-) -> Res<StatusCode> {
+async fn h_rh_definir_obligation(State(st): State<AppState>, s: EntSession, Json(b): Json<DefinirObligationBody>) -> Res<StatusCode> {
     st.ent
         .rh_definir_obligation_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
         .await
@@ -162,11 +142,7 @@ async fn h_rh_definir_obligation(
         .map_err(map_db)
 }
 
-async fn h_rh_retirer_obligation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn h_rh_retirer_obligation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     st.ent
         .rh_retirer_obligation_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
         .await
@@ -174,27 +150,15 @@ async fn h_rh_retirer_obligation(
         .map_err(map_db)
 }
 
-async fn h_rh_suivi_obligations(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<SituationObligationDto>>> {
+async fn h_rh_suivi_obligations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SituationObligationDto>>> {
     st.ent
-        .rh_suivi_obligations_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            domain_eleve::horloge::date_paris(Utc::now()),
-        )
+        .rh_suivi_obligations_a(s.etablissement_id, s.user_id, &s.role, domain_eleve::horloge::date_paris(Utc::now()))
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn h_rh_attester_obligation(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<AttesterObligationBody>,
-) -> Res<StatusCode> {
+async fn h_rh_attester_obligation(State(st): State<AppState>, s: EntSession, Json(b): Json<AttesterObligationBody>) -> Res<StatusCode> {
     st.ent
         .rh_attester_obligation_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
         .await
@@ -202,16 +166,9 @@ async fn h_rh_attester_obligation(
         .map_err(map_db)
 }
 
-async fn h_rh_mes_obligations(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<SituationObligationDto>>> {
+async fn h_rh_mes_obligations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SituationObligationDto>>> {
     st.ent
-        .rh_mes_obligations_a(
-            s.etablissement_id,
-            s.user_id,
-            domain_eleve::horloge::date_paris(Utc::now()),
-        )
+        .rh_mes_obligations_a(s.etablissement_id, s.user_id, domain_eleve::horloge::date_paris(Utc::now()))
         .await
         .map(Json)
         .map_err(map_db)

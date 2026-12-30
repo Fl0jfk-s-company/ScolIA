@@ -48,9 +48,7 @@ fn permises_support(c: &str) -> Option<&'static [&'static str]> {
         "nommer" => &["qui", "nom"],
         "file" => &["etab"],
         "repondre" => &["etab", "demande", "qui", "texte", "etat"],
-        "demander" => &[
-            "etab", "demande", "qui", "motif", "domaines", "minutes", "noms", "eleve", "classe",
-        ],
+        "demander" => &["etab", "demande", "qui", "motif", "domaines", "minutes", "noms", "eleve", "classe"],
         "lire" => &["etab", "acces", "qui", "domaine"],
         "urgence" => &["etab", "qui", "motif"],
         _ => return None,
@@ -88,14 +86,11 @@ fn oui(o: &Options, c: &str) -> Result<bool, String> {
 }
 
 fn instant(o: &Options, c: &str) -> Result<NaiveDateTime, String> {
-    NaiveDateTime::parse_from_str(exige(o, c)?, "%Y-%m-%dT%H:%M")
-        .map_err(|_| format!("--{c} : AAAA-MM-JJTHH:MM attendu"))
+    NaiveDateTime::parse_from_str(exige(o, c)?, "%Y-%m-%dT%H:%M").map_err(|_| format!("--{c} : AAAA-MM-JJTHH:MM attendu"))
 }
 
 fn nombre<T: std::str::FromStr>(o: &Options, c: &str) -> Result<T, String> {
-    exige(o, c)?
-        .parse()
-        .map_err(|_| format!("--{c} : nombre attendu"))
+    exige(o, c)?.parse().map_err(|_| format!("--{c} : nombre attendu"))
 }
 
 fn tableau(v: VueSupport) -> String {
@@ -104,29 +99,20 @@ fn tableau(v: VueSupport) -> String {
     l.join("\n")
 }
 
-async fn preparer(
-    args: &[String],
-    permises: fn(&str) -> Option<&'static [&'static str]>,
-) -> Result<(ent_db::PgEnt, String, Options), String> {
+async fn preparer(args: &[String], permises: fn(&str) -> Option<&'static [&'static str]>) -> Result<(ent_db::PgEnt, String, Options), String> {
     let commande = args.first().cloned().unwrap_or_default();
-    let permis = permises(&commande)
-        .ok_or_else(|| format!("commande inconnue : {commande} (voir --aide)"))?;
+    let permis = permises(&commande).ok_or_else(|| format!("commande inconnue : {commande} (voir --aide)"))?;
     let o = options(&args[1..])?;
     if let Some(c) = o.keys().find(|c| !permis.contains(&c.as_str())) {
         return Err(format!("option inconnue pour {commande} : --{c}"));
     }
     let url = std::env::var("ENT_DATABASE_URL").map_err(|_| "ENT_DATABASE_URL requis")?;
-    let ent = ent_db::PgEnt::connect(&url)
-        .await
-        .map_err(|e| format!("connexion : {e}"))?;
+    let ent = ent_db::PgEnt::connect(&url).await.map_err(|e| format!("connexion : {e}"))?;
     Ok((ent, commande, o))
 }
 
 fn aide_demandee(args: &[String]) -> bool {
-    matches!(
-        args.first().map(String::as_str),
-        None | Some("--aide" | "--help" | "-h")
-    )
+    matches!(args.first().map(String::as_str), None | Some("--aide" | "--help" | "-h"))
 }
 
 fn finir(r: Result<(String, i32), String>) -> i32 {
@@ -164,127 +150,51 @@ async fn executer_support(args: &[String]) -> Result<(String, i32), String> {
     let texte = match commande.as_str() {
         "equipe" => {
             let l = ent.plateforme_operateurs().await.map_err(t)?;
-            l.into_iter()
-                .map(|(id, p)| format!("{id}\t{}\t{}\t{}", p.nom, p.fonction, p.confidentialite_le))
-                .collect::<Vec<_>>()
-                .join("\n")
+            l.into_iter().map(|(id, p)| format!("{id}\t{}\t{}\t{}", p.nom, p.fonction, p.confidentialite_le)).collect::<Vec<_>>().join("\n")
         }
         "nommer" => {
-            ent.plateforme_operateur_nommer(id(&o, "qui")?, exige(&o, "nom")?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_operateur_nommer(id(&o, "qui")?, exige(&o, "nom")?).await.map_err(t)?;
             "Nom enregistré.".into()
         }
         "file" => {
-            let v = ent
-                .plateforme_support_file(id(&o, "etab")?)
-                .await
-                .map_err(t)?;
+            let v = ent.plateforme_support_file(id(&o, "etab")?).await.map_err(t)?;
             let mut l = Vec::new();
             for d in v.demandes.iter().filter(|d| d.etat != "close") {
                 let retard = if d.en_retard { "  EN RETARD" } else { "" };
-                l.push(format!(
-                    "n° {}\t{}\t{}\t{}{retard}",
-                    d.numero,
-                    libelle_etat_demande(&d.etat),
-                    libelle_gravite(&d.gravite),
-                    d.objet
-                ));
-                l.extend(d.messages.iter().map(|m| {
-                    format!(
-                        "    {} : {}",
-                        if m.editeur {
-                            m.auteur.as_str()
-                        } else {
-                            "Établissement"
-                        },
-                        m.texte
-                    )
-                }));
+                l.push(format!("n° {}\t{}\t{}\t{}{retard}", d.numero, libelle_etat_demande(&d.etat), libelle_gravite(&d.gravite), d.objet));
+                l.extend(d.messages.iter().map(|m| format!("    {} : {}", if m.editeur { m.auteur.as_str() } else { "Établissement" }, m.texte)));
             }
-            for a in v
-                .autorisations
-                .iter()
-                .filter(|a| ["demandee", "accordee"].contains(&a.etat.as_str()))
-            {
-                let d: Vec<&str> = a
-                    .domaines
-                    .iter()
-                    .map(|d| libelle_domaine_support(d))
-                    .collect();
-                l.push(format!(
-                    "accès {}\tdemande n° {}\t{}\t{}",
-                    a.id,
-                    a.demande_numero,
-                    a.etat,
-                    d.join(", ")
-                ));
+            for a in v.autorisations.iter().filter(|a| ["demandee", "accordee"].contains(&a.etat.as_str())) {
+                let d: Vec<&str> = a.domaines.iter().map(|d| libelle_domaine_support(d)).collect();
+                l.push(format!("accès {}\tdemande n° {}\t{}\t{}", a.id, a.demande_numero, a.etat, d.join(", ")));
             }
             l.join("\n")
         }
         "repondre" => {
             let etat = o.get("etat").map_or("prise", String::as_str);
-            ent.plateforme_support_repondre(
-                id(&o, "etab")?,
-                nombre(&o, "demande")?,
-                id(&o, "qui")?,
-                exige(&o, "texte")?,
-                etat,
-            )
-            .await
-            .map_err(t)?;
+            ent.plateforme_support_repondre(id(&o, "etab")?, nombre(&o, "demande")?, id(&o, "qui")?, exige(&o, "texte")?, etat).await.map_err(t)?;
             "Réponse envoyée.".into()
         }
         "demander" => {
             let b = DemanderAcces {
                 motif: exige(&o, "motif")?.into(),
-                domaines: exige(&o, "domaines")?
-                    .split(',')
-                    .map(|d| d.trim().to_string())
-                    .collect(),
-                duree_minutes: if o.contains_key("minutes") {
-                    nombre(&o, "minutes")?
-                } else {
-                    60
-                },
+                domaines: exige(&o, "domaines")?.split(',').map(|d| d.trim().to_string()).collect(),
+                duree_minutes: if o.contains_key("minutes") { nombre(&o, "minutes")? } else { 60 },
                 noms_visibles: oui(&o, "noms")?,
                 eleve: id_facultatif(&o, "eleve")?,
                 classe: id_facultatif(&o, "classe")?,
             };
-            let a = ent
-                .plateforme_support_demander_acces(
-                    id(&o, "etab")?,
-                    nombre(&o, "demande")?,
-                    id(&o, "qui")?,
-                    &b,
-                )
-                .await
-                .map_err(t)?;
-            format!(
-                "Accès demandé : {a}\nLa direction est prévenue. Rien ne s'ouvre avant son accord."
-            )
+            let a = ent.plateforme_support_demander_acces(id(&o, "etab")?, nombre(&o, "demande")?, id(&o, "qui")?, &b).await.map_err(t)?;
+            format!("Accès demandé : {a}\nLa direction est prévenue. Rien ne s'ouvre avant son accord.")
         }
         "lire" => {
-            let v = ent
-                .plateforme_support_lire(
-                    id(&o, "etab")?,
-                    id(&o, "acces")?,
-                    id(&o, "qui")?,
-                    exige(&o, "domaine")?,
-                )
-                .await;
+            let v = ent.plateforme_support_lire(id(&o, "etab")?, id(&o, "acces")?, id(&o, "qui")?, exige(&o, "domaine")?).await;
             tableau(v.map_err(|e| match e {
-                ent_db::EntDbError::Forbidden => {
-                    "aucun accès en cours pour vous sur ce domaine".to_string()
-                }
+                ent_db::EntDbError::Forbidden => "aucun accès en cours pour vous sur ce domaine".to_string(),
                 e => e.to_string(),
             })?)
         }
-        _ => tableau(
-            ent.plateforme_support_urgence(id(&o, "etab")?, id(&o, "qui")?, exige(&o, "motif")?)
-                .await
-                .map_err(t)?,
-        ),
+        _ => tableau(ent.plateforme_support_urgence(id(&o, "etab")?, id(&o, "qui")?, exige(&o, "motif")?).await.map_err(t)?),
     };
     Ok((texte, 0))
 }
@@ -296,19 +206,10 @@ async fn executer_service(args: &[String]) -> Result<(String, i32), String> {
     let texte = match commande.as_str() {
         "surveiller" => {
             let l = ent.plateforme_surveiller().await.map_err(t)?;
-            let alerte = l
-                .iter()
-                .any(|x| x.avis_non_partis > 0 || x.envois_en_retard > 0);
+            let alerte = l.iter().any(|x| x.avis_non_partis > 0 || x.envois_en_retard > 0);
             let mut out = vec!["Établissement\tAvis d'absence du jour\tNon partis\tEnvois en retard\tEnvois en échec (24 h)\tComptes\tActivés\tAvec passkey".to_string()];
             out.extend(l.iter().map(|x| {
-                let avis = format!(
-                    "{}\t{}\t{}\t{}\t{}",
-                    x.slug,
-                    x.avis_du_jour,
-                    x.avis_non_partis,
-                    x.envois_en_retard,
-                    x.envois_en_echec
-                );
+                let avis = format!("{}\t{}\t{}\t{}\t{}", x.slug, x.avis_du_jour, x.avis_non_partis, x.envois_en_retard, x.envois_en_echec);
                 format!("{avis}\t{}\t{}\t{}", x.comptes, x.actives, x.avec_passkey)
             }));
             return Ok((out.join("\n"), if alerte { 2 } else { 0 }));
@@ -316,75 +217,39 @@ async fn executer_service(args: &[String]) -> Result<(String, i32), String> {
         "incident" => {
             let etabs = o
                 .get("etabs")
-                .map(|v| {
-                    v.split(',')
-                        .map(|x| {
-                            Uuid::parse_str(x.trim())
-                                .map_err(|_| "--etabs : identifiants illisibles".to_string())
-                        })
-                        .collect()
-                })
+                .map(|v| v.split(',').map(|x| Uuid::parse_str(x.trim()).map_err(|_| "--etabs : identifiants illisibles".to_string())).collect())
                 .transpose()?
                 .unwrap_or_else(Vec::new);
             let (i, n) = ent
-                .plateforme_incident_ouvrir(
-                    exige(&o, "titre")?,
-                    exige(&o, "composant")?,
-                    exige(&o, "gravite")?,
-                    exige(&o, "texte")?,
-                    &etabs,
-                )
+                .plateforme_incident_ouvrir(exige(&o, "titre")?, exige(&o, "composant")?, exige(&o, "gravite")?, exige(&o, "texte")?, &etabs)
                 .await
                 .map_err(t)?;
             format!("Incident ouvert : {i}\n{}", prevenus(n))
         }
         "point" => {
-            ent.plateforme_incident_point(id(&o, "incident")?, exige(&o, "texte")?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_incident_point(id(&o, "incident")?, exige(&o, "texte")?).await.map_err(t)?;
             "Point ajouté.".into()
         }
         "clore" => {
-            let n = ent
-                .plateforme_incident_clore(
-                    id(&o, "incident")?,
-                    exige(&o, "compte-rendu")?,
-                    oui(&o, "donnees-touchees")?,
-                )
-                .await
-                .map_err(t)?;
+            let n = ent.plateforme_incident_clore(id(&o, "incident")?, exige(&o, "compte-rendu")?, oui(&o, "donnees-touchees")?).await.map_err(t)?;
             format!("Incident clos. {}", prevenus(n))
         }
         "maintenance" => {
             let (i, n) = ent
-                .plateforme_maintenance_annoncer(
-                    exige(&o, "description")?,
-                    instant(&o, "debut")?,
-                    instant(&o, "fin")?,
-                    oui(&o, "forcer")?,
-                )
+                .plateforme_maintenance_annoncer(exige(&o, "description")?, instant(&o, "debut")?, instant(&o, "fin")?, oui(&o, "forcer")?)
                 .await
                 .map_err(t)?;
             format!("Maintenance annoncée : {i}\n{}", prevenus(n))
         }
         "annuler" => {
-            ent.plateforme_maintenance_annuler(id(&o, "maintenance")?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_maintenance_annuler(id(&o, "maintenance")?).await.map_err(t)?;
             "Maintenance annulée.".into()
         }
         "exercice" => {
             exige(&o, "reussi")?;
             let le = date(&o, "le")?.ok_or("--le requis")?;
             let i = ent
-                .plateforme_exercice_pra(
-                    id(&o, "qui")?,
-                    le,
-                    exige(&o, "nature")?,
-                    oui(&o, "reussi")?,
-                    nombre(&o, "minutes")?,
-                    exige(&o, "constat")?,
-                )
+                .plateforme_exercice_pra(id(&o, "qui")?, le, exige(&o, "nature")?, oui(&o, "reussi")?, nombre(&o, "minutes")?, exige(&o, "constat")?)
                 .await
                 .map_err(t)?;
             format!("Exercice consigné : {i}")
@@ -400,17 +265,9 @@ mod tests {
 
     #[test]
     fn toute_commande_de_l_aide_est_connue_avec_ses_options() {
-        for (aide, permises) in [
-            (AIDE_SUPPORT, permises_support as fn(&str) -> _),
-            (AIDE_SERVICE, permises_service),
-        ] {
+        for (aide, permises) in [(AIDE_SUPPORT, permises_support as fn(&str) -> _), (AIDE_SERVICE, permises_service)] {
             let mut commande = "";
-            for l in aide
-                .lines()
-                .skip_while(|l| !l.is_empty())
-                .skip(1)
-                .take_while(|l| !l.starts_with("Code"))
-            {
+            for l in aide.lines().skip_while(|l| !l.is_empty()).skip(1).take_while(|l| !l.starts_with("Code")) {
                 if l.starts_with("  ") && !l.starts_with("   ") {
                     commande = l.split_whitespace().next().unwrap();
                 }
@@ -426,10 +283,7 @@ mod tests {
     #[test]
     fn oui_ou_non_seulement() {
         let o = |v: &str| options(&[format!("--noms={v}")]).unwrap();
-        assert_eq!(
-            (oui(&o("oui"), "noms"), oui(&o("non"), "noms")),
-            (Ok(true), Ok(false))
-        );
+        assert_eq!((oui(&o("oui"), "noms"), oui(&o("non"), "noms")), (Ok(true), Ok(false)));
         assert!(oui(&o("yes"), "noms").is_err());
         assert_eq!(oui(&Options::new(), "noms"), Ok(false));
     }

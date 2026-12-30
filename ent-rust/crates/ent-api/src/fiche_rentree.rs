@@ -33,10 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/fiche-rentree/fiches/{id}/traiter", post(traiter))
         .route("/fiche-rentree/fiches/{id}/dispenser", post(dispenser))
         .route("/fiche-rentree/mes-fiches", get(mes_fiches))
-        .route(
-            "/fiche-rentree/mes-fiches/{id}/sections/{section}",
-            put(repondre),
-        )
+        .route("/fiche-rentree/mes-fiches/{id}/sections/{section}", put(repondre))
         .route("/fiche-rentree/mes-fiches/{id}/envoyer", post(envoyer))
 }
 
@@ -70,11 +67,7 @@ async fn campagnes(State(s): State<AppState>, se: EntSession) -> Res<axum::respo
     Ok(sans_cache(c))
 }
 
-async fn clore(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<axum::response::Response> {
+async fn clore(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
     let c = s
         .ent
         .clore_campagne_fiche_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -97,23 +90,13 @@ async fn file(
 ) -> Res<axum::response::Response> {
     let l = s
         .ent
-        .file_fiches_rentree_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            q.etat.as_deref(),
-        )
+        .file_fiches_rentree_a(se.etablissement_id, se.user_id, &se.role, id, q.etat.as_deref())
         .await
         .map_err(map_db)?;
     Ok(sans_cache(l))
 }
 
-async fn detail(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<axum::response::Response> {
+async fn detail(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
     let f = s
         .ent
         .fiche_rentree_secretariat_a(se.etablissement_id, se.user_id, &se.role, id)
@@ -122,11 +105,7 @@ async fn detail(
     Ok(sans_cache(f))
 }
 
-async fn traiter(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn traiter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent
         .traiter_fiche_rentree_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -134,11 +113,7 @@ async fn traiter(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn dispenser(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn dispenser(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent
         .dispenser_fiche_rentree_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -163,25 +138,13 @@ async fn repondre(
 ) -> Res<axum::response::Response> {
     let f = s
         .ent
-        .repondre_section_fiche_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &section,
-            &b,
-            Utc::now(),
-        )
+        .repondre_section_fiche_a(se.etablissement_id, se.user_id, &se.role, id, &section, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(sans_cache(f))
 }
 
-async fn envoyer(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<axum::response::Response> {
+async fn envoyer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
     let f = s
         .ent
         .envoyer_fiche_rentree_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())

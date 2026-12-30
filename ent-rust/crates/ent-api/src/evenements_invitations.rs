@@ -18,10 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/invitations/miennes", get(miennes))
         .route("/invitations/{id}/reponse", post(repondre))
         .route("/evenements-invitations", get(evenements))
-        .route(
-            "/evenements/{id}/invitation",
-            get(tableau).post(regler).put(regler),
-        )
+        .route("/evenements/{id}/invitation", get(tableau).post(regler).put(regler))
         .route("/evenements/{id}/invitation/ouvrir", post(ouvrir))
         .route("/evenements/{id}/invitation/clore", post(clore))
         .route("/evenements/{id}/invitation/relancer", post(relancer))
@@ -88,7 +85,11 @@ async fn regler(
         .map_err(map_db)
 }
 
-async fn ouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+async fn ouvrir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<i64>> {
     s.ent
         .evt_inv_ouvrir(se.etablissement_id, se.user_id, &se.role, id)
         .await
@@ -96,7 +97,11 @@ async fn ouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>)
         .map_err(map_db)
 }
 
-async fn clore(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn clore(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .evt_inv_clore(se.etablissement_id, se.user_id, &se.role, id)
         .await
@@ -149,14 +154,7 @@ async fn pointer(
     Json(b): Json<PresenceInviteBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .evt_inv_pointer(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            iid,
-            b.presents,
-        )
+        .evt_inv_pointer(se.etablissement_id, se.user_id, &se.role, id, iid, b.presents)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)

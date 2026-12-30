@@ -28,30 +28,15 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/comptabilite/exercices/{id}/integrite", post(integrite))
         .route("/comptabilite/exercices/{id}/fec", get(fec))
-        .route(
-            "/comptabilite/exercices/{id}/preparation-cloture",
-            get(preparer_cloture),
-        )
-        .route(
-            "/comptabilite/exercices/{id}/cloturer",
-            post(cloturer_exercice),
-        )
+        .route("/comptabilite/exercices/{id}/preparation-cloture", get(preparer_cloture))
+        .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
         .route("/comptabilite/exercices/{id}/sceller", post(sceller))
-        .route(
-            "/comptabilite/exercices/{id}/reprise",
-            post(reprendre_balance),
-        )
+        .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
         .route("/comptabilite/exercices/{id}/sceaux", get(controler_sceaux))
         .route("/comptabilite/exercices/{id}/archive", get(archive))
         .route("/comptabilite/schemas", get(schemas))
-        .route(
-            "/comptabilite/exercices/{id}/comptes-annuels",
-            get(comptes_annuels).post(generer_comptes_annuels),
-        )
-        .route(
-            "/comptabilite/comptes-annuels/{id}/figer",
-            post(figer_comptes_annuels),
-        )
+        .route("/comptabilite/exercices/{id}/comptes-annuels", get(comptes_annuels).post(generer_comptes_annuels))
+        .route("/comptabilite/comptes-annuels/{id}/figer", post(figer_comptes_annuels))
         .route(
             "/comptabilite/exercices/{id}/fec/enregistrer",
             post(fec_enregistrer),
@@ -129,10 +114,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/analytique/cles", get(cles).put(definir_cle))
         .route("/comptabilite/regimes", get(regimes).put(decider_regime))
-        .route(
-            "/comptabilite/analytique/lignes/{id}/cle",
-            post(appliquer_cle),
-        )
+        .route("/comptabilite/analytique/lignes/{id}/cle", post(appliquer_cle))
         .route("/comptabilite/analytique/synthese", get(synthese))
         .route("/comptabilite/exercices/{id}/unites", put(saisir_unite))
         .route("/comptabilite/balance", get(balance))
@@ -156,18 +138,9 @@ pub fn routes() -> Router<AppState> {
             "/comptabilite/rapprochement-cabinet",
             get(balances_cabinet).post(importer_balance_cabinet),
         )
-        .route(
-            "/comptabilite/rapprochement-cabinet/{id}",
-            get(rapprochement_cabinet),
-        )
-        .route(
-            "/comptabilite/rapprochement-cabinet/{id}/justifier",
-            post(justifier_ecart),
-        )
-        .route(
-            "/comptabilite/rapprochement-cabinet/{id}/annuler",
-            post(annuler_balance_cabinet),
-        )
+        .route("/comptabilite/rapprochement-cabinet/{id}", get(rapprochement_cabinet))
+        .route("/comptabilite/rapprochement-cabinet/{id}/justifier", post(justifier_ecart))
+        .route("/comptabilite/rapprochement-cabinet/{id}/annuler", post(annuler_balance_cabinet))
         .route("/comptabilite/revision", get(dossier_revision))
         .route("/comptabilite/revision/preparer", post(preparer_revision))
         .route("/comptabilite/revision/viser", post(viser_revision))
@@ -238,10 +211,7 @@ pub fn routes() -> Router<AppState> {
             "/comptabilite/tresorerie/caisses/{id}/comptages",
             get(comptages_caisse).post(comptage_caisse),
         )
-        .route(
-            "/comptabilite/tresorerie/caisses/{id}/cloturer",
-            post(cloturer_caisse),
-        )
+        .route("/comptabilite/tresorerie/caisses/{id}/cloturer", post(cloturer_caisse))
         .route(
             "/comptabilite/tresorerie/operations/{id}/annuler",
             post(annuler_operation_caisse),
@@ -613,118 +583,55 @@ async fn fec_annuler(
 }
 
 /// Pré-clôture d'un exercice (CG13a) : contrôles et résultat provisoire, sans rien écrire.
-async fn preparer_cloture(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<PreclotureDto>> {
-    Ok(Json(
-        st.ent
-            .cg_preparer_cloture_a(s.etablissement_id, s.user_id, &s.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn preparer_cloture(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PreclotureDto>> {
+    Ok(Json(st.ent.cg_preparer_cloture_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
 /// Clôture définitive d'un exercice et à-nouveaux de l'exercice suivant (CG13a), en une transaction.
-async fn cloturer_exercice(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ClotureExerciceDto>> {
+async fn cloturer_exercice(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ClotureExerciceDto>> {
     Ok(Json(
-        st.ent
-            .cg_cloturer_exercice_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_cloturer_exercice_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
 /// Comptes annuels d'un exercice (CG13b) : l'état figé, sinon la dernière version de travail (`null` s'il n'y en a pas).
-async fn comptes_annuels(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Option<EtatAnnuelDto>>> {
-    Ok(Json(
-        st.ent
-            .cg_etats_annuels_a(s.etablissement_id, s.user_id, &s.role, id)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Option<EtatAnnuelDto>>> {
+    Ok(Json(st.ent.cg_etats_annuels_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
 /// Calcule une nouvelle version de travail des comptes annuels (CG13b).
-async fn generer_comptes_annuels(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<EtatAnnuelDto>> {
+async fn generer_comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAnnuelDto>> {
     Ok(Json(
-        st.ent
-            .cg_generer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_generer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
 /// Fige les comptes annuels d'un exercice clos (CG13b).
-async fn figer_comptes_annuels(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<EtatAnnuelDto>> {
+async fn figer_comptes_annuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAnnuelDto>> {
     Ok(Json(
-        st.ent
-            .cg_figer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_figer_etats_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
 /// Clés de répartition de l'entité (CG11).
 async fn cles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CleRepartitionDto>>> {
-    Ok(Json(
-        st.ent
-            .cg_cles_a(s.etablissement_id, s.user_id, &s.role)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(st.ent.cg_cles_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
 }
 
 /// Définit ou remplace une clé de répartition (CG11).
 async fn regimes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RegimeFonctionDto>>> {
+    Ok(Json(st.ent.cg_regimes_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn decider_regime(State(st): State<AppState>, s: EntSession, Json(b): Json<DecideRegimeBody>) -> Res<Json<Vec<RegimeFonctionDto>>> {
     Ok(Json(
-        st.ent
-            .cg_regimes_a(s.etablissement_id, s.user_id, &s.role)
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_decider_regime_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn decider_regime(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<DecideRegimeBody>,
-) -> Res<Json<Vec<RegimeFonctionDto>>> {
+async fn definir_cle(State(st): State<AppState>, s: EntSession, Json(b): Json<DefinirCleBody>) -> Res<Json<CleRepartitionDto>> {
     Ok(Json(
-        st.ent
-            .cg_decider_regime_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
-}
-
-async fn definir_cle(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(b): Json<DefinirCleBody>,
-) -> Res<Json<CleRepartitionDto>> {
-    Ok(Json(
-        st.ent
-            .cg_definir_cle_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_definir_cle_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -736,14 +643,7 @@ async fn appliquer_cle(
     Json(b): Json<AppliquerCleBody>,
 ) -> Res<StatusCode> {
     st.ent
-        .cg_appliquer_cle_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b.cle_code,
-            Utc::now(),
-        )
+        .cg_appliquer_cle_a(s.etablissement_id, s.user_id, &s.role, id, &b.cle_code, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -770,44 +670,21 @@ struct FiltreSynthese {
 }
 
 /// Synthèse d'un axe : réalisé, unités et coûts de revient (CG11).
-async fn synthese(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<FiltreSynthese>,
-) -> Res<Json<SyntheseDto>> {
+async fn synthese(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreSynthese>) -> Res<Json<SyntheseDto>> {
     Ok(Json(
-        st.ent
-            .cg_synthese_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.axe)
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_synthese_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.axe).await.map_err(map_db)?,
     ))
 }
 
 /// Pose un sceau d'inaltérabilité sur un exercice (CG16a).
-async fn sceller(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SceauDto>> {
-    Ok(Json(
-        st.ent
-            .cg_sceller_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn sceller(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SceauDto>> {
+    Ok(Json(st.ent.cg_sceller_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
 }
 
 /// Contrôle les sceaux d'un exercice : têtes, signature, exhaustivité (CG16a).
-async fn controler_sceaux(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<SceauControleDto>>> {
+async fn controler_sceaux(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SceauControleDto>>> {
     Ok(Json(
-        st.ent
-            .cg_controler_sceaux_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_controler_sceaux_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -819,24 +696,13 @@ async fn reprendre_balance(
     Json(b): Json<ReprendreBalanceBody>,
 ) -> Res<Json<RepriseDto>> {
     Ok(Json(
-        st.ent
-            .cg_reprendre_balance_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
+        st.ent.cg_reprendre_balance_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
 /// Archive d'un exercice, vérifiable hors ligne avec `ent-verif` (CG16b).
-async fn archive(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ArchiveExerciceDto>> {
-    let a = st
-        .ent
-        .cg_archive_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
-        .await
-        .map_err(map_db)?;
+async fn archive(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ArchiveExerciceDto>> {
+    let a = st.ent.cg_archive_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?;
     tracer_acces(&st, &s, "export", "comptabilite", "Archive d'exercice").await?;
     Ok(Json(a))
 }
@@ -1367,11 +1233,7 @@ async fn comptage_caisse(
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
-async fn cloturer_caisse(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<serde_json::Value>> {
+async fn cloturer_caisse(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<serde_json::Value>> {
     st.ent
         .cg_cloturer_caisse_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
         .await
@@ -1490,13 +1352,7 @@ async fn lettrages(
 ) -> Res<Json<Vec<LettrageDto>>> {
     Ok(Json(
         st.ent
-            .cg_lettrages_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.compte.as_deref(),
-                f.delettres,
-            )
+            .cg_lettrages_a(s.etablissement_id, s.user_id, &s.role, f.compte.as_deref(), f.delettres)
             .await
             .map_err(map_db)?,
     ))
@@ -1603,14 +1459,7 @@ async fn annuler_balance_cabinet(
 ) -> Res<Json<BalanceCabinetDto>> {
     Ok(Json(
         st.ent
-            .cg_annuler_balance_cabinet_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                &b,
-                Utc::now(),
-            )
+            .cg_annuler_balance_cabinet_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -1686,14 +1535,7 @@ async fn grand_livre(
 ) -> Res<Json<GrandLivreDto>> {
     Ok(Json(
         st.ent
-            .cg_grand_livre_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.exercice,
-                &f.compte,
-                (f.du, f.au),
-            )
+            .cg_grand_livre_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.compte, (f.du, f.au))
             .await
             .map_err(map_db)?,
     ))
@@ -1707,14 +1549,7 @@ async fn journaux(
 ) -> Res<Json<Vec<JournalRecapDto>>> {
     Ok(Json(
         st.ent
-            .cg_journaux_recap_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.exercice,
-                f.du,
-                f.au,
-            )
+            .cg_journaux_recap_a(s.etablissement_id, s.user_id, &s.role, f.exercice, f.du, f.au)
             .await
             .map_err(map_db)?,
     ))
@@ -1751,10 +1586,7 @@ async fn balance_agee(
 // ── Immobilisations, subventions, fonds dédiés (lot CG10) ───────────────────────────────────────────────────────
 
 /// Les biens en valeur (`immobilisations.lire`).
-async fn immobilisations(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<ImmobilisationDto>>> {
+async fn immobilisations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ImmobilisationDto>>> {
     Ok(Json(
         st.ent
             .cg_immobilisations_a(s.etablissement_id, s.user_id, &s.role)
@@ -1815,14 +1647,7 @@ async fn corriger_immobilisation(
 ) -> Res<Json<ImmobilisationDto>> {
     Ok(Json(
         st.ent
-            .cg_corriger_immobilisation_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                &b,
-                Utc::now(),
-            )
+            .cg_corriger_immobilisation_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -1837,15 +1662,7 @@ async fn annuler_dotation(
 ) -> Res<Json<ImmobilisationDto>> {
     Ok(Json(
         st.ent
-            .cg_annuler_dotation_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                id,
-                exercice,
-                &b,
-                Utc::now(),
-            )
+            .cg_annuler_dotation_a(s.etablissement_id, s.user_id, &s.role, id, exercice, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -1859,13 +1676,7 @@ async fn proposer_dotations(
 ) -> Res<Json<RapportDotationsDto>> {
     Ok(Json(
         st.ent
-            .cg_proposer_dotations_a(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                b.exercice_id,
-                Utc::now(),
-            )
+            .cg_proposer_dotations_a(s.etablissement_id, s.user_id, &s.role, b.exercice_id, Utc::now())
             .await
             .map_err(map_db)?,
     ))

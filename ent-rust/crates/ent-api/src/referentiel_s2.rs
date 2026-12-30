@@ -7,17 +7,17 @@
 //! répond 404. Les réponses sont les types de `ent-db` (sérialisables) ; ils passeront en
 //! DTO partagés (`ent-types`) quand les écrans Leptos s'y brancheront.
 
+use ent_types::referentiel_admin::{ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::{
-    cours::CoursMembre, AnneeDetail, ComparaisonClasse, CreneauGrille, CreneauGrilleSaisie,
-    JourCalendrier, Mef, MefImport, Niveau, PeriodeRef as Periode, PeriodeSaisie, RapportImportMef,
-    RapportLot, RapportOuverture, RapportReconduction, RapportSeances, SeanceRef as Seance, Site,
+    cours::CoursMembre, AnneeDetail, ComparaisonClasse, CreneauGrille, CreneauGrilleSaisie, JourCalendrier, Mef,
+    MefImport, Niveau, PeriodeRef as Periode, PeriodeSaisie, RapportImportMef, RapportLot, RapportOuverture,
+    RapportReconduction, RapportSeances, SeanceRef as Seance, Site,
 };
-use ent_types::referentiel_admin::{ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,32 +33,14 @@ pub fn routes() -> Router<AppState> {
         .route("/referentiel/annees-statut", get(annees))
         .route("/referentiel/annees/{id}/ouvrir", post(ouvrir_annee))
         .route("/referentiel/annees/{id}/cloturer", post(cloturer_annee))
-        .route(
-            "/referentiel/annees/{id}/preparer-suivante",
-            post(preparer_suivante),
-        )
+        .route("/referentiel/annees/{id}/preparer-suivante", post(preparer_suivante))
         .route("/referentiel/annees/{id}/reconduire", post(reconduire))
-        .route(
-            "/referentiel/annees/{id}/affectations-lot",
-            post(affectations_lot),
-        )
+        .route("/referentiel/annees/{id}/affectations-lot", post(affectations_lot))
         .route("/referentiel/annees/{id}/monter", post(monter))
-        .route(
-            "/referentiel/annees/{id}/montee/eleves",
-            post(apercu_montee),
-        )
-        .route(
-            "/referentiel/annees/{id}/montee/annuler",
-            post(annuler_montee),
-        )
-        .route(
-            "/referentiel/annees/{id}/controle-ouverture",
-            get(controle_ouverture),
-        )
-        .route(
-            "/referentiel/annees/{id}/periodes",
-            get(periodes).put(definir_periodes),
-        )
+        .route("/referentiel/annees/{id}/montee/eleves", post(apercu_montee))
+        .route("/referentiel/annees/{id}/montee/annuler", post(annuler_montee))
+        .route("/referentiel/annees/{id}/controle-ouverture", get(controle_ouverture))
+        .route("/referentiel/annees/{id}/periodes", get(periodes).put(definir_periodes))
         .route("/referentiel/annees/{id}/seances", post(generer_seances))
         .route("/referentiel/groupes-admin", get(groupes_admin))
         .route("/referentiel/sites", get(sites).post(creer_site))
@@ -68,27 +50,15 @@ pub fn routes() -> Router<AppState> {
         .route("/referentiel/mef", get(mefs))
         .route("/referentiel/mef/import", post(importer_mefs))
         .route("/referentiel/classes/{id}/modifier", put(modifier_classe))
-        .route(
-            "/referentiel/classes/{id}/professeur-principal",
-            put(designer_pp),
-        )
+        .route("/referentiel/classes/{id}/professeur-principal", put(designer_pp))
         .route("/referentiel/calendrier", get(calendrier))
-        .route(
-            "/referentiel/calendrier/jours",
-            post(ajouter_jours).delete(retirer_jour),
-        )
+        .route("/referentiel/calendrier/jours", post(ajouter_jours).delete(retirer_jour))
         .route("/referentiel/calendrier/vacances", post(creer_vacances))
         .route("/referentiel/grille", get(grille).put(definir_grille))
         .route("/referentiel/grille/amorcer", post(amorcer_grille))
         .route("/referentiel/cours/{id}/public", get(cours_public))
-        .route(
-            "/referentiel/cours/{id}/membres",
-            get(cours_membres).post(cours_membre_ajouter),
-        )
-        .route(
-            "/referentiel/cours-membres/{id}/annuler",
-            post(cours_membre_annuler),
-        )
+        .route("/referentiel/cours/{id}/membres", get(cours_membres).post(cours_membre_ajouter))
+        .route("/referentiel/cours-membres/{id}/annuler", post(cours_membre_annuler))
         .route("/referentiel/seances", get(seances))
         .route("/referentiel/creneaux/{id}/service", put(lier_service))
         .route("/referentiel/classe-id/comparaison", get(comparaison))
@@ -103,9 +73,7 @@ struct Id {
 // ───── Année ─────
 
 async fn annees(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<AnneeDetail>>> {
-    Ok(Json(
-        s.ent.ref_annees(&acteur(&session)).await.map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.ref_annees(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn ouvrir_annee(
@@ -212,11 +180,7 @@ async fn affectations_lot(
     Path(id): Path<Uuid>,
     Json(body): Json<LotBody>,
 ) -> Res<Json<RapportLot>> {
-    let items: Vec<(Uuid, Uuid)> = body
-        .items
-        .iter()
-        .map(|i| (i.eleve_id, i.classe_id))
-        .collect();
+    let items: Vec<(Uuid, Uuid)> = body.items.iter().map(|i| (i.eleve_id, i.classe_id)).collect();
     Ok(Json(
         s.ent
             .ref_affecter_lot(&acteur(&session), id, &items, body.apercu, "lot")
@@ -248,21 +212,10 @@ async fn monter(
     Path(cible_id): Path<Uuid>,
     Json(body): Json<MonterBody>,
 ) -> Res<Json<RapportLot>> {
-    let c: Vec<(Uuid, Uuid)> = body
-        .correspondances
-        .iter()
-        .map(|c| (c.source, c.cible))
-        .collect();
+    let c: Vec<(Uuid, Uuid)> = body.correspondances.iter().map(|c| (c.source, c.cible)).collect();
     Ok(Json(
         s.ent
-            .ref_monter_avec_choix(
-                &acteur(&session),
-                body.source_id,
-                cible_id,
-                &c,
-                &body.choix,
-                body.apercu,
-            )
+            .ref_monter_avec_choix(&acteur(&session), body.source_id, cible_id, &c, &body.choix, body.apercu)
             .await
             .map_err(map_db)?,
     ))
@@ -274,11 +227,7 @@ async fn apercu_montee(
     Path(cible_id): Path<Uuid>,
     Json(body): Json<MonterBody>,
 ) -> Res<Json<Vec<LigneMonteeDto>>> {
-    let c: Vec<(Uuid, Uuid)> = body
-        .correspondances
-        .iter()
-        .map(|c| (c.source, c.cible))
-        .collect();
+    let c: Vec<(Uuid, Uuid)> = body.correspondances.iter().map(|c| (c.source, c.cible)).collect();
     Ok(Json(
         s.ent
             .ref_apercu_montee(&acteur(&session), body.source_id, cible_id, &c)
@@ -393,9 +342,7 @@ async fn groupes_admin(
 // ───── Sites, niveaux, MEF ─────
 
 async fn sites(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<Site>>> {
-    Ok(Json(
-        s.ent.ref_sites(&acteur(&session)).await.map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.ref_sites(&acteur(&session)).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -413,13 +360,7 @@ async fn creer_site(
 ) -> Res<(StatusCode, Json<Site>)> {
     let site = s
         .ent
-        .ref_creer_site(
-            &acteur(&session),
-            &b.code,
-            &b.libelle,
-            b.adresse.as_deref(),
-            b.uai.as_deref(),
-        )
+        .ref_creer_site(&acteur(&session), &b.code, &b.libelle, b.adresse.as_deref(), b.uai.as_deref())
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(site)))
@@ -440,22 +381,14 @@ async fn maj_site(
 ) -> Res<Json<Site>> {
     Ok(Json(
         s.ent
-            .ref_maj_site(
-                &acteur(&session),
-                id,
-                b.libelle.as_deref(),
-                b.adresse.as_deref(),
-                b.actif,
-            )
+            .ref_maj_site(&acteur(&session), id, b.libelle.as_deref(), b.adresse.as_deref(), b.actif)
             .await
             .map_err(map_db)?,
     ))
 }
 
 async fn niveaux(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<Niveau>>> {
-    Ok(Json(
-        s.ent.ref_niveaux(&acteur(&session)).await.map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.ref_niveaux(&acteur(&session)).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -502,9 +435,7 @@ async fn amorcer_niveaux(
 }
 
 async fn mefs(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<Mef>>> {
-    Ok(Json(
-        s.ent.ref_mefs(&acteur(&session)).await.map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.ref_mefs(&acteur(&session)).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -625,14 +556,7 @@ async fn ajouter_jours(
 ) -> Res<Json<AjoutesDto>> {
     let ajoutes = s
         .ent
-        .ref_ajouter_jours(
-            &acteur(&session),
-            b.du,
-            b.au,
-            &b.kind,
-            &b.libelle,
-            b.site_id,
-        )
+        .ref_ajouter_jours(&acteur(&session), b.du, b.au, &b.kind, &b.libelle, b.site_id)
         .await
         .map_err(map_db)?;
     Ok(Json(AjoutesDto { ajoutes }))
@@ -690,10 +614,7 @@ async fn grille(
     Query(q): Query<SiteQuery>,
 ) -> Res<Json<Vec<CreneauGrille>>> {
     Ok(Json(
-        s.ent
-            .ref_grille(&acteur(&session), q.site_id)
-            .await
-            .map_err(map_db)?,
+        s.ent.ref_grille(&acteur(&session), q.site_id).await.map_err(map_db)?,
     ))
 }
 
@@ -715,12 +636,7 @@ async fn amorcer_grille(
     State(s): State<AppState>,
     session: EntSession,
 ) -> Res<Json<Vec<CreneauGrille>>> {
-    Ok(Json(
-        s.ent
-            .ref_amorcer_grille(&acteur(&session))
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.ref_amorcer_grille(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn seances(
@@ -761,10 +677,7 @@ async fn comparaison(
     session: EntSession,
 ) -> Res<Json<Vec<ComparaisonClasse>>> {
     Ok(Json(
-        s.ent
-            .ref_comparaison_classe_id(&acteur(&session))
-            .await
-            .map_err(map_db)?,
+        s.ent.ref_comparaison_classe_id(&acteur(&session)).await.map_err(map_db)?,
     ))
 }
 
@@ -775,11 +688,7 @@ struct RattacheDto {
 }
 
 async fn rattacher(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<RattacheDto>>> {
-    let r = s
-        .ent
-        .ref_rattacher_classes(&acteur(&session))
-        .await
-        .map_err(map_db)?;
+    let r = s.ent.ref_rattacher_classes(&acteur(&session)).await.map_err(map_db)?;
     Ok(Json(
         r.into_iter()
             .map(|(table, rattachees)| RattacheDto { table, rattachees })
@@ -816,12 +725,7 @@ async fn cours_membres(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<CoursMembre>>> {
-    Ok(Json(
-        s.ent
-            .cours_membres(&acteur(&session), id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.cours_membres(&acteur(&session), id).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -841,15 +745,7 @@ async fn cours_membre_ajouter(
 ) -> Res<(StatusCode, Json<CoursMembre>)> {
     let m = s
         .ent
-        .cours_membre_ajouter(
-            &acteur(&session),
-            id,
-            b.eleve_id,
-            &b.nature,
-            &b.motif_code,
-            b.du,
-            b.au,
-        )
+        .cours_membre_ajouter(&acteur(&session), id, b.eleve_id, &b.nature, &b.motif_code, b.du, b.au)
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(m)))
@@ -860,9 +756,6 @@ async fn cours_membre_annuler(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<StatusCode> {
-    s.ent
-        .cours_membre_annuler(&acteur(&session), id)
-        .await
-        .map_err(map_db)?;
+    s.ent.cours_membre_annuler(&acteur(&session), id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

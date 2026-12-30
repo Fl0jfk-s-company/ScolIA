@@ -101,20 +101,11 @@ async fn appliquer_import(
     Json(b): Json<ImportIdentifiantsBody>,
 ) -> Res {
     let Some(empreinte) = b.empreinte.as_deref() else {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "relire l'aperçu avant d'appliquer".to_string(),
-        ));
+        return Err((StatusCode::BAD_REQUEST, "relire l'aperçu avant d'appliquer".to_string()));
     };
     let r = s
         .ent
-        .appliquer_import_identifiants_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            &b.contenu,
-            empreinte,
-        )
+        .appliquer_import_identifiants_for_actor(se.etablissement_id, se.user_id, &se.role, &b.contenu, empreinte)
         .await
         .map_err(map_db)?;
     Ok(sans_cache(r))
