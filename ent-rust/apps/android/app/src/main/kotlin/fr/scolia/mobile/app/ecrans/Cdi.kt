@@ -35,6 +35,9 @@ import fr.scolia.mobile.core.NoticeCdi
 import fr.scolia.mobile.core.Profil
 import fr.scolia.mobile.core.annulerReservationCdi
 import fr.scolia.mobile.core.chercherNoticesCdi
+import fr.scolia.mobile.core.demanderPretCdi
+import fr.scolia.mobile.core.mesDemandesPretCdi
+import fr.scolia.mobile.core.reglagePretMobileCdi
 import fr.scolia.mobile.core.mesPretsCdi
 import fr.scolia.mobile.core.pretsEnfantCdi
 import fr.scolia.mobile.core.prolongerPretCdi
@@ -87,7 +90,32 @@ private fun MesPretsCdi(modele: AppModele) {
             ActionCdi(modele, "annule-${r.id}", "Annuler la réservation", Cdi.intentionAnnulation(r.id), { message = it; version++ }) { k -> modele.client!!.annulerReservationCdi(r.id, k) }
             HorizontalDivider()
         }
+        Emprunter(modele, version) { message = it; version++ }
         Recherche(modele) { message = it; version++ }
+    }
+}
+
+/** CDI-161 : montré seulement si l'établissement accepte les demandes au téléphone. */
+@Composable
+private fun Emprunter(modele: AppModele, version: Int, termine: (String?) -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    Chargeur("cdi-demandes-$version", modele::sessionPerdue, {
+        val c = modele.client!!
+        directCdi(if (c.reglagePretMobileCdi().pretMobile) c.mesDemandesPretCdi() else null)
+    }) { demandes, _ ->
+        if (demandes != null) {
+            Titre("Emprunter un document")
+            demandes.forEach { d -> Ligne(d.titre, Cdi.libelleDemande(d)) }
+            OutlinedTextField(
+                code, { code = it.take(40) },
+                label = { Text("Le code-barres du document") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("cdi-code"),
+            )
+            val saisi = code.trim()
+            if (saisi.isNotEmpty()) {
+                ActionCdi(modele, "demander-pret", "Demander le prêt", Cdi.intentionDemande(saisi), termine) { k -> modele.client!!.demanderPretCdi(saisi, k) }
+            }
+        }
     }
 }
 

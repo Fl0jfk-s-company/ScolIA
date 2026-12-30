@@ -1,10 +1,15 @@
 //! **Pertes et dégradations** (socle 45, lot BIB7 sans facturation) : constater, suivre et clore.
 
-use ent_types::cdi_lieu::{IssuePerteCdi, NouvellePerteCdi, PerteCdiDto};
+use ent_types::cdi_lieu::{
+    BaremeCdiDto, IssuePerteCdi, NouvellePerteCdi, PerteCdiDto, SommePerteCdiDto,
+};
 use ent_web_ui::{Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 
-use super::modele::{issues_perte, libelle_issue, nettoyer_code, DroitsCdi};
+use super::modele::{
+    avis_de_somme, centimes, euros, export_pertes_csv, issues_perte, libelle_issue, nettoyer_code,
+    DroitsCdi,
+};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -21,14 +26,16 @@ pub fn Pertes(droits: DroitsCdi) -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <Constater ecriture=ecriture/>
+        {droits.parametrer.then(|| view! { <Bareme ecriture=ecriture/> })}
         <section aria-labelledby="cdi-pertes">
             <h3 id="cdi-pertes" class="vs-section-titre">"Constats"</h3>
-            <p>"La facturation aux familles n'est pas faite ici."</p>
+            <p>"La facture reste dans l'outil comptable : préparez ici la somme, l'avis et l'export."</p>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des constats…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun constat" message="Aucune perte ni dégradation enregistrée."/> }.into_any(),
                 Some(Ok(l)) => view! {
+                    <p><a href=export_pertes_csv(&l) download="pertes-cdi.csv">"Exporter les sommes à réclamer (CSV)"</a></p>
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|p| view! { <Constat p=p droits=droits ecriture=ecriture/> }).collect_view()}
                     </ul>
@@ -81,12 +88,76 @@ fn Constat(p: PerteCdiDto, droits: DroitsCdi, ecriture: Ecriture) -> impl IntoVi
             </p>
             {(!p.note.is_empty()).then(|| view! { <p>{p.note.clone()}</p> })}
             {p.issue.clone().map(|i| view! { <p>{format!("{}{}", libelle_issue(&i), p.issue_motif.clone().map(|m| format!(" : {m}")).unwrap_or_default())}</p> })}
+            {(!ouvert).then(|| p.montant_centimes.filter(|m| *m > 0).map(|m| view! { <p>{format!("Somme demandée : {} euros", euros(m))}</p> }))}
+            {ouvert.then(|| view! { <Somme p=p.clone() ecriture=ecriture/> })}
             {ouvert.then(|| view! {
                 <Selection id=format!("cdi-issue-{id}") libelle="Issue" valeur=issue options=options.clone()/>
                 <ChampTexte id=format!("cdi-motif-{id}") libelle="Motif (obligatoire pour une remise ou un classement)" valeur=motif/>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(clore)>"Clore"</Bouton>
             })}
         </li>
+    }
+}
+
+/// La somme proposée vient du barème ; elle s'ajuste tant que le constat est ouvert.
+#[component]
+fn Somme(p: PerteCdiDto, ecriture: Ecriture) -> impl IntoView {
+    let id = p.id;
+    let montant = RwSignal::new(euros(p.montant_centimes.unwrap_or(0)));
+    let reference = RwSignal::new(p.reference_externe.clone().unwrap_or_default());
+    let avis = p
+        .montant_centimes
+        .filter(|m| *m > 0 && p.emprunteur.is_some())
+        .map(|m| avis_de_somme(&p, m));
+    view! {
+        <details>
+            <summary>{format!("Somme à réclamer : {} euros", euros(p.montant_centimes.unwrap_or(0)))}</summary>
+            <ChampTexte id=format!("cdi-somme-{id}") libelle="Somme en euros (0 : rien à réclamer)" valeur=montant inputmode="decimal"/>
+            <ChampTexte id=format!("cdi-ref-{id}") libelle="Référence dans l'outil comptable (facultatif)" valeur=reference/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let Some(montant_centimes) = centimes(&montant.get_untracked()) else {
+                    ecriture.erreur.set(Some("Somme en euros, par exemple 12 ou 12,50.".into()));
+                    return;
+                };
+                let s = SommePerteCdiDto { montant_centimes, reference_externe: reference.get_untracked() };
+                ecriture.lancer(async move {
+                    session::client().cdi_somme_perte(id, &s).await.map(|()| "Somme enregistrée.".to_string())
+                });
+            })>"Enregistrer la somme"</Bouton>
+            {avis.map(|avis_de_somme_data| view! { <p><a href=avis_de_somme_data download="avis-de-somme.txt">"Avis de somme à payer"</a></p> })}
+        </details>
+    }
+}
+
+#[component]
+fn Bareme(ecriture: Ecriture) -> impl IntoView {
+    let forfait = RwSignal::new(String::new());
+    let pourcent = RwSignal::new(String::new());
+    leptos::task::spawn_local(async move {
+        if let Ok(b) = session::client().cdi_bareme().await {
+            forfait.try_set(euros(b.forfait_perte_centimes));
+            pourcent.try_set(b.degradation_pourcent.to_string());
+        }
+    });
+    view! {
+        <details>
+            <summary>"Barème des pertes"</summary>
+            <p class="texte-attenue">"Perte : le prix d'achat de l'exemplaire, ou ce forfait s'il est inconnu."</p>
+            <ChampTexte id="cdi-bareme-forfait" libelle="Forfait en euros" valeur=forfait inputmode="decimal"/>
+            <ChampTexte id="cdi-bareme-pourcent" libelle="Dégradation : part réclamée (en %)" valeur=pourcent inputmode="numeric"/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let (Some(forfait_perte_centimes), Ok(degradation_pourcent)) =
+                    (centimes(&forfait.get_untracked()), pourcent.get_untracked().trim().parse::<i32>())
+                else {
+                    ecriture.erreur.set(Some("Indiquez un forfait en euros et un pourcentage entier.".into()));
+                    return;
+                };
+                let b = BaremeCdiDto { forfait_perte_centimes, degradation_pourcent };
+                ecriture.lancer(async move {
+                    session::client().cdi_regler_bareme(&b).await.map(|()| "Barème enregistré.".to_string())
+                });
+            })>"Enregistrer le barème"</Bouton>
+        </details>
     }
 }
 

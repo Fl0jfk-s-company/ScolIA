@@ -16,6 +16,7 @@ mod catalogue;
 mod comptoir;
 mod emprunteur;
 mod fonds;
+mod fusion;
 mod lieu;
 mod manuels;
 mod manuels_suivi;

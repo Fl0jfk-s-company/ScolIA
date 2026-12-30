@@ -11,6 +11,7 @@ use ent_types::cdi::{
     SerieEditorialeDto, SujetDto,
 };
 use ent_types::cdi_campagne::*;
+use ent_types::cdi_demande::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -195,6 +196,34 @@ impl ApiClient {
     ) -> Result<NoticeDto, ApiError> {
         self.appel(Methode::Put, &format!("/cdi/notices/{id}"), Some(corps(n)?))
             .await
+    }
+
+    /// `POST /cdi/notices/{id}/fusion`.
+    pub async fn cdi_fusionner_notices(
+        &self,
+        garder: Uuid,
+        d: &FusionCdiDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/notices/{garder}/fusion"),
+            Some(json!(d)),
+        )
+        .await
+    }
+
+    /// `POST /cdi/autorites/{id}/fusion`.
+    pub async fn cdi_fusionner_autorites(
+        &self,
+        garder: Uuid,
+        d: &FusionCdiDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/autorites/{garder}/fusion"),
+            Some(json!(d)),
+        )
+        .await
     }
 
     /// `POST /cdi/notices/{id}/retrait`.
@@ -457,6 +486,61 @@ impl ApiClient {
             Methode::Post,
             &format!("/cdi/series-classe/{id}/attributions"),
             Some(corps(a)?),
+        )
+        .await
+    }
+
+    /// `GET /cdi/demandes-pret` : ce qui attend au comptoir.
+    pub async fn cdi_demandes_pret(&self) -> Result<Vec<DemandePretDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/demandes-pret", None).await
+    }
+
+    pub async fn cdi_valider_demande(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/demandes-pret/{id}/validation"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn cdi_refuser_demande(
+        &self,
+        id: Uuid,
+        d: &RefuserDemandeDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/demandes-pret/{id}/refus"),
+            Some(json!(d)),
+        )
+        .await
+    }
+
+    pub async fn cdi_reglage_pret_mobile(&self) -> Result<ReglagePretMobileDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/pret-mobile", None).await
+    }
+
+    pub async fn cdi_regler_pret_mobile(&self, r: &ReglagePretMobileDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/cdi/pret-mobile", Some(json!(r)))
+            .await
+    }
+
+    /// `GET /cdi/export-unimarc`.
+    pub async fn cdi_exporter_unimarc(&self) -> Result<ExportUnimarcDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/export-unimarc", None).await
+    }
+
+    /// `POST /cdi/series-classe/{id}/transfert`.
+    pub async fn cdi_transferer_serie(
+        &self,
+        id: Uuid,
+        d: &TransfertSerieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/series-classe/{id}/transfert"),
+            Some(json!(d)),
         )
         .await
     }

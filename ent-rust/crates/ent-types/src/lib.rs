@@ -50,6 +50,7 @@ pub mod cahier_c9;
 pub mod cdi;
 pub mod cdi_avis;
 pub mod cdi_campagne;
+pub mod cdi_demande;
 pub mod cdi_lieu;
 pub mod cdi_manuels;
 pub mod cdi_periodiques;

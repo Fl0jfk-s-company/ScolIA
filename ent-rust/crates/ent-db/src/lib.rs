@@ -256,6 +256,8 @@ pub mod cdi_projets;
 mod cdi_avis_envois;
 mod cdi_calendrier;
 mod cdi_campagne;
+mod cdi_demande;
+mod cdi_fusion;
 mod materiel_reactions;
 mod materiel_retards;
 mod cdi_manuels;

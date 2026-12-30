@@ -29,7 +29,30 @@ pub fn Fonds(cataloguer: bool) -> impl IntoView {
         {cataloguer.then(|| view! {
             <Import ecriture=ecriture/>
             <ImportUnimarc ecriture=ecriture/>
+            <ExportUnimarc ecriture=ecriture/>
         })}
+    }
+}
+
+/// CDI-130 : reprendre son catalogue ailleurs, sans les prêts ni les lecteurs.
+#[component]
+fn ExportUnimarc(ecriture: Ecriture) -> impl IntoView {
+    let fichier = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="cdi-export-unimarc">
+            <h3 id="cdi-export-unimarc" class="vs-section-titre">"Exporter le catalogue (UNIMARC)"</h3>
+            <p>"Notices et exemplaires, pour un autre logiciel de CDI ou une copie à garder."</p>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    let e = session::client().cdi_exporter_unimarc().await?;
+                    fichier.try_set(Some(e.fichier_base64));
+                    Ok("Fichier préparé.".to_string())
+                })
+            })>"Préparer le fichier"</Bouton>
+            {move || fichier.get().map(|f| view! {
+                <p><a href=format!("data:application/marc;base64,{f}") download="catalogue-cdi.iso">"Télécharger le catalogue"</a></p>
+            })}
+        </section>
     }
 }
 

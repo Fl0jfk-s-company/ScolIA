@@ -6,3 +6,6 @@ POST /cdi/moi/reservations
 POST /cdi/moi/reservations/{id}/annulation
 GET /cdi/enfants/{id}/prets
 GET /cdi/notices
+GET /cdi/moi/demandes-pret
+POST /cdi/moi/demandes-pret
+GET /cdi/pret-mobile
