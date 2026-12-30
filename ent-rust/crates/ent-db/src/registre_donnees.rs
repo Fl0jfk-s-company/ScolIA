@@ -1345,7 +1345,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eff_constat", "dossier_eleve", Portee::Etablissement),
     t("ent_eff_ligne", "dossier_eleve", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne fille du constat (clé composite) : datée par le constat, en ajout seul"),
     t("ent_election", "etablissement", Portee::Etablissement),
-    t("ent_election_candidat", "etablissement", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne fille d'une liste, datée par le dépôt de la liste (`ent_election_liste.depose_le`)"),
+    t("ent_election_candidat", "etablissement", Portee::Etablissement).perso(),
     t("ent_election_classe", "etablissement", Portee::Etablissement).exc(Exception::SansHorodatage, "périmètre d'une élection, daté par l'élection"),
     t("ent_election_conservation", "etablissement", Portee::Etablissement),
     t("ent_election_departage", "etablissement", Portee::Etablissement).perso(),
