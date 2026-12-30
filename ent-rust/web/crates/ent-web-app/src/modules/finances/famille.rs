@@ -90,6 +90,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                 {(compte.credit_centimes > 0).then(|| view! { <span>"Crédit en votre faveur : "<strong>{euros(compte.credit_centimes)}</strong></span> })}
                 <span>{libelle_mode(&compte.mode_paiement)}</span>
             </p>
+            {compte.soldes_comptabilite.iter().map(|s| view! { <p>{super::modele::phrase_solde_comptabilite(s)}</p> }).collect_view()}
             {(!compte.mandats.is_empty()).then(|| view! {
                 <ul aria-label="Mandats de prélèvement">
                     {compte.mandats.iter().map(|m| view! {

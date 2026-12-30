@@ -72,6 +72,23 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/foyers/{id}/compte", get(compte_foyer))
         .route("/finances/foyers/{id}/mode-paiement", put(mode_paiement))
         .route("/finances/famille", get(famille))
+        // Cohabitation avec la comptabilité externe (F14).
+        .route("/finances/cohabitation/exports", post(cohabitation_exporter))
+        .route(
+            "/finances/cohabitation/factures",
+            post(cohabitation_deposer).layer({
+                let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+                axum::extract::DefaultBodyLimit::max(
+                    up.limite_corps_base64(ent_db::upload::UsageFichier::Document),
+                )
+            }),
+        )
+        .route("/finances/cohabitation/ecarts", get(cohabitation_ecarts))
+        .route("/finances/cohabitation/ecarts/{id}/lever", post(cohabitation_lever))
+        .route(
+            "/finances/cohabitation/soldes",
+            post(cohabitation_soldes).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
         // Relances (FIN-13) et export comptable (FIN-16).
         .route("/finances/relances", get(relances))
         .route("/finances/relances/proposer", post(proposer_relances))
@@ -605,6 +622,76 @@ async fn famille(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceFa
     Ok(Json(
         st.ent
             .espace_finances_famille(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Cohabitation avec la comptabilité externe (F14) ------------------------
+
+async fn cohabitation_exporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ExportCohabitationBody>,
+) -> Res<Json<ExportCohabitationDto>> {
+    Ok(Json(
+        st.ent
+            .exporter_cohabitation_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_deposer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DepotFactureExterneBody>,
+) -> Res<Json<DepotFactureExterneDto>> {
+    use base64::Engine;
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    Ok(Json(
+        st.ent
+            .deposer_facture_externe_for_actor(s.etablissement_id, s.user_id, &s.role, &b, contenu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_ecarts(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<EcartPayeurDto>>> {
+    Ok(Json(
+        st.ent
+            .ecarts_payeur_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cohabitation_lever(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LeverEcartBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .lever_ecart_payeur_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.resolution)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn cohabitation_soldes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ImportSoldesBody>,
+) -> Res<Json<ImportSoldesDto>> {
+    Ok(Json(
+        st.ent
+            .importer_soldes_externes_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
             .await
             .map_err(map_db)?,
     ))

@@ -458,6 +458,8 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, compte).await?;
         let vue: CompteFoyerDto = compte_tx(&mut tx, etab, c.foyer_id, false).await?;
+        let soldes_comptabilite =
+            crate::finances_cohabitation::soldes_externes(&mut tx, etab, c.foyer_id, None).await?;
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Guichet, "guichet.consulter", "compte")
@@ -489,6 +491,7 @@ impl PgEnt {
                 .collect()
         });
         Ok(GuichetCompteDto {
+            soldes_comptabilite,
             compte_id: compte,
             foyer_id: c.foyer_id,
             libelle: c.libelle_facturation,

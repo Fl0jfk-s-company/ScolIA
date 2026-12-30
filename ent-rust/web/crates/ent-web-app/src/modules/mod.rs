@@ -117,6 +117,7 @@ pub mod fiche_rentree;
 pub mod fiches_dialogue;
 pub mod fils_classe;
 pub mod finances;
+pub mod finances_cohabitation;
 pub mod finances_comptes;
 pub mod finances_consommations;
 pub mod finances_grilles;

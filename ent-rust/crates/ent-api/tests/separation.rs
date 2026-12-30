@@ -825,6 +825,8 @@ fn domaine_factures() {
 fn specs_domaine_finances_comptes() -> Vec<Spec> {
     vec![
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
+        borne_a("fin-cohabitation-ecarts", "GET", "/finances/cohabitation/ecarts", None, &[]),
+        borne_a("fin-cohabitation-payeurs", "POST", "/finances/cohabitation/exports", Some(r#"{"type":"payeurs"}"#), &[]),
         borne_a("fin-comptes", "GET", "/finances/comptes", None, &[]),
         borne_a("fin-mes-comptes", "GET", "/finances/mes-comptes", None, &[]),
         borne_a("fin-designations-a-accepter", "GET", "/finances/famille/designations-a-accepter", None, &[]),

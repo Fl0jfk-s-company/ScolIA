@@ -3342,7 +3342,7 @@ pub(crate) async fn arreter_prelevements_depart_tx(
 
 /// La période continue d'absences justifiées autour de celle-ci : (début, fin, première absence de la suite). Deux
 /// absences se suivent si aucun jour de classe ne les sépare.
-async fn suite_d_absences(
+pub(crate) async fn suite_d_absences(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
@@ -5480,7 +5480,9 @@ impl PgEnt {
             .await?;
         let mut tx = self.fin_tx(etab).await?;
         foyer_existe(&mut tx, etab, foyer).await?;
-        let c = compte_tx(&mut tx, etab, foyer, true).await?;
+        let mut c = compte_tx(&mut tx, etab, foyer, true).await?;
+        c.soldes_comptabilite =
+            crate::finances_cohabitation::soldes_externes(&mut tx, etab, foyer, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(c)
     }
@@ -5566,10 +5568,18 @@ impl PgEnt {
                 // Compte à plusieurs payeurs ou resté sans payeur : chacun ne voit que son propre mandat (IBAN, titulaire).
                 let miens = mandats_de_l_acteur(&mut tx, etab, f, user).await?;
                 compte.mandats.retain(|m| miens.iter().any(|(id, _)| *id == m.id));
+                // Chacun ne lit que son propre solde comptable ; le partage en lecture n'en montre aucun.
+                compte.soldes_comptabilite =
+                    crate::finances_cohabitation::soldes_externes(&mut tx, etab, f, Some(user)).await?;
             }
             comptes.push(compte);
         }
         tx.commit().await.map_err(db)?;
+        // Un payeur de plusieurs foyers lit son solde comptable une seule fois, pas sous chacun de ses comptes.
+        let mut vus = std::collections::HashSet::new();
+        for c in &mut comptes {
+            c.soldes_comptabilite.retain(|s| vus.insert((s.payeur.clone(), s.au)));
+        }
         Ok(EspaceFamilleFinancesDto {
             comptes,
             paiement_en_ligne: Some(crate::paiement_en_ligne::etat_dto(
@@ -6546,6 +6556,7 @@ async fn compte_filtre_tx(
         factures: factures.iter().map(FactureRow::dto).collect(),
         echeances,
         mandats: mandats_vus,
+        soldes_comptabilite: Vec::new(),
     })
 }
 

@@ -447,4 +447,59 @@ impl ApiClient {
     pub async fn finances_famille(&self) -> Result<EspaceFamilleFinancesDto, ApiError> {
         self.appel(Methode::Get, "/finances/famille", None).await
     }
+
+    // -- Cohabitation avec la comptabilité externe (F14) ----------------------
+
+    pub async fn exporter_cohabitation(
+        &self,
+        b: &ExportCohabitationBody,
+    ) -> Result<ExportCohabitationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/exports",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn deposer_facture_externe(
+        &self,
+        b: &DepotFactureExterneBody,
+    ) -> Result<DepotFactureExterneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/factures",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn ecarts_payeur(&self) -> Result<Vec<EcartPayeurDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/cohabitation/ecarts", None)
+            .await
+    }
+
+    pub async fn lever_ecart_payeur(&self, id: Uuid, resolution: &str) -> Result<(), ApiError> {
+        let b = LeverEcartBody {
+            resolution: resolution.to_string(),
+        };
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/cohabitation/ecarts/{id}/lever"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    pub async fn importer_soldes_externes(
+        &self,
+        b: &ImportSoldesBody,
+    ) -> Result<ImportSoldesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/soldes",
+            Some(corps(b)?),
+        )
+        .await
+    }
 }

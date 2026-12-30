@@ -540,6 +540,17 @@ pub struct CompteFoyerDto {
     pub factures: Vec<FactureResumeDto>,
     pub echeances: Vec<EcheanceFoyerDto>,
     pub mandats: Vec<MandatResumeDto>,
+    /// Année de cohabitation (F14) : solde lu dans la comptabilité, à la date indiquée ; il n'entre dans aucun calcul.
+    #[serde(default)]
+    pub soldes_comptabilite: Vec<SoldeComptabiliteDto>,
+}
+
+/// Solde d'un payeur « selon la comptabilité au … » (FAC-223). Positif : reste à payer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoldeComptabiliteDto {
+    pub payeur: String,
+    pub au: NaiveDate,
+    pub montant_centimes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -754,4 +765,89 @@ pub struct ProduitsAvanceDto {
     pub lignes: Vec<ProduitsAvanceLigneDto>,
     /// Montants annuels dont l'année scolaire n'est pas datée : à répartir à la main.
     pub annuel_sans_periode_centimes: i64,
+}
+
+// ---------------------------------------------------------------------------
+// Cohabitation avec la comptabilité externe (socle 24, lot F14)
+// ---------------------------------------------------------------------------
+
+/// `POST /finances/cohabitation/exports` : `type` vaut `"faits"` (avec `mois`) ou `"payeurs"`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExportCohabitationBody {
+    #[serde(rename = "type")]
+    pub type_export: String,
+    /// Mois des faits facturables, au format `AAAA-MM`.
+    #[serde(default)]
+    pub mois: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportCohabitationDto {
+    pub nom_fichier: String,
+    pub contenu_csv: String,
+    pub lignes: i64,
+    /// Lignes apparues et disparues depuis l'export précédent ; vide au premier export.
+    pub ajouts: Vec<String>,
+    pub retraits: Vec<String>,
+    pub premier_export: bool,
+}
+
+/// `POST /finances/cohabitation/factures` : une facture PDF de la comptabilité et qui elle vise. L'élève est retrouvé par
+/// son numéro, sinon par nom, prénom et date de naissance ; le payeur doit être un payeur actuel de l'élève.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DepotFactureExterneBody {
+    #[serde(default)]
+    pub eleve_numero: String,
+    #[serde(default)]
+    pub eleve_nom: String,
+    #[serde(default)]
+    pub eleve_prenom: String,
+    #[serde(default)]
+    pub eleve_naissance: Option<NaiveDate>,
+    pub payeur_nom: String,
+    #[serde(default)]
+    pub payeur_prenom: String,
+    /// Titre sous lequel la famille la verra (« Facture de septembre »).
+    pub libelle: String,
+    pub nom_fichier: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepotFactureExterneDto {
+    /// `"depose"`, `"deja_depose"` ou `"ecart"`.
+    pub issue: String,
+    /// Explication d'un écart, ou « sans compte : à envoyer par courrier ».
+    pub message: String,
+    /// `false` : le payeur n'a pas de compte, la facture est à lui envoyer.
+    pub a_un_compte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartPayeurDto {
+    pub id: Uuid,
+    pub fichier_nom: String,
+    pub eleve: String,
+    pub payeur_fourni: String,
+    pub motif: String,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LeverEcartBody {
+    pub resolution: String,
+}
+
+/// `POST /finances/cohabitation/soldes` : CSV `numero;nom;prenom;date_naissance;payeur_nom;payeur_prenom;solde`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportSoldesBody {
+    pub au: NaiveDate,
+    pub contenu_csv: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSoldesDto {
+    pub importes: i64,
+    /// Lignes refusées, avec leur numéro dans le fichier et le motif.
+    pub refus: Vec<String>,
 }

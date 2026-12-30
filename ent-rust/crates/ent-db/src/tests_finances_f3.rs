@@ -8381,3 +8381,114 @@ async fn f5_document_conserve_et_avoir_par_ligne() {
     assert!(efface.is_err(), "un document conservé ne s'efface pas");
     assert_eq!(ent.alerter_integrite_comptable(etab, jour_test()).await.unwrap(), 0);
 }
+
+/// F14 (FAC-220 à 223, CF-77) : une facture externe ne va qu'au payeur de l'élève, sinon rien n'est remis et l'écart entre
+/// en file ; les exports disent ce qui a changé ; le solde lu ne se voit que de son payeur et n'écrit aucune pièce.
+#[tokio::test]
+async fn f14_cohabitation_seul_le_payeur_recoit() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let el = eleve(&ent, etab, "Zoé", "externe").await;
+    foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer F14").await;
+    let (nom, prenom): (String, String) = sqlx::query_as(
+        "SELECT p.nom, coalesce(p.prenom, '') FROM ent_eleve_lien l JOIN ent_personne p ON p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = |payeur_nom: &str, payeur_prenom: &str| DepotFactureExterneBody {
+        eleve_nom: "Testf3".into(),
+        eleve_prenom: "Zoé".into(),
+        eleve_naissance: NaiveDate::from_ymd_opt(2018, 3, 1),
+        payeur_nom: payeur_nom.into(),
+        payeur_prenom: payeur_prenom.into(),
+        libelle: "Facture de septembre".into(),
+        nom_fichier: "f.pdf".into(),
+        ..Default::default()
+    };
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec();
+    let documents = || async {
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_doc_document WHERE etablissement_id = $1 AND nature_code = 'financier.facture_externe'",
+        )
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+        n
+    };
+    // Un parent ne dépose rien.
+    assert!(ent
+        .deposer_facture_externe_for_actor(etab, c.parent_tom.user_id, "parent", &corps(&nom, &prenom), pdf.clone())
+        .await
+        .is_err());
+    // La facture vise quelqu'un qui n'est pas payeur : rien n'est remis, l'écart est en file.
+    let ecart = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps("Inconnu", "Victor"), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(ecart.issue, "ecart");
+    assert_eq!(documents().await, 0);
+    assert_eq!(ent.ecarts_payeur_for_actor(etab, u, r).await.unwrap().len(), 1);
+    // Au bon payeur : remise une seule fois, et l'écart du même fichier est levé.
+    let ok = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps(&nom, &prenom), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(ok.issue, "depose");
+    let encore = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps(&nom, &prenom), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(encore.issue, "deja_depose");
+    assert_eq!(documents().await, 1);
+    assert!(ent.ecarts_payeur_for_actor(etab, u, r).await.unwrap().is_empty());
+    let coffre = |user: Uuid| {
+        let ent = &ent;
+        async move {
+            let a = crate::Acteur { etablissement_id: etab, user_id: user, role: "parent" };
+            ent.coffre_for_actor(&a, &Default::default())
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|l| l.nature_code == "financier.facture_externe")
+                .count()
+        }
+    };
+    assert_eq!(coffre(c.parent_lea.user_id).await, 1);
+    assert_eq!(coffre(c.parent_tom.user_id).await, 0);
+
+    // Exports : la première fois sans comparaison, la seconde sans changement.
+    let body = ExportCohabitationBody { type_export: "payeurs".into(), mois: None };
+    let premier = ent.exporter_cohabitation_for_actor(etab, u, r, &body).await.unwrap();
+    assert!(premier.premier_export && premier.contenu_csv.contains(&nom), "{}", premier.contenu_csv);
+    let second = ent.exporter_cohabitation_for_actor(etab, u, r, &body).await.unwrap();
+    assert!(!second.premier_export && second.ajouts.is_empty() && second.retraits.is_empty());
+    sqlx::query("UPDATE ent_eleve SET date_entree = '2026-09-02' WHERE id = $1")
+        .bind(el)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let faits = ent
+        .exporter_cohabitation_for_actor(etab, u, r, &ExportCohabitationBody { type_export: "faits".into(), mois: Some("2026-09".into()) })
+        .await
+        .unwrap();
+    assert!(faits.contenu_csv.contains("Testf3;Zoé;;02/09/2026"), "{}", faits.contenu_csv);
+
+    // Solde lu : visible du seul payeur, aucune pièce créée.
+    let csv = format!("numero;nom;prenom;date_naissance;payeur_nom;payeur_prenom;solde\n;Testf3;Zoé;01/03/2018;{nom};{prenom};12,50\n;Testf3;Zoé;01/03/2018;Inconnu;Victor;5");
+    let lu = ent
+        .importer_soldes_externes_for_actor(etab, u, r, &ImportSoldesBody { au: NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(), contenu_csv: csv })
+        .await
+        .unwrap();
+    assert_eq!((lu.importes, lu.refus.len()), (1, 1), "{:?}", lu.refus);
+    let espace = ent.espace_finances_famille(etab, c.parent_lea.user_id).await.unwrap();
+    let soldes: Vec<i64> = espace.comptes.iter().flat_map(|x| x.soldes_comptabilite.iter().map(|s| s.montant_centimes)).collect();
+    assert_eq!(soldes, vec![1250]);
+    let autre = ent.espace_finances_famille(etab, c.parent_tom.user_id).await.unwrap();
+    assert!(autre.comptes.iter().all(|x| x.soldes_comptabilite.is_empty()));
+}

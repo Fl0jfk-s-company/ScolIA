@@ -47,6 +47,8 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances.rs",
     "finances_auto.rs",
     "finances_ajustements.rs",
+    // Cohabitation avec la comptabilité externe (F14) : aucune écriture comptable, chaque geste est journalisé.
+    "finances_cohabitation.rs",
     // Clôture et réouverture des mois comptables (5408) : chaque geste est journalisé.
     "finances_periodes.rs",
     "finances_documents.rs",

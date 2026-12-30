@@ -66,6 +66,10 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Pilotage des paiements"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_cohabitation::ADRESSE_COHABITATION variante=Variante::Secondaire>
+                    "Cohabitation avec la comptabilité"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::finances_consommations::ADRESSE_CONSOMMATIONS variante=Variante::Secondaire>
                     "Consommations à facturer"
                 </LienBouton>

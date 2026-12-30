@@ -186,6 +186,7 @@ fn VueCompte(c: GuichetCompteDto) -> impl IntoView {
                 <Badge libelle=if du { "À payer" } else { "À jour" } ton=if du { TonEtat::Avertissement } else { TonEtat::Ok }/>
                 " "{phrase}
             </p>
+            {c.soldes_comptabilite.iter().map(|s| view! { <p>{crate::modules::finances::modele::phrase_solde_comptabilite(s)}</p> }).collect_view()}
             <h3 class="fgc-titre">"Échéances"</h3>
             {if sans_echeance {
                 view! { <p class="texte-attenue">"Aucune échéance en cours."</p> }.into_any()
