@@ -574,6 +574,9 @@ pub struct PgEnt {
     infirmerie: PgInfirmerieRepo,
     /// Lecteur de scans isolé (`ENT_OCR_COMMANDE`), absent par défaut : le scan se saisit alors à la main.
     lecteur_scans: Option<crate::comptabilite_ocr::LecteurScans>,
+    /// Passages de tâches de fond en cours : chacun garde une connexion (son verrou) pendant qu'il travaille avec
+    /// d'autres. Sans plafond, des passages simultanés prennent toute la réserve et plus personne n'avance.
+    pub(crate) places_taches: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::ops::Deref for PgEnt {
@@ -602,7 +605,10 @@ impl PgEnt {
 
     fn depuis_noyau(core: PgEntCore) -> Self {
         let pool = core.pool.clone();
+        // Un quart de la réserve : chaque passage occupe au moins deux connexions, les requêtes gardent la moitié.
+        let places = (pool.options().get_max_connections() / 4).clamp(1, 8) as usize;
         Self {
+            places_taches: std::sync::Arc::new(tokio::sync::Semaphore::new(places)),
             facturation: PgFacRepo::new(pool.clone()),
             infirmerie: PgInfirmerieRepo::new(pool),
             lecteur_scans: crate::comptabilite_ocr::LecteurScans::depuis_env(),
