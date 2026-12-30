@@ -309,6 +309,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "periscolaire.non_recuperes",
+        43,
+        "Départs des activités clos et élèves non récupérés signalés au personnel",
+        60,
+        false,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",
