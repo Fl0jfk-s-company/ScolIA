@@ -266,7 +266,10 @@ fn Delegation(eleve: Uuid) -> impl IntoView {
                     <ChoixPersonnel id=format!("ori-psup-deleg-{eleve}") choisi=choisi/>
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                            let Some((u, _)) = choisi.get_untracked() else { return };
+                            let Some((u, _)) = choisi.get_untracked() else {
+                                ecriture.erreur.set(Some("Choisissez la personne.".to_string()));
+                                return;
+                            };
                             ecriture.lancer(async move {
                                 session::client().psup_deleguer(eleve, u).await?;
                                 Ok("Rédaction confiée.".to_string())

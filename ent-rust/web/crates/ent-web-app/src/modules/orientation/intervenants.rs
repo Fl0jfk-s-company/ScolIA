@@ -102,12 +102,17 @@ pub fn Invitations(activite: Uuid) -> impl IntoView {
             }).collect_view().into_any(),
         }}
         {move || annuaire.get().and_then(Result::ok).map(|l| {
-            let options: Vec<(String, String)> = l.iter().filter(|x| !x.archive).map(|x| (x.id.to_string(), x.nom.clone())).collect();
+            let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+                .chain(l.iter().filter(|x| !x.archive).map(|x| (x.id.to_string(), x.nom.clone())))
+                .collect();
             view! {
                 <Selection id=format!("ori-act-{activite}-int") libelle="Inviter (ou renvoyer le lien)" valeur=choisi options=options/>
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                        let Ok(i) = choisi.get_untracked().parse::<Uuid>() else { return };
+                        let Ok(i) = choisi.get_untracked().parse::<Uuid>() else {
+                            ecriture.erreur.set(Some("Choisissez l'intervenant.".to_string()));
+                            return;
+                        };
                         ecriture.lancer(async move {
                             let parti = session::client().ori_intervenant_inviter(activite, i).await?;
                             Ok(if parti { "Invitation envoyée par courriel." } else { "Invitation enregistrée, sans courriel (adresse ou messagerie absente)." }.to_string())
