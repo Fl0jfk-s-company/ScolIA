@@ -562,3 +562,41 @@ async fn une_ligne_en_trop_n_arrete_pas_la_passe_et_un_reglement_annule_n_est_pa
         Err(EntDbError::ConflitDossier(_))
     ));
 }
+
+/// Plusieurs chèques d'un bordereau crédités en une fois : la remise se rapproche seule, ses chèques ne sont plus candidats.
+#[tokio::test]
+async fn une_remise_groupee_de_cheques_se_rapproche_seule() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (m1, m2) = (montant_unique(), montant_unique());
+    let jour = crate::finances::aujourd_hui();
+    let mut ids = Vec::new();
+    for (foyer, m) in [(c.foyer_lea_id, m1), (c.foyer_tom_id, m2)] {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_fin_reglement (id, etablissement_id, foyer_id, montant_centimes, moyen, reference, recu_le, non_impute_centimes, created_by)
+             VALUES ($1, $2, $3, $4, 'cheque', NULL, $5, $4, $6)",
+        )
+        .bind(id).bind(etab).bind(foyer).bind(m).bind(jour).bind(u)
+        .execute(ent.pool_verif()).await.unwrap();
+        ids.push(id);
+    }
+    let remise = ent.creer_remise_for_actor(etab, u, r, &ent_types::paiements_caisse::CreerRemiseBody { reglement_ids: ids.clone() }).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let t = m1 + m2;
+    let d = jour.format("%d/%m/%Y");
+    let csv = format!("Date;Valeur;Libelle;Montant;E2E\n{d};{d};REMISE CHEQUES {tag};{},{:02};\n", t / 100, t % 100);
+    let p = ent
+        .creer_profil_import_for_actor(etab, u, r, &ProfilImportBody { nom: format!("P {tag}"), separateur: ";".into(), entete: true, format_date: "jj/mm/aaaa".into(), decimal: ",".into(), col_date: 0, col_valeur: Some(1), col_libelle: 2, col_montant: Some(3), col_debit: None, col_credit: None, col_reference: None, col_e2e: Some(4), col_contrepartie: None })
+        .await
+        .unwrap();
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: csv, profil_id: Some(p.id), compte_confirme: false }).await.unwrap();
+    let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(imp.releves[0].id) }).await.unwrap();
+    assert_eq!((res.reglements_lies, res.exceptions), (1, 0));
+    let lignes = ent.lignes_releve_for_actor(etab, u, r, imp.releves[0].id, None).await.unwrap();
+    let lien = lignes[0].rapprochement.clone().unwrap();
+    assert_eq!((lien.objet_type.as_str(), lien.objet_id), ("remise", Some(remise.id)));
+    // Le lien se défait comme un règlement : la ligne revient à rapprocher.
+    ent.annuler_rapprochement_for_actor(etab, u, r, lien.id, "essai").await.unwrap();
+}
