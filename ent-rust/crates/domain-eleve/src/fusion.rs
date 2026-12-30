@@ -440,6 +440,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_parcours_attribution", &["etablissement_id", "id"], "attestation de parcours délivrée ou en préparation : unique par parcours et par élève, preuve de ce qui a été remis, elle reste sur la fiche concernée"),
     r("ent_part_inscription", &["id"], "inscription à une offre partenaire : datée, avec engagement et signature donnés pour cette fiche ; reste sur la fiche concernée, une nouvelle inscription se fait sur la fiche gardée"),
     r("ent_per_a_facturer", &["id"], "ligne à facturer d'une inscription périscolaire (socle 43) : liée à l'inscription, dont l'élève ne change pas ; reste sur la fiche où elle est née"),
+    r("ent_per_depart", &["id"], "départ pointé à la fin d'une activité (seul, car, internat) : fait daté, reste sur la fiche concernée"),
     r("ent_per_inscription", &["id"], "inscription à une activité (socle 43) : élève immuable (garde de la base) ; reste sur la fiche concernée, une nouvelle inscription se fait sur la fiche gardée"),
     r("ent_per_ponctuel", &["id"], "exception d'un jour (étude, garderie) : fait daté d'une séance, reste sur la fiche concernée"),
     r("ent_per_presence", &["id"], "présence à une séance d'activité : fait daté, reste sur la fiche concernée"),
