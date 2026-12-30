@@ -72,7 +72,7 @@ pub(crate) async fn est_delegue(
     eleve: Uuid,
 ) -> Result<bool, EntDbError> {
     let annee = annee_ou_courante(conn, etab, None).await?;
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_fiche_delegation d JOIN ent_membership m ON m.etablissement_id = d.etablissement_id AND m.user_id = d.delegue_user_id AND m.role NOT IN ('parent', 'eleve')
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_fiche_delegation d JOIN ent_membership m ON m.etablissement_id = d.etablissement_id AND m.user_id = d.delegue_user_id AND m.role NOT IN ('parent', 'eleve') AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1))
                            WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.annee_id = $3 AND d.delegue_user_id = $4 AND d.retire_le IS NULL)")
         .bind(etab).bind(eleve).bind(annee).bind(acteur).fetch_one(conn).await.map_err(db)
 }
@@ -155,7 +155,8 @@ impl PgEnt {
         self.ori_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
-        let agent: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
+        let agent: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve')
+                                                         AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)))")
             .bind(etab).bind(n.delegue_user_id).fetch_one(&mut *tx).await.map_err(db)?;
         let connu: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",

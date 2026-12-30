@@ -9,7 +9,6 @@ use crate::orientation_or1::MajModeCampagne;
 use crate::orientation_or5::OuvertureCampagne;
 use crate::orientation_or5_suite::ImportResultats;
 use crate::tests_paie_rh1::donner;
-use chrono::Utc;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -49,7 +48,7 @@ async fn suite37_fait_psy_delegation_import_doublon_rappels() {
     .unwrap();
 
     // ── Fait d'entretien : la psychologue seule ; la famille ne le voit que s'il est coché.
-    let jour = Utc::now().date_naive() - chrono::Duration::days(2);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap() - chrono::Duration::days(2);
     let fait = |famille| NouveauFaitPsy {
         eleve_id: nv,
         tenu_le: jour,
@@ -246,7 +245,31 @@ async fn suite37_fait_psy_delegation_import_doublon_rappels() {
         .await
         .is_err());
 
-    // ── Rappels : rejouables.
+    // ── Rappels : le professeur principal d'un élève sans fiche Avenir est prévenu sur son compte ; rejouable sans doublon.
+    let prof = cast.prof.user_id;
+    let agent = crate::tests_suivi_so1::agent(&ent, etab, prof).await;
+    let (annee, classe): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT a.id, c.id FROM ent_annee_scolaire a JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.annee_id = a.id
+          WHERE a.etablissement_id = $1 AND a.courante LIMIT 1")
+        .bind(etab).fetch_one(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut) VALUES (gen_random_uuid(), $1, $2, $3, $4, ent_aujourdhui_etab($1) - 1)")
+        .bind(etab).bind(annee).bind(nv).bind(classe).execute(pool).await.unwrap();
+    let mission: Uuid = sqlx::query_scalar(
+        "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
+         SELECT gen_random_uuid(), $1, t.id, $2, ent_aujourdhui_etab($1) - 30 FROM ent_mission_type t
+          WHERE t.code = 'professeur_principal' AND t.etablissement_id IS NULL RETURNING id")
+        .bind(etab).bind(agent).fetch_one(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab).bind(mission).bind(classe).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_ori_psup_voeu (id, etablissement_id, eleve_id, annee_id, type_formation, formation_libelle, declare_par) VALUES (gen_random_uuid(), $1, $2, $3, 'but', 'BUT informatique', $4)")
+        .bind(etab).bind(nv).bind(annee).bind(adm).execute(pool).await.unwrap();
+    sqlx::query("UPDATE ent_ori_calendrier_date SET retire_le = now() WHERE etablissement_id = $1 AND nature = 'fiche_avenir_limite' AND retire_le IS NULL")
+        .bind(etab).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_ori_calendrier_date (id, etablissement_id, annee_id, nature, le, source, saisi_par) VALUES (gen_random_uuid(), $1, $2, 'fiche_avenir_limite', ent_aujourdhui_etab($1) + 3, 'essai', $3)")
+        .bind(etab).bind(annee).bind(adm).execute(pool).await.unwrap();
     ent.orientation_rappels(etab).await.unwrap();
     ent.orientation_rappels(etab).await.unwrap();
+    let avis: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'parcoursup.fiche_a_preparer'")
+        .bind(etab).bind(prof).fetch_one(pool).await.unwrap();
+    assert_eq!(avis, 1);
 }

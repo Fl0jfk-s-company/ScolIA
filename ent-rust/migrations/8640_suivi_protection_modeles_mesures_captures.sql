@@ -66,6 +66,10 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.ent_trg_sui_mesure_connue() RETURNS trigger AS $$
 BEGIN
+    -- Destruction à l'échéance (socle 36, SO11) : même exception que les autres tables du suivi (2729).
+    IF TG_OP = 'DELETE' AND COALESCE(current_setting('ent.sui_destruction', true), '') = 'on' THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP = 'DELETE' OR OLD.fin_le IS NOT NULL OR (to_jsonb(NEW) - 'fin_le') IS DISTINCT FROM (to_jsonb(OLD) - 'fin_le') THEN
         RAISE EXCEPTION 'ent_sui_mesure_connue : seule la fin se pose, une fois';
     END IF;

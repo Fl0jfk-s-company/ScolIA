@@ -327,7 +327,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         37,
         "Rappels d'activités, de rencontres, d'échéances Affelnet et Parcoursup, et des suivis sans solution",
         3600,
-        false,
+        true,
     ),
     t(
         "personnel.echeances",

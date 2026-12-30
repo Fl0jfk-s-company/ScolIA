@@ -79,6 +79,10 @@ CREATE TABLE IF NOT EXISTS public.ent_fs_aide_nature_remise (
 
 CREATE OR REPLACE FUNCTION public.ent_trg_sui_accompagnement() RETURNS trigger AS $$
 BEGIN
+    -- Destruction à l'échéance (socle 36, SO11) : même exception que les autres tables du suivi (2729).
+    IF TG_OP = 'DELETE' AND COALESCE(current_setting('ent.sui_destruction', true), '') = 'on' THEN
+        RETURN OLD;
+    END IF;
     IF TG_OP = 'DELETE' OR OLD.clos_le IS NOT NULL
        OR (to_jsonb(NEW) - 'clos_le' - 'motif_cloture_code') IS DISTINCT FROM (to_jsonb(OLD) - 'clos_le' - 'motif_cloture_code') THEN
         RAISE EXCEPTION 'ent_sui_accompagnement : seule la clôture se pose, une fois';

@@ -1,7 +1,7 @@
 //! Socle 37, ORI-161 (R-OR21) : la psychologue choisit de partager au fil de parcours un fait d'entretien, **sans aucun contenu**.
 //! Son dossier reste au socle 36 ; par défaut rien n'est partagé. Migration 8654.
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -39,13 +39,13 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.exiger_action_quelconque(etab, acteur, role, Action::SuiviPsySaisir)
             .await?;
-        if n.tenu_le > Utc::now().date_naive() {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if n.tenu_le > self.aujourdhui_etablissement_conn(&mut tx, etab).await? {
             return Err(refus(
                 RefusMetier::Invalide,
                 "Un entretien partagé a déjà eu lieu.",
             ));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
         )

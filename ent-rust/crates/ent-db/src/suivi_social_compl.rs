@@ -133,10 +133,12 @@ impl PgEnt {
             return Err(refus("démarche inconnue"));
         }
         let mut tx = self.social_ouvrir(etab, acteur, role, None).await?;
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let n = sqlx::query(
             "INSERT INTO ent_sui_accompagnement_demarche (id, etablissement_id, accompagnement_id, code, le, par_user_id) \
-             SELECT $1, $2, a.id, $4, $5, $6 FROM ent_sui_accompagnement a WHERE a.etablissement_id = $2 AND a.id = $3 AND a.clos_le IS NULL",
+             SELECT $1, $2, a.id, $4, $5, $6 FROM ent_sui_accompagnement a WHERE a.etablissement_id = $2 AND a.id = $3 AND a.clos_le IS NULL \
+                AND NOT (a.eleve_id = ANY ($7))",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -144,6 +146,7 @@ impl PgEnt {
         .bind(code)
         .bind(jour)
         .bind(acteur)
+        .bind(&proches)
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
@@ -160,12 +163,14 @@ impl PgEnt {
             return Err(refus("motif de clôture inconnu"));
         }
         let mut tx = self.social_ouvrir(etab, acteur, role, None).await?;
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let n = sqlx::query("UPDATE ent_sui_accompagnement SET clos_le = $3, motif_cloture_code = $4 WHERE etablissement_id = $1 AND id = $2 AND clos_le IS NULL")
+        let n = sqlx::query("UPDATE ent_sui_accompagnement SET clos_le = $3, motif_cloture_code = $4 WHERE etablissement_id = $1 AND id = $2 AND clos_le IS NULL AND NOT (eleve_id = ANY ($5))")
             .bind(etab)
             .bind(accompagnement)
             .bind(jour)
             .bind(motif)
+            .bind(&proches)
             .execute(&mut *tx)
             .await
             .map_err(ecriture)?;
@@ -183,7 +188,7 @@ impl PgEnt {
         let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let entretiens = sqlx::query_as::<_, EntretienSocial>(
             "SELECT id, eleve_id, le, duree_minutes, nature_code FROM ent_sui_social_entretien \
-              WHERE etablissement_id = $1 AND NOT (eleve_id = ANY ($2)) AND le > CURRENT_DATE - 365 ORDER BY le DESC, id",
+              WHERE etablissement_id = $1 AND NOT (eleve_id = ANY ($2)) AND le > ent_aujourdhui_etab($1) - 365 ORDER BY le DESC, id",
         )
         .bind(etab)
         .bind(&proches)

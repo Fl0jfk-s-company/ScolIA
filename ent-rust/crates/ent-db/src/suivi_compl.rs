@@ -376,11 +376,13 @@ impl PgEnt {
 
     pub async fn mesure_connue_clore(&self, etab: Uuid, acteur: Uuid, role: &str, mesure: Uuid) -> Result<(), EntDbError> {
         let mut tx = self.mesure_ouvrir(etab, acteur, role, None).await?;
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let r = sqlx::query("UPDATE ent_sui_mesure_connue SET fin_le = $3 WHERE etablissement_id = $1 AND id = $2 AND fin_le IS NULL")
+        let r = sqlx::query("UPDATE ent_sui_mesure_connue SET fin_le = $3 WHERE etablissement_id = $1 AND id = $2 AND fin_le IS NULL AND NOT (eleve_id = ANY ($4))")
             .bind(etab)
             .bind(mesure)
             .bind(jour)
+            .bind(&proches)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -633,16 +635,22 @@ impl PgEnt {
 
     /// Décide du sort d'une note héritée (SOC-183) : la conserver jusqu'au cabinet, ou la détruire (procès-verbal sans contenu).
     pub async fn heritage_decider(&self, etab: Uuid, acteur: Uuid, role: &str, source: &str, source_id: Uuid, detruire: bool) -> Result<(), EntDbError> {
-        let (table, instantane) = match source {
-            "dossier" => ("ent_psy_dossier", true),
-            "entretien" => ("ent_psy_entretien", false),
+        let (lire, vider) = match source {
+            "dossier" => (
+                "SELECT eleve_id FROM ent_psy_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+                "UPDATE ent_psy_dossier SET note_confidentielle = '' WHERE etablissement_id = $1 AND id = $2",
+            ),
+            "entretien" => (
+                "SELECT eleve_id FROM ent_psy_entretien WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+                "UPDATE ent_psy_entretien SET note_confidentielle = '' WHERE etablissement_id = $1 AND id = $2",
+            ),
             _ => return Err(refus("source inconnue")),
         };
         let mut tx = self.psy_ouvrir(etab, acteur, role, Action::SuiviPsySaisir).await?;
         if !Self::fs_membre(&mut tx, etab, acteur, "psy").await? {
             return Err(EntDbError::Forbidden);
         }
-        let eleve: Uuid = sqlx::query_scalar(&format!("SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
+        let eleve: Uuid = sqlx::query_scalar(lire)
             .bind(etab)
             .bind(source_id)
             .fetch_optional(&mut *tx)
@@ -654,13 +662,13 @@ impl PgEnt {
         }
         if detruire {
             sqlx::query("SELECT set_config('ent.sui_destruction', 'on', true)").execute(&mut *tx).await.map_err(db)?;
-            sqlx::query(&format!("UPDATE {table} SET note_confidentielle = '' WHERE etablissement_id = $1 AND id = $2"))
+            sqlx::query(vider)
                 .bind(etab)
                 .bind(source_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            if instantane {
+            if source == "dossier" {
                 sqlx::query("UPDATE ent_psy_dossier_instantane SET note_confidentielle = '' WHERE etablissement_id = $1 AND dossier_id = $2 AND note_confidentielle <> ''")
                     .bind(etab)
                     .bind(source_id)
@@ -782,7 +790,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = sqlx::query_as::<_, LignePerimetre>(
             "SELECT cercle, categorie, count(*) AS acces, count(DISTINCT objet_id) AS objets FROM ent_sui_acces \
-              WHERE etablissement_id = $1 AND acteur_user_id = $2 AND le >= $3::date AND le < ($4::date + 1) \
+              WHERE etablissement_id = $1 AND acteur_user_id = $2 AND ent_aujourdhui_etab($1, le) BETWEEN $3 AND $4 \
               GROUP BY cercle, categorie ORDER BY cercle, categorie",
         )
         .bind(etab)
@@ -792,19 +800,29 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Tout objet du suivi rattaché à un élève, et l'élève lui-même quand il est l'objet de la trace. Jamais un proche de l'acteur.
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let eleves: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT o.eleve_id FROM ent_sui_acces j JOIN ( \
                  SELECT etablissement_id, id, eleve_id FROM ent_ip_dossier \
                  UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_preoccupation \
                  UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_demande \
-                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_rdv) o \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_rdv \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_mesure_connue \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_requisition \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_social_entretien \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_sui_accompagnement \
+                 UNION ALL SELECT etablissement_id, id, eleve_id FROM ent_fs_aide_nature \
+                 UNION ALL SELECT etablissement_id, id, id FROM ent_eleve) o \
                ON o.etablissement_id = j.etablissement_id AND o.id = j.objet_id \
-              WHERE j.etablissement_id = $1 AND j.acteur_user_id = $2 AND j.le >= $3::date AND j.le < ($4::date + 1)",
+              WHERE j.etablissement_id = $1 AND j.acteur_user_id = $2 AND ent_aujourdhui_etab($1, j.le) BETWEEN $3 AND $4 \
+                AND NOT (o.eleve_id = ANY ($5))",
         )
         .bind(etab)
         .bind(compte)
         .bind(du)
         .bind(au)
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

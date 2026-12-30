@@ -214,7 +214,7 @@ async fn m11_les_fils_d_un_eleve_sorti_se_closent() {
         .execute(ent.pool())
         .await
         .unwrap();
-    sqlx::query("UPDATE ent_eleve SET date_sortie = current_date - 10 WHERE id = $1")
+    sqlx::query("UPDATE ent_eleve SET date_sortie = ent_aujourdhui_etab(etablissement_id) - 10 WHERE id = $1")
         .bind(cast.eleve_lea_id)
         .execute(ent.pool())
         .await

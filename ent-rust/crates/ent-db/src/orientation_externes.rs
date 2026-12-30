@@ -316,7 +316,9 @@ impl PgEnt {
             .bind(etab).bind(intervenant).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         let invitation: Uuid = sqlx::query_scalar(
             "INSERT INTO ent_ori_activite_intervenant (id, etablissement_id, activite_id, intervenant_id, cree_par) VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (etablissement_id, activite_id, intervenant_id) DO UPDATE SET retire_le = NULL RETURNING id")
+             ON CONFLICT (etablissement_id, activite_id, intervenant_id) DO UPDATE SET retire_le = NULL,
+                 reponse = CASE WHEN ent_ori_activite_intervenant.retire_le IS NULL THEN ent_ori_activite_intervenant.reponse ELSE 'attente' END,
+                 repondu_le = CASE WHEN ent_ori_activite_intervenant.retire_le IS NULL THEN ent_ori_activite_intervenant.repondu_le END RETURNING id")
             .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(intervenant).bind(acteur).fetch_one(&mut *tx).await.map_err(erreur_garde)?;
         let mut envois = Vec::new();
         if let Some(courriel) = courriel.filter(|_| self.mailer().is_ready()) {
@@ -516,7 +518,8 @@ impl PgEnt {
             return Err(lien_invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE ent_ori_activite_intervenant SET reponse = $3, repondu_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
+        let n = sqlx::query("UPDATE ent_ori_activite_intervenant SET reponse = $3, repondu_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL
+                                AND EXISTS (SELECT 1 FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = activite_id AND a.etat IN ('brouillon', 'publiee'))")
             .bind(etab).bind(l.cible).bind(if r.vient { "confirme" } else { "decline" }).execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
             return Err(lien_invalide());

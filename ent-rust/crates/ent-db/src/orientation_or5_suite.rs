@@ -3,7 +3,6 @@
 //!
 //! L'écart entre un vœu et la décision d'orientation est **signalé, jamais bloquant** (R-OR11). Aucune affectation n'est calculée.
 
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -278,7 +277,7 @@ impl PgEnt {
             )
         })?;
         let eleves = familles_sans_saisie(&mut tx, etab, annee, campagne).await?;
-        let jour = Utc::now().date_naive();
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         for eleve in &eleves {
             crate::orientation_avis::prevenir_famille(
                 &mut tx,
