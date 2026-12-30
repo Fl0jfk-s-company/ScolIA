@@ -37,7 +37,7 @@ fn choix_suivi_restriction_et_depart() {
         assert_eq!(c.statut, StatusCode::FORBIDDEN, "{}", c.texte);
 
         // Demande puis annulation par la famille ; une demande annulée ne se décide plus.
-        let jour = chrono::Utc::now().date_naive() + chrono::Duration::days(3);
+        let jour = domain_eleve::horloge::jour_paris() + chrono::Duration::days(3);
         let d = m
             .appel("POST", &format!("/eleves/{e}/sorties/demandes"), parent, Some(&json!({"jour": jour, "creneau": "midi", "motif": "Dentiste"})))
             .await;
@@ -66,7 +66,7 @@ fn choix_suivi_restriction_et_depart() {
         }
 
         // Une restriction l'emporte au portail, puis se lève.
-        let aujourdhui = chrono::Utc::now().date_naive();
+        let aujourdhui = domain_eleve::horloge::jour_paris();
         let restriction = json!({"eleve_id": e, "motif": "Décision du CPE", "du": aujourdhui - chrono::Duration::days(1), "au": aujourdhui + chrono::Duration::days(10)});
         let r = m.appel("POST", "/vs/sorties/restrictions", vs, Some(&restriction)).await;
         assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
