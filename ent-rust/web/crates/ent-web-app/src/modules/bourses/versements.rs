@@ -3,7 +3,10 @@
 //! Le geste de versement (date, référence, définitif) est celui de la fiche du dossier ; le serveur décide des droits.
 
 use ent_web_api::{ApiError, EcheanceBourse};
-use ent_web_ui::{AccesRefuse, Alerte, EnTetePage, EtatVide, Niveau, Selection, Squelette};
+use ent_web_ui::{
+    AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -58,7 +61,7 @@ pub fn PageVersementsBourses() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Contenu/> }.into_any(),
+            Some(Ok(_)) => view! { <Contenu/><Reliquats/> }.into_any(),
         }}
         <p><a href=super::ADRESSE_BOURSES>"← Bourses"</a></p>
     }
@@ -125,6 +128,63 @@ fn Contenu() -> impl IntoView {
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Bourse en déduction plus grande que la cantine et l'internat : le reste revient à la famille.
+#[component]
+fn Reliquats() -> impl IntoView {
+    let saisie = RwSignal::new(String::new());
+    let annee = RwSignal::new(None::<String>);
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        let a = annee.get();
+        async move {
+            match a {
+                Some(a) => Some(session::client().bourses_reliquats(&a).await),
+                None => None,
+            }
+        }
+    });
+    view! {
+        <section class="pile carte" aria-labelledby="brs-reliquats">
+            <h2 id="brs-reliquats" class="vs-section-titre">"Reliquats à rendre aux familles"</h2>
+            <p>"Quand une bourse dépasse la cantine et l'internat facturés, le reste se porte en crédit à partir de juillet ; il se rembourse ensuite depuis le recouvrement."</p>
+            <RetourEcriture ecriture=ecriture/>
+            <ChampTexte id="brs-rel-annee".to_string() libelle="Année scolaire (2030-2031)".to_string() valeur=saisie requis=false/>
+            <Bouton variante=Variante::Secondaire
+                on_click=Callback::new(move |_| annee.set(Some(saisie.get_untracked().trim().to_string())))>"Calculer"</Bouton>
+            {move || match liste.get().flatten() {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun reliquat" message="Rien à rendre pour cette année."/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|r| {
+                    let id = r.dossier_id;
+                    let un_foyer = r.foyer_id.is_some();
+                    view! {
+                        <div class="pile carte">
+                            <p><strong>{r.eleve.clone()}</strong>{format!(" : bourse {}, déduite {}, déjà créditée {}, reste {}",
+                                euros(r.accorde_centimes), euros(r.deduit_centimes), euros(r.deja_credite_centimes), euros(r.reliquat_centimes))}</p>
+                            {(r.reliquat_centimes > 0 && !un_foyer).then(|| view! {
+                                <p class="texte-attenue">{r.a_la_main.clone()}" Saisissez le crédit dans le recouvrement, avec le montant dû et le bénéficiaire."</p>
+                            })}
+                            {(r.reliquat_centimes > 0 && un_foyer).then(|| view! {
+                                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                                    on_click=Callback::new(move |_| {
+                                        let a = annee.get_untracked().unwrap_or_default();
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_reliquat_crediter(id, &a).await?;
+                                            Ok("Reliquat porté en crédit.".to_string())
+                                        });
+                                    })>"Porter en crédit"</Bouton>
+                            })}
+                        </div>
+                    }
+                }).collect_view().into_any(),
+            }}
+        </section>
     }
 }
 

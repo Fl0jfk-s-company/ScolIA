@@ -17,6 +17,7 @@ use ent_db::sante_s2::{
     Arrivee, Correction, EnvoiSuivi, Envoyer, EtatInfirmerie, Fermer, FermetureVue, FileInfirmerie, FiltreRegistre,
     Issue, MouvementVue, PremiersSecours, VueVieScolaire,
 };
+use ent_db::sante_urgence::{UrgenceClasse, UrgenceEnvoyee};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -33,6 +34,8 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/infirmerie/etat", get(etat))
         .route("/sante/infirmerie/fermetures", post(fermer))
         .route("/sante/infirmerie/fermetures/{id}/reouverture", post(rouvrir))
+        // Urgence en classe (SAN-308)
+        .route("/sante/urgence-classe", post(urgence_classe))
         // Mouvements (SAN-120 à 127, 136, 301, 302, 318)
         .route("/sante/mouvements/envois", get(mes_envois).post(envoyer))
         .route("/sante/mouvements/arrivees", post(arrivee))
@@ -149,4 +152,9 @@ async fn registre_export(State(st): State<AppState>, s: EntSession, Query(f): Qu
         ],
         x.contenu,
     ))
+}
+
+async fn urgence_classe(State(st): State<AppState>, s: EntSession, Json(u): Json<UrgenceClasse>)
+    -> Res<(StatusCode, Json<UrgenceEnvoyee>)> {
+    cree(st.ent.sante_urgence_classe_for_actor(s.etablissement_id, s.user_id, &s.role, u).await)
 }

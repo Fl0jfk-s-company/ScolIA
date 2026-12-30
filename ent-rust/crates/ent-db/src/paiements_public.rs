@@ -376,11 +376,27 @@ impl PgEnt {
         }
         let mut tx = self.fin_tx(etab).await?;
         exiger_public(&mut tx, etab).await?;
+        let facture_numero = b.facture_numero.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let facture = match facture_numero {
+            None => None,
+            Some(n) => {
+                let f: Option<(Uuid,)> = sqlx::query_as(
+                    "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND numero = $2 AND type_piece = 'facture'
+                        AND statut = 'emise' FOR UPDATE",
+                )
+                .bind(etab)
+                .bind(n)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                Some(f.ok_or_else(|| invalide("aucune facture ouverte ne porte ce numéro"))?.0)
+            }
+        };
         let id = Uuid::new_v4();
         let numero = prochain_numero(&mut tx, etab, "pay_organisme").await?;
         sqlx::query(
-            "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes, mandatement_attendu_le, cree_par)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes, mandatement_attendu_le, cree_par, facture_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(id)
         .bind(etab)
@@ -390,9 +406,14 @@ impl PgEnt {
         .bind(b.montant_centimes)
         .bind(b.mandatement_attendu_le)
         .bind(actor)
+        .bind(facture)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // La relance déjà proposée à la famille sur cette facture perd ce montant, ou s'annule s'il ne reste rien.
+        if let Some(f) = facture {
+            crate::finances_auto::actualiser_relances_facture(&mut tx, etab, f).await?;
+        }
         journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "organisme.attendre", "organisme").objet(id).montant(b.montant_centimes)).await?;
         tx.commit().await.map_err(db)?;
         Ok(OrganismeAttenteDto {
@@ -403,6 +424,7 @@ impl PgEnt {
             montant_centimes: b.montant_centimes,
             mandatement_attendu_le: b.mandatement_attendu_le,
             recu_le: None,
+            facture_numero: facture_numero.map(str::to_string),
             relance_organisme_possible: relance_organisme_possible(None, b.mandatement_attendu_le, aujourd_hui()),
         })
     }
@@ -431,9 +453,11 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         let mut tx = self.fin_tx(etab).await?;
         exiger_public(&mut tx, etab).await?;
-        let rows: Vec<(Uuid, i64, String, String, i64, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
-            "SELECT id, numero, organisme, objet, montant_centimes, mandatement_attendu_le, recu_le FROM ent_pay_organisme_attente
-              WHERE etablissement_id = $1 ORDER BY (recu_le IS NOT NULL), mandatement_attendu_le, numero LIMIT 300",
+        let rows: Vec<(Uuid, i64, String, String, i64, NaiveDate, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+            "SELECT a.id, a.numero, a.organisme, a.objet, a.montant_centimes, a.mandatement_attendu_le, a.recu_le, f.numero
+               FROM ent_pay_organisme_attente a
+               LEFT JOIN ent_fac_facture f ON f.etablissement_id = a.etablissement_id AND f.id = a.facture_id
+              WHERE a.etablissement_id = $1 ORDER BY (a.recu_le IS NOT NULL), a.mandatement_attendu_le, a.numero LIMIT 300",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -451,6 +475,7 @@ impl PgEnt {
                 montant_centimes: r.4,
                 mandatement_attendu_le: r.5,
                 recu_le: r.6,
+                facture_numero: r.7,
                 relance_organisme_possible: relance_organisme_possible(r.6, r.5, jour),
             })
             .collect())

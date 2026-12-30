@@ -83,6 +83,9 @@ pub struct AttendreOrganismeBody {
     pub objet: String,
     pub montant_centimes: i64,
     pub mandatement_attendu_le: NaiveDate,
+    /// Facture que l'organisme règle : la famille n'est pas relancée sur ce montant tant qu'il n'est pas reçu (R-P31).
+    #[serde(default)]
+    pub facture_numero: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,6 +97,8 @@ pub struct OrganismeAttenteDto {
     pub montant_centimes: i64,
     pub mandatement_attendu_le: NaiveDate,
     pub recu_le: Option<NaiveDate>,
+    #[serde(default)]
+    pub facture_numero: Option<String>,
     /// R-P31 : vrai seulement une fois le délai passé sans réception ; la relance va alors à l'organisme, jamais à la famille.
     pub relance_organisme_possible: bool,
 }

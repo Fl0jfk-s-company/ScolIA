@@ -16,6 +16,7 @@ mod famille;
 mod grille;
 pub mod grille_v3;
 pub mod modele;
+mod revisions;
 
 pub use bulletins::PageBulletins;
 pub use bulletins_reglages::PageReglagesBulletin;
@@ -25,6 +26,7 @@ pub use demandes::PageDemandesBulletins;
 pub use famille::PageEvaluationsEleve;
 pub use grille::PageGrille;
 pub use grille_v3::PageGrilleV3;
+pub use revisions::PageRevisions;
 
 use std::collections::BTreeMap;
 

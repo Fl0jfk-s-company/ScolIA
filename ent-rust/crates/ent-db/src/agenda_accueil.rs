@@ -110,7 +110,9 @@ impl PgEnt {
                 heure_fin: Some(hf),
                 libelle,
                 lieu,
-                hote_nom: hote,
+                // Un rendez-vous restreint ne nomme pas son hôte : il suffirait à révéler le motif
+                // (PsyEN, assistante sociale), conception 19 §AG9.
+                hote_nom: hote.filter(|_| !restreint),
                 attendus: attendus.split('|').map(str::to_string).collect(),
                 nb_familles: 0,
                 confidentiel: restreint,

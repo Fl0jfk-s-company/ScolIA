@@ -14,7 +14,7 @@
 //! - **Majorité** (R-S13) : à la majorité, l'accès des titulaires se ferme (S0) ; l'élève le rouvre compte par compte,
 //!   et le révoque.
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use ent_auth::{modele_par_defaut, Action, Role};
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -890,7 +890,58 @@ impl PgEnt {
             return Err(introuvable());
         }
         journaliser_niveau(&mut tx, etab, "cercle_retrait", None, None, None, Some(motif.trim()), Some(acteur)).await?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        // Le retrait est fait : une alerte en échec ne le défait pas (le passage quotidien la reprend).
+        if let Err(e) = self.sante_cercle_alerter(etab).await {
+            tracing::warn!(%etab, erreur = crate::passages_quotidiens::classe_erreur(&e), "santé : alerte de cercle vide en échec");
+        }
+        Ok(())
+    }
+
+    /// SAN-305 : module santé ouvert mais plus aucun soignant en fonction (retrait ou fin de fonction) : la direction est
+    /// prévenue, au plus une fois par semaine. Aucune donnée de santé dans le message.
+    pub async fn sante_cercle_alerter(&self, etab: Uuid) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ouvert: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_san_niveau WHERE etablissement_id = $1 AND niveau <> 'n0')",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !ouvert {
+            return Ok(false);
+        }
+        let jour = aujourdhui(&mut tx, etab).await?;
+        let membres = cercle(&mut tx, etab, jour).await?;
+        if membres.iter().any(|m| m.actif && regles::soignant(&m.fonction) && m.fonction != "medecin") {
+            return Ok(false);
+        }
+        let directions: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction'
+                AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let semaine = jour.iso_week();
+        crate::notif_modules::notifier_comptes(
+            &mut tx,
+            &crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "sante.cercle_vide",
+                titre: "Plus aucun soignant en fonction",
+                corps: "L'infirmerie n'a plus de soignant en fonction : les alertes santé ne trouvent personne. Mettez à jour le cercle de soins.",
+                eleve_id: None,
+                objet_id: etab,
+                cle: format!("cercle-vide:{etab}:{}-{}", semaine.year(), semaine.week()),
+            },
+            &directions,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(true)
     }
 
     // ── Majorité (R-S13) ────────────────────────────────────────────────────────────────────────────────────

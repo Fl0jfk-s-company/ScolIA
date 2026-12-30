@@ -406,6 +406,53 @@ fn reglement_liste_dto(r: LigneReglement) -> ReglementListeDto {
     }
 }
 
+/// R-P29 / R-F35 (PAY-239) : aucun personnel ne traite son propre compte ni celui d'un proche déclaré — un compte qu'il paie
+/// (quel que soit celui de ses comptes), ou le compte d'un enfant dont il est responsable. La direction ou un collègue s'en charge.
+pub(crate) async fn exiger_compte_d_un_tiers(conn: &mut PgConnection, etab: Uuid, actor: Uuid, foyer: Uuid) -> Result<(), EntDbError> {
+    let comptes = crate::individu::comptes_de(conn, etab, actor).await?;
+    let (mut a_soi,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_fin_payeur_compte p
+                         WHERE p.etablissement_id = $1 AND p.foyer_id = $3
+                           AND (p.user_id = ANY($2) OR p.eleve_id IN (SELECT l.eleve_id FROM ent_eleve_lien l
+                                 WHERE l.etablissement_id = $1 AND l.user_id = ANY($2) AND l.suspendu_le IS NULL)))",
+    )
+    .bind(etab)
+    .bind(&comptes)
+    .bind(foyer)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    for u in &comptes {
+        a_soi = a_soi || crate::facturation_comptes::foyers_eleve_majeur_payeur(conn, etab, *u).await?.contains(&foyer);
+    }
+    if a_soi {
+        return Err(conflit(COMPTE_PROPRE));
+    }
+    Ok(())
+}
+
+/// Même interdiction, pour un geste posé sur un élève (réduction) : son enfant, ou un élève dont il paie le compte.
+pub(crate) async fn exiger_eleve_d_un_tiers(conn: &mut PgConnection, etab: Uuid, actor: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    let comptes = crate::individu::comptes_de(conn, etab, actor).await?;
+    let (a_soi,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.eleve_id = $3
+                           AND l.user_id = ANY($2) AND l.suspendu_le IS NULL)
+             OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte p WHERE p.etablissement_id = $1 AND p.eleve_id = $3 AND p.user_id = ANY($2))",
+    )
+    .bind(etab)
+    .bind(&comptes)
+    .bind(eleve)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if a_soi {
+        return Err(conflit(COMPTE_PROPRE));
+    }
+    Ok(())
+}
+
+pub(crate) const COMPTE_PROPRE: &str = "c'est votre compte ou celui d'un proche : la direction ou un collègue doit s'en charger";
+
 impl PgEnt {
     async fn paiements_exiger(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, actor, role, a).await? {
@@ -475,6 +522,7 @@ impl PgEnt {
         let designees = b.imputations.clone().unwrap_or_default();
         let mut tx = self.fin_tx(etab).await?;
         foyer_existe(&mut tx, etab, b.foyer_id).await?;
+        exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
         let cle = cle_valide(&b.cle_idempotence)?;
         if let Some(c) = &cle {
@@ -789,6 +837,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (foyer, moyen, montant, recu_le, reference, encaisse_par, jour_passe) = r.ok_or_else(introuvable)?;
+        exiger_compte_d_un_tiers(&mut tx, etab, actor, foyer).await?;
         verrou_foyer(&mut tx, etab, foyer).await?;
         let (annule,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = $2)",
