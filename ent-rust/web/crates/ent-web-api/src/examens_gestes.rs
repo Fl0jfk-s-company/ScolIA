@@ -474,6 +474,36 @@ impl ApiClient {
         .map(|n| n.nombre)
     }
 
+    /// `GET /examens/epreuves/{id}/seances-touchees` (EXA-126).
+    pub async fn examens_seances_touchees(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<SeanceTouchee>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/seances-touchees"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/neutralisation` (EXA-127) : rend (cours neutralisés, échecs).
+    pub async fn examens_neutraliser(&self, epreuve: Uuid) -> Result<(usize, usize), ApiError> {
+        #[derive(serde::Deserialize)]
+        struct R {
+            neutralisees: usize,
+            echecs: usize,
+        }
+        let r: R = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/epreuves/{epreuve}/neutralisation"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok((r.neutralisees, r.echecs))
+    }
+
     pub async fn examens_copies_comptage(
         &self,
         epreuve: Uuid,
@@ -643,4 +673,15 @@ impl ApiClient {
         )
         .await
     }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct SeanceTouchee {
+    pub seance_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure_debut: chrono::NaiveTime,
+    pub heure_fin: chrono::NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub portee: String,
 }

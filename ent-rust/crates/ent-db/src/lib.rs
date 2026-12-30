@@ -126,6 +126,7 @@ pub mod evaluations_v11;
 pub mod evaluations_v16;
 pub mod examens_ex1;
 pub mod examens_ex2;
+pub mod examens_ex2b;
 pub mod examens_ex3;
 pub mod examens_ex4;
 pub mod examens_ex4b;

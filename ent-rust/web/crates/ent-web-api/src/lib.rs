@@ -560,7 +560,7 @@ pub use examens_conformite::{
 pub use examens_gestes::{
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
     MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, ReponsesCeremonie, SujetExamen, SujetPublie,
+    PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetExamen, SujetPublie,
 };
 pub use examens_inscriptions::{
     AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,

@@ -153,3 +153,43 @@ async fn ex8_evaluations_de_l_epreuve_au_21() {
     assert_eq!((n, commune), (1, Some(r.commune_id)));
     assert!(conflit(ent.examens_epreuve_evaluations_creer_for_actor(etab, dir, "direction", ep, 20_000).await), "une seule fois");
 }
+
+#[tokio::test]
+async fn ex2_cours_touches_et_neutralisation() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (adm, dir, lea) = (cast.administratif.user_id, cast.direction.user_id, cast.eleve_lea_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let (debut_an, fin_an): (NaiveDate, NaiveDate) = sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_one(pool).await.unwrap();
+    let mut jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    jour = (jour + chrono::Duration::days(40)).min(fin_an);
+    while chrono::Datelike::weekday(&jour).number_from_monday() > 5 {
+        jour -= chrono::Duration::days(1);
+    }
+    let (classe, code): (Uuid, String) = sqlx::query_as("SELECT c.id, c.code FROM ent_affectation a JOIN ent_classe c ON c.id = a.classe_id WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.date_fin IS NULL LIMIT 1")
+        .bind(etab).bind(lea).fetch_one(pool).await.unwrap();
+    let t = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let c = ent.seed_creneau_du_jour(etab, &code, "EX2", cast.prof.user_id, jour, t(9), t(10), None).await.unwrap();
+    // La séance réelle du créneau (la génération de l'emploi du temps la pose en production).
+    sqlx::query("INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe, prof_user_id, matiere_libelle, heure_debut, heure_fin)
+                 SELECT gen_random_uuid(), $1, y.id, $2, $3, $4, $5, $6, 'EX2', $7, $8 FROM ent_annee_scolaire y WHERE y.etablissement_id = $1 AND y.courante
+                 ON CONFLICT (etablissement_id, creneau_id, jour) DO NOTHING")
+        .bind(etab).bind(c.id).bind(jour).bind(classe).bind(&code).bind(cast.prof.user_id).bind(t(9)).bind(t(10)).execute(pool).await.unwrap();
+    let sid = ent.examens_session_creer_for_actor(etab, adm, "administratif", NouvelleSession {
+        annee_id: None, nature: "interne".into(), gabarit_code: None, titre: format!("N-{}", &Uuid::new_v4().simple().to_string()[..8]),
+        du: jour.max(debut_an), au: jour, responsable_user_id: None, regle_notes: None }).await.unwrap();
+    // 11 h UTC au plus : le matin à Paris, sur le créneau de 9 h à 10 h.
+    let debut = DateTime::<Utc>::from_naive_utc_and_offset(jour.and_hms_opt(7, 0, 0).unwrap(), Utc);
+    let ep = ent.examens_epreuve_ajouter_for_actor(etab, adm, "administratif", sid, NouvelleEpreuve {
+        matiere_id: None, libelle: "Blanc".into(), nature: "ecrit".into(), debut, duree_minutes: 180, materiel: None, anonymat: Some(false) }).await.unwrap();
+    ent.examens_public_ajouter_for_actor(etab, adm, "administratif", ep, CiblePublic { niveau_id: None, classe_id: Some(classe), groupe_id: None, eleve_id: None }).await.unwrap();
+    let l = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    let mien = l.iter().find(|s| s.classe == code && s.heure_debut == t(9)).expect("cours touché");
+    assert_eq!(mien.portee, "entiere");
+    assert!(interdit(ent.examens_seances_neutraliser_for_actor(etab, adm, "administratif", ep).await), "direction seulement");
+    let r = ent.examens_seances_neutraliser_for_actor(etab, dir, "direction", ep).await.unwrap();
+    assert!(r.neutralisees >= 1, "{r:?} {c:?}");
+    let apres = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(apres.iter().all(|s| s.seance_id != mien.seance_id), "plus proposé");
+}

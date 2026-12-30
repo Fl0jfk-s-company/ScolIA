@@ -9,6 +9,7 @@
 
 pub mod calendrier;
 pub mod commun;
+mod cours_touches;
 pub mod conformite;
 pub mod gestes;
 pub mod gestes_modele;
