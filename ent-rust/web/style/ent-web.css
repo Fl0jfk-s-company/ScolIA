@@ -902,3 +902,11 @@
 .jvs-tableau { border-collapse: collapse; text-align: left; }
 .jvs-tableau th, .jvs-tableau td { padding: 0.25rem 0.75rem 0.25rem 0; }
 @media (max-width: 480px) { .jvs-tableau { display: block; max-width: 100%; overflow-x: auto; } }
+
+/* Affichette de salle : seule imprimée quand elle est ouverte. */
+@media print {
+  body:has(.agd-affichette) * { visibility: hidden; }
+  body:has(.agd-affichette) .agd-affichette, body:has(.agd-affichette) .agd-affichette * { visibility: visible; }
+  body:has(.agd-affichette) .agd-affichette { position: absolute; top: 0; left: 0; }
+  body:has(.agd-affichette) .agd-affichette button { display: none; }
+}

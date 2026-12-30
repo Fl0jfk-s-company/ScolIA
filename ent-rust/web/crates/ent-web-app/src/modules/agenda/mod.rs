@@ -8,10 +8,12 @@
 
 pub mod abonnement;
 pub mod accueil_jour;
+mod affichette;
 pub mod campagnes;
 pub mod creneau;
 mod gestion;
 pub mod modele;
+mod occupe;
 pub mod programmes;
 pub mod rdv;
 pub mod rdv_creation;
@@ -27,6 +29,7 @@ pub mod seance_publique;
 pub mod sessions;
 pub mod sessions_plus;
 mod soiree;
+mod types_locaux;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
@@ -148,6 +151,9 @@ pub fn PageMonAgenda() -> impl IntoView {
                 <Icone nom=NomIcone::ChevronDroite petite=true/>
             </Bouton>
             <h2 class="agd-semaine-titre">{move || titre_semaine.get()}</h2>
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| imprimer())>
+                "Imprimer ou enregistrer en PDF"
+            </Bouton>
             {move || {
                 droits.get().personnel.then(|| view! {
                     <a class=classes_bouton(Variante::Secondaire, Taille::Compacte) href="/web/salles">
@@ -186,6 +192,8 @@ pub fn PageMonAgenda() -> impl IntoView {
             }
         }}
         <gestion::Rechercher ouvrir=ouvrir/>
+        {move || droits.get().personnel.then(|| view! { <occupe::PlagesOccupees/> })}
+        {move || moteur.get().a("agenda.parametrer").then(|| view! { <types_locaux::TypesLocaux/> })}
         {move || {
             moteur.get().a("agenda.semaine.gerer").then(|| view! { <FormulaireSemaine recharger=recharger/> })
         }}
@@ -205,6 +213,16 @@ pub fn PageMonAgenda() -> impl IntoView {
         </Dialogue>
     }
 }
+
+#[cfg(feature = "hydrate")]
+fn imprimer() {
+    if let Some(w) = web_sys::window() {
+        let _ = w.print();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn imprimer() {}
 
 #[component]
 fn SemaineAgenda(vue: VueAgenda, lundi: NaiveDate, ouvrir: Callback<Uuid>) -> impl IntoView {

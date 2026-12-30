@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda", get(vue))
         // Lot AG9 : liste du jour à l'accueil.
         .route("/agenda/accueil", get(accueil_jour))
+        .route("/agenda/accueil/{id}/arrivee", post(accueil_arrivee))
         .route("/agenda/recherche", get(rechercher))
         // Lot AG10 : abonnement iCal de l'agenda personnel (le flux est la seule route publique).
         .route(
@@ -124,6 +125,8 @@ pub fn routes() -> Router<AppState> {
             "/agenda/campagne-creneaux/{id}/bloquer",
             post(campagne_bloquer),
         )
+        .route("/agenda/occupe", get(occupe_miennes).post(occupe_ajouter))
+        .route("/agenda/occupe/{id}", axum::routing::delete(occupe_retirer))
         .route("/agenda/disponibilites", post(disponibilites))
         .route("/agenda/creneau-commun", post(creneau_commun))
 }
@@ -1006,6 +1009,36 @@ async fn attente_retirer(
 struct JourQuery {
     #[serde(default)]
     jour: Option<NaiveDate>,
+}
+
+async fn occupe_miennes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ent_types::agenda::PlageOccupee>>> {
+    Ok(Json(s.ent.agenda_occupe_miennes(&acteur(&se)).await.map_err(map_db)?))
+}
+
+async fn occupe_ajouter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ent_types::agenda::PlageOccupee>,
+) -> Res<StatusCode> {
+    s.ent.agenda_occupe_ajouter(&acteur(&se), &b).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn occupe_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.agenda_occupe_retirer(&acteur(&se), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accueil_arrivee(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_accueil_arrivee(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Noms de familles : jamais gardés dans un cache.

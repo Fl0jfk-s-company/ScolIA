@@ -66,6 +66,9 @@ async fn ag9_liste_du_jour_reservee_a_l_accueil() {
         role: Role::Parent.as_str(),
     };
     assert!(ent.agenda_accueil_jour(&parent, None).await.is_err());
+    // Arrivée : interdite aux familles, refusée pour un rendez-vous qui n'attend personne aujourd'hui.
+    assert!(ent.agenda_accueil_arrivee(&parent, Uuid::new_v4()).await.is_err());
+    assert!(ent.agenda_accueil_arrivee(&a, Uuid::new_v4()).await.is_err());
 }
 
 #[tokio::test]
@@ -185,4 +188,36 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
         .reunion_lire(etab, prof, "prof", Uuid::new_v4())
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn ag2_plage_occupee_declaree_rend_indisponible_sans_motif() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let direction = Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: Role::Direction.as_str() };
+    let prof = Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: Role::Prof.as_str() };
+    let parent = Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: Role::Parent.as_str() };
+    for p in ent.agenda_occupe_miennes(&prof).await.unwrap() {
+        ent.agenda_occupe_retirer(&prof, p.id.unwrap()).await.unwrap();
+    }
+    let h = |x| chrono::NaiveTime::from_hms_opt(x, 0, 0).unwrap();
+    let plage = ent_types::agenda::PlageOccupee { id: None, jour_semaine: Some(2), jour: None, debut: h(8), fin: h(18) };
+    assert!(ent.agenda_occupe_ajouter(&parent, &plage).await.is_err());
+    assert!(ent
+        .agenda_occupe_ajouter(&prof, &ent_types::agenda::PlageOccupee { fin: h(7), ..plage.clone() })
+        .await
+        .is_err());
+    ent.agenda_occupe_ajouter(&prof, &plage).await.unwrap();
+    // Un mardi à venir.
+    let aujourdhui = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let mardi = aujourdhui + chrono::Duration::days(i64::from(8 - chrono::Datelike::weekday(&aujourdhui).number_from_monday()) + 1);
+    let r = ent.agenda_libre_occupe(&direction, &[cast.prof.user_id], mardi, h(9), h(10)).await.unwrap();
+    assert_eq!(r[0].etat, "occupe");
+    // Chacun ne retire que les siennes.
+    let id = ent.agenda_occupe_miennes(&prof).await.unwrap()[0].id.unwrap();
+    ent.agenda_occupe_retirer(&direction, id).await.unwrap();
+    assert_eq!(ent.agenda_occupe_miennes(&prof).await.unwrap().len(), 1);
+    ent.agenda_occupe_retirer(&prof, id).await.unwrap();
 }

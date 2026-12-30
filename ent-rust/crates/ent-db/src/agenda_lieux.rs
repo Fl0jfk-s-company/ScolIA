@@ -2318,6 +2318,11 @@ impl PgEnt {
                 UNION ALL
                 SELECT s.debut, s.fin FROM ent_agenda_reservation s
                  WHERE s.etablissement_id = $1 AND s.statut = 'confirmee' AND COALESCE(s.pour_user_id, s.demandeur_user_id) = $2
+                UNION ALL
+                SELECT (g::date + o.heure_debut) AT TIME ZONE {tz}, (g::date + o.heure_fin) AT TIME ZONE {tz}
+                  FROM ent_agenda_occupe o, generate_series($3::date, $4::date, interval '1 day') g
+                 WHERE o.etablissement_id = $1 AND o.user_id = $2
+                   AND (o.jour = g::date OR o.jour_semaine = EXTRACT(isodow FROM g)::int)
              ) x
              WHERE (x.debut AT TIME ZONE {tz})::date <= $4 AND (x.fin AT TIME ZONE {tz})::date >= $3"
         );

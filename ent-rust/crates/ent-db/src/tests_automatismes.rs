@@ -247,7 +247,7 @@ async fn pilotage_des_regles_recette_simulation_passage_exclusion_et_gel() {
     }
     // Rien sans règle, et le modèle est refusé aux familles.
     assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
-    let b = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 7, niveau: None };
+    let b = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 7, niveau: None, effet: None, titre: None, et_aussi: None };
     assert!(c.ent.regle_depuis_recette(c.etab, famille, "parent", &b).await.is_err());
     let regle = c.ent.regle_depuis_recette(c.etab, direction, "direction", &b).await.unwrap();
     let page = c.ent.regles_page(c.etab, autre, "direction").await.unwrap();
@@ -343,8 +343,17 @@ async fn regle_des_retards_billets_sans_doublon_ni_rappel_des_memes_faits() {
         .execute(c.ent.pool_verif())
         .await
         .unwrap();
-    let inconnu = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 30, niveau: Some("ZZ9".into()) };
+    let inconnu = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 30, niveau: Some("ZZ9".into()), effet: None, titre: None, et_aussi: None };
     assert!(c.ent.regle_depuis_recette(c.etab, direction, "direction", &inconnu).await.is_err());
+    // Une seconde condition doit être un autre modèle ; l'effet « information » ne crée pas de tâche.
+    let meme = NouvelleRegleBody {
+        niveau: None,
+        et_aussi: Some(ent_types::regles::ConditionCombinee { recette: "retards_repetes".into(), seuil: 1, jours: 7 }),
+        ..inconnu.clone()
+    };
+    assert!(c.ent.regle_depuis_recette(c.etab, direction, "direction", &meme).await.is_err());
+    let faux_effet = NouvelleRegleBody { niveau: None, effet: Some("sanction".into()), ..inconnu.clone() };
+    assert!(c.ent.regle_depuis_recette(c.etab, direction, "direction", &faux_effet).await.is_err());
     let b = NouvelleRegleBody { niveau: None, ..inconnu };
     let regle = c.ent.regle_depuis_recette(c.etab, direction, "direction", &b).await.unwrap();
     let version = c.ent.regles_page(c.etab, autre, "direction").await.unwrap().regles[0].version_id;

@@ -977,6 +977,46 @@ impl PgEnt {
                     "Aucune séance à proposer.",
                 )
             }
+            "agenda.mon_agenda" => {
+                let du = self.aujourdhui_etablissement(etab).await?;
+                let sources: Vec<String> = ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
+                    .map(String::from)
+                    .to_vec();
+                let v = self
+                    .agenda_vue(etab, acteur, role, du, du + chrono::Duration::days(6), &sources, None)
+                    .await?;
+                let lignes = v
+                    .elements
+                    .into_iter()
+                    .map(|x| match x.heure_debut {
+                        Some(h) => format!("{} à {} : {}", jj(x.jour), h.format("%H:%M"), x.titre),
+                        None => format!("{} : {}", jj(x.jour), x.titre),
+                    })
+                    .collect();
+                vue("Votre agenda :".into(), lignes, "Rien de prévu.")
+            }
+            "agenda.ma_soiree" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let lignes = self
+                    .agenda_campagne_planning(&a, None)
+                    .await?
+                    .into_iter()
+                    .map(|x| {
+                        let local = x.debut + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(x.debut));
+                        format!(
+                            "{} : {}{}",
+                            local.format("%d/%m %H:%M"),
+                            x.eleve_nom.unwrap_or_default(),
+                            x.salle.map(|s| format!(" ({s})")).unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                vue("Vos rendez-vous à venir :".into(), lignes, "Aucun rendez-vous à venir.")
+            }
             "visio.continuite_suivi" => {
                 let maintenant = chrono::Utc::now();
                 let mut lignes = Vec::new();

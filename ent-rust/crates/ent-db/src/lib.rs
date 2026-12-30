@@ -463,6 +463,7 @@ pub mod ntf;
 pub mod agenda;
 pub mod agenda_abonnements;
 pub mod agenda_accueil;
+mod agenda_occupe;
 pub mod agenda_lieux;
 pub mod agenda_programmes;
 pub mod agenda_rdv;

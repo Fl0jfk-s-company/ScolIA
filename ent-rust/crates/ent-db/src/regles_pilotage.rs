@@ -388,13 +388,32 @@ impl PgEnt {
                 Some(code.ok_or_else(|| invalide("Niveau inconnu dans l'établissement."))?)
             }
         };
+        let effet = match b.effet.as_deref() {
+            None | Some("") | Some("tache") => CodeEffet::TacheCreer,
+            Some("information") => CodeEffet::InformationInterne,
+            Some(_) => return Err(invalide("Effet inconnu.")),
+        };
+        let titre_effet = b.titre.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(r.tache);
+        let mut conditions = vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }];
+        if let Some(c) = &b.et_aussi {
+            let autre = RECETTES.iter().find(|x| x.code == c.recette && x.code != r.code).ok_or_else(|| invalide("Seconde condition inconnue."))?;
+            if !(1..=1000).contains(&c.seuil) || !(1..=366).contains(&c.jours) {
+                return Err(invalide("Seuil de 1 à 1000, période de 1 à 366 jours."));
+            }
+            conditions.push(Condition { fait: autre.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(c.seuil), fenetre_jours: Some(c.jours) });
+        }
         let regle = Regle {
             declencheur: r.declencheur.into(),
             population: niveau.clone().map_or(Population::Tous, Population::Niveau),
-            conditions: vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }],
+            conditions,
             au_moins: None,
             jours_ouvres_seulement: true,
-            effets: vec![Effet { code: CodeEffet::TacheCreer, destinataire: DestinataireRegle::Direction, titre: r.tache.into(), echeance_jours: Some(7) }],
+            effets: vec![Effet {
+                code: effet,
+                destinataire: DestinataireRegle::Direction,
+                titre: titre_effet.into(),
+                echeance_jours: (effet == CodeEffet::TacheCreer).then_some(7),
+            }],
             une_fois_par: PeriodeLimite::Semaine,
             plafond_jour: PLAFOND_JOUR_DEFAUT,
         };

@@ -90,7 +90,7 @@ fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
         {creer.then(|| view! {
             <h2>"Partir d'un modèle"</h2>
             <ul class="per-liste">
-                {p.recettes.into_iter().map(|r| view! { <Modele r=r niveaux=p.niveaux.clone() ecriture=ecriture/> }).collect_view()}
+                {p.recettes.clone().into_iter().map(|r| view! { <Modele r=r recettes=p.recettes.clone() niveaux=p.niveaux.clone() ecriture=ecriture/> }).collect_view()}
             </ul>
         })}
     }
@@ -217,11 +217,29 @@ fn Retenus(retenus: EnvoisRetenusDto, suspendu: bool, ecriture: Ecriture) -> imp
 }
 
 #[component]
-fn Modele(r: RecetteRegleDto, niveaux: Vec<String>, ecriture: Ecriture) -> impl IntoView {
+fn Modele(
+    r: RecetteRegleDto,
+    recettes: Vec<RecetteRegleDto>,
+    niveaux: Vec<String>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let code = r.code.clone();
     let seuil = RwSignal::new(r.seuil_defaut.to_string());
     let jours = RwSignal::new(r.jours_defaut.to_string());
     let niveau = RwSignal::new(String::new());
+    let effet = RwSignal::new("tache".to_string());
+    let titre_libre = RwSignal::new(String::new());
+    let autre = RwSignal::new(String::new());
+    let autre_seuil = RwSignal::new("1".to_string());
+    let autre_jours = RwSignal::new("14".to_string());
+    let autres: Vec<(String, String)> = std::iter::once((String::new(), "Aucune".to_string()))
+        .chain(
+            recettes
+                .iter()
+                .filter(|x| x.code != r.code)
+                .map(|x| (x.code.clone(), x.titre.clone())),
+        )
+        .collect();
     let options: Vec<(String, String)> =
         std::iter::once((String::new(), "Tout l'établissement".to_string()))
             .chain(niveaux.into_iter().map(|n| (n.clone(), n)))
@@ -233,12 +251,35 @@ fn Modele(r: RecetteRegleDto, niveaux: Vec<String>, ecriture: Ecriture) -> impl 
             <ChampTexte id=format!("seuil-{code}") libelle="À partir de (nombre de fois)" valeur=seuil genre="number"/>
             <ChampTexte id=format!("jours-{code}") libelle="Sur les derniers jours" valeur=jours genre="number"/>
             <Selection id=format!("niveau-{code}") libelle="Élèves concernés" valeur=niveau options=options/>
+            <details>
+                <summary>"Plus de réglages"</summary>
+                <Selection id=format!("effet-{code}") libelle="Que faire" valeur=effet options=vec![
+                    ("tache".to_string(), "Créer une tâche pour la direction".to_string()),
+                    ("information".to_string(), "Seulement informer la direction".to_string()),
+                ]/>
+                <ChampTexte id=format!("titre-{code}") libelle="Intitulé (vide : celui du modèle)" valeur=titre_libre/>
+                <Selection id=format!("autre-{code}") libelle="Et aussi, en même temps" valeur=autre options=autres/>
+                {
+                    let code = code.clone();
+                    move || (!autre.get().is_empty()).then(|| view! {
+                        <ChampTexte id=format!("autre-seuil-{code}") libelle="À partir de (nombre de fois)" valeur=autre_seuil genre="number"/>
+                        <ChampTexte id=format!("autre-jours-{code}") libelle="Sur les derniers jours" valeur=autre_jours genre="number"/>
+                    })
+                }
+            </details>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("Préparer la règle : {}", r.titre) on_click=Callback::new(move |_| {
                 let b = NouvelleRegleBody {
                     recette: code.clone(),
                     seuil: seuil.get_untracked().trim().parse().unwrap_or(0),
                     jours: jours.get_untracked().trim().parse().unwrap_or(0),
                     niveau: Some(niveau.get_untracked()).filter(|n| !n.is_empty()),
+                    effet: Some(effet.get_untracked()),
+                    titre: Some(titre_libre.get_untracked()).filter(|t| !t.trim().is_empty()),
+                    et_aussi: Some(autre.get_untracked()).filter(|a| !a.is_empty()).map(|recette| ConditionCombinee {
+                        recette,
+                        seuil: autre_seuil.get_untracked().trim().parse().unwrap_or(0),
+                        jours: autre_jours.get_untracked().trim().parse().unwrap_or(0),
+                    }),
                 };
                 ecriture.lancer(async move {
                     session::client().regle_creer(&b).await?;

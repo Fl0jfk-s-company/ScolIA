@@ -196,6 +196,13 @@ metiers! {
         cible: Aucune, sensibilite: C0, droits: [AutorisationsLire], saisie: Some("Texte officiel"),
         consigne: Some("Explique ce texte d'autorisation en langage simple : ce que l'on accepte, pour quoi, jusqu'à quand, et comment le retirer. N'ajoute aucune obligation qui n'est pas écrite."), filtree: true },
 
+    "agenda.mon_agenda" => { socle: 19, domaine: "Agenda", libelle: "Mon agenda des sept prochains jours",
+        description: "Événements, rendez-vous et cours de la personne, jour par jour.",
+        cible: Aucune, sensibilite: C0, droits: [AgendaEvenementsCreer], saisie: None, consigne: None, filtree: true },
+    "agenda.ma_soiree" => { socle: 19, domaine: "Agenda", libelle: "Ma soirée de rendez-vous",
+        description: "Rendez-vous de campagne à venir de la personne qui reçoit : heure, élève, salle.",
+        cible: Aucune, sensibilite: C0, droits: [AgendaEvenementsCreer], saisie: None, consigne: None, filtree: true },
+
     // ───── Socles 20 à 23 : cahier de textes, évaluations, compétences, bulletins ─────
     "cahier.reports_a_decider" => { socle: 20, domaine: "Cahier de textes", libelle: "Reports de travail à décider",
         description: "Travaux ou séances à reporter après un changement d'emploi du temps : titre, séance d'origine, nouvelle séance proposée.",

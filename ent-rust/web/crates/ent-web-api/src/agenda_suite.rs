@@ -42,6 +42,33 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `POST /agenda/accueil/{id}/arrivee` : la personne attendue est là, l'hôte est prévenu.
+    pub async fn agenda_accueil_arrivee(&self, rdv: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/accueil/{rdv}/arrivee"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn agenda_occupe(&self) -> Result<Vec<ent_types::agenda::PlageOccupee>, ApiError> {
+        self.appel(Methode::Get, "/agenda/occupe", None).await
+    }
+
+    pub async fn agenda_occupe_ajouter(
+        &self,
+        p: &ent_types::agenda::PlageOccupee,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/agenda/occupe", Some(serde_json::json!(p)))
+            .await
+    }
+
+    pub async fn agenda_occupe_retirer(&self, id: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Delete, &format!("/agenda/occupe/{id}"), None)
+            .await
+    }
+
     /// `POST /agenda/disponibilites` : libre ou occupé, jamais le motif.
     pub async fn agenda_disponibilites(
         &self,

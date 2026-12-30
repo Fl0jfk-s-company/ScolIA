@@ -973,6 +973,12 @@ pub struct AttenduAccueil {
     pub nb_familles: i64,
     pub confidentiel: bool,
     pub annule: bool,
+    /// Rendez-vous seulement : à passer à l'arrivée.
+    #[serde(default)]
+    pub rdv_id: Option<Uuid>,
+    /// Heure d'arrivée notée à l'accueil.
+    #[serde(default)]
+    pub arrivee: Option<NaiveTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -996,4 +1002,17 @@ pub struct AbonnementAgendaCree {
     pub abonnement: AbonnementAgenda,
     /// Adresse à donner au calendrier ; montrée une seule fois.
     pub chemin: String,
+}
+
+/// Plage « occupé » déclarée (AG2) : chaque semaine (`jour_semaine`, 1 = lundi) ou un seul jour. Jamais de motif.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlageOccupee {
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    #[serde(default)]
+    pub jour_semaine: Option<i16>,
+    #[serde(default)]
+    pub jour: Option<NaiveDate>,
+    pub debut: NaiveTime,
+    pub fin: NaiveTime,
 }
