@@ -184,6 +184,24 @@ suspend fun ApiClient.annoncerAbsenceInternat(corps: AnnonceAbsenceInternat, cle
 suspend fun ApiClient.attenduNuit(nuit: String): AttenduNuit =
     get("/internat/nuits/${ApiClient.seg(nuit)}/attendu", AttenduNuit.serializer())
 
+/** Alerte envoyée à l'astreinte de nuit (INT-251) : `moi` = elle m'est adressée. */
+@Serializable
+data class AlerteNuit(
+    @SerialName("source_id") val sourceId: String,
+    val genre: String,
+    val niveau: Int = 1,
+    @SerialName("accusee_le") val accuseeLe: String? = null,
+    val moi: Boolean = false,
+)
+
+fun alertesAAccuser(l: List<AlerteNuit>) = l.filter { it.moi && it.accuseeLe == null }
+
+suspend fun ApiClient.alertesNuit(): List<AlerteNuit> =
+    get("/internat/encadrement/astreinte/alertes", ListSerializer(AlerteNuit.serializer()))
+
+suspend fun ApiClient.accuserAlerteNuit(sourceId: String, cle: String? = null) =
+    envoyerSansReponse("POST", "/internat/encadrement/astreinte/alertes/${ApiClient.seg(sourceId)}/accuser", "{}", cle = cle)
+
 // ---------- Modules (registre) ----------
 
 /** Internat de mon enfant (socle 41) : annoncer une absence, suivre les demandes. Famille. */

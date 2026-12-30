@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +31,9 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.planningInternat
+import fr.scolia.mobile.core.accuserAlerteNuit
+import fr.scolia.mobile.core.alertesAAccuser
+import fr.scolia.mobile.core.alertesNuit
 import fr.scolia.mobile.core.libelleTemps
 import fr.scolia.mobile.core.AnnonceAbsenceInternat
 import fr.scolia.mobile.core.EnfantFamille
@@ -176,6 +180,7 @@ fun EcranInternatNuit(modele: AppModele) {
     val nuit = LocalDate.now().toString()
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Internat : la nuit du ${Internat.date(nuit)}")
+        AlertesAstreinteNuit(modele)
         Chargeur("internat-attendu-$nuit", modele::sessionPerdue, {
             Lecture(client.attenduNuit(nuit), false, System.currentTimeMillis())
         }) { attendu, _ ->
@@ -187,6 +192,41 @@ fun EcranInternatNuit(modele: AppModele) {
                 )
                 HorizontalDivider()
             }
+        }
+    }
+}
+
+/** Alertes d'astreinte à accuser (INT-251). Sans droit ou sans réseau, rien ne s'affiche. */
+@Composable
+private fun AlertesAstreinteNuit(modele: AppModele) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    MessageErreur(erreur)
+    Chargeur("internat-astreinte-$version", modele::sessionPerdue, {
+        Lecture(alertesAAccuser(runCatching { client.alertesNuit() }.getOrNull().orEmpty()), false, System.currentTimeMillis())
+    }) { alertes, _ ->
+        alertes.forEach { a ->
+            Text("Alerte d'astreinte en attente de votre accusé.", color = MaterialTheme.colorScheme.error)
+            Button(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("astreinte-nuit-accuser"),
+                onClick = {
+                    portee.launch {
+                        erreur = null
+                        try {
+                            client.accuserAlerteNuit(a.sourceId)
+                            version++
+                        } catch (e: ErreurApi.NonAuthentifie) {
+                            modele.sessionPerdue()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            erreur = e.message
+                        }
+                    }
+                },
+            ) { Text("J'accuse réception") }
         }
     }
 }

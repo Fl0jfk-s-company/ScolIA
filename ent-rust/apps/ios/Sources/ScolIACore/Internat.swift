@@ -173,7 +173,23 @@ public enum Internat {
     public static func intention(_ c: AnnonceAbsenceInternat) -> String { "internat-absence:\(c.eleveId):\(c.duNuit):\(c.auNuit)" }
 }
 
+/// Alerte envoyée à l'astreinte de nuit (INT-251) : `moi` = elle m'est adressée.
+public struct AlerteNuit: Decodable, Identifiable, Hashable, Sendable {
+    public let sourceId: String
+    public let genre: String
+    public let accuseeLe: String?
+    public let moi: Bool?
+    public var id: String { sourceId }
+    public var aAccuser: Bool { moi == true && accuseeLe == nil }
+}
+
 public extension ApiClient {
+    func alertesNuit() async throws -> [AlerteNuit] { try await get("/internat/encadrement/astreinte/alertes") }
+
+    func accuserAlerteNuit(_ sourceId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/internat/encadrement/astreinte/alertes/\(seg(sourceId))/accuser", corps: nil, cle: cle)
+    }
+
     func planningInternat(_ eleveId: String) async throws -> PlanningInternat { try await get("/internat/eleves/\(seg(eleveId))/planning") }
 
     /// `GET /internat/eleves/{id}/absences` : absences d'internat de l'enfant (lien parent-enfant jugé par le serveur).
