@@ -176,6 +176,84 @@ async fn pourvoir(
     Ok((StatusCode::CREATED, Json(r)))
 }
 
+#[derive(Debug, Deserialize)]
+struct GenererBody {
+    annee_id: Uuid,
+    #[serde(default)]
+    apercu: bool,
+}
+
+async fn generer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<GenererBody>,
+) -> Res<Json<RapportGenerationCours>> {
+    Ok(Json(
+        s.ent.structure_cours_generer(&acteur(&session), b.annee_id, b.apercu).await.map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct AnneeQuery {
+    annee_id: Uuid,
+}
+
+async fn alignements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<Vec<AlignementMembre>>> {
+    Ok(Json(s.ent.structure_alignements(&acteur(&session), q.annee_id).await.map_err(map_db)?))
+}
+
+async fn creer_alignement(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AlignementSaisie>,
+) -> Res<StatusCode> {
+    s.ent.structure_alignement_creer(&acteur(&session), b).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn supprimer_alignement(
+    State(s): State<AppState>,
+    session: EntSession,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent.structure_alignement_supprimer(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn liste_eleves(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(f): Json<ListeFiltre>,
+) -> Res<([(axum::http::HeaderName, &'static str); 1], Json<Vec<LigneListe>>)> {
+    let l = s.ent.structure_liste_eleves(&acteur(&session), &f).await.map_err(map_db)?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(l)))
+}
+
+#[derive(Debug, Deserialize)]
+struct RepriseBody {
+    annee_id: Uuid,
+    lignes: Vec<LigneReprise>,
+    #[serde(default)]
+    apercu: bool,
+}
+
+async fn reprise_datee(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RepriseBody>,
+) -> Res<Json<RapportReprise>> {
+    Ok(Json(
+        s.ent
+            .structure_reprise_datee(&acteur(&session), b.annee_id, &b.lignes, b.apercu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
 #[cfg(test)]
 mod tests_alignement_web {
     //! Garde : le JSON du serveur se lit avec les types partagés du frontend, et les corps du frontend se lisent
@@ -253,82 +331,4 @@ mod tests_alignement_web {
         let lu: FermerBody = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
         assert_eq!(lu.a_la_date, NaiveDate::from_ymd_opt(2027, 1, 5).unwrap());
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct GenererBody {
-    annee_id: Uuid,
-    #[serde(default)]
-    apercu: bool,
-}
-
-async fn generer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<GenererBody>,
-) -> Res<Json<RapportGenerationCours>> {
-    Ok(Json(
-        s.ent.structure_cours_generer(&acteur(&session), b.annee_id, b.apercu).await.map_err(map_db)?,
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-struct AnneeQuery {
-    annee_id: Uuid,
-}
-
-async fn alignements(
-    State(s): State<AppState>,
-    session: EntSession,
-    Query(q): Query<AnneeQuery>,
-) -> Res<Json<Vec<AlignementMembre>>> {
-    Ok(Json(s.ent.structure_alignements(&acteur(&session), q.annee_id).await.map_err(map_db)?))
-}
-
-async fn creer_alignement(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<AlignementSaisie>,
-) -> Res<StatusCode> {
-    s.ent.structure_alignement_creer(&acteur(&session), b).await.map_err(map_db)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn supprimer_alignement(
-    State(s): State<AppState>,
-    session: EntSession,
-    axum::extract::Path(id): axum::extract::Path<Uuid>,
-) -> Res<StatusCode> {
-    s.ent.structure_alignement_supprimer(&acteur(&session), id).await.map_err(map_db)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn liste_eleves(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(f): Json<ListeFiltre>,
-) -> Res<([(axum::http::HeaderName, &'static str); 1], Json<Vec<LigneListe>>)> {
-    let l = s.ent.structure_liste_eleves(&acteur(&session), &f).await.map_err(map_db)?;
-    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(l)))
-}
-
-#[derive(Debug, Deserialize)]
-struct RepriseBody {
-    annee_id: Uuid,
-    lignes: Vec<LigneReprise>,
-    #[serde(default)]
-    apercu: bool,
-}
-
-async fn reprise_datee(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<RepriseBody>,
-) -> Res<Json<RapportReprise>> {
-    Ok(Json(
-        s.ent
-            .structure_reprise_datee(&acteur(&session), b.annee_id, &b.lignes, b.apercu)
-            .await
-            .map_err(map_db)?,
-    ))
 }
