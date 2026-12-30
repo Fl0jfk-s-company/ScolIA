@@ -23,7 +23,7 @@ pub fn Pieces(factures: Vec<FactureResumeDto>) -> impl IntoView {
                 let id = f.id;
                 view! {
                     <li>
-                        <button type="button" class="ui-bouton ui-bouton--secondaire" aria-expanded=move || ouvert.get().to_string()
+                        <button type="button" class="ui-btn ui-btn--secondaire" aria-expanded=move || ouvert.get().to_string()
                             on:click=move |_| ouvert.update(|o| *o = !*o)>
                             {format!("Détail de {}", f.numero)}
                         </button>
@@ -117,6 +117,7 @@ pub fn Totaux(titre: &'static str, lignes: Vec<TotalEnfantDto>) -> impl IntoView
             <section class="pile carte">
                 <h2>{titre}</h2>
                 <div class="fin-defilement"><table class="fin-tableau">
+                    <caption class="ui-sr">{titre}</caption>
                     <thead><tr><th scope="col">"Enfant"</th><th scope="col">"Année"</th><th scope="col">"Catégorie"</th><th scope="col">"Total"</th></tr></thead>
                     <tbody>
                         {lignes.into_iter().map(|l| view! {
