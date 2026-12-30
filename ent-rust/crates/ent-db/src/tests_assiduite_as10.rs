@@ -144,3 +144,30 @@ async fn as10_validation_hors_ligne_tous_presents() {
     let r = ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot).await.unwrap();
     assert!(r.valide && r.resultats.is_empty());
 }
+
+#[tokio::test]
+async fn as10_journal_des_gestes_efface_apres_trois_mois() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let appel = appel_ouvert(&ent, &cast, jour).await;
+    let lu = ent.appel_v2_lu(etab, appel, prof, "prof").await.unwrap();
+    let (a, b) = (lu.lignes[0].clone(), lu.lignes[1].clone());
+    let (vieux, recent) = (op(a.eleve_id, "absent", Some(a.version)), op(b.eleve_id, "absent", Some(b.version)));
+    ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot(vec![vieux.clone(), recent.clone()])).await.unwrap();
+    sqlx::query("UPDATE ent_appel_operation SET recue_le = now() - interval '4 months' WHERE etablissement_id = $1 AND operation_id = $2")
+        .bind(etab)
+        .bind(vieux.operation_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.purger_operations_appel_partout().await.unwrap() >= 1);
+    let restants: Vec<Uuid> = sqlx::query_scalar("SELECT operation_id FROM ent_appel_operation WHERE etablissement_id = $1 AND appel_id = $2")
+        .bind(etab)
+        .bind(appel)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(restants, vec![recent.operation_id]);
+}

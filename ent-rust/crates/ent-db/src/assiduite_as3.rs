@@ -220,6 +220,8 @@ pub struct FiltreEpisodes {
     pub avec_justificatif: Option<bool>,
     pub source: Option<String>,
     pub limite: Option<i64>,
+    /// Un CPE référent ne voit que ses classes ; `true` : tout l'établissement. Sans effet avec `eleve_id`.
+    pub tous_niveaux: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1222,6 +1224,12 @@ impl PgEnt {
         let limite = filtre.limite.unwrap_or(100).clamp(1, 500);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         self.consolider_episodes_tx(&mut tx, etab).await?;
+        let mes_classes: Option<Vec<String>> = if filtre.eleve_id.is_none() && filtre.tous_niveaux != Some(true) {
+            let classes = classes_cpe_referent(&mut tx, etab, acteur).await?;
+            (!classes.is_empty()).then(|| classes.into_iter().flat_map(|(code, libelle)| [code, libelle]).collect())
+        } else {
+            None
+        };
         let lignes: Vec<EpisodeLigne> = sqlx::query_as(&format!(
             "SELECT {EPISODE_COLONNES} FROM ent_asd_absence e
               WHERE etablissement_id = $1
@@ -1235,6 +1243,8 @@ impl PgEnt {
                 AND ($8::bool IS NULL OR $8 = EXISTS (
                       SELECT 1 FROM ent_asd_justificatif j
                        WHERE j.etablissement_id = e.etablissement_id AND j.absence_id = e.id AND j.presente <> 'retire'))
+                AND ($10::text[] IS NULL OR EXISTS (SELECT 1 FROM ent_eleve el
+                       WHERE el.etablissement_id = e.etablissement_id AND el.id = e.eleve_id AND el.classe = ANY($10)))
               ORDER BY jour_debut, cree_le, id LIMIT $9"
         ))
         .bind(etab)
@@ -1246,6 +1256,7 @@ impl PgEnt {
         .bind(filtre.source)
         .bind(filtre.avec_justificatif)
         .bind(limite)
+        .bind(mes_classes)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -2462,5 +2473,41 @@ mod tests {
     fn textes_trop_longs_refuses() {
         assert!(court(Some("a".repeat(501)), MAX_NOTE).is_err());
         assert_eq!(court(Some("  ".into()), MAX_NOTE).unwrap(), None);
+    }
+}
+
+/// Classes du périmètre de la personne quand elle est CPE référent aujourd'hui (mission `cpe_referent`, portant sur
+/// des classes ou des niveaux) : (code, libellé). Vide : aucune limite d'affichage.
+pub(crate) async fn classes_cpe_referent(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Vec<(String, String)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT DISTINCT c.code, c.libelle
+           FROM ent_mission m
+           JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'cpe_referent'
+           JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+           JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id
+           JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+           JOIN ent_classe c ON c.etablissement_id = m.etablissement_id
+                AND ((p.nature = 'classe' AND p.cible_id = c.id) OR (p.nature = 'niveau' AND p.cible_id = c.niveau_id))
+           JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                AND y.date_debut <= ent_aujourdhui_etab($1) AND y.date_fin >= ent_aujourdhui_etab($1)
+          WHERE m.etablissement_id = $1 AND pe.user_id = $2 AND m.annule_le IS NULL
+            AND m.du <= ent_aujourdhui_etab($1) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1))
+          ORDER BY c.libelle, c.code",
+    )
+    .bind(etab)
+    .bind(acteur)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+impl PgEnt {
+    /// « Vos classes » : ce que la file des absences et le rappel des avis montrent d'abord à un CPE référent.
+    pub async fn perimetre_cpe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<String>, EntDbError> {
+        self.exiger_lire_motif(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let classes = classes_cpe_referent(&mut tx, etab, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(classes.into_iter().map(|(_, libelle)| libelle).collect())
     }
 }

@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/regles", get(regles).post(definir_regle))
         .route("/assiduite/regle-en-vigueur", get(regle_en_vigueur))
         .route("/assiduite/activites-appelees", get(activites).put(definir_activite))
+        .route("/assiduite/mon-perimetre", get(mon_perimetre))
         // Appel v2 (AS2)
         .route("/appels/preparation", get(preparer_appels))
         .route("/appels/activites", post(ouvrir_activite))
@@ -437,4 +438,9 @@ async fn rectification_vue(State(state): State<AppState>, session: EntSession, P
 /// Listes des séances du jour, à garder sur le téléphone pour l'appel sans réseau.
 async fn preparer_appels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::AppelPrepare>>> {
     st.ent.appels_a_preparer_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+/// Classes d'un CPE référent (file des absences limitée par défaut) ; vide : aucune limite.
+async fn mon_perimetre(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<String>>> {
+    st.ent.perimetre_cpe_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }

@@ -33,6 +33,8 @@ pub struct FiltreEpisodesApi {
     pub etat: Option<&'static str>,
     pub avec_justificatif: Option<bool>,
     pub limite: Option<u32>,
+    /// CPE référent : `true` pour voir tout l'établissement.
+    pub tous_niveaux: Option<bool>,
 }
 
 impl FiltreEpisodesApi {
@@ -56,6 +58,9 @@ impl FiltreEpisodesApi {
         }
         if let Some(l) = self.limite {
             p.push(format!("limite={l}"));
+        }
+        if let Some(t) = self.tous_niveaux {
+            p.push(format!("tous_niveaux={t}"));
         }
         if p.is_empty() {
             String::new()
@@ -148,6 +153,12 @@ impl ApiClient {
     // ── Épisodes, qualification, justificatifs ───────────────────────────────────────────────
 
     /// `GET /assiduite/episodes` (vie scolaire : `absences.lire_motif`).
+    /// Classes d'un CPE référent ; vide : la file montre tout l'établissement.
+    pub async fn perimetre_absences(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/mon-perimetre", None)
+            .await
+    }
+
     pub async fn episodes(&self, filtre: &FiltreEpisodesApi) -> Result<Vec<EpisodeDto>, ApiError> {
         self.appel(
             Methode::Get,

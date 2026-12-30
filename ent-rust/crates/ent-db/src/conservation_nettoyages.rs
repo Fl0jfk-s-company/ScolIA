@@ -29,6 +29,7 @@ pub const TACHES: &[Tache] = &[
     t("acces_purger_a", "acc_trace"),
     t("discipline_effacement_tache", "ent_dis_sanction"),
     t("purger_demandes_partout", "ent_dem_demande"),
+    t("purger_operations_appel_partout", "ent_appel_operation"),
     t("purger_remplacements_echus", "ent_rsv_demande"),
     t("purger_echeances", "ent_absp_piece"),
     t("purger_listes_crous", "ent_postbac_liste_crous"),
@@ -186,6 +187,10 @@ pub(crate) async fn durees_appliquees_tx(
                 "ent_absp_piece" => format!(
                     "Justificatifs d'absence du personnel : {absp_jours} jours après la transmission au rectorat (agents de l'État), \
                      {absp_annees} an(s) après la fin de l'année (salariés de l'OGEC)"
+                ),
+                "ent_appel_operation" => format!(
+                    "Gestes d'appel faits sans réseau : {} après leur réception",
+                    mois(crate::assiduite_as10::CONSERVATION_OPERATIONS_MOIS)
                 ),
                 "ent_rdv_insc" => format!("Rendez-vous d'inscription : {} après le rendez-vous", mois(rdv)),
                 "ent_po_visite" => format!("Visiteurs des portes ouvertes : {} après la journée", mois(portes)),

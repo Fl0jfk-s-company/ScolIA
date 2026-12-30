@@ -15,8 +15,8 @@
 //! de l'appel web.
 //!
 //! **Limites** : pas de lien avec la session d'appareil (socle 11 : appareil révoqué refusé ailleurs) ; l'avis aux familles
-//! d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; la purge à trois mois n'est pas
-//! programmée ; le cache chiffré et le journal local sont dans les applications.
+//! d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; le journal reçu est effacé
+//! après trois mois ; le cache chiffré et le journal local sont dans les applications.
 
 use std::collections::HashMap;
 
@@ -27,9 +27,12 @@ use uuid::Uuid;
 
 use crate::assiduite_as2::{AppelV2, CorrectionLigne, SaisieLigne, ValidationAppel};
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 use crate::vie_scolaire::db;
 use ent_auth::Action;
+
+/// Durée de conservation du journal des gestes hors ligne.
+pub const CONSERVATION_OPERATIONS_MOIS: i32 = 3;
 
 /// Opérations d'un lot au plus (un appel compte rarement plus de 40 élèves ; marge pour les corrections).
 pub const MAX_OPERATIONS: usize = 200;
@@ -174,6 +177,24 @@ pub struct ElevePrepare {
 }
 
 impl PgEnt {
+    /// Tâche de fond : le journal des gestes hors ligne est gardé trois mois (conception §9.4), conflits compris.
+    pub async fn purger_operations_appel_partout(&self) -> Result<u64, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("appel_operations_purge")).await?;
+        let mut n = 0;
+        for etab in etabs {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            n += sqlx::query("DELETE FROM ent_appel_operation WHERE etablissement_id = $1 AND recue_le < now() - make_interval(months => $2)")
+                .bind(etab)
+                .bind(CONSERVATION_OPERATIONS_MOIS)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected();
+            tx.commit().await.map_err(db)?;
+        }
+        Ok(n)
+    }
+
     /// Séances du jour de la personne (titulaire ou remplaçante) avec leur effectif, sans ouvrir aucun appel :
     /// l'appel ne s'ouvre qu'au retour du réseau, avec le lot.
     pub async fn appels_a_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AppelPrepare>, EntDbError> {

@@ -124,7 +124,16 @@ pub fn PageAssiduite() -> impl IntoView {
 fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -> impl IntoView {
     let ouvert = RwSignal::new(None::<Uuid>);
     let selection = RwSignal::new(Vec::<Uuid>::new());
+    // Un CPE référent voit d'abord ses classes ; la case élargit à tout l'établissement.
+    let tout = RwSignal::new(false);
+    let perimetre = LocalResource::new(|| async {
+        session::client()
+            .perimetre_absences()
+            .await
+            .unwrap_or_default()
+    });
     let liste = LocalResource::new(move || async move {
+        let tous_niveaux = tout.get().then_some(true);
         let aujourdhui = crate::noyau::temps::aujourdhui();
         session::client()
             .episodes(&FiltreEpisodesApi {
@@ -132,6 +141,7 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
                 depuis: Some(aujourdhui - chrono::Duration::days(JOURS_FILE)),
                 avec_justificatif: avec_justificatif.then_some(true),
                 limite: Some(200),
+                tous_niveaux,
                 ..Default::default()
             })
             .await
@@ -142,6 +152,15 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
         liste.refetch();
     });
     view! {
+        {move || perimetre.get().filter(|c| !c.is_empty()).map(|c| view! {
+            <p class="vs-note">
+                <span>{format!("Vos classes : {}. ", c.join(", "))}</span>
+                <label>
+                    <input type="checkbox" prop:checked=move || tout.get() on:change=move |e| { selection.set(vec![]); tout.set(event_target_checked(&e)) }/>
+                    " Voir tout l'établissement"
+                </label>
+            </p>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des absences à qualifier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),

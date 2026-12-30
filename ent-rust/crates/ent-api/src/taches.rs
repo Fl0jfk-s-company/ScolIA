@@ -225,6 +225,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     tracing::warn!("relances d'activation : {e}");
                 }
                 let r = ent
+                    .tache_de_fond("appel.operations.purge", &instance_id(), || async {
+                        let n = ent.purger_operations_appel_partout().await?;
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("purge du journal d'appel hors ligne : {e}");
+                }
+                let r = ent
                     .tache_de_fond("demandes.purge", &instance_id(), || async {
                         let n = ent.purger_demandes_partout().await?;
                         if n > 0 {

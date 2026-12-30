@@ -983,3 +983,52 @@ async fn as3_reprise_des_absences_anciennes_est_fidele_et_idempotente() {
     let (st,): (String,) = sqlx::query_as("SELECT statut FROM ent_absence WHERE id = $1").bind(anciennes[0]).fetch_one(pool).await.unwrap();
     assert_eq!(st, "justifiee");
 }
+
+#[tokio::test]
+async fn as3_cpe_referent_voit_d_abord_ses_classes() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, cpe) = (cast.etablissement_id, cast.cpe.user_id);
+    let jour = aujourdhui(&ent, &cast).await;
+    appel(&ent, &cast, jour, (8, 0), (9, 0), &[hermione(&cast)]).await;
+    let file = |tous| FiltreEpisodes { tous_niveaux: tous, ..Default::default() };
+    let a_hermione = |l: &[EpisodeAsd]| l.iter().any(|e| e.eleve_id == hermione(&cast));
+    // Sans mission de référent : toute la file, aucune « vos classes ».
+    assert!(ent.perimetre_cpe_for_actor(etab, cpe, "cpe").await.unwrap().is_empty());
+    assert!(a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(None)).await.unwrap()));
+
+    // Référent d'une autre classe : la sienne d'abord, tout l'établissement sur demande, l'élève toujours joignable.
+    let autre: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM ent_classe c WHERE c.etablissement_id = $1
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve e WHERE e.etablissement_id = c.etablissement_id AND e.id = $2 AND e.classe IN (c.code, c.libelle))
+          ORDER BY c.code LIMIT 1",
+    )
+    .bind(etab)
+    .bind(hermione(&cast))
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("une autre classe au labo");
+    let mission = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
+         SELECT $1, $2, t.id, a.id, CURRENT_DATE - 30
+           FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE t.code = 'cpe_referent' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3 AND a.fusionne_dans_agent_id IS NULL",
+    )
+    .bind(mission)
+    .bind(etab)
+    .bind(cpe)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab)
+        .bind(mission)
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!ent.perimetre_cpe_for_actor(etab, cpe, "cpe").await.unwrap().is_empty());
+    assert!(!a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(None)).await.unwrap()));
+    assert!(a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(Some(true))).await.unwrap()));
+    assert!(!episodes(&ent, &cast, hermione(&cast)).await.is_empty());
+}

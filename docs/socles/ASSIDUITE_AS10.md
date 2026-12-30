@@ -28,10 +28,14 @@ Le téléphone note chaque geste comme une **opération** (`operation_id` UUID g
 - Sans réseau, la feuille est reconstruite de cette liste (tout le monde présent) ; les gestes et la demande de validation vont au journal. Au retour du réseau, l'appel s'ouvre au serveur puis le lot part ; un lot sans geste, avec la seule validation, est accepté.
 - La feuille préparée ne porte ni les consignes ni les situations connues (sortie, infirmerie) : elles s'appliquent à l'ouverture au serveur, et un constat d'adulte l'emporte sur un « absent » (R-AS10).
 
+## Conservation
+
+Le journal des opérations reçues est effacé après trois mois (tâche `appel.operations.purge`), dit à la page des durées de conservation.
+
 ## Limites assumées
 
 - **Écrans mobiles** : l'écran d'appel doit avoir été ouvert une fois dans la journée avec du réseau (préparation de la liste) ; la version de base de la ligne n'est pas encore transmise par l'écran (le serveur compare alors à son propre suivi) ; Compose et SwiftUI ne sont compilés que par la CI.
-- Pas de lien avec la session d'appareil du socle 11 (appareil révoqué) ; l'avis aux familles d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; purge à trois mois non programmée ; la feuille d'appel web n'envoie pas encore un seul lot (fin de DA-22 côté web).
+- Pas de lien avec la session d'appareil du socle 11 (appareil révoqué) ; l'avis aux familles d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; la feuille d'appel web n'envoie pas encore un seul lot (fin de DA-22 côté web).
 - Pas de tâche de vérification à la vie scolaire pour un lot refusé.
 
 ## Tests
