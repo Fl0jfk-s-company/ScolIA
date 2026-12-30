@@ -10,3 +10,7 @@
 
 ## Non fait
 - MB8 : photo de la pièce justificative, dépôt d'une pièce demandée.
+
+## MB13 (accessibilité, premier passage)
+Lignes touchables annoncées comme boutons ou cases (TalkBack), choix sélectionnés annoncés (VoiceOver), garde dans le
+cœur Android (`AccessibiliteSourcesTest`). Non fait : traductions, contrastes et grandes tailles à vérifier sur appareil.

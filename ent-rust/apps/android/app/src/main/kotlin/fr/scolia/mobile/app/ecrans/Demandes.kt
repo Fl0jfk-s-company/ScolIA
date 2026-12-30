@@ -140,7 +140,7 @@ fun EcranDemandes(modele: AppModele) {
                 if (l.isEmpty()) Text("Aucune demande.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { d ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titre(d), Demandes.detail(d)) }
+                        Column(Modifier.weight(1f).clickable(role = Role.Button) { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titre(d), Demandes.detail(d)) }
                         if (Demandes.annulable(d)) {
                             OutlinedButton({ erreur = null; annulation = d }, Modifier.heightIn(min = 48.dp).testTag("demande-annuler-${d.id}")) { Text("Annuler") }
                         }
@@ -155,7 +155,7 @@ fun EcranDemandes(modele: AppModele) {
                 if (l.isEmpty()) Text("Aucune demande dans votre file.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { d ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titreFile(d), Demandes.detailFile(d)) }
+                        Column(Modifier.weight(1f).clickable(role = Role.Button) { ouverte = d.id }.testTag("demande-ouvrir-${d.id}")) { Ligne(Demandes.titreFile(d), Demandes.detailFile(d)) }
                         if (Demandes.prenable(d)) {
                             OutlinedButton({ erreur = null; prise = d }, Modifier.heightIn(min = 48.dp).testTag("demande-prendre-${d.id}")) { Text("Prendre") }
                         }
@@ -226,7 +226,7 @@ private fun Deposer(modele: AppModele, onDepose: (String) -> Unit) {
         Text(Demandes.AVERTISSEMENT_URGENCE, style = MaterialTheme.typography.bodySmall)
         Text("Que souhaitez-vous demander ?", style = MaterialTheme.typography.titleMedium)
         Demandes.nomsDeposables(g).forEach { n ->
-            Column(Modifier.fillMaxWidth().clickable { choisie = n; erreur = null; saisies = emptyMap() }.testTag("nature-${n.code}")) {
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { choisie = n; erreur = null; saisies = emptyMap() }.testTag("nature-${n.code}")) {
                 Ligne((if (choisie?.code == n.code) "● " else "○ ") + n.libelle, Demandes.descriptionNature(n))
             }
         }
@@ -361,7 +361,7 @@ fun EcranDemandesAValider(modele: AppModele) {
                 enveloppe?.let { Text(DemandesAValider.resumeEnveloppe(it), style = MaterialTheme.typography.bodyMedium) }
                 if (l.isEmpty()) Text("Aucune demande d'HSE à décider.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { x ->
-                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; motif = null; motifDepassement = ""; volume = ""; hse = x }.testTag("hse-${x.demandeId}")) {
+                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { erreur = null; info = null; motif = null; motifDepassement = ""; volume = ""; hse = x }.testTag("hse-${x.demandeId}")) {
                         Ligne(DemandesAValider.titreHse(x), DemandesAValider.detailHse(x))
                     }
                     HorizontalDivider()
@@ -371,7 +371,7 @@ fun EcranDemandesAValider(modele: AppModele) {
             VueValidation.COPIES -> Chargeur("valider-copies#$version", modele::sessionPerdue, { directe(client.copiesAValider()) }) { l, recharger ->
                 if (l.isEmpty()) Text("Aucun tirage à valider.", style = MaterialTheme.typography.bodyMedium)
                 l.forEach { x ->
-                    Column(Modifier.fillMaxWidth().clickable { erreur = null; info = null; note = ""; copies = x }.testTag("copies-${x.demandeId}")) {
+                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { erreur = null; info = null; note = ""; copies = x }.testTag("copies-${x.demandeId}")) {
                         Ligne(DemandesAValider.titreCopies(x), DemandesAValider.detailCopies(x))
                     }
                     HorizontalDivider()

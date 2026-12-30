@@ -60,7 +60,7 @@ private struct RedactionEtablissement: View {
                         ForEach(boites) { b in
                             Button { boite = b.boiteId; envoye = nil } label: {
                                 HStack(alignment: .top) {
-                                    Image(systemName: choisie?.boiteId == b.boiteId ? "largecircle.fill.circle" : "circle")
+                                    Image(systemName: choisie?.boiteId == b.boiteId ? "largecircle.fill.circle" : "circle").accessibilityLabel(choisie?.boiteId == b.boiteId ? "choisi" : "non choisi")
                                     VStack(alignment: .leading) {
                                         Text(b.libelle).font(Academie.police(.headline))
                                         let d = EcrireEtablissement.detail(b)

@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,7 @@ fun EcranInvitations(modele: AppModele) {
                 Titre("Invitations")
                 if (liste.isEmpty()) Text("Aucun événement. La création se fait sur le web.")
                 liste.forEach { e ->
-                    Card(Modifier.fillMaxWidth().clickable { choisie = e.id }) {
+                    Card(Modifier.fillMaxWidth().clickable(role = Role.Button) { choisie = e.id }) {
                         Column(Modifier.padding(12.dp)) {
                             Text(e.reglages.titre, style = MaterialTheme.typography.titleMedium)
                             Text("${dateFr(e.reglages.debut)} · ${Invitations.statut(e.statut)}")

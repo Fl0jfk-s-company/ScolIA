@@ -1,5 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -216,7 +218,7 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
             f.participants.forEach { p ->
                 val ici = p.participantId in presents
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { if (ici) presents.remove(p.participantId) else presents.add(p.participantId) },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = ici, role = Role.Checkbox) { if (ici) presents.remove(p.participantId) else presents.add(p.participantId) },
                 ) {
                     Checkbox(checked = ici, onCheckedChange = null)
                     Column {

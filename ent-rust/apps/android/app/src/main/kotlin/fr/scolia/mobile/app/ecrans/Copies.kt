@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -139,7 +140,7 @@ fun VueCopies(modele: AppModele) {
 
 @Composable
 private fun LigneDeCopie(x: LigneCopies, ouvrir: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = ouvrir).testTag("copie-${x.demandeId}")) { Ligne(Copies.titre(x), Copies.detail(x)) }
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = ouvrir).testTag("copie-${x.demandeId}")) { Ligne(Copies.titre(x), Copies.detail(x)) }
     HorizontalDivider()
 }
 
