@@ -75,6 +75,10 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // Lien public d'une séance à places (socle 19) : lecture sans donnée personnelle ; jeton de 256 bits dans le corps.
         // Pas de seau par jeton : une adresse affichée sur le site de l'école se bloquerait pour tout le monde.
         "/public/seances/consulter" => r("SEANCE_PUBLIQUE", Some(Quota::new(300, 900)), None, None),
+        // Désabonnement en un clic : les messageries appellent depuis quelques adresses partagées, d'où un seau par IP large.
+        "/notifications/desabonnement/{etablissement_id}/{jeton}" => {
+            r("DESABONNEMENT", Some(Quota::new(300, 900)), None, None)
+        }
         // Page publique des mentions légales : lecture sans donnée personnelle de tiers, plafonnée par IP.
         "/public/mentions" => r("MENTIONS", Some(Quota::new(120, 60)), None, None),
         "/auth/reset-password" => r(

@@ -1566,6 +1566,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Socle 28 (MSE-286) : lettre d'activation ; le code imprimé puis un second code tiennent lieu d'identité, débit limité.
     ("POST", "/activation/lettre"),
     ("POST", "/activation/lettre/confirmer"),
+    // Désabonnement en un clic (RFC 8058) : la messagerie appelle l'adresse sans session ; le jeton de l'e-mail fait foi, débit
+    // limité. Le GET ne montre qu'un bouton, sans rien lire.
+    ("GET", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
+    ("POST", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
