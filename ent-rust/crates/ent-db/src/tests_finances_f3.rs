@@ -8940,3 +8940,34 @@ async fn f9_balance_agee_range_le_retard_par_compte() {
     assert_eq!(compte.total_centimes(), total);
     assert!(refuse(ent.balance_agee_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str()).await));
 }
+
+/// FAC-239 et FAC-249 : le dossier contient les pièces émises et leur index ; le rapport ne nomme personne.
+#[tokio::test]
+async fn f9_dossier_de_pieces_et_rapport_annuel() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Dossier", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, annee): (Uuid, String) = sqlx::query_as(
+        "SELECT f.id, f.annee_scolaire FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let jour = crate::finances::aujourd_hui();
+    let zip = ent.dossier_pieces_for_actor(etab, u, r, jour, jour).await.unwrap();
+    assert!(zip.starts_with(b"PK\x03\x04"));
+    assert!(zip.windows(9).any(|w| w == b"index.csv"));
+    assert!(ent.dossier_pieces_for_actor(etab, u, r, jour, jour.pred_opt().unwrap()).await.is_err());
+    let pdf = ent.rapport_annuel_finances_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), &annee).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(refuse(ent.dossier_pieces_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), jour, jour).await));
+}

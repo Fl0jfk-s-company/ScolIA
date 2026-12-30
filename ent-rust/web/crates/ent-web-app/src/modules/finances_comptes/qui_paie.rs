@@ -1,7 +1,9 @@
 //! « Qui paie » : les comptes payeurs d'un enfant (partage, moyen de paiement, quotient, tranche imposée, manques) et la
 //! liste des comptes incomplets avant l'émission. Montants et motif : le serveur ne les rend qu'à qui gère la facturation.
 
-use ent_web_api::finances_comptes_types::{CompteEnfantDto, OrdreFratrie, RegleFratrieDto, TrancheImposeeBody};
+use ent_web_api::finances_comptes_types::{
+    CompteEnfantDto, OrdreFratrie, RegleFratrieDto, TrancheImposeeBody,
+};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Squelette, TonEtat, Variante,

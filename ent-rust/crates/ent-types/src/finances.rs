@@ -1110,3 +1110,40 @@ pub struct BalanceAgeeDto {
     /// Plus de pièces ouvertes que la balance n'en lit : les totaux sont partiels.
     pub tronquee: bool,
 }
+
+/// FAC-240 : ce qui a été encaissé pour le compte d'un tiers, par article, et ce qui lui a été reversé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TiersArticleDto {
+    pub article_id: Uuid,
+    pub libelle: String,
+    pub encaisse_centimes: i64,
+    pub reverse_centimes: i64,
+}
+
+impl TiersArticleDto {
+    pub fn reste_centimes(&self) -> i64 {
+        (self.encaisse_centimes - self.reverse_centimes).max(0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReversementFaitDto {
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub verse_le: NaiveDate,
+    pub reference: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReversementTiersDto {
+    pub articles: Vec<TiersArticleDto>,
+    pub historique: Vec<ReversementFaitDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReversementTiersBody {
+    pub article_id: Uuid,
+    pub montant_centimes: i64,
+    pub verse_le: NaiveDate,
+    pub reference: String,
+}
