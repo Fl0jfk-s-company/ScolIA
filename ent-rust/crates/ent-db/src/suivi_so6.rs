@@ -1148,6 +1148,7 @@ impl PgEnt {
                 &ent_types::finances::AvoirBody {
                     motif: "Participation exceptionnelle".into(),
                     montant_centimes: Some(montant),
+                    lignes: Vec::new(),
                 },
             )
             .await?;
