@@ -4,8 +4,8 @@ use ent_web_api::{
     ApercuCorbeilleDossier, Collegue, Contenu, DossierVue, ElementVue, ReponseDepot,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection, ZoneTexte,
-    Squelette, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -257,11 +257,19 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         note_nouvelle.set(false);
         let parent = dossier.get_untracked();
         ecriture.lancer(async move {
-            let (url, texte) = if nature == "lien" { (Some(url), None) } else { (None, Some(texte)) };
+            let (url, texte) = if nature == "lien" {
+                (Some(url), None)
+            } else {
+                (None, Some(texte))
+            };
             session::client()
                 .espaces_note_creer(id, parent, nature, &nom, url.as_deref(), texte.as_deref())
                 .await?;
-            Ok(if nature == "lien" { "Lien ajouté.".to_string() } else { "Page ajoutée.".to_string() })
+            Ok(if nature == "lien" {
+                "Lien ajouté.".to_string()
+            } else {
+                "Page ajoutée.".to_string()
+            })
         });
     });
 
@@ -759,7 +767,10 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
 
 #[component]
 fn Note(element: Uuid, apres: Callback<()>) -> impl IntoView {
-    let lue = LocalResource::new(move || async move { session::client().espaces_note_lire(element).await });
+    let lue =
+        LocalResource::new(
+            move || async move { session::client().espaces_note_lire(element).await },
+        );
     let saisie = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| apres.run(())));
     view! {
@@ -782,7 +793,7 @@ fn Note(element: Uuid, apres: Callback<()>) -> impl IntoView {
                 view! {
                     <h3>{n.nom.clone()}</h3>
                     {if lien {
-                        view! { <p><a href=valeur.clone() target="_blank" rel="external noopener noreferrer">{valeur.clone()}</a></p> }.into_any()
+                        view! { <p><a href=valeur.clone() target="_blank" rel="external noopener noreferrer">{format!("{valeur} (nouvel onglet)")}</a></p> }.into_any()
                     } else {
                         view! { <p class="documents__page">{valeur.clone()}</p> }.into_any()
                     }}

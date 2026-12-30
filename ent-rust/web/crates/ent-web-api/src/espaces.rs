@@ -239,8 +239,12 @@ impl ApiClient {
     }
 
     pub async fn espaces_note_lire(&self, element: Uuid) -> Result<NoteVue, ApiError> {
-        self.appel(Methode::Get, &format!("/espaces/elements/{element}/note"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/espaces/elements/{element}/note"),
+            None,
+        )
+        .await
     }
 
     pub async fn espaces_note_modifier(

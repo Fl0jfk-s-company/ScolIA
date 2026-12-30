@@ -796,7 +796,11 @@ fn cellule_modele(v: &str) -> String {
 
 /// Le tableur à remplir : la ligne de titres seule (aucune donnée d'exemple qui pourrait être reprise par erreur).
 pub fn modele_csv(d: &Domaine) -> String {
-    let titres: Vec<String> = d.champs.iter().map(|c| cellule_modele(&titre_modele(c))).collect();
+    let titres: Vec<String> = d
+        .champs
+        .iter()
+        .map(|c| cellule_modele(&titre_modele(c)))
+        .collect();
     format!("{}\n", titres.join(";"))
 }
 
@@ -809,7 +813,13 @@ pub fn dictionnaire_csv(d: &Domaine) -> String {
             Genre::Date => "Date jj/mm/aaaa",
             Genre::Nombre => "Nombre (12,5)",
         };
-        let autres = c.synonymes.iter().skip(1).copied().collect::<Vec<_>>().join(", ");
+        let autres = c
+            .synonymes
+            .iter()
+            .skip(1)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
         s.push_str(&format!(
             "{};{};{};{};{}\n",
             cellule_modele(&titre_modele(c)),

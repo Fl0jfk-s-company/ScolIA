@@ -48,7 +48,8 @@ use ent_web_api::ia_types::{
     ReglagesIaDto, ReglerFournisseurIaBody, ReponseTacheIaDto, INTENTIONS_TEXTE, TEXTE_IA_MAX,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;

@@ -184,7 +184,11 @@ pub fn PageAide() -> impl IntoView {
 
 /// Visite guidée de l'ENT pour mon rôle (MSE-238) : les fiches de mon parcours, une à une, avec l'écran à ouvrir.
 #[component]
-fn VisiteGuidee(parcours: StoredValue<Vec<FicheVue>>, visite: RwSignal<Option<usize>>, ecriture: Ecriture) -> impl IntoView {
+fn VisiteGuidee(
+    parcours: StoredValue<Vec<FicheVue>>,
+    visite: RwSignal<Option<usize>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let nombre = parcours.with_value(Vec::len);
     let commencer = move |_| visite.set(Some(parcours.with_value(|p| modele::premiere_a_voir(p))));
     view! {
@@ -265,7 +269,11 @@ fn Recherche() -> impl IntoView {
 }
 
 #[component]
-fn Contenu(aide: AideVue, recharger: Callback<()>, visite: RwSignal<Option<usize>>) -> impl IntoView {
+fn Contenu(
+    aide: AideVue,
+    recharger: Callback<()>,
+    visite: RwSignal<Option<usize>>,
+) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
     let deplie = RwSignal::new(false);
     let phrase = modele::phrase_avancement(&aide.parcours);
