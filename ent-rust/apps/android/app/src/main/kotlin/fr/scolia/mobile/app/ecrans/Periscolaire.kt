@@ -60,6 +60,8 @@ import fr.scolia.mobile.core.personnesHabilitees
 import fr.scolia.mobile.core.remettreEleve
 import fr.scolia.mobile.core.activitesFamille
 import fr.scolia.mobile.core.calendrierPeriscolaire
+import fr.scolia.mobile.core.etatTransports
+import fr.scolia.mobile.core.libellePerturbation
 import fr.scolia.mobile.core.demanderInscription
 import fr.scolia.mobile.core.retirerInscriptionFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
@@ -269,6 +271,10 @@ fun EcranActivitesEnfant(modele: AppModele) {
         Titre("Activités de l'enfant")
         info?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         MessageErreur(erreur)
+        // Réservé aux parents : en cas de refus ou de panne, la section ne s'affiche pas.
+        Chargeur(version, modele::sessionPerdue, { direct(runCatching { client.etatTransports() }.getOrNull().orEmpty()) }) { cars, _ ->
+            cars.forEach { Text("Transports aujourd'hui : ${it.ligneLibelle}, ${libellePerturbation(it)}.") }
+        }
         Chargeur(version, modele::sessionPerdue, { direct(client.activitesFamille() to client.calendrierPeriscolaire()) }) { (activites, seances), _ ->
             if (activites.isEmpty()) Text("Aucune activité n'est ouverte pour vos enfants.")
             activites.forEach { a ->

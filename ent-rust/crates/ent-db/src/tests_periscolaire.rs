@@ -311,3 +311,68 @@ async fn la_famille_annonce_une_absence_avant_la_seance_seulement() {
     let cal = c.ent.calendrier_famille_for_actor(etab, parent).await.unwrap();
     assert!(cal.iter().any(|x| x.seance_id == s[0].id && !x.absent_annonce));
 }
+
+#[tokio::test]
+async fn un_depart_ferme_l_inscription_et_le_car() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(1), Some(5000), true).await;
+    let (parti, suivant) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    c.inscrire(a.id, parti, true).await.unwrap();
+    assert_eq!(c.inscrire(a.id, suivant, true).await.unwrap().etat, "attente");
+    let l = ligne(&c).await;
+    let ab = AbonnerBody { eleve_id: parti, arret_montee_id: l.arrets[0].id, arret_descente_id: l.arrets[2].id, jours: None, du: c.jour - Duration::days(3), au: None };
+    c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &ab).await.unwrap();
+    assert_eq!(c.ent.periscolaire_clore_departs_for_etab(c.etab).await.unwrap(), 0);
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $2 WHERE id = $1").bind(parti).bind(c.jour).execute(c.ent.pool_verif()).await.unwrap();
+    assert_eq!(c.ent.periscolaire_clore_departs_for_etab(c.etab).await.unwrap(), 2);
+    let v = c.ent.inscriptions_for_actor(c.etab, c.direction, "direction", a.id).await.unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!((v[0].eleve_id, v[0].etat.as_str()), (suivant, "inscrit"));
+    assert_eq!(c.ent.periscolaire_clore_departs_for_etab(c.etab).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn modifier_une_activite_annule_les_seances_hors_des_jours() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(5), None, true).await;
+    c.inscrire(a.id, eleve(&c.ent, c.etab).await, true).await.unwrap();
+    let demain = c.jour + Duration::days(1);
+    c.ent.generer_seances_for_actor(c.etab, c.direction, "direction", a.id, &GenererSeancesBody { du: demain, au: demain }).await.unwrap();
+    let autre = (chrono::Datelike::weekday(&demain).number_from_monday() % 7 + 1) as i16;
+    let mut b = CreerActiviteBody {
+        code: a.code.clone(), libelle: "Échecs avancés".into(), nature: a.nature.clone(), site_id: None, responsable_agent_id: None,
+        places: Some(5), jours: vec![autre], heure_debut: a.heure_debut, heure_fin: a.heure_fin, du: a.du, au: a.au, tarif_centimes: Some(100),
+    };
+    let m = c.ent.modifier_activite_for_actor(c.etab, c.direction, "direction", a.id, &b).await.unwrap();
+    assert_eq!(m.libelle, "Échecs avancés");
+    let s = c.ent.seances_for_actor(c.etab, c.direction, "direction", a.id).await.unwrap();
+    assert_eq!(s[0].etat, "annulee");
+    // Moins de places que d'inscrits : refusé. Un compte sans droit : refusé.
+    b.places = Some(1);
+    let autre_eleve = eleve(&c.ent, c.etab).await;
+    c.inscrire(a.id, autre_eleve, true).await.unwrap();
+    assert!(c.ent.modifier_activite_for_actor(c.etab, c.direction, "direction", a.id, &b).await.is_err());
+    let accueil = compte(&c.ent, c.etab, "accueil").await;
+    b.places = Some(5);
+    assert!(c.ent.modifier_activite_for_actor(c.etab, accueil, "accueil", a.id, &b).await.is_err());
+}
+
+#[tokio::test]
+async fn un_eleve_non_monte_est_signale_une_fois() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else { return };
+    let (etab, lea, dir) = (cast.etablissement_id, cast.eleve_lea_id, cast.direction.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let c = Cadre { ent, etab, jour, direction: dir };
+    let l = ligne(&c).await;
+    let ab = AbonnerBody { eleve_id: lea, arret_montee_id: l.arrets[0].id, arret_descente_id: l.arrets[2].id, jours: Some(vec![1, 2, 3, 4, 5, 6, 7]), du: jour, au: None };
+    let a = c.ent.abonner_for_actor(etab, dir, "direction", l.id, &ab).await.unwrap();
+    let b = NonMonteBody { sens: "matin".into() };
+    c.ent.signaler_non_monte_for_actor(etab, dir, "direction", a.id, &b).await.unwrap();
+    assert!(c.ent.signaler_non_monte_for_actor(etab, dir, "direction", a.id, &b).await.is_err());
+    assert!(c.ent.signaler_non_monte_for_actor(etab, cast.parent_lea.user_id, "parent", a.id, &b).await.is_err());
+    // La page « état des transports du jour » est ouverte aux parents, pas aux autres comptes.
+    c.ent.avis_transport_for_actor(etab, dir, "direction", l.id, &AvisTransportBody { nature: "greve".into(), jour: None, retard_minutes: None, arret_id: None }).await.unwrap();
+    let etat = c.ent.etat_transports_famille_for_actor(etab, cast.parent_tom.user_id).await.unwrap();
+    assert!(etat.iter().any(|x| x.ligne_libelle == "Ligne 12" && x.nature == "greve"));
+    assert!(c.ent.etat_transports_famille_for_actor(etab, dir).await.is_err());
+}

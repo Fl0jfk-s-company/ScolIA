@@ -289,7 +289,26 @@ public struct SeanceFamille: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Un avis de car du jour, visible de toutes les familles.
+public struct EtatTransport: Decodable, Hashable, Sendable {
+    public let ligneLibelle: String
+    public let nature: String
+    public let retardMinutes: Int?
+    public var libelle: String {
+        switch nature {
+        case "annulee": return "annulée"
+        case "retard": return "retard d'environ \(retardMinutes ?? 0) min"
+        case "greve": return "perturbée par une grève"
+        case "intemperies": return "perturbée par les intempéries"
+        case "deviation": return "déviée"
+        default: return "perturbation"
+        }
+    }
+}
+
 public extension ApiClient {
+    func etatTransports() async throws -> [EtatTransport] { try await get("/famille/transports/jour") }
+
     func activitesFamille() async throws -> [ActiviteFamille] { try await get("/famille/periscolaire/activites") }
 
     func calendrierPeriscolaire() async throws -> [SeanceFamille] { try await get("/famille/periscolaire/calendrier") }

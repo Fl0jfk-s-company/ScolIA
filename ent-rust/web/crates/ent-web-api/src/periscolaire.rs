@@ -3,9 +3,10 @@
 
 use ent_types::periscolaire::ReglageFinDto;
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, InscriptionDto,
-    LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto,
-    ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto, SeanceFamilleDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, EtatTransportDto,
+    InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto,
+    RemiseDto, ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto,
+    SeanceFamilleDto,
 };
 use ent_types::periscolaire::{AttenduDto, GrilleLigneDto, HorsCoursDto, OuvertureAppelDto};
 use serde_json::{json, Value};
@@ -38,6 +39,36 @@ impl ApiClient {
             Some(json!({ "etat": etat })),
         )
         .await
+    }
+
+    /// `PUT /periscolaire/activites/{id}` ; corps : `CreerActiviteBody` (le code et la nature ne changent pas).
+    pub async fn periscolaire_modifier_activite(
+        &self,
+        id: Uuid,
+        corps: Value,
+    ) -> Result<ActiviteDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/periscolaire/activites/{id}"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /transports/abonnements/{id}/non-monte` (201) : `matin` ou `soir`.
+    pub async fn transports_non_monte(&self, abonnement: Uuid, sens: &str) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/transports/abonnements/{abonnement}/non-monte"),
+            Some(json!({ "sens": sens })),
+        )
+        .await
+    }
+
+    /// `GET /famille/transports/jour` : les avis de car du jour, pour toutes les familles.
+    pub async fn famille_etat_transports(&self) -> Result<Vec<EtatTransportDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/transports/jour", None)
+            .await
     }
 
     /// `GET /periscolaire/activites/{id}/inscriptions`.

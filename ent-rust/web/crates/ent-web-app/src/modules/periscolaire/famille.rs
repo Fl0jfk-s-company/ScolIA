@@ -31,6 +31,7 @@ pub fn PageActivitesEnfant() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <p><a href="/web/covoiturage">"Covoiturage entre familles"</a></p>
         <super::services::InfosFamille/>
+        <EtatCars/>
         {move || match activites.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des activités…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| activites.refetch())/> }.into_any(),
@@ -51,6 +52,33 @@ pub fn PageActivitesEnfant() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| calendrier.refetch())/> }.into_any(),
             Some(Ok(s)) => view! { <Calendrier seances=s ecriture=ecriture/> }.into_any(),
         }}
+    }
+}
+
+/// État des transports du jour (R-PS37) : ouvert à toutes les familles, l'absence d'avis n'est pas une assurance.
+#[component]
+fn EtatCars() -> impl IntoView {
+    let etat = LocalResource::new(|| async { session::client().famille_etat_transports().await });
+    view! {
+        {move || etat.get().and_then(Result::ok).map(|l| view! {
+            <section class="per-section" aria-labelledby="fam-cars">
+                <h2 id="fam-cars" class="vs-section-titre">"Transports aujourd'hui"</h2>
+                {if l.is_empty() {
+                    view! { <p class="texte-attenue">"Aucune perturbation signalée. Cela ne garantit pas que les cars roulent normalement."</p> }.into_any()
+                } else {
+                    view! {
+                        <ul class="per-liste" role="status">
+                            {l.into_iter().map(|e| view! {
+                                <li class="per-ligne">
+                                    <strong>{e.ligne_libelle}</strong>
+                                    <span>{super::transports::libelle_perturbation(&e.nature, e.retard_minutes)}</span>
+                                </li>
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }}
+            </section>
+        })}
     }
 }
 

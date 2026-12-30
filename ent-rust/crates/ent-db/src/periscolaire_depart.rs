@@ -232,6 +232,9 @@ impl PgEnt {
         .await
         .map_err(db)?
         {
+            if let Err(e) = self.periscolaire_clore_departs_for_etab(etab).await {
+                tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "clôture des départs non faite pour un établissement");
+            }
             match self.signaler_non_recuperes_a(etab, Utc::now()).await {
                 Ok(n) => total += n,
                 Err(e) => {

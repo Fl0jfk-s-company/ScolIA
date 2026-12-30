@@ -20,6 +20,9 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/periscolaire/activites", get(activites).post(creer_activite))
         .route("/periscolaire/activites/{id}/etat", post(changer_etat))
+        .route("/periscolaire/activites/{id}", axum::routing::put(modifier_activite))
+        .route("/transports/abonnements/{id}/non-monte", post(non_monte))
+        .route("/famille/transports/jour", get(etat_transports))
         .route("/periscolaire/activites/{id}/inscriptions", get(inscriptions).post(inscrire))
         .route("/periscolaire/activites/{id}/seances", get(seances).post(generer_seances))
         .route("/periscolaire/inscriptions/{id}/autorisation", post(autoriser))
@@ -57,6 +60,18 @@ pub fn routes() -> Router<AppState> {
 
 async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
     s.ent.activites_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn modifier_activite(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<CreerActiviteBody>) -> Res<Json<ActiviteDto>> {
+    s.ent.modifier_activite_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn non_monte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<NonMonteBody>) -> Res<StatusCode> {
+    s.ent.signaler_non_monte_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|()| StatusCode::CREATED).map_err(map_db)
+}
+
+async fn etat_transports(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EtatTransportDto>>> {
+    s.ent.etat_transports_famille_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
 }
 
 async fn creer_activite(State(s): State<AppState>, se: EntSession, Json(b): Json<CreerActiviteBody>) -> Res<(StatusCode, Json<ActiviteDto>)> {

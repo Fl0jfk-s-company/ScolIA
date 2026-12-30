@@ -157,6 +157,26 @@ data class SeanceFamille(
 @Serializable
 data class AbsenceFamilleBody(@SerialName("eleve_id") val eleveId: String, val absent: Boolean)
 
+/** Un avis de car du jour, visible de toutes les familles. */
+@Serializable
+data class EtatTransport(
+    @SerialName("ligne_libelle") val ligneLibelle: String,
+    val nature: String,
+    @SerialName("retard_minutes") val retardMinutes: Int? = null,
+)
+
+fun libellePerturbation(e: EtatTransport): String = when (e.nature) {
+    "annulee" -> "annulée"
+    "retard" -> "retard d'environ ${e.retardMinutes ?: 0} min"
+    "greve" -> "perturbée par une grève"
+    "intemperies" -> "perturbée par les intempéries"
+    "deviation" -> "déviée"
+    else -> "perturbation"
+}
+
+suspend fun ApiClient.etatTransports(): List<EtatTransport> =
+    get("/famille/transports/jour", ListSerializer(EtatTransport.serializer()))
+
 @Serializable
 data class DemandeInscriptionBody(@SerialName("eleve_id") val eleveId: String)
 

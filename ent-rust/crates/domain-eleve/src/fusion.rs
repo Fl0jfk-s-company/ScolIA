@@ -544,6 +544,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_transport_abonnement", &["id"], "abonnement de transport (socle 43) : élève immuable (garde de la base) ; reste sur la fiche concernée, un nouvel abonnement se saisit sur la fiche gardée"),
     r("ent_transport_adapte", &["id"], "transport adapté (socle 43) : droit daté attaché à la décision ; reste sur la fiche concernée, à ressaisir sur la fiche gardée"),
     r("ent_transport_alerte", &["id"], "alerte « dernier car » envoyée (socle 43) : fait daté, reste sur la fiche concernée"),
+    r("ent_transport_non_monte", &["id"], "élève signalé non monté dans un car (socle 43) : fait daté, reste sur la fiche concernée"),
     d("ent_travail_eleve", &["travail_id", "eleve_id"]),
     d("ent_travail_remise", &["id"]),
     r("ent_vigilance_vu", &["id"], "mention « vu avec l'élève » (socle 31) : une par élève, s'éteint seule après quatre semaines ; reste sur la fiche concernée"),

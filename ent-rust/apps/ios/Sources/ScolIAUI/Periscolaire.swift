@@ -238,6 +238,12 @@ struct EcranActivitesEnfant: View {
         List {
             if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
             if let e = erreur { MessageErreur(texte: e) }
+            // Réservé aux parents : en cas de refus ou de panne, la section ne s'affiche pas.
+            Chargeur(modele: modele, cle: "etat-cars-\(version)", charger: {
+                direct((try? await modele.client!.etatTransports()) ?? [])
+            }) { cars, _ in
+                ForEach(cars, id: \.self) { c in Text("Transports aujourd'hui : \(c.ligneLibelle), \(c.libelle).") }
+            }
             Chargeur(modele: modele, cle: "activites-enfant-\(version)", charger: {
                 direct((try await modele.client!.activitesFamille(), try await modele.client!.calendrierPeriscolaire()))
             }) { paire, _ in

@@ -373,6 +373,22 @@ pub struct AttestationDto {
     pub activites: Vec<AttestationActiviteDto>,
 }
 
+/// Un avis du jour, tel que toutes les familles le voient (sans compte d'élèves).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EtatTransportDto {
+    pub ligne_libelle: String,
+    pub nature: String,
+    #[serde(default)]
+    pub retard_minutes: Option<i16>,
+}
+
+/// `POST /transports/abonnements/{id}/non-monte` : l'élève attendu n'est pas monté.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NonMonteBody {
+    /// `matin` ou `soir`.
+    pub sens: String,
+}
+
 /// `POST /transports/lignes/{id}/avis` : prévenir les familles des abonnés. Nature codée, pas de texte libre.
 #[derive(Clone, Debug, Deserialize)]
 pub struct AvisTransportBody {
