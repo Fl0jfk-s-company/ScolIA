@@ -123,6 +123,7 @@ impl From<Ligne> for VisiteDto {
             arrivee_le: l.arrivee_le,
             depart_le: l.depart_le,
             anonymisee: l.anonymise_le.is_some(),
+            acces_refuse: None,
         }
     }
 }
@@ -241,8 +242,13 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
+        let consigne = self
+            .rapprocher_acces_refuse(&mut tx, etab, &nom, &prenom, id, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ligne.into())
+        let mut v = VisiteDto::from(ligne);
+        v.acces_refuse = consigne;
+        Ok(v)
     }
 
     /// Départ d'un visiteur (R-AC3) : une seule fois ; l'heure peut être régularisée entre l'arrivée et maintenant.

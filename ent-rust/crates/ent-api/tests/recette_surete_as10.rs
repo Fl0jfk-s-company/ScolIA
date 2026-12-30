@@ -159,3 +159,29 @@ fn un_appareil_partage_raccourcit_la_session_sans_la_couper() {
         assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
     });
 }
+
+#[test]
+fn acces_refuse_alerte_sans_refuser_et_posture_reservee_a_la_direction() {
+    let m = monde_ou_skip!();
+    rt().block_on(async move {
+        let dir = Some(m.jeton(Direction));
+        let refus = json!({"nom": "Lefèvre", "prenom": "Jean-Marc", "consigne": "Prévenir la direction", "motif": "incident au portail"});
+        let r = m.appel("POST", "/accueil/acces-refuses", dir, Some(&refus)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let r = m.appel("POST", "/accueil/acces-refuses", Some(m.jeton(Prof)), Some(&refus)).await;
+        assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
+        let arrivee = json!({"nom": "LEFEVRE", "prenom": "jean marc", "motif": "parent", "service_visite": "Vie scolaire",
+            "piece_verifiee": false, "nb_accompagnants": 0});
+        let r = m.appel("POST", "/accueil/visites", dir, Some(&arrivee)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        assert!(r.texte.contains("Prévenir la direction"), "{}", r.texte);
+        assert!(!r.texte.contains("incident au portail"));
+        let r = m.appel("PUT", "/accueil/posture", dir, Some(&json!({"niveau": "securite_renforcee", "consignes": "Ouvrir les sacs"}))).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", "/accueil/posture", dir, None).await;
+        assert!(r.texte.contains("Ouvrir les sacs"), "{}", r.texte);
+        let lot = json!({"organisme": "Toitures SA", "referent": "Intendance", "debut": "2020-01-01", "fin": "2020-01-02", "intervenants": "Paul Martin"});
+        let r = m.appel("POST", "/accueil/acces-temporaires", dir, Some(&lot)).await;
+        assert_eq!(r.statut, StatusCode::UNPROCESSABLE_ENTITY, "période passée refusée : {}", r.texte);
+    });
+}

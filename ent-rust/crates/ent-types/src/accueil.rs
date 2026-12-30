@@ -3,12 +3,12 @@
 //! Aucune règle ici : le serveur décide (droits, bornes, anonymisation). Aucune donnée d'élève ; la pièce d'identité
 //! n'est jamais conservée (R-AC2 : « vue » oui / non).
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Arrivée d'un visiteur. L'heure d'arrivée est celle du serveur.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VisiteSaisieDto {
     pub nom: String,
     pub prenom: String,
@@ -61,6 +61,9 @@ pub struct VisiteDto {
     #[serde(default)]
     pub depart_le: Option<DateTime<Utc>>,
     pub anonymisee: bool,
+    /// Consigne de la direction si le nom saisi correspond à un accès refusé (à vérifier, jamais un refus automatique).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acces_refuse: Option<String>,
 }
 
 /// Visiteurs actuellement dans l'établissement. Une visite ouverte depuis plus de 18 h n'est plus comptée « sur site » :
@@ -484,3 +487,70 @@ pub const RUBRIQUES_PPMS: [(&str, &str); 9] = [
     ("evacuation", "Aide à l'évacuation"),
     ("communication", "Communication"),
 ];
+
+/// Niveaux de la posture de vigilance saisis par la direction.
+pub const POSTURES: [(&str, &str); 3] = [
+    ("vigilance", "Vigilance"),
+    ("securite_renforcee", "Sécurité renforcée, risque d'attentat"),
+    ("urgence_attentat", "Urgence attentat"),
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccesRefuseSaisieDto {
+    pub nom: String,
+    pub prenom: String,
+    /// Consigne montrée à l'accueil.
+    pub consigne: String,
+    /// Motif, vu de la seule direction.
+    pub motif: String,
+    #[serde(default)]
+    pub fin: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccesRefuseDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub consigne: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif: Option<String>,
+    #[serde(default)]
+    pub fin: Option<NaiveDate>,
+    pub pose_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeveeAccesDto {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccesTemporaireSaisieDto {
+    pub organisme: String,
+    pub referent: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    /// Un intervenant par ligne : « Nom Prénom ».
+    pub intervenants: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccesTemporaireDto {
+    pub id: Uuid,
+    pub organisme: String,
+    pub referent: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub intervenants: String,
+    /// Vrai si le jour de l'établissement est dans la période.
+    pub en_cours: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PostureDto {
+    pub niveau: String,
+    pub consignes: String,
+    #[serde(default)]
+    pub posee_le: Option<DateTime<Utc>>,
+}

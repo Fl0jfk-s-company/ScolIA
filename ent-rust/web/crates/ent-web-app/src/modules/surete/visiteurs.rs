@@ -5,6 +5,7 @@ use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Sque
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::acces::{AccesAccueil, PostureAccueil};
 use super::modele::{corps_visite, libelle, MOTIFS_VISITE};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -33,6 +34,7 @@ pub fn PageVisiteurs() -> impl IntoView {
             sous_titre="Qui est dans l'établissement en ce moment, et le registre des passages.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <PostureAccueil/>
         {move || match presents.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des visiteurs…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
@@ -53,6 +55,7 @@ pub fn PageVisiteurs() -> impl IntoView {
             }.into_any(),
         }}
         <Arrivee ecriture=ecriture/>
+        <AccesAccueil version=version/>
         <section aria-labelledby="vis-registre">
             <h2 id="vis-registre" class="vs-section-titre">"Exporter le registre"</h2>
             <div class="dis-ligne">
@@ -108,6 +111,7 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
     let badge = RwSignal::new(String::new());
     let piece = RwSignal::new(false);
     let accompagnants = RwSignal::new(String::new());
+    let alerte = RwSignal::new(None::<String>);
     let enregistrer = move |_| match corps_visite(
         &nom.get_untracked(),
         &prenom.get_untracked(),
@@ -119,7 +123,8 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
         &accompagnants.get_untracked(),
     ) {
         Ok(b) => ecriture.lancer(async move {
-            session::client().enregistrer_visite(&b).await?;
+            let v = session::client().enregistrer_visite(&b).await?;
+            alerte.try_set(v.acces_refuse);
             for s in [nom, prenom, organisme, service, badge, accompagnants] {
                 s.try_set(Default::default());
             }
@@ -131,6 +136,11 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
     view! {
         <section aria-labelledby="vis-arrivee">
             <h2 id="vis-arrivee" class="vs-section-titre">"Enregistrer une arrivée"</h2>
+            {move || alerte.get().map(|c| view! {
+                <p role="alert" class="ui-alerte">
+                    <strong>"Ce nom correspond à un accès refusé. Vérifiez avec la direction. Consigne : "</strong>{c}
+                </p>
+            })}
             <div class="dis-ligne">
                 <ChampTexte id="vis-nom" libelle="Nom" valeur=nom requis=true/>
                 <ChampTexte id="vis-prenom" libelle="Prénom" valeur=prenom requis=true/>

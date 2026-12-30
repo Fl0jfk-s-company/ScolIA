@@ -37,6 +37,58 @@ pub struct RegleSortieRegime {
 }
 
 impl ApiClient {
+    pub async fn acces_refuses(&self) -> Result<Vec<AccesRefuseDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/acces-refuses", None)
+            .await
+    }
+
+    pub async fn refuser_acces(&self, b: &AccesRefuseSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/acces-refuses", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn lever_acces_refuse(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/acces-refuses/{id}/lever"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn acces_prestataires(&self) -> Result<Vec<AccesTemporaireDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/acces-temporaires", None)
+            .await
+    }
+
+    pub async fn creer_acces_prestataire(&self, b: &AccesTemporaireSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/acces-temporaires", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn clore_acces_prestataire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/acces-temporaires/{id}/clore"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn posture(&self) -> Result<PostureDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/posture", None).await
+    }
+
+    pub async fn regler_posture(&self, b: &PostureDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, "/accueil/posture", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
     pub async fn visiteurs_presents(&self) -> Result<VisiteursPresentsDto, ApiError> {
         self.appel(Methode::Get, "/accueil/visites/presents", None)
             .await

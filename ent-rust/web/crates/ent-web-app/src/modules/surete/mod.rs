@@ -1,5 +1,6 @@
 //! **Accueil, sorties et sûreté** (socle 14) : registre des visiteurs, mise en sûreté, sorties au portail.
 
+mod acces;
 mod alerte;
 mod eleve;
 mod main_courante;
