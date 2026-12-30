@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -120,7 +121,7 @@ fun EcranNotesFrais(modele: AppModele) {
                 }) { l, recharger ->
                     if (l.isEmpty()) Text(if (vue == VueNdf.MES) "Aucune note de frais." else "Aucune note à valider.", style = MaterialTheme.typography.bodyMedium)
                     l.forEach { x ->
-                        Column(Modifier.clickable { info = null; choisie = x }.testTag("ndf-${x.id}")) { Ligne(NotesFrais.titre(x), NotesFrais.detail(x)) }
+                        Column(Modifier.clickable(role = Role.Button) { info = null; choisie = x }.testTag("ndf-${x.id}")) { Ligne(NotesFrais.titre(x), NotesFrais.detail(x)) }
                         HorizontalDivider()
                     }
                     TextButton(onClick = recharger, modifier = Modifier.heightIn(min = 48.dp)) { Text("Actualiser") }

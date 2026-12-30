@@ -1,7 +1,7 @@
 //! **Mise en sûreté** (`/web/surete`, socle 14, AC4) : déclencher une alerte (réelle ou exercice), suivre qui est à
 //! l'abri, pointer, lever.
 
-use ent_types::accueil::{AlerteDto, AlerteSaisieDto};
+use ent_types::accueil::{AlerteDto, AlerteReglageDto, AlerteSaisieDto, DangerSaisieDto};
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, Niveau, Selection, Squelette,
     Variante,
@@ -36,13 +36,20 @@ pub fn PageSurete() -> impl IntoView {
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
         <p class="fin-rangee"><a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a></p>
+        <p><a href="/web/ppms">"Consignes PPMS"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match ouverte.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ouverte.refetch())/> }.into_any(),
             Some(Ok(None)) => view! { <Declencher ecriture=ecriture lancee=lancee/> }.into_any(),
-            Some(Ok(Some(a))) => view! { <EnCours a=a ecriture=ecriture lancee=lancee/> }.into_any(),
+            Some(Ok(Some(a))) => {
+                let id = a.id;
+                view! { <EnCours a=a ecriture=ecriture lancee=lancee/> <Decisions alerte=id/> }.into_any()
+            }
         }}
+        <Signalements/>
+        <ReglageAvis/>
+        <p><a href="/web/alertes">"Prévenir les familles (alerte d'urgence)"</a></p>
     }
 }
 
@@ -166,6 +173,164 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> 
         </div>
         <Confirmation ouvert=lever_ouvert id="sur-lever" titre="Lever l'alerte ?"
             message="La levée met fin au pointage de cette alerte." libelle_confirmer="Lever" on_confirmer=lever/>
+    }
+}
+
+/// Signaux des témoins encore ouverts.
+#[component]
+fn Signalements() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().signalements_danger().await }
+    });
+    view! {
+        <section aria-labelledby="sur-signaux">
+            <h2 id="sur-signaux" class="vs-section-titre">"Dangers signalés"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des signaux…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun signal à traiter."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>{l.into_iter().map(|d| {
+                        let id = d.id;
+                        let traiter = Callback::new(move |_| ecriture.lancer(async move {
+                            session::client().traiter_danger(id).await.map(|_| "Signal traité.".to_string())
+                        }));
+                        view! {
+                            <li>
+                                {format!(
+                                    "{} : {}, signalé par {} à {}. ",
+                                    libelle(&ALERTES, &d.kind), d.lieu, d.auteur,
+                                    d.signale_le.with_timezone(&chrono::Local).format("%H:%M"),
+                                )}
+                                <Bouton variante=Variante::Secondaire on_click=traiter>"Traité"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Décisions de la cellule de crise, horodatées, jamais modifiées.
+#[component]
+fn Decisions(alerte: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let texte = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        texte.set(String::new());
+        version.update(|v| *v += 1);
+    }));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().decisions_alerte(alerte).await }
+    });
+    let noter = Callback::new(move |_| {
+        let t = texte.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .noter_decision_alerte(alerte, &t)
+                .await
+                .map(|_| "Décision inscrite.".to_string())
+        })
+    });
+    view! {
+        <section aria-labelledby="sur-decisions">
+            <h2 id="sur-decisions" class="vs-section-titre">"Décisions de la cellule de crise"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des décisions…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ol>{l.into_iter().map(|d| view! {
+                        <li>{format!("{} : {} ({})", d.saisie_le.with_timezone(&chrono::Local).format("%H:%M"), d.texte, d.auteur)}</li>
+                    }).collect_view()}</ol>
+                }.into_any(),
+            }}
+            <ChampTexte id="sur-decision" libelle="Décision (500 caractères au plus)" valeur=texte/>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Secondaire on_click=noter>"Inscrire"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+/// Réglage de l'établissement : prévenir les personnels à l'ouverture et à la levée (coché par défaut).
+#[component]
+fn ReglageAvis() -> impl IntoView {
+    let coche = RwSignal::new(true);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let lu = LocalResource::new(move || async move { session::client().reglage_alerte().await });
+    Effect::new(move |_| {
+        if let Some(Ok(r)) = lu.get() {
+            coche.set(r.prevenir_personnels);
+        }
+    });
+    let enregistrer = Callback::new(move |_| {
+        let r = AlerteReglageDto {
+            prevenir_personnels: coche.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .regler_alerte(&r)
+                .await
+                .map(|_| "Réglage enregistré.".to_string())
+        })
+    });
+    view! {
+        <section aria-labelledby="sur-reglage">
+            <h2 id="sur-reglage" class="vs-section-titre">"Avis aux personnels"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            <Case id="sur-prevenir" libelle="Prévenir tous les personnels sur ScolIA quand une alerte s'ouvre ou se lève" coche=coche/>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Secondaire on_click=enregistrer>"Enregistrer"</Bouton>
+            </div>
+        </section>
+    }
+}
+
+/// `/web/signaler-danger` : tout personnel signale un danger à la direction.
+#[component]
+pub fn PageSignalerDanger() -> impl IntoView {
+    let genre = RwSignal::new("intrusion".to_string());
+    let lieu = RwSignal::new(String::new());
+    let confirmer = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| lieu.set(String::new())));
+    let envoyer = Callback::new(move |_| {
+        let b = DangerSaisieDto {
+            kind: genre.get_untracked(),
+            lieu: lieu.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .signaler_danger(&b)
+                .await
+                .map(|_| "Signal envoyé à la direction.".to_string())
+        })
+    });
+    view! {
+        <Title text="Signaler un danger"/>
+        <EnTetePage
+            surtitre="Sûreté".to_string()
+            titre="Signaler un danger".to_string()
+            sous_titre="La direction est prévenue sur ScolIA. En cas d'urgence, appelez d'abord le 17, le 18 ou le 112.".to_string()
+        />
+        <p><a href="/web/ppms">"Voir les consignes PPMS"</a></p>
+        <RetourEcriture ecriture=ecriture/>
+        <div class="dis-ligne">
+            <Selection id="dgr-kind" libelle="Nature" valeur=genre
+                options={ALERTES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+            <ChampTexte id="dgr-lieu" libelle="Lieu" valeur=lieu/>
+        </div>
+        <div class="dis-actions">
+            <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>"Signaler"</Bouton>
+        </div>
+        <Confirmation ouvert=confirmer id="dgr-confirmer" titre="Signaler ce danger ?"
+            message="La direction reçoit votre nom, la nature et le lieu." libelle_confirmer="Signaler" on_confirmer=envoyer/>
     }
 }
 

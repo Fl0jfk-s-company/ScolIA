@@ -73,6 +73,8 @@ enum RegistreEcrans {
             ecranSortiesAutorisation,
             ecranParler,
             ecranMiseEnSurete,
+            ecranSignalerDanger,
+            ecranControleSortie,
             ecranAppelParent,
             ecranRemiseEleve,
             ecranEleveIntrouvable,

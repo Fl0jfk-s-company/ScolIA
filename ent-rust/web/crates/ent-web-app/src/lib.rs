@@ -522,6 +522,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("visiteurs") view=modules::surete::PageVisiteurs/>
                     <Route path=path!("main-courante") view=modules::surete::PageMainCourante/>
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
+                    <Route path=path!("signaler-danger") view=modules::surete::PageSignalerDanger/>
+                    <Route path=path!("ppms") view=modules::surete::PagePpms/>
                     <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
                     <Route path=path!("portail/regles") view=modules::regles_sortie::PageReglesSortie/>
@@ -548,6 +550,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>
                     // Transverse « individu » : mes autres comptes (tout compte), fiches reliées (direction, secrétariat).
                     <Route path=path!("securite/mes-comptes") view=modules::individu::PageMesComptes/>
+                    <Route path=path!("securite/telephones") view=modules::telephones::PageParcTelephones/>
                     <Route path=path!("notifications") view=modules::notifications::PagePreferencesNotification/>
                     <Route path=path!("campagnes") view=modules::campagnes::PageCampagnes/>
                     <Route path=path!("publications") view=modules::publications::PagePublications/>

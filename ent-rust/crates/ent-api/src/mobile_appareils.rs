@@ -61,6 +61,9 @@ struct SaisieEnrolement {
     nom: String,
     plateforme: String,
     cle_publique: String,
+    /// Clé sans présence qui signe les requêtes courantes (absente des applis antérieures).
+    #[serde(default)]
+    cle_courante: Option<String>,
     /// Le téléphone déclare un verrou d'écran : condition de la durée mobile (R-MO9). Une déclaration de l'appli, pas
     /// une preuve (sans attestation, Q-MO4) : la parade est la fraîcheur de la passkey exigée en plus.
     #[serde(default)]
@@ -128,7 +131,12 @@ async fn enroler(
     if !matches!(saisie.plateforme.as_str(), "android" | "ios") {
         return avec_code(CodeErreur::ChampInvalide, "Plateforme invalide.");
     }
-    if !cle_bien_formee(&saisie.cle_publique) {
+    if !cle_bien_formee(&saisie.cle_publique)
+        || saisie
+            .cle_courante
+            .as_deref()
+            .is_some_and(|c| !cle_bien_formee(c))
+    {
         return avec_code(CodeErreur::ChampInvalide, "Clé d'appareil invalide.");
     }
     // Preuve de possession : la requête est signée par la clé qu'elle présente.
@@ -179,7 +187,18 @@ async fn enroler(
         )
         .await
     {
-        Ok(a) => (StatusCode::CREATED, Json(AppareilDto::from(a))).into_response(),
+        Ok(a) => {
+            if let Some(cle) = saisie.cle_courante.as_deref() {
+                if let Err(e) = s
+                    .ent
+                    .mob_definir_cle_courante(session.etablissement_id, a.id, cle)
+                    .await
+                {
+                    return panne(e);
+                }
+            }
+            (StatusCode::CREATED, Json(AppareilDto::from(a))).into_response()
+        }
         Err(ErreurAppareil::CleDejaUtilisee) => avec_code(
             CodeErreur::ObjetConflit,
             "Cet appareil est déjà associé à un compte.",
@@ -332,7 +351,8 @@ pub async fn signature_appareil(
         return next.run(req).await;
     };
 
-    if ecriture && cle_idem.is_none() {
+    // `/auth/*` est hors registre d'idempotence : la signature y porte `-`.
+    if ecriture && cle_idem.is_none() && !req.uri().path().starts_with("/auth/") {
         return avec_code(
             CodeErreur::IdempotenceRequise,
             "L'en-tête Idempotency-Key est obligatoire sur une écriture signée.",
@@ -361,16 +381,25 @@ pub async fn signature_appareil(
         .path_and_query()
         .map(|p| p.as_str().to_string())
         .unwrap_or_else(|| parts.uri.path().to_string());
-    let controle = match controler(
-        &appareil.cle_publique,
-        parts.method.as_str(),
-        &chemin,
-        &octets,
-        cle_idem.as_deref(),
-        &en_tete,
-        maintenant.timestamp(),
-        false,
-    ) {
+    let verifier = |cle: &str| {
+        controler(
+            cle,
+            parts.method.as_str(),
+            &chemin,
+            &octets,
+            cle_idem.as_deref(),
+            &en_tete,
+            maintenant.timestamp(),
+            false,
+        )
+    };
+    // La clé courante n'atteste jamais la présence : une signature `p=1` ne vaut que de la clé de présence.
+    let controle = match verifier(&appareil.cle_publique).or_else(|e| {
+        match appareil.cle_courante.as_deref() {
+            Some(c) if !lu.presence => verifier(c),
+            _ => Err(e),
+        }
+    }) {
         Ok(c) => c,
         Err(_) => return non_lie("Signature d'appareil refusée."),
     };

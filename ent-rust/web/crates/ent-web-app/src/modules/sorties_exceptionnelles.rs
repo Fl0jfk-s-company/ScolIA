@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use ent_web_api::Moi;
 use ent_web_ui::{
-    AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
+    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -64,6 +64,7 @@ fn VueEleve(moi: Moi) -> impl IntoView {
     match moi.eleve_id {
         Some(id) => view! {
             <p>"Réservé aux élèves majeurs. Si vous êtes mineur, un responsable fait la demande."</p>
+            <Options eleve=Signal::derive(move || Some(id))/>
             <Demandes eleve=Signal::derive(move || Some(id))/>
         }
         .into_any(),
@@ -96,10 +97,64 @@ fn VueFamille() -> impl IntoView {
                 }
                 view! {
                     <Selection id="sex-enfant" libelle="Enfant" valeur=choisi options=l/>
+                    <Options eleve=eleve/>
                     <Demandes eleve=eleve/>
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Options de sortie permanentes : la famille (ou l'élève majeur) coche ce qu'elle autorise, dans les règles.
+#[component]
+fn Options(eleve: Signal<Option<Uuid>>) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let choix = LocalResource::new(move || {
+        let e = eleve.get();
+        let _ = version.get();
+        async move {
+            match e {
+                Some(e) => session::client().choix_sortie(e).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <section aria-labelledby="sex-options">
+            <h2 id="sex-options" class="vs-section-titre">"Sorties autorisées"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match choix.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| choix.refetch())/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(c))) if c.interdit => view! { <p>"Les sorties sont interdites par l'établissement pour cet élève."</p> }.into_any(),
+                Some(Ok(Some(c))) if !c.modifiable => view! { <p>"Ces options se choisissent par un responsable autorisé."</p> }.into_any(),
+                Some(Ok(Some(c))) => {
+                    let matin = RwSignal::new(c.matin);
+                    let midi = RwSignal::new(c.midi);
+                    let soir = RwSignal::new(c.soir);
+                    let enregistrer = Callback::new(move |_| {
+                        let Some(e) = eleve.get_untracked() else { return };
+                        let (a, b, d) = (matin.get_untracked(), midi.get_untracked(), soir.get_untracked());
+                        ecriture.lancer(async move {
+                            session::client().enregistrer_choix_sortie(e, a, b, d).await?;
+                            Ok("Choix enregistré.".to_string())
+                        });
+                    });
+                    view! {
+                        {(!c.saisi).then(|| view! { <p role="status">"Aucun choix enregistré : rien n'est ouvert pour le moment."</p> })}
+                        {c.permis_matin.then(|| view! { <Case id="sex-matin" libelle="Quitter après le dernier cours du matin" coche=matin/> })}
+                        {c.permis_midi.then(|| view! { <Case id="sex-midi" libelle="Sortir le midi" coche=midi/> })}
+                        {c.permis_soir.then(|| view! { <Case id="sex-soir" libelle="Quitter après le dernier cours de la journée" coche=soir/> })}
+                        {(!c.permis_matin && !c.permis_midi && !c.permis_soir).then(|| view! { <p>"Le règlement de l'établissement ne laisse aucun choix pour ce niveau."</p> })}
+                        <div class="dis-actions">
+                            <Bouton variante=Variante::Primaire on_click=enregistrer>"Enregistrer mes choix"</Bouton>
+                        </div>
+                    }.into_any()
+                }
+            }}
+        </section>
     }
 }
 
@@ -164,17 +219,27 @@ fn Demandes(eleve: Signal<Option<Uuid>>) -> impl IntoView {
                             <th scope="col">"Moment"</th>
                             <th scope="col">"Motif"</th>
                             <th scope="col">"Réponse"</th>
+                            <th scope="col">"Action"</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {l.into_iter().map(|d| view! {
+                        {l.into_iter().map(|d| {
+                            let (id, eleve_id) = (d.id, d.eleve_id);
+                            let annuler = Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().annuler_demande_sortie_eleve(eleve_id, id).await?;
+                                Ok("Demande annulée.".to_string())
+                            }));
+                            view! {
                             <tr>
                                 <th scope="row">{date_longue(d.jour)}</th>
                                 <td>{libelle_creneau(&d.creneau)}</td>
                                 <td>{d.motif}</td>
                                 <td>{format!("{} {}", libelle_statut(&d.statut), d.decision_note)}</td>
+                                <td>{(d.statut != "refusee" && d.jour >= aujourdhui()).then(|| view! {
+                                    <Bouton variante=Variante::Secondaire on_click=annuler>"Annuler"</Bouton>
+                                })}</td>
                             </tr>
-                        }).collect_view()}
+                        }}).collect_view()}
                     </tbody>
                 </table>
             }.into_any(),

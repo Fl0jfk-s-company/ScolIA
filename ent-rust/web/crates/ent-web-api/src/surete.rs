@@ -37,6 +37,87 @@ pub struct RegleSortieRegime {
 }
 
 impl ApiClient {
+    pub async fn acces_refuses(&self) -> Result<Vec<AccesRefuseDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/acces-refuses", None)
+            .await
+    }
+
+    pub async fn refuser_acces(&self, b: &AccesRefuseSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/acces-refuses", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn lever_acces_refuse(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/acces-refuses/{id}/lever"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn acces_prestataires(&self) -> Result<Vec<AccesTemporaireDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/acces-temporaires", None)
+            .await
+    }
+
+    pub async fn creer_acces_prestataire(
+        &self,
+        b: &AccesTemporaireSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/acces-temporaires", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn clore_acces_prestataire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/acces-temporaires/{id}/clore"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn reconnaitre_appelant(&self, numero: &str) -> Result<Vec<AppelantDto>, ApiError> {
+        let n: String = numero
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == '+')
+            .collect();
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/appelant?numero={}", n.replace('+', "%2B")),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pilotage_accueil(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<PilotageLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/pilotage?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn posture(&self) -> Result<PostureDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/posture", None).await
+    }
+
+    pub async fn regler_posture(&self, b: &PostureDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, "/accueil/posture", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
     pub async fn visiteurs_presents(&self) -> Result<VisiteursPresentsDto, ApiError> {
         self.appel(Methode::Get, "/accueil/visites/presents", None)
             .await
@@ -63,6 +144,15 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/accueil/eleves/{eleve}/personnes-autorisees"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn remises(&self, du: NaiveDate, au: NaiveDate) -> Result<Vec<RemiseDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/remises?du={du}&au={au}"),
             None,
         )
         .await
@@ -112,6 +202,58 @@ impl ApiClient {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Un témoin signale un danger (tout personnel).
+    pub async fn signaler_danger(&self, b: &DangerSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/alerte/signalements", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn signalements_danger(&self) -> Result<Vec<DangerDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/alerte/signalements", None)
+            .await
+    }
+
+    pub async fn traiter_danger(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/alerte/signalements/{id}/traiter"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn decisions_alerte(&self, id: Uuid) -> Result<Vec<DecisionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/alerte/{id}/decisions"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn noter_decision_alerte(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/alerte/{id}/decisions"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn reglage_alerte(&self) -> Result<AlerteReglageDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/alerte/reglage", None)
+            .await
+    }
+
+    pub async fn regler_alerte(&self, r: &AlerteReglageDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, "/accueil/alerte/reglage", corps(r)?)
+            .await
+            .map(|_| ())
     }
 
     pub async fn demandes_sortie(&self) -> Result<Vec<DemandeSortiePortailDto>, ApiError> {
@@ -232,6 +374,29 @@ impl ApiClient {
             .await
     }
 
+    pub async fn qualifier_main_courante(
+        &self,
+        id: Uuid,
+        b: &McQualificationDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/qualification"),
+            corps(b)?,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn recapitulatif_faits(&self, id: Uuid) -> Result<McRecapitulatifDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/main-courante/{id}/faits-etablissement"),
+            None,
+        )
+        .await
+    }
+
     pub async fn main_courante_historique(
         &self,
         du: &str,
@@ -332,5 +497,171 @@ impl ApiClient {
             corps(b)?,
         )
         .await
+    }
+}
+
+impl ApiClient {
+    /// Choix de sortie d'un élève, tels que la famille les voit.
+    pub async fn choix_sortie(&self, eleve: Uuid) -> Result<ChoixSortieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/sorties/choix"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn enregistrer_choix_sortie(
+        &self,
+        eleve: Uuid,
+        matin: bool,
+        midi: bool,
+        soir: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            &format!("/eleves/{eleve}/sorties"),
+            Some(json!({ "matin": matin, "midi": midi, "soir": soir })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn geste_sortie(
+        &self,
+        chemin: String,
+        corps_: Option<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, &chemin, corps_)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn annuler_demande_sortie_eleve(
+        &self,
+        eleve: Uuid,
+        id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.geste_sortie(
+            format!("/eleves/{eleve}/sorties/demandes/{id}/annuler"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn sorties_du_jour(&self) -> Result<Vec<SortieDuJourDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/jour", None).await
+    }
+
+    /// Départ (`retour = false`) ou retour d'une sortie acceptée.
+    pub async fn pointer_sortie(&self, id: Uuid, retour: bool) -> Result<(), ApiError> {
+        let geste = if retour { "retour" } else { "depart" };
+        self.geste_sortie(format!("/vs/sorties/demandes/{id}/{geste}"), None)
+            .await
+    }
+
+    pub async fn sortie_imperieuse(&self, b: &SortieImperieuseSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/imperieuse".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn restrictions_sortie(&self) -> Result<Vec<RestrictionDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/restrictions", None)
+            .await
+    }
+
+    pub async fn poser_restriction_sortie(&self, b: &RestrictionSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/restrictions".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn lever_restriction_sortie(&self, id: Uuid) -> Result<(), ApiError> {
+        self.geste_sortie(format!("/vs/sorties/restrictions/{id}/levee"), None)
+            .await
+    }
+
+    pub async fn signaler_depart(&self, b: &DepartSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/parti".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn controler_carte(
+        &self,
+        numero: &str,
+        creneau: &str,
+    ) -> Result<ControlePortailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/vs/sorties/controle-carte",
+            Some(json!({ "numero": numero, "creneau": creneau })),
+        )
+        .await
+    }
+
+    pub async fn accords_classe(&self, classe: &str) -> Result<Vec<AccordClasseDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/vs/sorties/accords?classe={}",
+                crate::communication::encoder_requete(classe)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn relancer_accords(&self, classe: &str) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!(
+                "/vs/sorties/accords/relance?classe={}",
+                crate::communication::encoder_requete(classe)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn changement_site_autorise(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Param {
+            autoriser_changement_site: bool,
+        }
+        let p: Param = self.appel(Methode::Get, "/vs/sorties/param", None).await?;
+        Ok(p.autoriser_changement_site)
+    }
+
+    pub async fn regler_changement_site(&self, autorise: bool) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            "/vs/sorties/param",
+            Some(json!({ "autoriser_changement_site": autorise })),
+        )
+        .await
+        .map(|_| ())
+    }
+}
+
+impl ApiClient {
+    pub async fn ppms(&self) -> Result<Vec<PpmsElementDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms", None).await
+    }
+
+    pub async fn creer_ppms(&self, b: &PpmsSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/ppms", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn modifier_ppms(&self, id: Uuid, b: &PpmsSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, &format!("/accueil/ppms/{id}"), corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn supprimer_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Delete, &format!("/accueil/ppms/{id}"), None)
+            .await
+            .map(|_| ())
     }
 }

@@ -429,6 +429,8 @@ pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 /// Fils de classe et de délégués : élèves et personnel.
 pub const FILS_CLASSE: &str = "/web/fils-classe";
 pub const SECURITE: &str = "/web/securite";
+/// Socle 11, lot MB7 : parc des téléphones (`mobile.parc.gerer`).
+pub const PARC_TELEPHONES: &str = "/web/securite/telephones";
 /// Personnel et parent à la fois : choisir son espace.
 pub const ESPACES: &str = "/web/changer-espace";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
@@ -656,6 +658,7 @@ pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 pub const VISITEURS: &str = "/web/visiteurs";
 pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
+pub const SIGNALER_DANGER: &str = "/web/signaler-danger";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
 /// Règles de sortie par niveau et par régime (`sorties.gerer`).
 pub const REGLES_SORTIE: &str = "/web/portail/regles";
@@ -2218,6 +2221,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.messagerie && !droits.portail_famille {
         v.push(entree("Fils de classe", FILS_CLASSE, NomIcone::Messages));
     }
+    if droits.personnel {
+        v.push(entree(
+            "Signaler un danger",
+            SIGNALER_DANGER,
+            NomIcone::Annonce,
+        ));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -2979,7 +2989,8 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 FILS_CLASSE,
-                MESSAGES
+                SIGNALER_DANGER,
+                MESSAGES,
             ]
         );
         let secretariat: Vec<String> = entrees(droits_du_role("administratif"))
@@ -3035,6 +3046,7 @@ mod tests {
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 FILS_CLASSE,
+                SIGNALER_DANGER,
                 MESSAGES,
                 INSCRIPTIONS,
                 RENDEZ_VOUS_INSCRIPTION,
@@ -3088,7 +3100,8 @@ mod tests {
                 MES_RENDEZ_VOUS,
                 VISIO,
                 INFORMATIONS,
-                MESSAGES_COLLEGUES
+                MESSAGES_COLLEGUES,
+                SIGNALER_DANGER
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -3205,7 +3218,8 @@ mod tests {
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 FILS_CLASSE,
-                MESSAGES
+                SIGNALER_DANGER,
+                MESSAGES,
             ]
         );
         // Un enseignant lit les absences mais ne tranche pas : pas d'entrée « Vie scolaire ».

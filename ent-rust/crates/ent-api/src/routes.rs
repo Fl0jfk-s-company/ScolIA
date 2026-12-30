@@ -189,6 +189,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/me", get(me))
         .route("/auth/sessions", get(list_sessions_appareils))
         .route("/auth/sessions/{id}", delete(revoquer_session_appareil))
+        .route("/auth/poste-partage", post(passer_en_poste_partage))
         .route(
             "/etablissement/securite",
             get(get_politique_securite).put(put_politique_securite),
@@ -969,6 +970,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
     let r = r.merge(crate::sortie_autorisations::routes());
+    let r = r.merge(crate::sorties_suivi::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.
@@ -991,6 +993,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite_verification::routes());
     let r = r.merge(crate::assiduite_tableau::routes());
     let r = r.merge(crate::portail::routes());
+    let r = r.merge(crate::mobile_baux::routes());
     let r = r.merge(crate::mise_en_service::routes());
     let r = r.merge(crate::support_aide::routes());
     let r = r.merge(crate::activation_lettre::routes());
@@ -14509,6 +14512,23 @@ pub struct SessionAppareilDto {
 
 /// Appareils connectés de la personne, **dans cet établissement** seulement
 /// (D-013 : aucune visibilité entre établissements).
+/// MB12 : « cet appareil est partagé » : la session courante devient courte.
+async fn passer_en_poste_partage(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .limiter_session_partagee(
+            session.etablissement_id,
+            session.user_id,
+            session.session_id,
+        )
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "indisponible".into()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn list_sessions_appareils(
     State(state): State<AppState>,
     session: EntSession,

@@ -29,8 +29,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class SignataireKeystore(private val activite: () -> FragmentActivity) : SignataireAppareil {
     private fun magasin() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    private fun publiqueB64(): String? {
-        val cert = magasin().getCertificate(ALIAS) ?: return null
+    private fun publiqueB64(alias: String = ALIAS): String? {
+        val cert = magasin().getCertificate(alias) ?: return null
         val pt = (cert.publicKey as ECPublicKey).w
         fun oct(b: java.math.BigInteger): ByteArray {
             val t = b.toByteArray()
@@ -43,7 +43,8 @@ class SignataireKeystore(private val activite: () -> FragmentActivity) : Signata
     override fun clePublique(): String? = publiqueB64()
 
     override fun creerCle(): String {
-        effacer()
+        val ancien = magasin()
+        if (ancien.containsAlias(ALIAS)) ancien.deleteEntry(ALIAS)
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
         val b = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
@@ -106,10 +107,35 @@ class SignataireKeystore(private val activite: () -> FragmentActivity) : Signata
 
     override fun effacer() {
         val ks = magasin()
-        if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        listOf(ALIAS, ALIAS_COURANT).filter { ks.containsAlias(it) }.forEach { ks.deleteEntry(it) }
     }
+
+    // MB4 : clé courante, non exportable mais sans authentification à l'usage (elle signe chaque requête).
+    override fun cleCourante(): String? = publiqueB64(ALIAS_COURANT) ?: run {
+        val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
+        gen.initialize(
+            KeyGenParameterSpec.Builder(ALIAS_COURANT, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .build(),
+        )
+        gen.generateKeyPair()
+        publiqueB64(ALIAS_COURANT)
+    }
+
+    override fun signerCourant(message: ByteArray): ByteArray? = try {
+        (magasin().getKey(ALIAS_COURANT, null) as? PrivateKey)?.let { cle ->
+            Signature.getInstance("SHA256withECDSA").run { initSign(cle); update(message); sign() }
+        }
+    } catch (e: Exception) {
+        null // clé inutilisable : la requête part sans signature, le serveur juge
+    }
+
+    override fun verrouConfigure(): Boolean =
+        activite().getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
 
     private companion object {
         const val ALIAS = "scolia.appareil"
+        const val ALIAS_COURANT = "scolia.appareil.courant"
     }
 }

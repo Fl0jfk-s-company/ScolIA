@@ -14,6 +14,7 @@ import fr.scolia.mobile.app.securite.CoffreKeystore
 import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.securite.SignataireKeystore
+import fr.scolia.mobile.core.passerEnPostePartage
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.AppelsVoyage
 import fr.scolia.mobile.core.Dictionnaire
@@ -86,6 +87,10 @@ private class Preferences(context: Context) {
         get() = p.getString("actif", null)
         set(v) = p.edit().putString("actif", v).apply()
 
+    var postePartage: Boolean
+        get() = p.getBoolean("poste_partage", false)
+        set(v) = p.edit().putBoolean("poste_partage", v).apply()
+
     var dernierEmail: String?
         get() = p.getString("email", null)
         set(v) = p.edit().putString("email", v).apply()
@@ -121,6 +126,20 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** M5 (MB1) : aucun code ni biométrie sur l'appareil ; la coquille l'affiche en bandeau. */
     var appareilSansVerrou by mutableStateOf(false)
     val dernierEmail: String? get() = prefs.dernierEmail
+
+    /** MB12 : appareil partagé entre agents (session courte, adresse non retenue). */
+    var postePartage by mutableStateOf(prefs.postePartage)
+        private set
+
+    fun reglerPostePartage(v: Boolean) = action {
+        if (v) client!!.passerEnPostePartage()
+        prefs.postePartage = v
+        postePartage = v
+    }
+
+    private suspend fun appliquerPostePartage() {
+        if (prefs.postePartage && etat is EtatConnexion.Connecte) client!!.passerEnPostePartage()
+    }
 
     var client: ApiClient? = null
         private set
@@ -524,7 +543,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         lecteur = LecteurHorsLigne(c, cache, {
             val me = (etat as? EtatConnexion.Connecte)?.me
             "${r.baseUrl}|${me?.userId}"
-        })
+        }, baux = fr.scolia.mobile.core.Baux(c))
     }
 
     /** Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil. */
@@ -611,6 +630,30 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     private var reprise: kotlinx.coroutines.Job? = null
 
+    /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
+    fun gestesNonEnvoyes(): Int = journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente()
+
+    /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
+    fun effacerHorsLigne() {
+        effacerJournalAppel()
+        cache.toutEffacer()
+    }
+
+    /** MB7 : la direction a ordonné d'effacer ce téléphone. */
+    private suspend fun executerPurgesEnFond() {
+        val c = client ?: return
+        if (etat !is EtatConnexion.Connecte) return
+        try {
+            if (fr.scolia.mobile.core.Baux.executerPurges(c, ::effacerHorsLigne) > 0) {
+                erreur = "Les données hors ligne de ce téléphone ont été effacées à la demande de l'établissement."
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ErreurApi) {
+            // Réseau ou serveur indisponible : l'ordre reste en attente, il sera repris à la prochaine ouverture.
+        }
+    }
+
     /** Reprise de session ; annule une reprise en cours pour un autre établissement. */
     fun reprendre() {
         reprise?.cancel()
@@ -621,6 +664,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             try {
                 val e = s?.reprendre() ?: EtatConnexion.Deconnecte
                 if (actif?.baseUrl == cible) etat = e
+                executerPurgesEnFond()
                 envoyerAppelsVoyageEnFond()
                 verifierFichesEnFond()
             } catch (e: ErreurApi.HorsLigne) {
@@ -695,17 +739,20 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     fun connexionPasskey(email: String) = action {
         prefs.dernierEmail = email.trim()
         etat = service!!.connexionPasskey(email)
+        appliquerPostePartage()
         verrouille = false // connexion à l'instant : pas de second déverrouillage
     }
 
     fun connexionMotDePasse(email: String, mdp: String) = action {
         prefs.dernierEmail = email.trim()
         etat = service!!.connexionMotDePasse(email, mdp)
+        appliquerPostePartage()
         verrouille = false
     }
 
     fun secondFacteur(defi: PasskeyChallenge) = action {
         etat = service!!.terminerPasskey(defi)
+        appliquerPostePartage()
         verrouille = false
     }
 
@@ -719,6 +766,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         oublierPortail()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
+        if (prefs.postePartage) prefs.dernierEmail = null
     }
 
     /** Session refusée par le serveur (révocation à distance, expiration). */

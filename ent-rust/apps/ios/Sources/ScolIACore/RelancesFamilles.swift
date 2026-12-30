@@ -143,3 +143,32 @@ extension DeclarationModule {
         $0.profil == .personnel && $0.aEtablissement("assiduite.suivre")
     }
 }
+
+// MARK: Qualifier une absence d'élève (socle 12, AS3)
+
+public struct EpisodeAQualifier: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let eleveLabel: String?
+    public let jourDebut: String
+    public let jourFin: String
+    public let version: Int
+}
+
+public struct QualifierBody: Codable, Equatable, Sendable {
+    public let qualification: String
+    public let version: Int
+    public init(qualification: String, version: Int) { self.qualification = qualification; self.version = version }
+}
+
+public enum Qualifications {
+    public static let choix: [(code: String, libelle: String)] = [("reputee_legitime", "Motif légitime"), ("excuse_valable", "Excuse valable"), ("non_valable", "Motif non retenu"), ("sans_motif", "Sans motif")]
+}
+
+public extension ApiClient {
+    /// File de la vie scolaire (droit `absences.lire_motif` : le serveur refuse les autres).
+    func episodesAQualifier() async throws -> [EpisodeAQualifier] { try await get("/assiduite/episodes?limite=50") }
+
+    func qualifierEpisode(_ id: String, _ corps: QualifierBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/assiduite/episodes/\(seg(id))/qualification", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+}

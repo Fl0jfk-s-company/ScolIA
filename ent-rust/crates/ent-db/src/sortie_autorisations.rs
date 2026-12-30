@@ -122,7 +122,7 @@ impl PgEnt {
         .map_err(db)
     }
 
-    async fn plafond_eleve(
+    pub(crate) async fn plafond_eleve(
         &self,
         etab: Uuid,
         classe: Option<&str>,

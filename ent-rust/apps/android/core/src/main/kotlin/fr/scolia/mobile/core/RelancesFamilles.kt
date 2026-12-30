@@ -111,3 +111,31 @@ val MODULE_RELANCES_FAMILLES = Module("RELANCES_FAMILLES", "Familles à relancer
 val DECLARATION_RELANCES_FAMILLES = declarer(MODULE_RELANCES_FAMILLES) {
     it.profil == Profil.PERSONNEL && it.aEtablissement("assiduite.suivre")
 }
+
+// ---------- Qualifier une absence d'élève (socle 12, AS3) ----------
+
+@Serializable
+data class EpisodeAQualifier(
+    val id: String,
+    @SerialName("eleve_label") val eleve: String? = null,
+    @SerialName("jour_debut") val jourDebut: String,
+    @SerialName("jour_fin") val jourFin: String,
+    val version: Int,
+)
+
+@Serializable
+data class QualifierBody(val qualification: String, val version: Int)
+
+object Qualifications {
+    val CHOIX = listOf("reputee_legitime" to "Motif légitime", "excuse_valable" to "Excuse valable", "non_valable" to "Motif non retenu", "sans_motif" to "Sans motif")
+
+    fun libelle(code: String) = CHOIX.firstOrNull { it.first == code }?.second ?: code
+}
+
+/** File de la vie scolaire (droit `absences.lire_motif` : le serveur refuse les autres). */
+suspend fun ApiClient.episodesAQualifier(): List<EpisodeAQualifier> =
+    get("/assiduite/episodes?limite=50", ListSerializer(EpisodeAQualifier.serializer()))
+
+suspend fun ApiClient.qualifierEpisode(id: String, corps: QualifierBody, cle: String? = null) {
+    postSansReponse("/assiduite/episodes/${ApiClient.seg(id)}/qualification", json.encodeToString(QualifierBody.serializer(), corps), cle)
+}

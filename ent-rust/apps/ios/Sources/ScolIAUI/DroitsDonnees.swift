@@ -52,7 +52,7 @@ struct EcranDroitsDonnees: View {
                     ForEach(choix) { p in
                         Button { pour = p; depose = nil } label: {
                             HStack {
-                                Image(systemName: choisi?.id == p.id ? "largecircle.fill.circle" : "circle")
+                                Image(systemName: choisi?.id == p.id ? "largecircle.fill.circle" : "circle").accessibilityLabel(choisi?.id == p.id ? "choisi" : "non choisi")
                                 Text(p.libelle)
                             }
                         }

@@ -256,6 +256,8 @@ pub enum Action {
     AccueilVisiteurs,
     /// Socle 14, lot AC0 : relire le registre des visiteurs (noms d'adultes ; lecture journalisée).
     AccueilRegistre,
+    /// Socle 11, lot MB7 : parc des téléphones : déclarer une perte, ordonner un effacement, régler le hors ligne.
+    MobileParcGerer,
     /// Socle 23, lot B1 : planifier les conseils de classe (séries, dates, salles, secrétaire, participants, report, annulation).
     ConseilsPlanifier,
     /// Socle 23, lot B1 : déléguer la présidence d'un conseil ou d'une série (chef d'établissement).
@@ -1667,6 +1669,7 @@ impl Action {
         InternatSecurite,
         AccueilVisiteurs,
         AccueilRegistre,
+        MobileParcGerer,
         ConseilsPlanifier,
         ConseilsDeleguer,
         ConseilsParametrer,
@@ -2051,6 +2054,7 @@ impl Action {
             Self::InternatSecurite => "internat.securite",
             Self::AccueilVisiteurs => "accueil.visiteurs",
             Self::AccueilRegistre => "accueil.registre",
+            Self::MobileParcGerer => "mobile.parc.gerer",
             Self::ConseilsPlanifier => "conseils.planifier",
             Self::ConseilsDeleguer => "conseils.deleguer",
             Self::ConseilsParametrer => "conseils.parametrer",
@@ -2629,6 +2633,7 @@ impl Action {
             Self::InternatSecurite => "Produire les présents de nuit, tracer les exercices d'évacuation de l'internat",
             Self::AccueilVisiteurs => "Enregistrer l'arrivée et le départ des visiteurs, voir qui est dans l'établissement",
             Self::AccueilRegistre => "Relire le registre des visiteurs",
+            Self::MobileParcGerer => "Gérer les téléphones : déclarer une perte, ordonner un effacement, régler le hors ligne",
             Self::ConseilsPlanifier => "Planifier les conseils de classe (séries, dates, salles, participants)",
             Self::ConseilsDeleguer => "Déléguer la présidence d'un conseil de classe",
             Self::ConseilsParametrer => "Paramétrer les mentions des conseils de classe",
@@ -3333,7 +3338,7 @@ impl Action {
                 &[Portee::Etablissement, Portee::Designes]
             }
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
-            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte | Self::AccueilSecuriteValider | Self::AccueilMainCourante | Self::AccueilMainCouranteSuivre => &[Portee::Etablissement],
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::MobileParcGerer | Self::AccueilRemise | Self::AccueilAlerte | Self::AccueilSecuriteValider | Self::AccueilMainCourante | Self::AccueilMainCouranteSuivre => &[Portee::Etablissement],
             // Socle 43 : activités et transports, établissement seulement.
             Self::PeriscolaireGerer | Self::PeriscolaireLire | Self::TransportGerer | Self::TransportLire | Self::PlanningGerer | Self::PlanningLire => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
@@ -3833,6 +3838,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_42_voyages(role, &mut d);
     socle_41_internat(role, &mut d);
     socle_14_accueil(role, &mut d);
+    socle_11_mobile(role, &mut d);
     socle_33_visio(role, &mut d);
     socle_30_ia(role, &mut d);
     socle_23_conseils_b1(role, &mut d);
@@ -5021,6 +5027,14 @@ fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((AccueilRegistre, Portee::Etablissement));
         d.push((AccueilSecuriteValider, Portee::Etablissement));
+    }
+}
+
+/// Socle 11, lot MB7 : le parc des téléphones est piloté par l'administration et la direction.
+fn socle_11_mobile(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((MobileParcGerer, Portee::Etablissement));
     }
 }
 

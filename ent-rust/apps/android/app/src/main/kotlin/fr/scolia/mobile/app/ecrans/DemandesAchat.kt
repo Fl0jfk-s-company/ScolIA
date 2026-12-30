@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -96,7 +97,7 @@ fun EcranDemandesAchat(modele: AppModele) {
                 Chargeur("achats#$portee#$version", modele::sessionPerdue, { directe(DemandesAchat.ordonner(client.demandesAchat(portee))) }) { l, recharger ->
                     if (l.isEmpty()) Text(if (vue == VueAchat.MES) "Aucune demande." else "Aucune demande à valider.", style = MaterialTheme.typography.bodyMedium)
                     l.forEach { x ->
-                        Column(Modifier.clickable { info = null; choisie = x }.testTag("achat-${x.id}")) {
+                        Column(Modifier.clickable(role = Role.Button) { info = null; choisie = x }.testTag("achat-${x.id}")) {
                             Ligne(DemandesAchat.titre(x), DemandesAchat.detail(x))
                         }
                         HorizontalDivider()
@@ -135,7 +136,7 @@ private fun NouvelleDemande(modele: AppModele, onCreee: (DemandeAchat) -> Unit) 
             Text("Catégorie d'achat", style = MaterialTheme.typography.titleSmall)
             if (cats.isEmpty()) Text("Aucune catégorie d'achat n'est configurée : demandez à la comptabilité.", style = MaterialTheme.typography.bodySmall)
             cats.forEach { c ->
-                Column(Modifier.fillMaxWidth().clickable { categorie = c.code }.testTag("achat-categorie-${c.code}")) {
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { categorie = c.code }.testTag("achat-categorie-${c.code}")) {
                     Ligne((if (categorie == c.code) "● " else "○ ") + c.libelle, c.code)
                 }
             }

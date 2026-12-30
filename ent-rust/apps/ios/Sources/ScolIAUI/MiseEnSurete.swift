@@ -6,6 +6,76 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 
 let ecranMiseEnSurete = EcranDeclare(.miseEnSurete) { EcranMiseEnSurete(modele: $0.modele, passkey: $0.me.passkeyCount > 0) }
 
+let ecranSignalerDanger = EcranDeclare(.signalerDanger) { EcranSignalerDanger(modele: $0.modele) }
+
+/// Signal d'un témoin (AS10) : nature, lieu, confirmation.
+struct EcranSignalerDanger: View {
+    let modele: AppModele
+    @State private var kind = "intrusion"
+    @State private var lieu = ""
+    @State private var aConfirmer = false
+    @State private var envoi = false
+    @State private var erreur: String?
+    @State private var info: String?
+    @State private var consignes: [ConsignePpms] = []
+
+    private var corps: SignalerDangerBody { SignalerDangerBody(kind: kind, lieu: lieu.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    var body: some View {
+        Form {
+            Section { Text("En cas d'urgence, appelez d'abord le 17, le 18 ou le 112.") }
+            if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
+            if let e = erreur { Section { MessageErreur(texte: e) } }
+            Section {
+                Picker("Nature", selection: $kind) {
+                    ForEach(MiseEnSurete.kinds, id: \.self) { Text(MiseEnSurete.libelleKind($0)).tag($0) }
+                }
+                TextField("Lieu", text: $lieu)
+                Button("Signaler", role: .destructive) { erreur = nil; info = nil; aConfirmer = true }
+                    .disabled(envoi || !SignalerDanger.envoyable(corps))
+            }
+            if !consignes.isEmpty {
+                Section("Consignes PPMS") {
+                    ForEach(consignes) { c in
+                        VStack(alignment: .leading) {
+                            Text(c.titre).font(.headline)
+                            Text(c.contenu)
+                        }
+                    }
+                }
+            }
+        }
+        // Lecture de confort : son échec ne doit jamais gêner le signalement.
+        .task { consignes = (try? await modele.client!.consignesPpms()) ?? [] }
+        .navigationTitle("Signaler un danger")
+        .confirmationDialog("Signaler ce danger ?", isPresented: $aConfirmer, titleVisibility: .visible) {
+            Button("Signaler", role: .destructive) { Task { await envoyer(corps) } }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("La direction reçoit votre nom, la nature et le lieu.")
+        }
+    }
+
+    @MainActor
+    private func envoyer(_ b: SignalerDangerBody) async {
+        envoi = true
+        defer { envoi = false }
+        do {
+            try await modele.cles.executer(SignalerDanger.intention(b)) { (k: String) in try await modele.client!.signalerDanger(b, cle: k) }
+            info = SignalerDanger.messageEnvoye
+            lieu = ""
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = SignalerDanger.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+
 private struct EtatAlerte {
     let alerte: AlerteSurete?
     let presents: PresentsAlerte?

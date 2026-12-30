@@ -85,6 +85,7 @@ fun EcranRelancesFamilles(modele: AppModele) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionQualification(modele)
         Titre("Familles à relancer")
         resultat?.let { Text(it, Modifier.testTag("relances-resultat"), style = MaterialTheme.typography.titleMedium) }
         MessageErreur(erreur)

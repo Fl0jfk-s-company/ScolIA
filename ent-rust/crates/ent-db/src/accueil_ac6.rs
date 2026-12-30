@@ -13,6 +13,7 @@
 
 use crate::finances::publier;
 use crate::internat_nuit::{conflit, db, refus};
+use crate::internat_securite::champ_csv;
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -149,6 +150,7 @@ fn composer(fait: &Ligne, liees: &[Ligne], actor: Uuid, suivi: bool) -> McEntree
         saisi_le: fait.saisi_le,
         corrigeable: fait.texte.is_some() && (suivi || fait.saisi_par == actor),
         versions,
+        qualification: None,
         suites: liees
             .iter()
             .filter(|l| l.reference_id == Some(fait.id) && l.nature == "suite")
@@ -192,10 +194,54 @@ async fn assembler(
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
+    let qualifications: Vec<(Uuid, String, Option<i16>)> = sqlx::query_as(
+        "SELECT DISTINCT ON (entree_id) entree_id, qualification, gravite FROM ent_accueil_mc_qualification \
+          WHERE etablissement_id = $1 AND entree_id = ANY($2) ORDER BY entree_id, cree_le DESC",
+    )
+    .bind(etab)
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
     Ok(faits
         .iter()
-        .map(|f| composer(f, &liees, actor, suivi))
+        .map(|f| {
+            let mut e = composer(f, &liees, actor, suivi);
+            e.qualification = qualifications
+                .iter()
+                .find(|q| q.0 == f.id)
+                .map(|q| McQualificationDto { qualification: q.1.clone(), gravite: q.2 });
+            e
+        })
         .collect())
+}
+
+/// Récapitulatif à recopier dans « Faits établissement » : la déclaration reste un geste dans l'outil national.
+/// Les personnes ne sont désignées que par leur rôle ; le texte libre est à relire avant de le recopier.
+fn recapitulatif(e: &McEntreeDto, quand: &str) -> String {
+    let qui = if e.personnes.is_empty() {
+        "à compléter".to_string()
+    } else {
+        e.personnes.join(", ")
+    };
+    let gravite = e
+        .qualification
+        .as_ref()
+        .and_then(|q| q.gravite)
+        .map_or_else(|| "à choisir (1 à 3)".to_string(), |g| g.to_string());
+    let mesures = e
+        .suites
+        .iter()
+        .filter_map(|s| s.texte.clone())
+        .collect::<Vec<_>>()
+        .join(" ; ");
+    let mesures = if mesures.is_empty() { "à compléter".to_string() } else { mesures };
+    format!(
+        "Quoi : {} — {}\nQui (rôles, sans nom) : {qui}\nQuand : {quand}\nOù : à compléter\nPourquoi : à compléter\n\
+         Premières mesures : {mesures}\nGravité : {gravite}\n\nRetirez tout nom de personne avant de recopier ce texte.",
+        e.categorie,
+        e.texte.clone().unwrap_or_else(|| "(texte effacé)".to_string()),
+    )
 }
 
 async fn reglage_courant(
@@ -553,6 +599,112 @@ impl PgEnt {
         journaliser_lecture(&mut tx, etab, actor, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(entrees)
+    }
+
+    /// Qualification d'un fait par la direction (ACS-228) : ajout seul, rien n'est créé ailleurs.
+    pub async fn qualifier_main_courante_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        b: &McQualificationDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
+        if !QUALIFICATIONS_MC.iter().any(|(c, _)| *c == b.qualification) {
+            return Err(refus("qualification inconnue"));
+        }
+        let faits = b.qualification == "faits_etablissement";
+        if faits != b.gravite.is_some() || b.gravite.is_some_and(|g| !(1..=3).contains(&g)) {
+            return Err(refus("la gravité (1 à 3) se donne pour « Faits établissement », et seulement là"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        fait_et_liees(&mut tx, etab, id).await?;
+        sqlx::query(
+            "INSERT INTO ent_accueil_mc_qualification (id, etablissement_id, entree_id, qualification, gravite, par, le) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(id)
+        .bind(&b.qualification)
+        .bind(b.gravite)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Récapitulatif « Faits établissement » d'un fait (ACS-229). Lecture journalisée.
+    pub async fn recapitulatif_main_courante_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<McRecapitulatifDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (fait, _) = fait_et_liees(&mut tx, etab, id).await?;
+        let e = assembler(&mut tx, etab, vec![fait], actor, true)
+            .await?
+            .pop()
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
+        let quand: String = sqlx::query_scalar(
+            "SELECT to_char($2::timestamptz AT TIME ZONE ent_internat_fuseau($1), 'DD/MM/YYYY à HH24:MI')",
+        )
+        .bind(etab)
+        .bind(e.survenu_le)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_lecture(&mut tx, etab, actor, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(McRecapitulatifDto { texte: recapitulatif(&e, &quand) })
+    }
+
+    /// Export d'une période (ACS-233), pour le CA, l'assureur ou la justice ; rôles sans noms, lecture journalisée.
+    /// Point-virgule et marque d'encodage : le fichier s'ouvre directement dans un tableur français.
+    pub async fn main_courante_csv_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<String, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider)
+            .await?;
+        let entrees = self
+            .main_courante_historique_a(etab, actor, role, du, au, maintenant)
+            .await?;
+        let mut s = String::from(
+            "\u{feff}survenu_utc;categorie;concernes;transmis_a;texte;suites;qualification;gravite\r\n",
+        );
+        for e in entrees {
+            let suites = e.suites.iter().filter_map(|x| x.texte.clone()).collect::<Vec<_>>().join(" ; ");
+            let champs = [
+                e.survenu_le.to_rfc3339(),
+                e.categorie.clone(),
+                e.personnes.join(" "),
+                e.transmis_a.clone().unwrap_or_default(),
+                e.texte.clone().unwrap_or_default(),
+                suites,
+                e.qualification.as_ref().map(|q| q.qualification.clone()).unwrap_or_default(),
+                e.qualification.as_ref().and_then(|q| q.gravite).map(|g| g.to_string()).unwrap_or_default(),
+            ];
+            s.push_str(&champs.iter().map(|c| champ_csv(c)).collect::<Vec<_>>().join(";"));
+            s.push_str("\r\n");
+        }
+        Ok(s)
     }
 
     pub async fn main_courante_reglage(

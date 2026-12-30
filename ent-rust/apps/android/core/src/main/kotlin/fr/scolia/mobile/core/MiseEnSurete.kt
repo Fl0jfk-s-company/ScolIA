@@ -1,5 +1,6 @@
 package fr.scolia.mobile.core
 
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
@@ -79,8 +80,8 @@ object MiseEnSurete {
         if (b.exercice) "Lancer un exercice « ${libelleKind(b.kind).lowercase()} » ?" else "Déclencher une alerte réelle « ${libelleKind(b.kind).lowercase()} » ?"
 
     fun avertissementDeclencher(b: DeclencherAlerteBody): String =
-        if (b.exercice) "C'est un exercice : l'alerte est enregistrée comme tel. Personne n'est prévenu par ScolIA. Elle se lève ici quand il est terminé."
-        else "L'alerte est enregistrée avec votre nom et l'heure. ScolIA ne prévient personne : ni le personnel, ni les secours. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
+        if (b.exercice) "C'est un exercice : l'alerte est enregistrée comme tel. Sauf réglage contraire, les personnels reçoivent un avis marqué « EXERCICE ». Elle se lève ici quand il est terminé."
+        else "L'alerte est enregistrée avec votre nom et l'heure. Sauf réglage contraire, les personnels sont prévenus sur ScolIA ; ni les secours ni les familles ne le sont. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
 
     /** Heure `HH:MM` (heure de l'appareil) ; le texte brut si illisible. */
     fun heure(iso: String, fuseau: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
@@ -142,3 +143,36 @@ suspend fun ApiClient.presentsAlerte(): PresentsAlerte =
 suspend fun ApiClient.pointerAlerte(corps: PointageAlerteBody, cle: String? = null) {
     postSansReponse("/accueil/alerte/pointages", json.encodeToString(PointageAlerteBody.serializer(), corps), cle)
 }
+
+// ---------- Signal d'un témoin (socle 14, AS10) ----------
+
+@Serializable
+data class SignalerDangerBody(val kind: String, val lieu: String)
+
+/** Tout personnel signale un danger ; la direction est prévenue par le serveur. */
+object SignalerDanger {
+    val MODULE = Module("SIGNALER_DANGER", "Signaler un danger", 219, "alerte")
+    val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL }
+
+    const val LIEU_MAX = 120
+
+    fun envoyable(b: SignalerDangerBody): Boolean = b.lieu.trim().isNotEmpty() && b.lieu.trim().length <= LIEU_MAX
+
+    fun intention(b: SignalerDangerBody): String = "danger:${b.kind}:${b.lieu.trim()}"
+
+    const val MESSAGE_ENVOYE = "Signal envoyé à la direction."
+    const val MESSAGE_COUPURE = "La connexion a échoué : le signal n'est peut-être pas parti. Prévenez la direction de vive voix et, en cas de danger, appelez le 17, le 18 ou le 112."
+}
+
+/** 201 sans corps. */
+suspend fun ApiClient.signalerDanger(corps: SignalerDangerBody, cle: String? = null) {
+    postSansReponse("/accueil/alerte/signalements", json.encodeToString(SignalerDangerBody.serializer(), corps), cle)
+}
+
+// ---------- Consignes PPMS (socle 14, AS9) ----------
+
+@Serializable
+data class ConsignePpms(val id: String, val rubrique: String, val titre: String, val contenu: String)
+
+/** Le serveur filtre ce que chacun a le droit de lire. */
+suspend fun ApiClient.consignesPpms(): List<ConsignePpms> = get("/accueil/ppms", ListSerializer(ConsignePpms.serializer()))

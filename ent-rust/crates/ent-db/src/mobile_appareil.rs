@@ -396,9 +396,31 @@ impl PgEnt {
 pub struct AppareilActif {
     pub user_id: Uuid,
     pub cle_publique: String,
+    /// Clé des requêtes courantes (sans présence), absente tant que l'appli n'en a pas déposé.
+    pub cle_courante: Option<String>,
 }
 
 impl PgEnt {
+    /// MB4 : dépose la clé courante d'un appareil qui vient d'être enrôlé par son titulaire.
+    pub async fn mob_definir_cle_courante(
+        &self,
+        etablissement_id: Uuid,
+        appareil_id: Uuid,
+        cle_courante: &str,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        sqlx::query(
+            "UPDATE ent_mob_appareil SET cle_courante = $3
+              WHERE id = $1 AND etablissement_id = $2 AND revoque_le IS NULL",
+        )
+        .bind(appareil_id)
+        .bind(etablissement_id)
+        .bind(cle_courante)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
     /// Clé et titulaire d'un appareil **non révoqué** (`None` : inconnu ou révoqué).
     pub async fn mob_appareil_actif(
         &self,
@@ -406,8 +428,8 @@ impl PgEnt {
         appareil_id: Uuid,
     ) -> Result<Option<AppareilActif>, sqlx::Error> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let r: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT user_id, cle_publique FROM ent_mob_appareil
+        let r: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT user_id, cle_publique, cle_courante FROM ent_mob_appareil
               WHERE id = $1 AND etablissement_id = $2 AND revoque_le IS NULL",
         )
         .bind(appareil_id)
@@ -415,9 +437,10 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(r.map(|(user_id, cle_publique)| AppareilActif {
+        Ok(r.map(|(user_id, cle_publique, cle_courante)| AppareilActif {
             user_id,
             cle_publique,
+            cle_courante,
         }))
     }
 
@@ -555,5 +578,32 @@ impl Default for PolitiqueMobile {
             presence_grace_familles_s: 0,
             presence_grace_personnels_s: 60,
         }
+    }
+}
+
+impl crate::service::PgEnt {
+    /// MB12 : la session courante sert sur un appareil partagé. Elle ne peut que **raccourcir** : fermeture après
+    /// inactivité (15 minutes, réglage de la politique mobile) et au plus tard au bout de 12 heures.
+    pub async fn limiter_session_partagee(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await?;
+        sqlx::query(
+            r#"UPDATE ent_session s
+                  SET inactivite_max_secs = LEAST(COALESCE(s.inactivite_max_secs, p.secs), p.secs),
+                      expires_at = LEAST(s.expires_at, now() + interval '12 hours')
+                 FROM (SELECT COALESCE((SELECT poste_partage_min FROM ent_mob_politique
+                                         WHERE etablissement_id = $3), 15)::int * 60 AS secs) p
+                WHERE s.id = $1 AND s.user_id = $2 AND s.etablissement_id = $3 AND s.revoked_at IS NULL"#,
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(etablissement_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
     }
 }

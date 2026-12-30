@@ -149,7 +149,8 @@ class ApiClient(
         val s = signataire ?: return
         val cle = s.clePublique() ?: s.creerCle()
         val corps = json.encodeToString(
-            EnrolementAppareilBody.serializer(), EnrolementAppareilBody(nom.trim().take(80), plateforme, cle),
+            EnrolementAppareilBody.serializer(),
+            EnrolementAppareilBody(nom.trim().take(80), plateforme, cle, s.cleCourante(), s.verrouConfigure()),
         )
         envoyerSansReponse("POST", SignatureAppareil.CHEMIN_ENROLEMENT, corps)
     }
@@ -386,6 +387,11 @@ class ApiClient(
         envoyer("POST", chemin, corps, true, cle)
     }
 
+    /** `PUT` dont la réponse n'est pas lue. */
+    internal suspend fun putSansReponse(chemin: String, corps: String, cle: String? = null) {
+        envoyer("PUT", chemin, corps, true, cle)
+    }
+
     /** `DELETE` sans corps de réponse. */
     internal suspend fun deleteSansReponse(chemin: String, cle: String? = null) {
         envoyer("DELETE", chemin, null, true, cle)
@@ -475,22 +481,7 @@ class ApiClient(
                 }
             }
         }
-        // MB4c : geste ★ (ou enrôlement) = signature d'appareil. Sans clé ou si le titulaire refuse, la requête part
-        // sans signature : le serveur la refuse (`appareil.non_lie` / `presence.requise`), jamais de repli silencieux.
-        val entetesSignes = if (authentifie && signataire != null &&
-            (SignatureAppareil.estGesteSensible(methode, chemin) ||
-                (methode == "POST" && chemin == SignatureAppareil.CHEMIN_ENROLEMENT))
-        ) {
-            val presence = chemin != SignatureAppareil.CHEMIN_ENROLEMENT
-            val t = maintenantS()
-            val message = SignatureAppareil.message(
-                methode, chemin, (corps ?: "").toByteArray(Charsets.UTF_8), entetes["Idempotency-Key"], t, presence,
-            )
-            val sig = signataire.signer(message, presence)
-            if (sig == null) entetes else entetes + (SignatureAppareil.EN_TETE to SignatureAppareil.enTete(t, presence, sig))
-        } else {
-            entetes
-        }
+        val entetesSignes = if (authentifie) signes(methode, chemin, (corps ?: "").toByteArray(Charsets.UTF_8), entetes) else entetes
         val reponse = try {
             transport.executer(RequeteHttp(methode, baseUrl.trimEnd('/') + chemin, entetesSignes, corps, binaire))
         } catch (e: ErreurApi) {
@@ -502,6 +493,21 @@ class ApiClient(
         }
         if (reponse.statut in 200..299) return reponse
         throw erreurDe(reponse, authentifie, chemin)
+    }
+
+    /**
+     * MB4 : signature d'appareil. Geste ★ (ou enrôlement) : clé de présence ; toute autre requête : clé courante, sans
+     * rien demander. Sans clé ou si le titulaire refuse, la requête part sans signature : le serveur juge (`appareil.non_lie`
+     * / `presence.requise`), jamais de repli d'une clé sur l'autre.
+     */
+    private suspend fun signes(methode: String, chemin: String, corps: ByteArray, entetes: Map<String, String>): Map<String, String> {
+        val s = signataire ?: return entetes
+        val sensible = SignatureAppareil.estGesteSensible(methode, chemin)
+        val enrolement = methode == "POST" && chemin == SignatureAppareil.CHEMIN_ENROLEMENT
+        val t = maintenantS()
+        val message = SignatureAppareil.message(methode, chemin, corps, entetes["Idempotency-Key"], t, sensible)
+        val sig = if (sensible || enrolement) s.signer(message, sensible) else s.signerCourant(message)
+        return if (sig == null) entetes else entetes + (SignatureAppareil.EN_TETE to SignatureAppareil.enTete(t, sensible, sig))
     }
 
     /**
@@ -520,10 +526,12 @@ class ApiClient(
             entetesSignes.filterNot { it.first.equals("content-length", true) }.forEach { put(it.first, it.second) }
             if (adresse.startsWith("/")) {
                 put("Authorization", "Bearer " + (jeton() ?: throw ErreurApi.NonAuthentifie("Session absente.")))
+                put("Idempotency-Key", nouvelleCle())
             }
         }
         val url = if (adresse.startsWith("/")) baseUrl.trimEnd('/') + adresse else adresse
-        executerHorsApi(RequeteHttp("PUT", url, entetes, corpsOctets = octets))
+        val envoi = if (adresse.startsWith("/")) signes("PUT", adresse, octets, entetes) else entetes
+        executerHorsApi(RequeteHttp("PUT", url, envoi, corpsOctets = octets))
     }
 
     private suspend fun executerHorsApi(requete: RequeteHttp): ReponseHttp {
@@ -611,4 +619,6 @@ internal data class EnrolementAppareilBody(
     val nom: String,
     val plateforme: String,
     @SerialName("cle_publique") val clePublique: String,
+    @SerialName("cle_courante") val cleCourante: String? = null,
+    @SerialName("verrou_configure") val verrouConfigure: Boolean = false,
 )

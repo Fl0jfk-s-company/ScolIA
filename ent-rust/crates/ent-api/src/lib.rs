@@ -90,6 +90,7 @@ pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
 pub mod mobile_appareils;
+pub mod mobile_baux;
 pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;
@@ -245,6 +246,7 @@ mod portail;
 mod assiduite;
 mod assiduite_familles;
 mod sortie_autorisations;
+mod sorties_suivi;
 mod accueil_recherche;
 mod discipline;
 mod discipline_d2;
@@ -624,6 +626,8 @@ pub fn app(state: AppState) -> Router {
     }
 
     router = router
+        // MB14 : appli sous la version minimale → écriture refusée (426), sous l'enveloppe ci-dessous.
+        .layer(axum::middleware::from_fn(enveloppe::version_minimale))
         // Un panic dans un handler ne doit jamais tuer le serveur.
         .layer(CatchPanicLayer::new())
         // En-têtes no-store et 500 génériques (couche externe au catch-panic).

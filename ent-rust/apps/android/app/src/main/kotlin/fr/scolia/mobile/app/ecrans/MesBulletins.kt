@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -114,7 +115,7 @@ fun SectionMesBulletins(modele: AppModele) {
                     Ligne(
                         PaieBulletins.titreListe(r),
                         PaieBulletins.detailListe(r),
-                        modifier = Modifier.clickable(onClickLabel = "Ouvrir le bulletin") { demande = r.id },
+                        modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Ouvrir le bulletin") { demande = r.id },
                     )
                 }
                 Text(PaieBulletins.CONFIDENTIEL, style = MaterialTheme.typography.bodySmall)

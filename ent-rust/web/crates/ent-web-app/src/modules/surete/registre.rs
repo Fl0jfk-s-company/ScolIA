@@ -74,12 +74,43 @@ pub fn PageRegistreSecurite() -> impl IntoView {
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| imprimer())>"Imprimer"</Bouton>
         </p>
         <RetourEcriture ecriture=ecriture/>
+        <Bilan/>
         {move || ouvert.get().map(|a| view! { <CompteRendu alerte=a ouvert=ouvert version=version/> })}
         {move || match registre.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement du registre…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
             Some(Ok(r)) => view! { <Contenu r=r ecriture=ecriture ouvert=ouvert/> }.into_any(),
         }}
+    }
+}
+
+/// Bilan des douze derniers mois (ACS-315), pour la direction.
+#[component]
+fn Bilan() -> impl IntoView {
+    let moteur = crate::noyau::coquille::use_droits_moteur();
+    let direction = Memo::new(move |_| moteur.get().a("accueil.securite.valider"));
+    let bilan = LocalResource::new(move || {
+        let voir = direction.get();
+        async move {
+            if !voir {
+                return Vec::new();
+            }
+            let j = crate::noyau::temps::aujourdhui();
+            session::client()
+                .pilotage_accueil(j - chrono::Duration::days(365), j)
+                .await
+                .unwrap_or_default()
+        }
+    });
+    view! {
+        {move || bilan.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <section aria-labelledby="reg-bilan">
+                <h2 id="reg-bilan" class="vs-section-titre">"Bilan des douze derniers mois"</h2>
+                <ul>
+                    {l.into_iter().map(|x| view! { <li>{format!("{} : {}", x.libelle, x.nombre)}</li> }).collect_view()}
+                </ul>
+            </section>
+        })}
     }
 }
 

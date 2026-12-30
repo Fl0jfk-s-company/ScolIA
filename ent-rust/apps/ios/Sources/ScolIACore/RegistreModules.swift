@@ -70,6 +70,8 @@ public enum RegistreModules {
             SortiesAutorisation.declaration,
             .parler,
             MiseEnSurete.declaration,
+            SignalerDanger.declaration,
+            ControleSortie.declaration,
             AppelParent.declaration,
             RemiseEleve.declaration,
             EleveIntrouvable.declaration,

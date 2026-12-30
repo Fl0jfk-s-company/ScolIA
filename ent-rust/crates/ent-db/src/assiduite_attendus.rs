@@ -101,7 +101,7 @@ voulu AS (
            d.jour,
            CASE d.creneau WHEN 'matin' THEN heures.midi WHEN 'midi' THEN heures.apm END
       FROM heures, ent_sortie_demande d
-     WHERE d.etablissement_id = $1 AND d.eleve_id = ANY($3) AND d.jour = $2 AND d.statut = 'acceptee'
+     WHERE d.etablissement_id = $1 AND d.eleve_id = ANY($3) AND d.jour = $2 AND d.statut = 'acceptee' AND d.annulee_le IS NULL
     UNION ALL
     -- Apprenti : en entreprise ou en congé ce jour-là (exception individuelle, sinon calendrier publié).
     SELECT a.eleve_id, CASE a.lieu WHEN 'entreprise' THEN 'pfmp' ELSE 'mobilite' END, 'socle_alternance',

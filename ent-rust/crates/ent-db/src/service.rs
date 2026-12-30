@@ -12237,8 +12237,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         cmd: UpsertAutorisationSortie,
     ) -> Result<AutorisationSortie, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let is_parent = matches!(parsed, Role::Parent);
         let is_staff = Self::role_can_gerer_sorties(role);
+        // AS2 : l'élève majeur choisit lui-même, dans les mêmes limites qu'un responsable.
+        let majeur = parsed == Role::Eleve
+            && self
+                .eleve_comptes
+                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
+                .await?
+                == Some(cmd.eleve_id)
+            && {
+                let jour = self.horloge_sortie(cmd.etablissement_id).await?.0;
+                self.eleve_est_majeur(cmd.etablissement_id, cmd.eleve_id, jour)
+                    .await?
+            };
+        let is_parent = matches!(parsed, Role::Parent) || majeur;
         if !is_parent && !is_staff {
             return Err(EntDbError::Forbidden);
         }
@@ -12248,10 +12260,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             // Revue finale socle 1 : le droit coché « autoriser les sorties » du lien
             // est exigé (il n'était lu que par l'ancienne UI).
-            if !self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_some_and(|l| l.peut_autoriser_sorties)
+            if !majeur
+                && !self
+                    .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
+                    .await?
+                    .is_some_and(|l| l.peut_autoriser_sorties)
             {
                 return Err(EntDbError::Forbidden);
             }
@@ -12540,6 +12553,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .ok_or(DomainError::NotFound)?;
         let decided = plan_decider_demande_sortie(&current, cmd)?;
         self.sorties.update_demande(&decided).await?;
+        let mut tx = TenantTx::begin(self.pool(), decided.etablissement_id).await?;
+        crate::sorties_suivi::aviser_sortie(
+            &mut tx,
+            decided.etablissement_id,
+            decided.eleve_id,
+            decided.id,
+            format!(
+                "sorties.decision:{}:{}",
+                decided.id,
+                decided.statut.as_str()
+            ),
+            "Réponse à votre demande de sortie",
+            "La vie scolaire a répondu à une demande de sortie : ouvrez ScolIA.",
+        )
+        .await?;
+        tx.commit().await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: decided.etablissement_id,
@@ -12654,7 +12683,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .collect();
             }
         }
-        let ctrl = plan_controle_sortie_avec_contexte(
+        let mut ctrl = plan_controle_sortie_avec_contexte(
             etablissement_id,
             eleve_id,
             jour,
@@ -12664,6 +12693,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             actor_user_id,
             &ctx,
         )?;
+        // AS3 : une restriction en cours l'emporte sur l'accord et sur la demande acceptée.
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let restriction =
+            crate::sorties_suivi::restriction_du_jour(&mut tx, etablissement_id, eleve_id, jour)
+                .await?;
+        tx.commit().await?;
+        if let Some(au) = restriction {
+            ctrl.verdict = domain_eleve::ControleSortieVerdict::Refusee;
+            ctrl.source = domain_eleve::ControleSortieSource::Interdit;
+            ctrl.motif = format!("Sortie restreinte jusqu'au {}", au.format("%d/%m/%Y"));
+        }
         self.sorties.insert_controle(&ctrl).await?;
         self.events
             .publish(MetierEventDraft {

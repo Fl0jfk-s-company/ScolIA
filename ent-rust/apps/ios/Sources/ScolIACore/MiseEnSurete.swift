@@ -95,8 +95,8 @@ public enum MiseEnSurete {
 
     public static func avertissementDeclencher(_ b: DeclencherAlerteBody) -> String {
         b.exercice
-            ? "C'est un exercice : l'alerte est enregistrée comme tel. Personne n'est prévenu par ScolIA. Elle se lève ici quand il est terminé."
-            : "L'alerte est enregistrée avec votre nom et l'heure. ScolIA ne prévient personne : ni le personnel, ni les secours. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
+            ? "C'est un exercice : l'alerte est enregistrée comme tel. Sauf réglage contraire, les personnels reçoivent un avis marqué « EXERCICE ». Elle se lève ici quand il est terminé."
+            : "L'alerte est enregistrée avec votre nom et l'heure. Sauf réglage contraire, les personnels sont prévenus sur ScolIA ; ni les secours ni les familles ne le sont. Déclenchez la sonnerie ou le signal de l'établissement et appelez le 17, le 18 ou le 112."
     }
 
     /// Heure `HH:MM` (heure de l'appareil, ou du fuseau donné) ; le texte brut si illisible.
@@ -162,4 +162,54 @@ public extension ApiClient {
     func pointerAlerte(_ corps: PointageAlerteBody, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/accueil/alerte/pointages", corps: try Self.encodeur.encode(corps), cle: cle)
     }
+}
+
+// MARK: Signal d'un témoin (socle 14, AS10)
+
+public struct SignalerDangerBody: Codable, Equatable, Sendable {
+    public let kind: String
+    public let lieu: String
+    public init(kind: String, lieu: String) { self.kind = kind; self.lieu = lieu }
+}
+
+public extension Module {
+    static let signalerDanger = Module(id: "signalerDanger", titre: "Signaler un danger", ordre: 219, symbole: "exclamationmark.bubble.fill")
+}
+
+/// Tout personnel signale un danger ; la direction est prévenue par le serveur.
+public enum SignalerDanger {
+    public static let declaration = DeclarationModule(.signalerDanger) { c in c.profil == .personnel }
+
+    public static let lieuMax = 120
+
+    public static func envoyable(_ b: SignalerDangerBody) -> Bool {
+        let l = b.lieu.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !l.isEmpty && l.count <= lieuMax
+    }
+
+    public static func intention(_ b: SignalerDangerBody) -> String { "danger:\(b.kind):\(b.lieu)" }
+
+    public static let messageEnvoye = "Signal envoyé à la direction."
+    public static let messageCoupure = "La connexion a échoué : le signal n'est peut-être pas parti. Prévenez la direction de vive voix et, en cas de danger, appelez le 17, le 18 ou le 112."
+}
+
+public extension ApiClient {
+    /// 201 sans corps.
+    func signalerDanger(_ corps: SignalerDangerBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/accueil/alerte/signalements", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+}
+
+// MARK: Consignes PPMS (socle 14, AS9)
+
+public struct ConsignePpms: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let rubrique: String
+    public let titre: String
+    public let contenu: String
+}
+
+public extension ApiClient {
+    /// Le serveur filtre ce que chacun a le droit de lire.
+    func consignesPpms() async throws -> [ConsignePpms] { try await get("/accueil/ppms") }
 }

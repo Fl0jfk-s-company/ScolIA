@@ -1,5 +1,6 @@
 //! **Accueil, sorties et sûreté** (socle 14) : registre des visiteurs, mise en sûreté, sorties au portail.
 
+mod acces;
 mod alerte;
 mod eleve;
 mod main_courante;
@@ -9,7 +10,9 @@ mod recherche;
 mod registre;
 mod visiteurs;
 
-pub use alerte::PageSurete;
+pub use alerte::{PageSignalerDanger, PageSurete};
+pub use ppms::PagePpms;
+mod ppms;
 pub use main_courante::PageMainCourante;
 pub use portail::PagePortail;
 pub use recherche::PageRecherche;

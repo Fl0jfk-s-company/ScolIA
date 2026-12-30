@@ -1,5 +1,7 @@
 use domain_eleve::DomainError;
 use ent_push::{PushPlatform, PushSendStatus};
+use crate::champs_chiffres::ChampsSensibles;
+use ent_auth::SEALED_PREFIX;
 use sqlx::PgPool;
 use uuid::Uuid;
 use crate::tenant_tx::TenantTx;
@@ -99,6 +101,9 @@ impl PgPushRepo {
             .await
             .map_err(map_sqlx)?;
         // F5 : l'insertion concurrente du même jeton ne donne jamais d'erreur d'unicité.
+        // MB0 (DS3) : le jeton ne reste pas en clair au repos. L'empreinte (du clair) sert à l'unicité.
+        let id = Uuid::new_v4();
+        let range = sceller_jeton(id, &token);
         let row = sqlx::query_as::<_, DeviceRow>(
             r#"INSERT INTO ent_push_device (
                    id, etablissement_id, user_id, platform, token, app_id,
@@ -110,11 +115,11 @@ impl PgPushRepo {
                   WHERE ent_push_device.user_id = EXCLUDED.user_id
                RETURNING id, etablissement_id, user_id, platform, token, app_id"#,
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(cmd.etablissement_id)
         .bind(cmd.user_id)
         .bind(platform)
-        .bind(&token)
+        .bind(&range)
         .bind(&cmd.app_id)
         .bind(cmd.session_id)
         .bind(&empreinte)
@@ -129,11 +134,24 @@ impl PgPushRepo {
         let Some(row) = row else {
             return Err(PushRepoError::Conflit);
         };
+        // Ligne d'avant le chiffrement (relue telle quelle par le conflit) : scellée au passage.
+        if !row.token.starts_with(SEALED_PREFIX) {
+            let scelle = sceller_jeton(row.id, &token);
+            if scelle != token {
+                sqlx::query("UPDATE ent_push_device SET token = $3 WHERE id = $1 AND etablissement_id = $2")
+                    .bind(row.id)
+                    .bind(cmd.etablissement_id)
+                    .bind(&scelle)
+                    .execute(&mut *txw)
+                    .await
+                    .map_err(map_sqlx)?;
+            }
+        }
         txw.commit().await.map_err(map_sqlx)?;
         let mut anciens: Vec<Uuid> = anciens.into_iter().map(|(u,)| u).collect();
         anciens.sort();
         anciens.dedup();
-        Ok((row.into_device(), anciens))
+        Ok((row.into_device()?, anciens))
     }
 
     /// Relit le jeton d'un appareil **au moment de l'envoi** : `None` si l'inscription n'est plus
@@ -154,7 +172,7 @@ impl PgPushRepo {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        Ok(r.map(|(t,)| t))
+        r.map(|(t,)| ouvrir_jeton(device_id, &t)).transpose()
     }
 
     /// DS4 : désinscription par la personne propriétaire. `false` si rien à révoquer.
@@ -202,7 +220,13 @@ impl PgPushRepo {
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(DeviceRow::into_device).collect())
+        // Un jeton illisible (déjà journalisé) n'empêche pas de prévenir les autres appareils ; aucun lisible = erreur.
+        let total = rows.len();
+        let lisibles: Vec<PushDevice> = rows.into_iter().filter_map(|r| r.into_device().ok()).collect();
+        if total > 0 && lisibles.is_empty() {
+            return Err(DomainError::Infrastructure);
+        }
+        Ok(lisibles)
     }
 
     pub async fn insert_outbox(
@@ -320,6 +344,17 @@ fn map_sqlx(err: sqlx::Error) -> DomainError {
     crate::pg_err::map_sqlx("push_repo", err)
 }
 
+/// Sans clé de chiffrement (poste de développement), le jeton reste tel quel : jamais moins bien qu'avant.
+fn sceller_jeton(id: Uuid, jeton: &str) -> String {
+    ChampsSensibles::depuis_env()
+        .sceller("ent_push_device", "token", id, jeton)
+        .unwrap_or_else(|_| jeton.to_string())
+}
+
+fn ouvrir_jeton(id: Uuid, stocke: &str) -> Result<String, DomainError> {
+    ChampsSensibles::depuis_env().ouvrir("ent_push_device", "token", id, stocke)
+}
+
 #[derive(sqlx::FromRow)]
 struct DeviceRow {
     id: Uuid,
@@ -331,15 +366,16 @@ struct DeviceRow {
 }
 
 impl DeviceRow {
-    fn into_device(self) -> PushDevice {
-        PushDevice {
+    fn into_device(self) -> Result<PushDevice, DomainError> {
+        let token = ouvrir_jeton(self.id, &self.token)?;
+        Ok(PushDevice {
             id: self.id,
             etablissement_id: self.etablissement_id,
             user_id: self.user_id,
             platform: self.platform,
-            token: self.token,
+            token,
             app_id: self.app_id,
-        }
+        })
     }
 }
 

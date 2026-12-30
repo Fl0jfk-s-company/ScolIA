@@ -107,6 +107,7 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 19, lot AG4 : motif libre d'un rendez-vous et suite rédigée par l'hôte (privée à son service).
     ("ent_agenda_rdv", &["motif_detail"]),
     ("ent_agenda_rdv_suite", &["texte"]),
+    ("ent_push_device", &["token"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).
