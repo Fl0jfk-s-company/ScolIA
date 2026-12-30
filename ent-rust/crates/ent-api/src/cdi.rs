@@ -15,6 +15,7 @@ use ent_db::cdi_pret::{
 };
 use ent_db::EntDbError;
 use ent_types::cdi_avis::*;
+use ent_types::cdi_campagne::*;
 use ent_types::cdi_lieu::*;
 use ent_types::cdi_manuels::*;
 use ent_types::cdi_periodiques::*;
@@ -48,6 +49,10 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/categories", get(categories).post(amorcer_categories))
         .route("/cdi/categories/{id}", axum::routing::put(regler_categorie))
         .route("/cdi/cartes", post(emettre_carte))
+        .route("/cdi/cartes/classe", post(cartes_classe))
+        .route("/cdi/exemplaires/etiquettes", post(etiquettes))
+        .route("/cdi/campagne-retour", post(campagne_retour))
+        .route("/cdi/prets/import", post(importer_prets))
         .route("/cdi/cartes/personnes", get(chercher_personnes))
         .route("/cdi/cartes/{personne_id}/revocation", post(revoquer_carte))
         // Le jeton d'une carte voyage dans le corps (POST), jamais dans une URL : elle finirait dans les journaux.
@@ -209,6 +214,22 @@ async fn modifier_notice(State(st): State<AppState>, s: EntSession, Path(id): Pa
 
 async fn retirer_notice(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     st.ent.cdi_notice_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn etiquettes(State(st): State<AppState>, s: EntSession, Json(f): Json<EtiquettesCdiDto>) -> Res<Json<PlancheCdiDto>> {
+    json(st.ent.cdi_etiquettes_for_actor(s.etablissement_id, s.user_id, &s.role, f).await)
+}
+
+async fn cartes_classe(State(st): State<AppState>, s: EntSession, Json(d): Json<CartesClasseDto>) -> Res<Json<PlancheCdiDto>> {
+    json(st.ent.cdi_cartes_classe_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
+async fn campagne_retour(State(st): State<AppState>, s: EntSession, Json(d): Json<CampagneRetourDto>) -> Res<Json<BilanCampagneDto>> {
+    json(st.ent.cdi_campagne_retour_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
+async fn importer_prets(State(st): State<AppState>, s: EntSession, Json(d): Json<ImportPretsDto>) -> Res<Json<ResultatImportPretsDto>> {
+    json(st.ent.cdi_prets_importer_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
 }
 
 async fn exemplaires_de_notice(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ExemplaireVue>>> {

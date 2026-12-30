@@ -10,6 +10,7 @@ use ent_types::cdi::{
     ReservationDto, ResultatRetourDto, RetirerExemplaireDto, SerieBilanDto, SerieClasseDto,
     SerieEditorialeDto, SujetDto,
 };
+use ent_types::cdi_campagne::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -349,6 +350,32 @@ impl ApiClient {
             Some(json!({ "personne_id": personne })),
         )
         .await
+    }
+
+    pub async fn cdi_etiquettes(&self, f: &EtiquettesCdiDto) -> Result<PlancheCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/exemplaires/etiquettes", Some(json!(f)))
+            .await
+    }
+
+    pub async fn cdi_cartes_classe(&self, d: &CartesClasseDto) -> Result<PlancheCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/cartes/classe", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_campagne_retour(
+        &self,
+        d: &CampagneRetourDto,
+    ) -> Result<BilanCampagneDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/campagne-retour", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_prets_importer(
+        &self,
+        d: &ImportPretsDto,
+    ) -> Result<ResultatImportPretsDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/prets/import", Some(json!(d)))
+            .await
     }
 
     pub async fn cdi_prets_personne(&self, personne: Uuid) -> Result<Vec<PretDto>, ApiError> {

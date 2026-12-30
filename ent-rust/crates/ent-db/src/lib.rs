@@ -255,6 +255,8 @@ pub mod cdi_portail;
 pub mod cdi_projets;
 mod cdi_avis_envois;
 mod cdi_calendrier;
+mod cdi_campagne;
+mod materiel_reactions;
 mod cdi_manuels;
 mod cdi_manuels_suivi;
 mod cdi_periodiques;
@@ -381,6 +383,8 @@ mod tests_cdi_bib1;
 mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_campagne;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_lieu;
 #[cfg(all(test, feature = "labo"))]
