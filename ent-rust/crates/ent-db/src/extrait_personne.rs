@@ -115,6 +115,9 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if t.nom == "ent_ech_export_personne" {
         return Some("trace des exports (identifiants seulement, aucune valeur) : la personne la lit par « mes transmissions »");
     }
+    if t.nom == "ent_ech_disparu" {
+        return Some("décision du secrétariat sur une fiche absente d'un fichier reçu (toujours scolarisé, sortie à enregistrer) : trace de travail, la direction la remet sur demande ; la sortie elle-même est dans la scolarité de l'extrait");
+    }
     if t.domaine == "paie_rh" {
         return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
     }
