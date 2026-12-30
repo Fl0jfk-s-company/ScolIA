@@ -134,6 +134,11 @@ public struct PositionnerBody: Encodable, Equatable, Sendable {
     public let statut: String
     public let niveau: String?
     public let motif: String?
+
+    public init(eleveId: String, elementId: String, date: String?, statut: String, niveau: String?, motif: String?) {
+        self.eleveId = eleveId; self.elementId = elementId; self.date = date
+        self.statut = statut; self.niveau = niveau; self.motif = motif
+    }
 }
 
 /// `GET /competences/cours` : les cours sur lesquels on saisit (saisie rapide, CMP-120).
