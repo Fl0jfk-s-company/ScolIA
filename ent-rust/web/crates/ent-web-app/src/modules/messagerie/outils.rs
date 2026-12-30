@@ -165,7 +165,7 @@ fn Retour() -> impl IntoView {
                             <li>
                                 <a href=format!("/web/messages/{}", a.fil_id)>{a.sujet}</a>
                                 {format!(" · {} nouveau(x), dernier le {}", a.nouveaux, date_longue(a.dernier_message_le.date_naive()))}
-                                {a.attend_reponse.then(|| " · attend une réponse")}
+                                {a.attend_reponse.then_some(" · attend une réponse")}
                             </li>
                         }).collect_view()}
                     </ul>
@@ -287,7 +287,7 @@ fn Historique() -> impl IntoView {
                                 <strong>{e.famille}</strong>" · "
                                 <a href=format!("/web/messages/{}", e.fil_id)>{e.sujet}</a>
                                 {format!(" · {}", date_longue(e.dernier_message_le.date_naive()))}
-                                {(e.etat != "ouvert").then(|| " · close")}
+                                {(e.etat != "ouvert").then_some(" · close")}
                             </li>
                         }).collect_view()}
                     </ul>
@@ -390,7 +390,7 @@ pub fn PageMessageTelephonique() -> impl IntoView {
                     {l.into_iter().map(|m| view! {
                         <li>
                             {format!("{} · {} · {}", m.boite_libelle, m.appelant_libelle.unwrap_or_default(), date_longue(m.cree_le.date_naive()))}
-                            {m.rappel_demande.then(|| " · rappel demandé")}
+                            {m.rappel_demande.then_some(" · rappel demandé")}
                         </li>
                     }).collect_view()}
                 </ul>

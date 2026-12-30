@@ -355,7 +355,7 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                     {move || liste.with_value(|l| l.iter().find(|s| s.boite_id.to_string() == service.get()).cloned()).map(|s| view! {
                         <p class="texte-attenue">
                             {format!("Réponse sous {} jour(s) ouvré(s).", s.delai_vise_jours)}
-                            {(!s.ouverte_maintenant).then(|| " Le service est fermé en ce moment.")}
+                            {(!s.ouverte_maintenant).then_some(" Le service est fermé en ce moment.")}
                         </p>
                         {s.message_accueil.map(|m| view! { <p>{m}</p> })}
                     })}

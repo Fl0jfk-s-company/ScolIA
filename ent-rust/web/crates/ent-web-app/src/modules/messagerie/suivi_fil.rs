@@ -31,9 +31,7 @@ pub fn SuiviConversation(
         let _ = nb_messages.get();
         let id = fil_id.get();
         async move {
-            let Some(id) = id else {
-                return None;
-            };
+            let id = id?;
             let client = session::client();
             // Un complément illisible ne cache jamais la conversation.
             let Ok(suivi) = client.suivi_fil(id).await else {
