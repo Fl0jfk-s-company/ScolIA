@@ -24,6 +24,10 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dispositifs", get(dispositifs))
         .route("/stages/dispositifs/{code}", put(activer_dispositif))
         .route(
+            "/stages/conservation/apercu",
+            get(apercu_purge),
+        )
+        .route(
             "/stages/parametres",
             get(parametres).put(modifier_parametres),
         )
@@ -83,6 +87,15 @@ async fn activer_dispositif(
         )
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// STG-305 : ce que la prochaine purge retirerait.
+async fn apercu_purge(State(s): State<AppState>, se: EntSession) -> Res<Json<ent_types::stages::PurgeStagesDto>> {
+    s.ent
+        .stages_purge_simuler_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 

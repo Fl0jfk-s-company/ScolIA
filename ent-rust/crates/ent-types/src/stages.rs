@@ -993,3 +993,11 @@ pub struct StageSuiviDto {
     /// `demandee`, `proposee`, `validee` ou rien.
     pub evaluation: Option<String>,
 }
+
+/// STG-304, 305 : ce que la purge des données de stage retire (ou retirerait).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurgeStagesDto {
+    pub liens_tuteur: i64,
+    pub contacts: i64,
+    pub offres: i64,
+}

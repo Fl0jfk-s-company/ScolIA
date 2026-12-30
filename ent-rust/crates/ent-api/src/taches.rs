@@ -1047,6 +1047,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.purge", &instance_id(), || ent.stages_purge_tache()).await.transpose() {
+                    tracing::warn!("purge des données de stage : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.conventions_incompletes", &instance_id(), || ent.stages_alertes_incompletes_tache()).await.transpose() {
                     tracing::warn!("conventions incomplètes : {e}");
                 }

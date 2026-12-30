@@ -416,6 +416,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "stages.purge",
+        39,
+        "Stages : purge des liens, contacts et offres qui n'ont plus d'utilité",
+        86400,
+        false,
+    ),
+    t(
         "stages.relances",
         39,
         "Stages : relances des familles (ouverture d'une période, élève sans lieu)",

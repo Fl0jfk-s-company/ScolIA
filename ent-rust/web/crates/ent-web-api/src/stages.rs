@@ -40,6 +40,11 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `GET /stages/conservation/apercu` : ce que la prochaine purge retirerait (STG-305).
+    pub async fn stages_apercu_purge(&self) -> Result<PurgeStagesDto, ApiError> {
+        self.appel(Methode::Get, "/stages/conservation/apercu", None).await
+    }
+
     /// `GET /stages/parametres`.
     pub async fn stages_parametres(&self) -> Result<ParametresStageDto, ApiError> {
         self.appel(Methode::Get, "/stages/parametres", None).await

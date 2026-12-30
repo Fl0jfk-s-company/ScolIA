@@ -439,3 +439,30 @@ async fn st1a_periodes_cycle_de_vie_et_controles() {
     let r = sqlx::query("UPDATE ent_stage_periode SET motif = NULL WHERE id = $1").bind(i.id).execute(&pool).await;
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn st12_purge_des_contacts_inactifs_et_apercu() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let entreprise = organisme(&ent, &cast).await;
+    let (vieux, recent) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, age) in [(vieux, 2000), (recent, 30)] {
+        sqlx::query("INSERT INTO ent_entreprise_contact (id, etablissement_id, entreprise_id, nom, prenom, email, est_tuteur, cree_le, modifie_le)
+                     VALUES ($1,$2,$3,'Weasley','Arthur','arthur@example.test',true, now() - make_interval(days => $4), now() - make_interval(days => $4))")
+            .bind(id).bind(etab).bind(entreprise).bind(age).execute(&pool).await.unwrap();
+    }
+    let r = ent.stages_purge_simuler_for_actor(etab, cast.direction.user_id, "direction").await.unwrap();
+    assert!(r.contacts >= 1, "{r:?}");
+    let refus = ent.stages_purge_simuler_for_actor(etab, cast.prof.user_id, "prof").await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    ent.stages_purger(etab).await.unwrap();
+    let lire = |id: Uuid| {
+        sqlx::query_as::<_, (String, Option<String>, bool)>("SELECT nom, email, actif FROM ent_entreprise_contact WHERE id = $1")
+            .bind(id).fetch_one(&pool)
+    };
+    assert_eq!(lire(vieux).await.unwrap(), ("(effacé)".to_string(), None, false));
+    assert_eq!(lire(recent).await.unwrap().0, "Weasley");
+    assert_eq!(ent.stages_purger(etab).await.unwrap().contacts, 0, "rejouable sans effet");
+}
