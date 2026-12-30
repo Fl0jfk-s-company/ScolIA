@@ -50,6 +50,7 @@ pub const TACHES: &[Tache] = &[
     t("accueil_tache", "ent_accueil_visite"),
     t("espaces_tache_tous_etablissements", "ent_espace_element"),
     t("passages_quotidiens", "ent_sortie_argent_export"),
+    t("stages_purge_tache", "ent_entreprise_contact"),
     t("purge_expired_sessions", "ent_session"),
     t("purge_expired_password_resets", "ent_password_reset"),
     t("purger_recuperations_passkey", "ent_recuperation_passkey"),
@@ -147,10 +148,11 @@ pub(crate) async fn durees_appliquees_tx(
     .bind(etab)
     .fetch_one(&mut *c)
     .await?;
-    let (collegues, extrait, ia): (i32, i32, i32) = sqlx::query_as(
+    let (collegues, extrait, ia, contacts_stage): (i32, i32, i32, i32) = sqlx::query_as(
         "SELECT COALESCE((SELECT conservation_mois FROM ent_col_reglage WHERE etablissement_id = $1), 12)::int,
                 COALESCE((SELECT extrait_disponible_jours FROM rgp_reglage WHERE etablissement_id = $1), 7)::int,
-                COALESCE((SELECT conservation_jours FROM ent_ia_reglage WHERE etablissement_id = $1), 30)::int",
+                COALESCE((SELECT conservation_jours FROM ent_ia_reglage WHERE etablissement_id = $1), 30)::int,
+                COALESCE((SELECT conservation_contacts_annees FROM ent_stage_parametre WHERE etablissement_id = $1), 3)::int",
     )
     .bind(etab)
     .fetch_one(&mut *c)
@@ -226,6 +228,10 @@ pub(crate) async fn durees_appliquees_tx(
                 "ent_sortie_argent_export" => format!(
                     "Fichiers d'export de l'argent des sorties : {}",
                     jours(crate::voyages_argent_repo::EXPORT_CONSERVATION_JOURS)
+                ),
+                "ent_entreprise_contact" => format!(
+                    "Stages : coordonnées des contacts d'entreprise effacées après {contacts_stage} an(s) sans stage ; \
+                     offres échues sans stage, 1 an ; liens des tuteurs, 30 jours après leur échéance"
                 ),
                 "ent_session" => "Connexions et liens de sécurité : à leur expiration, 30 jours plus tard au plus".into(),
                 // Mêmes données que les connexions : une seule phrase.
