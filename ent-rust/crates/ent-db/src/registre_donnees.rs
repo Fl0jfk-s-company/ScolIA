@@ -1263,6 +1263,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ech_canal", "echanges", Portee::Etablissement),
     t("ent_ech_connecteur_etab", "echanges", Portee::Etablissement),
     t("ent_ech_correspondance", "echanges", Portee::Etablissement),
+    t("ent_ech_disparu", "echanges", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "décision datée par decide_le"),
     t("ent_ech_enregistrement", "echanges", Portee::Etablissement),
     t("ent_ech_export", "echanges", Portee::Etablissement),
     t("ent_ech_export_personne", "echanges", Portee::Etablissement).perso(),

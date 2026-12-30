@@ -507,6 +507,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("imports/reprise") view=modules::reprise_fichiers::PageReprise/>
                     <Route path=path!("imports/agenda") view=modules::echanges_ecrans::PageImportAgenda/>
                     <Route path=path!("exports/officiels") view=modules::echanges_ecrans::PageExportsOfficiels/>
+                    <Route path=path!("imports/suivi") view=modules::echanges_suivi::PageSuiviEchanges/>
                     <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("imports/sts-agents") view=modules::import_sts_agents::PageImportStsAgents/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>

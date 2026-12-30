@@ -320,6 +320,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_fin_ecart_payeur", &["id"], "écart de payeur sur une facture externe non remise : trace de travail de la comptabilité, elle reste sur la fiche concernée"),
     r("ent_fin_designation", &["id"], "désignation de payeur datée : historique de qui a payé quoi et quand (R-F4), jamais déplacée ni réécrite ; la fusion reprend les payeurs de l'élève conservé par une nouvelle désignation, pas par une copie"),
     r("ent_pay_recours", &["id"], "recours décidé sur le contrat signé pour cette fiche : acte daté, jamais déplacé ni réécrit"),
+    r("ent_ech_disparu", &["id"], "décision prise sur la fiche telle qu'elle était dans un fichier reçu : trace datée, jamais déplacée"),
     r("ent_fin_engagement", &["id"], "signataires et clause du contrat de scolarisation signé pour cette fiche : pièce contractuelle d'une année, jamais déplacée ni réécrite"),
     r("ent_fin_exception", &["id"], "geste ou aide accordé à un élève : décision datée de la comptabilité ou de la direction, non transférée à un autre élève sans décision"),
     r("ent_fin_journal", &["id"], "journal financier en ajout seul (R-F27) : trace des gestes, conservée telle quelle"),

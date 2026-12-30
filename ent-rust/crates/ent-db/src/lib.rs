@@ -1042,6 +1042,7 @@ pub mod echanges_memoire;
 pub mod echanges_moteur;
 pub mod echanges_ecrans;
 pub mod echanges_securite;
+pub mod echanges_suivi;
 mod finances_cohabitation;
 mod finances_documents;
 mod finances_contestations;
@@ -1997,6 +1998,8 @@ mod tests_partenariats;
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_echanges_ecrans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_suivi;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_familles;
 #[cfg(all(test, feature = "labo"))]

@@ -93,6 +93,7 @@ pub mod dossier_separation;
 pub mod dossier_suivi;
 pub mod doublon;
 pub mod echanges_ecrans;
+pub mod echanges_suivi;
 pub mod ecole;
 pub mod edt;
 pub mod edt_ateliers;

@@ -288,6 +288,7 @@ pub mod structure_lieux;
 pub mod suivi_protection;
 pub mod support;
 pub mod surendettement;
+pub mod echanges_suivi;
 pub mod recours_cosignataires;
 pub mod surete;
 pub mod transversaux;
