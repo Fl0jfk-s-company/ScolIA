@@ -568,7 +568,23 @@ fn Lots(classe: Uuid, periode: Uuid) -> impl IntoView {
             libelle_nature("rectificatif").to_string(),
         ),
     ];
+    let ecriture_releves = Ecriture::nouveau(Callback::new(|_| {}));
+    let releves = move |_| {
+        ecriture_releves.lancer(async move {
+            let octets = session::client().eva15_releves(classe, periode).await?;
+            sauver_pdf(&nom_fichier("releves", classe), &octets)?;
+            Ok("Relevés enregistrés.".to_string())
+        });
+    };
     view! {
+        <section class="classe-section" aria-labelledby="evs-releves">
+            <h2 id="evs-releves">"Relevés de notes de la classe"</h2>
+            <p class="texte-attenue">"Un élève par page, notes publiées seulement : pour une rencontre parents-professeurs."</p>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture_releves.en_cours on_click=Callback::new(releves)>
+                "Imprimer les relevés (PDF)"
+            </Bouton>
+            <RetourEcriture ecriture=ecriture_releves/>
+        </section>
         <section class="classe-section" aria-labelledby="evs-lots">
             <h2 id="evs-lots">"Lot d'impression papier"</h2>
             <p class="texte-attenue">

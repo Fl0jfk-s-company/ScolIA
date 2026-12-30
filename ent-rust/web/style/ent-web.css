@@ -92,6 +92,8 @@
 .pile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); }
 /* Un bouton au texte long passe à la ligne au lieu d'élargir la page sur téléphone. */
 .pile > .ui-btn, .rangee > .ui-btn { white-space: normal; line-height: 1.25; padding-block: var(--esp-2); }
+/* Saisie rapide des compétences : le niveau enregistré reste marqué. */
+.ui-btn[aria-pressed="true"] { background: var(--c-ok-doux); color: var(--c-ok); box-shadow: inset 0 0 0 2px var(--c-ok); }
 .grille-demo { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 
 /* Fil d'Ariane (appel) */
@@ -911,3 +913,8 @@
   .impression { position: absolute; left: 0; top: 0; width: 100%; }
   .coupon { break-inside: avoid; border-bottom: 1px dashed; padding: 0.8rem 0; }
 }
+
+/* BUL-136 : devant les délégués, rien de confidentiel à l'écran. */
+.eva-conseil--projetee .eva-prive,
+.eva-conseil--projetee .eva-eleve details,
+.eva-conseil--projetee .eva-eleve__tete .ui-badge { display: none; }

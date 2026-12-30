@@ -20,6 +20,13 @@ async fn le_pre_controle_designe_les_manques_et_reste_reserve_aux_exports() {
     let apres = ent.competences_pre_controle_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap();
     assert!(!apres.matieres.iter().find(|x| x.matiere_id == m.maths).unwrap().elements_travailles_absents);
 
+    // CMP-223 : une ligne par élève et par matière, réservée aux exports officiels.
+    let csv = ent.competences_aide_lsu_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap();
+    assert!(csv.contains("Fractions") && csv.lines().count() > 1);
+    assert!(matches!(ent.competences_aide_lsu_for_actor(etab, prof, "prof", m.classe, m.periode).await, Err(EntDbError::Forbidden)));
+    // CMP-147 : la relance est réservée à la direction et ne fait rien pour une classe évaluée par les seules notes.
+    assert!(matches!(ent.competences_relancer_for_actor(etab, prof, "prof", m.classe, m.periode).await, Err(EntDbError::Forbidden)));
+    ent.competences_relancer_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap();
     for (acteur, role) in [(prof, "prof"), (cast.parent_lea.user_id, "parent")] {
         let r = ent.competences_pre_controle_for_actor(etab, acteur, role, m.classe, m.periode).await;
         assert!(matches!(r, Err(EntDbError::Forbidden)), "{role}");

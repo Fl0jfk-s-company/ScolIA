@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -45,13 +46,18 @@ import fr.scolia.mobile.core.CompetencesPersonnel
 import fr.scolia.mobile.core.MODULE_POSITIONNER_COMPETENCES
 import fr.scolia.mobile.core.EchelleCompetence
 import fr.scolia.mobile.core.ElementCompetence
+import fr.scolia.mobile.core.EleveCours
 import fr.scolia.mobile.core.EleveLigne
 import fr.scolia.mobile.core.EleveListe
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FicheEleve
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.NiveauEchelle
 import fr.scolia.mobile.core.Positionnement
+import fr.scolia.mobile.core.PositionnerBody
 import fr.scolia.mobile.core.annulerPositionnement
+import fr.scolia.mobile.core.competencesCours
+import fr.scolia.mobile.core.competencesCoursEleves
 import fr.scolia.mobile.core.competencesEchelleElement
 import fr.scolia.mobile.core.competencesNational
 import fr.scolia.mobile.core.competencesPositionnements
@@ -79,12 +85,20 @@ private fun ChoixEleve(modele: AppModele) {
         SuiviEleve(modele, actuel) { ouvert = null }
         return
     }
+    var rapide by remember { mutableStateOf(false) }
+    if (rapide) {
+        SaisieRapide(modele) { rapide = false }
+        return
+    }
     val client = modele.client!!
     var saisie by remember { mutableStateOf("") }
     var terme by remember { mutableStateOf("") }
     var decalage by remember { mutableLongStateOf(0L) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Compétences des élèves")
+        Button(onClick = { rapide = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("competences-rapide")) {
+            Text("Saisie rapide de toute une classe")
+        }
         Text("Vous ne voyez que les élèves que vous avez le droit d'évaluer.", style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
             saisie, { saisie = it },
@@ -323,6 +337,103 @@ private fun FormulairePositionner(modele: AppModele, eleveId: String, apres: () 
             },
         ) { Text("Enregistrer le positionnement") }
     }
+}
+
+// ---------- Personnel : saisie rapide (un élément, un geste par élève, CMP-120) ----------
+
+@Composable
+private fun SaisieRapide(modele: AppModele, fermer: () -> Unit) {
+    val client = modele.client!!
+    var coursId by remember { mutableStateOf("") }
+    var referentielId by remember { mutableStateOf("") }
+    var elementId by remember { mutableStateOf("") }
+    var echelleClasse by remember { mutableStateOf("maitrise") }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Saisie rapide")
+        OutlinedButton(onClick = fermer, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour à la recherche d'un élève") }
+        Chargeur("competences-cours", modele::sessionPerdue, {
+            val cours = client.competencesCours()
+            val referentiels = client.competencesReferentiels().filter { CompetencesPersonnel.versionEnVigueur(it) != null }
+            directe(Triple(cours, referentiels, client.competencesNational().echelles))
+        }) { (cours, referentiels, echelles), _ ->
+            if (cours.isEmpty()) {
+                Text("Aucun cours ne vous est attribué aujourd'hui.")
+                return@Chargeur
+            }
+            Choix("Cours", cours.map { it.id }, coursId, { id -> cours.first { it.id == id }.let { "${it.cibleCode} — ${it.libelle}" } }) { coursId = it }
+            if (coursId.isEmpty()) return@Chargeur
+            Choix("Référentiel", referentiels.map { it.id }, referentielId, { id -> referentiels.first { it.id == id }.let { "${it.code} — ${it.libelle}" } }) {
+                referentielId = it; elementId = ""
+            }
+            val versionId = referentiels.firstOrNull { it.id == referentielId }?.let { CompetencesPersonnel.versionEnVigueur(it)?.id }
+                ?: return@Chargeur
+            Chargeur("competences-rapide-version-$versionId", modele::sessionPerdue, {
+                directe(CompetencesPersonnel.elementsPositionnables(client.competencesVersion(versionId)))
+            }) { elements: List<ElementCompetence>, _ ->
+                Choix("Élément observé", elements.map { it.id }, elementId, { id -> elements.first { it.id == id }.let { "${it.code} — ${it.libelleOfficiel}" } }) {
+                    elementId = it
+                }
+            }
+            if (elementId.isEmpty()) return@Chargeur
+            Chargeur("competences-rapide-$coursId-$elementId", modele::sessionPerdue, {
+                directe(client.competencesEchelleElement(elementId).echelle to client.competencesCoursEleves(coursId))
+            }) { (propre, eleves), _ ->
+                val imposee = CompetencesPersonnel.echelleImposee(echelles, propre)
+                val echelle = imposee ?: run {
+                    Choix("Échelle de l'année", echelles.map { it.code }, echelleClasse, { c -> echelles.first { it.code == c }.libelle }) { echelleClasse = it }
+                    echelles.firstOrNull { it.code == echelleClasse }
+                } ?: return@Chargeur
+                Text("Un geste enregistre aussitôt ; un second le corrige.", style = MaterialTheme.typography.bodySmall)
+                if (eleves.isEmpty()) Text("Aucun élève de ce cours à évaluer.")
+                eleves.forEach { e -> LigneRapide(modele, e, elementId, CompetencesPersonnel.niveauxTries(echelle)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LigneRapide(modele: AppModele, eleve: EleveCours, elementId: String, niveaux: List<NiveauEchelle>) {
+    val client = modele.client!!
+    var fait by remember(eleve.eleveId, elementId) { mutableStateOf("") }
+    var erreur by remember(eleve.eleveId, elementId) { mutableStateOf<String?>(null) }
+    var envoi by remember(eleve.eleveId, elementId) { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    Text("${eleve.nom} ${eleve.prenom}", style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        niveaux.forEach { n ->
+            val choisir: () -> Unit = {
+                envoi = true
+                erreur = null
+                val corps = PositionnerBody(eleve.eleveId, elementId, null, CompetencesPersonnel.STATUT_POSITIONNE, n.code, null)
+                portee.launch {
+                    try {
+                        modele.cles.executer(CompetencesPersonnel.intention(corps)) { k -> client.positionner(corps, k) }
+                        fait = n.code
+                    } catch (e: ErreurApi.NonAuthentifie) {
+                        modele.sessionPerdue()
+                    } catch (e: ErreurApi.AppliTropAncienne) {
+                        MiseAJour.exiger(e.message)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: ErreurApi.HorsLigne) {
+                        erreur = CompetencesPersonnel.MESSAGE_COUPURE
+                    } catch (e: Exception) {
+                        erreur = e.message
+                    } finally {
+                        envoi = false
+                    }
+                }
+            }
+            val modifier = Modifier.heightIn(min = 48.dp).testTag("rapide-${eleve.eleveId}-${n.code}")
+            if (fait == n.code) {
+                Button(choisir, modifier, enabled = !envoi) { Text("✓ ${n.libelle}") }
+            } else {
+                OutlinedButton(choisir, modifier, enabled = !envoi) { Text(n.libelle) }
+            }
+        }
+    }
+    MessageErreur(erreur)
+    HorizontalDivider()
 }
 
 @Composable

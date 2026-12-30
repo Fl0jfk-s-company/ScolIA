@@ -198,6 +198,8 @@ pub struct Enseignement {
     pub appreciation: Option<String>,
     /// Éléments du programme travaillés (socle 22) : collège et trame sans note.
     pub elements_programme: Vec<String>,
+    /// Synthèse de compétences de la période, en mots.
+    pub synthese_competences: Option<String>,
     /// Évaluations non rendues par l'élève sur la période (lycée).
     pub evaluations_non_rendues: Option<u32>,
     /// Nom du professeur, imprimé après le libellé.
@@ -903,6 +905,12 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
             if !x.elements_programme.is_empty() {
                 corps.push_str(&format!("Travaillé : {}.", x.elements_programme.join(" ; ")));
             }
+            if let Some(s) = &x.synthese_competences {
+                if !corps.is_empty() {
+                    corps.push(' ');
+                }
+                corps.push_str(&format!("Compétences : {s}."));
+            }
             if let Some(ap) = &x.appreciation {
                 if !corps.is_empty() {
                     corps.push(' ');
@@ -959,6 +967,9 @@ fn enseignements_sans_note(d: &mut Document, b: &BulletinTrame, g: &mut Glossair
                 x.elements_programme.join(" ; ")
             ));
         }
+        if let Some(s) = &x.synthese_competences {
+            d.paragraphe(&format!("Compétences : {s}."));
+        }
         if let Some(a) = &x.appreciation {
             d.paragraphe(a);
         }
@@ -1006,6 +1017,7 @@ mod tests {
                     }),
                     appreciation: Some("Œuvre étudiée avec soin, des progrès à l'oral.".into()),
                     elements_programme: vec!["Lecture d'un récit".into()],
+                    synthese_competences: None,
                     evaluations_non_rendues: Some(1),
                     professeur: None,
                     regroupement: None,
@@ -1024,6 +1036,7 @@ mod tests {
                     }),
                     appreciation: None,
                     elements_programme: vec![],
+                    synthese_competences: None,
                     evaluations_non_rendues: None,
                     professeur: None,
                     regroupement: None,

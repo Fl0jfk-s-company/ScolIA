@@ -292,6 +292,7 @@ mod examens_ex10;
 mod competences_c5;
 mod competences_c2b;
 mod competences_c8a;
+mod competences_classe;
 mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;

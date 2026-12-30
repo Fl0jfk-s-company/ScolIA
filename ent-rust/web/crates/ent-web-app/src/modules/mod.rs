@@ -44,6 +44,7 @@ pub mod coffre_documents;
 pub mod collegues;
 pub mod competences;
 pub mod competences_attestations;
+pub mod competences_cours;
 pub mod competences_evaluation;
 pub mod competences_pre_controle;
 pub mod competences_projets;

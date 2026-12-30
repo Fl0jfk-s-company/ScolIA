@@ -80,6 +80,7 @@ mod competences_c2b;
 pub mod competences_c3c;
 pub mod competences_c5;
 pub mod competences_c8a;
+mod competences_classe;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;

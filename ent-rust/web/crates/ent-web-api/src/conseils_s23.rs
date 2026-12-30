@@ -26,6 +26,29 @@ impl ApiClient {
         self.appel(Methode::Post, "/conseils", corps(b)?).await
     }
 
+    pub async fn conseil_serie_suite(&self, b: &SerieLocaleBody) -> Result<SerieDto, ApiError> {
+        self.appel(Methode::Post, "/conseils/series/suite", corps(b)?)
+            .await
+    }
+
+    pub async fn conseil_classe_convoquer(&self, id: Uuid) -> Result<ConvocationDto, ApiError> {
+        self.appel(Methode::Post, &format!("/conseils/{id}/convocation"), None)
+            .await
+    }
+
+    pub async fn conseil_dossier(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<DossierEleveDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/conseils/{id}/eleves/{eleve}/dossier"),
+            None,
+        )
+        .await
+    }
+
     pub async fn conseil_mention_creer(
         &self,
         b: &MentionTypeSaisieDto,

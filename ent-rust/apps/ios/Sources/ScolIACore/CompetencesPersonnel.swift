@@ -136,6 +136,20 @@ public struct PositionnerBody: Encodable, Equatable, Sendable {
     public let motif: String?
 }
 
+/// `GET /competences/cours` : les cours sur lesquels on saisit (saisie rapide, CMP-120).
+public struct CoursCompetences: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let cibleCode: String
+}
+
+public struct EleveCours: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let nom: String
+    public let prenom: String
+    public var id: String { eleveId }
+}
+
 struct AnnulerPositionnementBody: Encodable { let motif: String }
 
 /// Saisie contrôlée, prête à partir ; ou l'erreur par champ.
@@ -145,6 +159,8 @@ public struct SaisiePositionnement: Equatable, Sendable {
 }
 
 public extension ApiClient {
+    func competencesCours() async throws -> [CoursCompetences] { try await get("/competences/cours") }
+    func competencesCoursEleves(_ coursId: String) async throws -> [EleveCours] { try await get("/competences/cours/\(seg(coursId))/eleves") }
     func competencesNational() async throws -> ReferentielNational { try await get("/competences/national") }
     func competencesReferentiels() async throws -> [ReferentielCompetence] { try await get("/competences/referentiels") }
     func competencesVersion(_ versionId: String) async throws -> VersionDetail { try await get("/competences/versions/\(seg(versionId))") }

@@ -427,6 +427,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
     let confirmer_suppression = RwSignal::new(false);
     let cible_retrait = RwSignal::new(None::<ElementDto>);
     let confirmer_retrait = RwSignal::new(false);
+    let cible_modification = RwSignal::new(None::<ElementDto>);
 
     let publier = Callback::new(move |_| {
         ecriture.lancer(async move {
@@ -536,6 +537,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                 let e_action = e.clone();
                                 let e_adapter = modele::adaptable(&e).then(|| e.clone());
                                 let e_echelle = e.clone();
+                                let e_modif = e.clone();
                                 view! {
                                     <tr class=if retire { "cmp-retire" } else { "" }>
                                         <th scope="row">
@@ -552,6 +554,15 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                             {echelle_reglable(&e).then(|| view! { <EchelleElement element=e_echelle.clone() modifiable=est_brouillon/> })}
                                         </td>
                                         <td>
+                                            {(est_brouillon && !retire).then(|| {
+                                                let x = e_modif.clone();
+                                                view! {
+                                                    <Bouton variante=Variante::Secondaire
+                                                        libelle_accessible=format!("Modifier l'élément {}", x.code)
+                                                        desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                        on_click=Callback::new(move |_| cible_modification.set(Some(x.clone())))>"Modifier"</Bouton>
+                                                }
+                                            })}
                                             {e_adapter.filter(|_| peut_adapter).map(|x| view! {
                                                 <Bouton variante=Variante::Secondaire
                                                     libelle_accessible=format!("Créer un élément adapté de l'élément {}", x.code)
@@ -593,6 +604,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
             }}
         </section>
         {move || cible_adaptation.get().map(|e| view! { <AdapterUnElement ordinaire=e cible=cible_adaptation ecriture=ecriture/> })}
+        {move || cible_modification.get().map(|e| view! { <ModifierUnElement element=e cible=cible_modification ecriture=ecriture/> })}
         {est_brouillon.then_some(move || moteur.get().a(GERER).then(|| {
             let elements = elements_pour_formulaire.clone();
             let existants = elements.clone();
@@ -723,6 +735,50 @@ fn AdapterUnElement(
             <ChampTexte id="cmp-ad-famille" libelle="Libellé pour la famille" valeur=famille
                 aide="Facultatif : sinon, celui de l'élément d'origine."/>
             <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Créer l'élément adapté"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| cible.set(None))>"Annuler"</Bouton>
+        </section>
+    }
+}
+
+/// Corriger les libellés d'un élément d'un brouillon (le reste ne change pas).
+#[component]
+fn ModifierUnElement(
+    element: ElementDto,
+    cible: RwSignal<Option<ElementDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let libelle = RwSignal::new(element.libelle_officiel.clone());
+    let famille = RwSignal::new(element.libelle_famille.clone().unwrap_or_default());
+    let titre = format!("Modifier l'élément {}", element.code);
+    let element = StoredValue::new(element);
+    let envoyer = Callback::new(move |_| {
+        let e = element.get_value();
+        let corps = ent_types::competences::ModifierElementDto {
+            libelle_officiel: libelle.get_untracked().trim().to_string(),
+            libelle_famille: Some(famille.get_untracked().trim().to_string())
+                .filter(|f| !f.is_empty()),
+            composante: e.composante,
+            ordre: Some(e.ordre),
+            niveaux: e.niveaux,
+        };
+        if corps.libelle_officiel.is_empty() {
+            ecriture
+                .erreur
+                .set(Some("Le libellé est obligatoire.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            let e = session::client().cmp_modifier_element(e.id, &corps).await?;
+            cible.set(None);
+            Ok(format!("Élément {} modifié.", e.code))
+        });
+    });
+    view! {
+        <section class="cmp-section" aria-labelledby="cmp-modification">
+            <h2 id="cmp-modification" class="vs-section-titre">{titre}</h2>
+            <ChampTexte id="cmp-mo-libelle" libelle="Libellé" valeur=libelle requis=true/>
+            <ChampTexte id="cmp-mo-famille" libelle="Libellé pour la famille" valeur=famille aide="Facultatif."/>
+            <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Enregistrer"</Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| cible.set(None))>"Annuler"</Bouton>
         </section>
     }

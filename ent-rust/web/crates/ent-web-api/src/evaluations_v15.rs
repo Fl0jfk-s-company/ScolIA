@@ -143,6 +143,22 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /eva/v15/releves` (EVA-250) : les relevés d'une classe en un PDF.
+    pub async fn eva15_releves(
+        &self,
+        classe_id: Uuid,
+        periode_id: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.octets_post(
+            "/eva/v15/releves",
+            corps(&ProduireRelevesBody {
+                classe_id,
+                periode_id,
+            })?,
+        )
+        .await
+    }
+
     /// `GET /eva/v15/eleves/{id}/guichet` (EVA-244) : qui peut recevoir un document, jamais un motif.
     pub async fn eva15_guichet(&self, eleve: Uuid) -> Result<GuichetEleveDto, ApiError> {
         self.appel(

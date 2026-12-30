@@ -213,6 +213,7 @@ pub mod publications_an7;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod competences_c5;
 pub mod competences_c8a;
+pub mod competences_classe;
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
 pub mod documents_bord;
@@ -383,6 +384,8 @@ mod tests_publications_jour;
 mod tests_competences_c5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_classe;
 #[cfg(all(test, feature = "labo"))]
 mod tests_reglages_lot2;
 #[cfg(all(test, feature = "labo"))]
