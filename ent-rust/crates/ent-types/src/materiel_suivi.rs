@@ -125,3 +125,11 @@ pub struct EtatLieuxSaisieDto {
     pub moment: String,
     pub observations: String,
 }
+
+/// Durée de prêt habituelle d'une catégorie de biens ; `jours` absent : aucune.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DureePretDto {
+    pub categorie: String,
+    #[serde(default)]
+    pub jours: Option<i32>,
+}

@@ -2054,6 +2054,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_materiel_conventions_preventif_passage", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_conventions_reglage", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_conventions_reservation", "vie_pratique", Portee::Etablissement).exc(Exception::SansHorodatage, "liaison convention et réservation"),
+    t("ent_materiel_duree_pret", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_etat_lieux", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention_suivi", "vie_pratique", Portee::Etablissement).perso(),
