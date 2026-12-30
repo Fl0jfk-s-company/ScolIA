@@ -1095,6 +1095,7 @@ pub mod paiements_mandats;
 pub mod paiements_creancier;
 pub mod paiements_lots;
 pub mod paiements_pain008;
+pub mod paiements_demandes;
 pub mod paiements_plans;
 pub mod paiements_recouvrement;
 pub mod paiements_virements;

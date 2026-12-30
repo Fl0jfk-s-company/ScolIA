@@ -1019,10 +1019,22 @@ impl PgEnt {
             for f in factures {
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
                     let reste = e.montant_centimes - couvert;
-                    if reste <= 0 || e.prelevement.is_some() || e.date_echeance < jour {
+                    if reste <= 0 || e.prelevement.is_some() {
                         continue;
                     }
-                    let date_prevue = jour_ouvre_suivant_ou_egal(e.date_echeance);
+                    // Demande de la famille : rien n'est annoncé tant qu'elle attend ; report accepté : la nouvelle date.
+                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id).await? {
+                        crate::paiements_demandes::Suite::Libre => e.date_echeance,
+                        crate::paiements_demandes::Suite::ReporteeAu(d) => d,
+                        crate::paiements_demandes::Suite::Retenue => {
+                            ecarter(&mut rapport, format!("facture {} : la famille attend une réponse sur cette échéance", f.numero));
+                            continue;
+                        }
+                    };
+                    if due_le < jour {
+                        continue;
+                    }
+                    let date_prevue = jour_ouvre_suivant_ou_egal(due_le);
                     // Famille retirée par la comptabilité : rien ne lui est annoncé.
                     if report.is_some_and(|j| date_prevue <= j) {
                         ecarter(&mut rapport, format!("facture {} : retirée du prélèvement par la comptabilité", f.numero));

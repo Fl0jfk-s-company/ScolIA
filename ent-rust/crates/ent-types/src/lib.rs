@@ -190,6 +190,7 @@ pub mod paiements_banque;
 pub mod paiements_caisse;
 pub mod paiements_mandats;
 pub mod paiements_pilotage;
+pub mod paiements_demandes;
 pub mod paiements_plans;
 pub mod paiements_porte_monnaie;
 pub mod paiements_prelevements;
