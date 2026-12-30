@@ -214,6 +214,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "edt.accuses",
+        10,
+        "Alerte des changements d'emploi du temps non vus",
+        300,
+        true,
+    ),
+    t(
         "eleve.doublons",
         2,
         "Détection des doublons d'élèves",
