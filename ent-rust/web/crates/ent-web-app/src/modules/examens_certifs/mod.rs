@@ -707,6 +707,43 @@ fn ContenuCampagnes() -> impl IntoView {
                 <ul class="jvs-liste">{l.into_iter().map(|c| view! { <LigneCampagne c=c ecriture=ecriture version=version/> }).collect_view()}</ul>
             }.into_any(),
         }}
+        <BilanMesures/>
+    }
+}
+
+/// EXA-214 : combien de candidats ont eu chaque mesure, session par session.
+#[component]
+fn BilanMesures() -> impl IntoView {
+    let session_choisie = RwSignal::new(String::new());
+    let sessions = LocalResource::new(|| async { session::client().examens_sessions(None).await });
+    let bilan = LocalResource::new(move || {
+        let id = Uuid::parse_str(&session_choisie.get()).ok();
+        async move {
+            match id {
+                Some(id) => session::client().examens_bilan_mesures(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <h2>"Mesures servies par session"</h2>
+        {move || match sessions.get() {
+            Some(Ok(l)) => {
+                let mut options = vec![(String::new(), "Choisir une session…".to_string())];
+                options.extend(l.iter().map(|s| (s.id.to_string(), s.titre.clone())));
+                view! { <Selection id="exa-bilan-session" libelle="Session" valeur=session_choisie options=options/> }.into_any()
+            }
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sessions.refetch())/> }.into_any(),
+            None => view! { <Squelette lignes=1 libelle="Chargement des sessions…"/> }.into_any(),
+        }}
+        {move || match bilan.get() {
+            Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune mesure appliquée sur cette session."</p> }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <ul>{l.into_iter().map(|m| view! { <li>{format!("{} : {} candidat(s)", m.code.replace('_', " "), m.candidats)}</li> }).collect_view()}</ul>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilan.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
