@@ -103,6 +103,18 @@ public struct NoticeCdi: Decodable, Equatable, Identifiable, Sendable {
 
 struct ReserverCdiBody: Encodable { let noticeId: String }
 
+public struct RessourceCdi: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let titre: String
+    public let adresse: String
+}
+
+/// Règlement et liens utiles du CDI.
+public struct InfosCdi: Decodable, Equatable, Sendable {
+    public let reglement: String
+    public let ressources: [RessourceCdi]
+}
+
 public struct ReglagePretMobileCdi: Decodable, Equatable, Sendable { public let pretMobile: Bool }
 
 /// Une demande de prêt faite au téléphone, en attente du comptoir ou refusée.
@@ -125,6 +137,8 @@ public extension ApiClient {
     func pretsEnfantCdi(_ eleveId: String) async throws -> PretsEnfantCdi { try await get("/cdi/enfants/\(seg(eleveId))/prets") }
 
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
+
+    func infosCdi() async throws -> InfosCdi { try await get("/cdi/infos") }
 
     func reglagePretMobileCdi() async throws -> ReglagePretMobileCdi { try await get("/cdi/pret-mobile") }
 

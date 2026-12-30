@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
@@ -36,6 +37,7 @@ import fr.scolia.mobile.core.Profil
 import fr.scolia.mobile.core.annulerReservationCdi
 import fr.scolia.mobile.core.chercherNoticesCdi
 import fr.scolia.mobile.core.demanderPretCdi
+import fr.scolia.mobile.core.infosCdi
 import fr.scolia.mobile.core.mesDemandesPretCdi
 import fr.scolia.mobile.core.reglagePretMobileCdi
 import fr.scolia.mobile.core.mesPretsCdi
@@ -92,6 +94,26 @@ private fun MesPretsCdi(modele: AppModele) {
         }
         Emprunter(modele, version) { message = it; version++ }
         Recherche(modele) { message = it; version++ }
+        Infos(modele)
+    }
+}
+
+/** Règlement et liens utiles du CDI ; rien si l'établissement n'a rien écrit. */
+@Composable
+private fun Infos(modele: AppModele) {
+    val ouvrir = LocalUriHandler.current
+    Chargeur("cdi-infos", modele::sessionPerdue, { directCdi(modele.client!!.infosCdi()) }) { i, _ ->
+        if (i.reglement.isNotBlank()) {
+            Titre("Règlement du CDI")
+            Text(i.reglement)
+        }
+        if (i.ressources.isNotEmpty()) Titre("Liens utiles")
+        i.ressources.filter { it.adresse.startsWith("https://") }.forEach { r ->
+            OutlinedButton(
+                onClick = { ouvrir.openUri(r.adresse) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text(r.titre) }
+        }
     }
 }
 

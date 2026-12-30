@@ -83,6 +83,20 @@ private struct MesPretsCdiVue: View {
                     }
                 }
             }
+            Chargeur(modele: modele, cle: "cdi-infos", charger: { direct(try await modele.client!.infosCdi()) }) { i, _ in
+                if !i.reglement.isEmpty {
+                    Section("Règlement du CDI") { Text(i.reglement) }
+                }
+                if !i.ressources.isEmpty {
+                    Section("Liens utiles") {
+                        ForEach(i.ressources) { r in
+                            if r.adresse.hasPrefix("https://"), let url = URL(string: r.adresse) {
+                                Link(r.titre, destination: url).frame(minHeight: 44)
+                            }
+                        }
+                    }
+                }
+            }
             Section("Chercher au catalogue") {
                 TextField("Un titre, un auteur", text: $saisie)
                     .textInputAutocapitalization(.never)

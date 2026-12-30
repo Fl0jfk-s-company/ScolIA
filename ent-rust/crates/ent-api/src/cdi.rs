@@ -4,7 +4,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::cdi::{
     AutoriteVue, ChangerStatut, CreerAutorite, CreerExemplaires, ExemplaireVue, FaitExemplaire, LocalisationVue, ModifierExemplaire,
@@ -17,6 +17,7 @@ use ent_db::EntDbError;
 use ent_types::cdi_avis::*;
 use ent_types::cdi_campagne::*;
 use ent_types::cdi_demande::*;
+use ent_types::cdi_vie::*;
 use ent_types::cdi_lieu::*;
 use ent_types::cdi_manuels::*;
 use ent_types::cdi_periodiques::*;
@@ -76,6 +77,13 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/demandes-pret", get(demandes_pret))
         .route("/cdi/demandes-pret/{id}/validation", post(valider_demande))
         .route("/cdi/demandes-pret/{id}/refus", post(refuser_demande))
+        .route("/cdi/infos", get(infos_cdi))
+        .route("/cdi/reglement", put(poser_reglement))
+        .route("/cdi/ressources", post(ajouter_ressource))
+        .route("/cdi/ressources/{id}/retrait", post(retirer_ressource))
+        .route("/cdi/bilan-annuel", get(bilan_annuel))
+        .route("/cdi/controle-conservation", get(controle_conservation))
+        .route("/cdi/aide", post(appeler_adulte))
         .route("/cdi/pret-mobile", get(reglage_pret_mobile).put(regler_pret_mobile))
         .route("/cdi/moi/reservations", post(reserver))
         .route("/cdi/moi/reservations/{id}/annulation", post(annuler_reservation))
@@ -282,6 +290,34 @@ async fn reglage_pret_mobile(State(st): State<AppState>, s: EntSession) -> Res<J
 
 async fn regler_pret_mobile(State(st): State<AppState>, s: EntSession, Json(r): Json<ReglagePretMobileDto>) -> Res<StatusCode> {
     st.ent.cdi_pret_mobile_regler_for_actor(s.etablissement_id, s.user_id, &s.role, r).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn infos_cdi(State(st): State<AppState>, s: EntSession) -> Res<Json<InfosCdiDto>> {
+    json(st.ent.cdi_infos_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn poser_reglement(State(st): State<AppState>, s: EntSession, Json(d): Json<ReglementCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_reglement_poser_for_actor(s.etablissement_id, s.user_id, &s.role, &d.texte).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn ajouter_ressource(State(st): State<AppState>, s: EntSession, Json(d): Json<NouvelleRessourceCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_ressource_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_ressource(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_ressource_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_annuel(State(st): State<AppState>, s: EntSession) -> Res<Json<BilanAnnuelCdiDto>> {
+    json(st.ent.cdi_bilan_annuel_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn controle_conservation(State(st): State<AppState>, s: EntSession) -> Res<Json<ControleConservationCdiDto>> {
+    json(st.ent.cdi_controle_conservation_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn appeler_adulte(State(st): State<AppState>, s: EntSession) -> Res<StatusCode> {
+    st.ent.cdi_appeler_adulte_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn etiquettes(State(st): State<AppState>, s: EntSession, Json(f): Json<EtiquettesCdiDto>) -> Res<Json<PlancheCdiDto>> {

@@ -12,6 +12,7 @@ use ent_types::cdi::{
 };
 use ent_types::cdi_campagne::*;
 use ent_types::cdi_demande::*;
+use ent_types::cdi_vie::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -488,6 +489,44 @@ impl ApiClient {
             Some(corps(a)?),
         )
         .await
+    }
+
+    /// `GET /cdi/infos` : règlement et liens utiles.
+    pub async fn cdi_infos(&self) -> Result<InfosCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/infos", None).await
+    }
+
+    pub async fn cdi_poser_reglement(&self, d: &ReglementCdiDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/cdi/reglement", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_ajouter_ressource(&self, n: &NouvelleRessourceCdiDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/cdi/ressources", Some(json!(n)))
+            .await
+    }
+
+    pub async fn cdi_retirer_ressource(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/ressources/{id}/retrait"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn cdi_bilan_annuel(&self) -> Result<BilanAnnuelCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/bilan-annuel", None).await
+    }
+
+    pub async fn cdi_controle_conservation(&self) -> Result<ControleConservationCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/controle-conservation", None)
+            .await
+    }
+
+    pub async fn cdi_appeler_adulte(&self) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/cdi/aide", Some(json!({})))
+            .await
     }
 
     /// `GET /cdi/demandes-pret` : ce qui attend au comptoir.

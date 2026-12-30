@@ -547,3 +547,53 @@ async fn mon_materiel_de_l_eleve_et_de_sa_famille() {
     c.ent.materiel_rappels_retard_au(c.etab, mercredi).await.unwrap();
     assert_eq!(rappels().await, une_fois);
 }
+
+/// Une demande se confie à un agent, qui note temps et coût ; la transmission reste au gestionnaire ; la fiche d'un
+/// bien porte salle, garantie et valeur.
+#[tokio::test]
+async fn traiter_une_demande_et_tenir_la_fiche_d_un_bien() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let dir = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: "direction" };
+    let prof = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    let saisie = crate::materiel_m1::InterventionSaisie {
+        bien_id: None,
+        lieu_libelle: Some("Salle 12".into()),
+        nature: "panne".into(),
+        urgence: Some("haute".into()),
+        description: "Radiateur froid".into(),
+    };
+    let d = ent.materiel_intervention_ouvrir(&dir, saisie).await.unwrap();
+    assert!(ent.materiel_traitements(&prof).await.unwrap().iter().all(|x| x.id != d.id));
+    let mut s = ent_types::materiel_suivi::TraitementSaisieDto {
+        affecte_user_id: Some(cast.prof.user_id),
+        transmise_a: "Collectivité".into(),
+        ..Default::default()
+    };
+    ent.materiel_traiter(&dir, d.id, s.clone()).await.unwrap();
+    s.affecte_user_id = None;
+    s.transmise_a = String::new();
+    s.temps_minutes = Some(20);
+    s.attente_motif = "purgeur".into();
+    ent.materiel_traiter(&prof, d.id, s).await.unwrap();
+    let vue = ent.materiel_traitements(&prof).await.unwrap().into_iter().find(|x| x.id == d.id).unwrap();
+    assert_eq!((vue.affecte_user_id, vue.transmise_a.as_deref(), vue.temps_minutes), (Some(cast.prof.user_id), Some("Collectivité"), Some(20)));
+    assert!(ent.materiel_fiches(&prof).await.is_err());
+    let etiquette = format!("F-{}", uuid::Uuid::new_v4().simple());
+    let bien = ent
+        .materiel_bien_creer(&dir, crate::materiel_m1::BienSaisie {
+            etiquette,
+            categorie: "audiovisuel".into(),
+            libelle: "Vidéoprojecteur".into(),
+            numero_serie: None,
+            acquis_le: None,
+            lieu_libelle: None,
+        })
+        .await
+        .unwrap();
+    let f = ent_types::materiel_suivi::FicheBienDto { salle_id: None, garantie_fin: None, valeur_centimes: Some(95_000) };
+    ent.materiel_bien_fiche(&dir, bien.id, f).await.unwrap();
+    assert!(ent.materiel_fiches(&dir).await.unwrap().iter().any(|x| x.id == bien.id && x.valeur_centimes == Some(95_000)));
+}

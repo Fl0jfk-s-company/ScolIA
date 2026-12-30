@@ -130,6 +130,14 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
                 }
             })}
         </section>
+        <p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    session::client().cdi_appeler_adulte().await?;
+                    Ok("La vie scolaire est prévenue.".to_string())
+                })
+            })>"Demander un adulte de la vie scolaire"</Bouton>
+        </p>
         <Demandes droits=droits ecriture=ecriture version=RwSignal::new(0u32)/>
         <Retour ecriture=ecriture/>
         {droits.parametrer.then(|| view! { <Cartes ecriture=ecriture/> })}

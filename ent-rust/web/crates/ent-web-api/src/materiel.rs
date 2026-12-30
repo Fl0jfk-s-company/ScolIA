@@ -8,6 +8,7 @@ use ent_types::materiel::{
     ReservationSaisieDto, SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto,
     TableauDto,
 };
+use ent_types::materiel_suivi::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -122,6 +123,42 @@ impl ApiClient {
             Methode::Post,
             &format!("/materiel/interventions/{id}/reouverture"),
             None,
+        )
+        .await
+    }
+
+    /// Demandes ouvertes à traiter (toutes pour qui gère, sinon les siennes).
+    pub async fn materiel_traitements(&self) -> Result<Vec<TraitementDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/traitements", None)
+            .await
+    }
+
+    pub async fn materiel_traiter(
+        &self,
+        id: Uuid,
+        s: &TraitementSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/traitement"),
+            Some(corps(s)?),
+        )
+        .await
+    }
+
+    pub async fn materiel_salles(&self) -> Result<Vec<SalleMaterielDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/salles", None).await
+    }
+
+    pub async fn materiel_fiches(&self) -> Result<Vec<BienFicheDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/fiches", None).await
+    }
+
+    pub async fn materiel_bien_fiche(&self, id: Uuid, f: &FicheBienDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/fiche"),
+            Some(corps(f)?),
         )
         .await
     }

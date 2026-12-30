@@ -470,3 +470,31 @@ async fn pret_demande_au_telephone_puis_valide() {
         .all(|x| x.id != d.id));
     regler(false).await.unwrap();
 }
+
+/// Règlement et liens lus par tous et tenus par le documentaliste, bilan en nombres, contrôle de conservation.
+#[tokio::test]
+async fn informations_bilan_et_conservation() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, prof, parent) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.prof.user_id, cast.parent_lea.user_id);
+    ouvrir_cdi(&ent, etab, dir).await;
+    fonds(&ent, etab, dir, 1, "livre").await;
+    let lien = |adresse: &str| ent_types::cdi_vie::NouvelleRessourceCdiDto { titre: "Sitothèque".into(), adresse: adresse.into(), rubrique: String::new() };
+    assert!(matches!(ent.cdi_ressource_ajouter_for_actor(etab, prof, "prof", lien("https://exemple.org")).await, Err(EntDbError::Forbidden)));
+    assert!(est_refus(&ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("javascript:alert(1)")).await, RefusMetier::Invalide));
+    ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("https://exemple.org")).await.unwrap();
+    ent.cdi_reglement_poser_for_actor(etab, adm, "admin", "Silence.").await.unwrap();
+    let infos = ent.cdi_infos_for_actor(etab, prof, "prof").await.unwrap();
+    assert_eq!(infos.reglement, "Silence.");
+    let id = infos.ressources.iter().find(|r| r.titre == "Sitothèque").unwrap().id;
+    ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.unwrap();
+    assert!(ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.is_err());
+
+    assert!(ent.cdi_bilan_annuel_for_actor(etab, adm, "admin").await.unwrap().exemplaires_entres >= 1);
+    assert!(matches!(ent.cdi_bilan_annuel_for_actor(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
+    let c = ent.cdi_controle_conservation_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!(c.en_retard_de_deliement, 0);
+    assert!(matches!(ent.cdi_appeler_adulte_for_actor(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
+    ent.cdi_appeler_adulte_for_actor(etab, adm, "admin").await.unwrap();
+}

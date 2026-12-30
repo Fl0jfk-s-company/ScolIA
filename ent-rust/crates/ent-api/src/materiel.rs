@@ -16,6 +16,7 @@ use ent_db::materiel_m4::{
     PointageVue,
 };
 use ent_db::materiel_m5::TableauVue;
+use ent_types::materiel_suivi::*;
 use ent_types::materiel::{SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -73,6 +74,11 @@ pub fn routes() -> Router<AppState> {
             get(interventions).post(intervention_ouvrir),
         )
         .route("/materiel/interventions/{id}/reouverture", post(intervention_rouvrir))
+        .route("/materiel/traitements", get(traitements))
+        .route("/materiel/interventions/{id}/traitement", post(traiter))
+        .route("/materiel/salles", get(salles))
+        .route("/materiel/fiches", get(fiches))
+        .route("/materiel/biens/{id}/fiche", post(fiche_bien))
         .route(
             "/materiel/interventions/{id}/suivi",
             post(intervention_suivre),
@@ -243,6 +249,28 @@ async fn intervention_ouvrir(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn traitements(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<TraitementDto>>> {
+    Ok(Json(s.ent.materiel_traitements(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn traiter(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<TraitementSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_traiter(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn salles(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SalleMaterielDto>>> {
+    Ok(Json(s.ent.materiel_salles(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn fiches(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<BienFicheDto>>> {
+    Ok(Json(s.ent.materiel_fiches(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn fiche_bien(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<FicheBienDto>) -> Res<StatusCode> {
+    s.ent.materiel_bien_fiche(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn intervention_rouvrir(

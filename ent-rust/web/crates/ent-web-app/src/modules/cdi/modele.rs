@@ -55,6 +55,9 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
     if d.lire {
         v.push(("mes-prets", "Mes prêts"));
     }
+    if d.cataloguer || d.parametrer {
+        v.push(("bilan", "Bilan et informations"));
+    }
     if d.parametrer {
         v.push(("reglages", "Réglages"));
     }
@@ -977,6 +980,7 @@ mod tests {
                 "periodiques",
                 "lieu",
                 "mes-prets",
+                "bilan",
                 "reglages"
             ]
         );

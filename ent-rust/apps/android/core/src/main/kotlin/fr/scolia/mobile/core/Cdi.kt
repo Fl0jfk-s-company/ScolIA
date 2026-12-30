@@ -79,6 +79,12 @@ data class DemandePretCdi(
 @Serializable
 data class DemanderPretCdiBody(@SerialName("code_barres") val codeBarres: String)
 
+@Serializable
+data class RessourceCdi(val id: String, val titre: String, val adresse: String, val rubrique: String = "")
+
+@Serializable
+data class InfosCdi(val reglement: String = "", val ressources: List<RessourceCdi> = emptyList())
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
 object Cdi {
     const val PREFIXE_CHEMINS = "/cdi/"
@@ -141,6 +147,8 @@ suspend fun ApiClient.pretsEnfantCdi(eleveId: String): PretsEnfantCdi =
 
 suspend fun ApiClient.chercherNoticesCdi(q: String): List<NoticeCdi> =
     get("/cdi/notices?q=${ApiClient.q(q)}&limite=20", ListSerializer(NoticeCdi.serializer()))
+
+suspend fun ApiClient.infosCdi(): InfosCdi = get("/cdi/infos", InfosCdi.serializer())
 
 suspend fun ApiClient.reglagePretMobileCdi(): ReglagePretMobileCdi = get("/cdi/pret-mobile", ReglagePretMobileCdi.serializer())
 

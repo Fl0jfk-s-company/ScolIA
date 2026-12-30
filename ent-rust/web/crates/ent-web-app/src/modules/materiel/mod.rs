@@ -8,6 +8,7 @@ pub use materiel_astreinte::PageAstreinte;
 mod modele;
 mod mon_materiel;
 mod sortie;
+mod suivi;
 pub use mon_materiel::PageMonMateriel;
 
 use ent_web_ui::{
@@ -92,7 +93,9 @@ pub fn PageMateriel() -> impl IntoView {
                 }
             }}
         </section>
+        {move || view! { <suivi::Traitements gerer=moteur.get().a("agenda.lieux.gerer")/> }}
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
+            <suivi::Fiches aujourdhui=crate::noyau::temps::aujourdhui()/>
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
             <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>

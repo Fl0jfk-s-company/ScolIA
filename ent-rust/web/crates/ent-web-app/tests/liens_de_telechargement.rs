@@ -39,6 +39,10 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "ticket",
     "avis_de_somme_data",
     "export_pertes_csv(&l)",
+    "bilan_data",
+    "registre_data",
+    // `data:` fabriquée par `materiel/suivi.rs::export_immobilises` (test du module).
+    "immobilises_data",
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.
