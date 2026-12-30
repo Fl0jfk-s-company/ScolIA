@@ -330,6 +330,7 @@ mod tests {
             id, eleve_id: id, indicateur: "punitions".into(), seuil: 3, fenetre_jours: 15, constatee_le: jour,
             valeur: 3, etat: "ouverte".into(), pris_en_charge_par: None, pris_en_charge_le: None, cloture: None,
             close_le: None, regle: "3 punitions en 15 jours".into(), raisons: "3 punitions : 3/11, 7/11, 12/11".into(),
+            eleve_nom: None, eleve_classe: None,
         };
         let detail = AlerteDetail {
             alerte,
