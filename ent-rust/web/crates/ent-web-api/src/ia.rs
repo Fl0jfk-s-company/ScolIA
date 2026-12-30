@@ -130,8 +130,14 @@ impl ApiClient {
 
     /// `POST /ia/taches/{tache}` : lance une tâche ; la réponse n'est conservée nulle part.
     pub async fn ia_comprendre(&self, demande: &str) -> Result<ComprisDto, ApiError> {
-        self.appel(Methode::Post, "/ia/comprendre", corps(&DemandeComprisBody { demande: demande.to_string() })?)
-            .await
+        self.appel(
+            Methode::Post,
+            "/ia/comprendre",
+            corps(&DemandeComprisBody {
+                demande: demande.to_string(),
+            })?,
+        )
+        .await
     }
 
     pub async fn ia_lancer_tache(

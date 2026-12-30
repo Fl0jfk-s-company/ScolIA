@@ -372,9 +372,9 @@ fn Reglage(
             premiere.get_untracked().trim().parse::<i16>(),
             seconde.get_untracked().trim().parse::<i16>(),
         ) else {
-            ecriture
-                .erreur
-                .set(Some("Les délais de relance sont des nombres de jours.".into()));
+            ecriture.erreur.set(Some(
+                "Les délais de relance sont des nombres de jours.".into(),
+            ));
             return;
         };
         let b = ReglageMiseEnService {

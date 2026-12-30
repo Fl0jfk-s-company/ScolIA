@@ -25,6 +25,8 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "href",                       // `data:` (exports de la facturation)
     "export",                     // `lien_export_coffre`
     "ics",                        // littéral `/web/api/agenda/…` (contrôle 2)
+    "modele_tableur", // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
+    "dictionnaire",   // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`

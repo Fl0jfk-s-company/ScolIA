@@ -4,9 +4,7 @@
 use ent_web_api::rgpd_conformite_types::{
     FaitRevueDto, PointRevueDto, RapportAnnuelDto, RevueAnnuelleBody, RevueFaiteDto,
 };
-use ent_web_ui::{
-    Alerte, Bouton, EnTetePage, Niveau, Selection, Squelette, Variante, ZoneTexte,
-};
+use ent_web_ui::{Alerte, Bouton, EnTetePage, Niveau, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -171,15 +169,30 @@ fn Faite(f: RevueFaiteDto, faits: Vec<FaitRevueDto>, annee: i32) -> impl IntoVie
 #[component]
 fn Rapport(r: RapportAnnuelDto) -> impl IntoView {
     let chiffres = [
-        ("Fiches du registre validées", format!("{} sur {}", r.fiches_validees, r.fiches_actives)),
-        ("Durées de conservation validées", format!("{} sur {}", r.regles_validees, r.regles_total)),
-        ("Mentions d'information publiées", r.mentions_publiees.to_string()),
+        (
+            "Fiches du registre validées",
+            format!("{} sur {}", r.fiches_validees, r.fiches_actives),
+        ),
+        (
+            "Durées de conservation validées",
+            format!("{} sur {}", r.regles_validees, r.regles_total),
+        ),
+        (
+            "Mentions d'information publiées",
+            r.mentions_publiees.to_string(),
+        ),
         ("Demandes de droits reçues", r.demandes_recues.to_string()),
         ("Closes", r.demandes_closes.to_string()),
         ("En cours", r.demandes_en_cours.to_string()),
         ("Hors délai", r.demandes_hors_delai.to_string()),
-        ("Sous-traitants de ScolIA", r.soustraitants_plateforme.to_string()),
-        ("Sous-traitants de l'établissement", r.soustraitants_locaux.to_string()),
+        (
+            "Sous-traitants de ScolIA",
+            r.soustraitants_plateforme.to_string(),
+        ),
+        (
+            "Sous-traitants de l'établissement",
+            r.soustraitants_locaux.to_string(),
+        ),
         ("Analyse d'impact", r.aipd),
     ];
     view! {

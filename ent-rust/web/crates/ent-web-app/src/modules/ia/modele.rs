@@ -1014,7 +1014,10 @@ pub fn adresse_destination(code: &str) -> Option<(&'static str, &'static str)> {
         "emploi_du_temps" => ("/web/edt/semaine", "Ouvrir l'emploi du temps"),
         "facturation" => ("/web/mes-factures", "Ouvrir les factures"),
         "eleves" => ("/web/eleves", "Ouvrir les élèves"),
-        "assistant_reglages" => ("/web/assistant/reglages", "Ouvrir les réglages de l'assistant"),
+        "assistant_reglages" => (
+            "/web/assistant/reglages",
+            "Ouvrir les réglages de l'assistant",
+        ),
         _ => return None,
     })
 }
@@ -1037,7 +1040,16 @@ mod tests_destinations {
 
     #[test]
     fn chaque_destination_du_coeur_a_son_ecran() {
-        for code in ["absences", "notes", "messagerie", "agenda", "emploi_du_temps", "facturation", "eleves", "assistant_reglages"] {
+        for code in [
+            "absences",
+            "notes",
+            "messagerie",
+            "agenda",
+            "emploi_du_temps",
+            "facturation",
+            "eleves",
+            "assistant_reglages",
+        ] {
             assert!(adresse_destination(code).is_some(), "{code}");
         }
         assert!(adresse_destination("inconnu").is_none());
