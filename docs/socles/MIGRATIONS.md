@@ -207,6 +207,7 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `orn_defi.assertion` | exception | assertion `webauthn-rs` vérifiée, conservée comme preuve |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
+| `ent_inscription_prevision_instantane.lignes` | exception | photo figée d'une prévision d'effectifs, seulement comparée |
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
 | `ent_structure_journal.avant` / `.apres` | exception | journal en ajout seul |
 | `ent_delegation.droits`, `ent_inscription_dossier.resolutions`, `ent_inscription_dossier.scolarite_actuelle`, `ent_signalement_assiduite.dossier` | normalisée (560–563), en lecture seule | retrait de la colonne : lot ultérieur |
