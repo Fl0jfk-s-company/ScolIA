@@ -36,7 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/elections-ca/listes/{id}/remplacement", post(remplacer))
         .route("/elections-ca/{id}/plis", post(plis))
         .route("/elections-ca/{id}/depot-resultats", post(depot_resultats))
-        .route("/seances/{id}/pieces", post(ajouter_piece).layer(corps_fichier.clone()))
+        .route("/seances/{id}/pieces", post(ajouter_piece).layer(corps_fichier))
         .route("/seances/pieces/{id}/depot", post(fournir_piece).layer(corps_fichier))
         .route("/seances/pieces/{id}/retrait", post(retirer_piece))
         .route("/seances/pieces/{id}/lien", post(lien_piece))
