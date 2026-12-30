@@ -24,6 +24,10 @@ Comblement partiel des manques relevés par `VERIFICATION_LOTS_F18-34_2026-12-29
 - **30 CH7** : sur un texte collé, corriger, simplifier, raccourcir ou expliquer ; rien n'est gardé.
 - **28 MS10 (MSE-238)** : visite guidée par rôle, à partir des fiches de prise en main (web).
 
+Vérifié en local le 30 décembre : tests ciblés `ent-db` et `ent-api`, `ent-types`, les tests web de la CI et le cœur
+Android. Non vérifié : module `app` Android et code Swift (ni SDK Android ni Swift dans le conteneur), suites serveur complètes,
+rustfmt et clippy.
+
 ## Reste (non codé)
 - 27 : catégories d'IBAN et `doublon.copie` (durées à confirmer), demandes éclatées (G10), versements en lecture
   restreinte (G12), IA conformité (G11), reste de G9 (mesures, chartes, export, remplacement).
