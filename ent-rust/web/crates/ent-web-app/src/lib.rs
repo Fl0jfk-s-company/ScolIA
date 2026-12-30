@@ -517,6 +517,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("main-courante") view=modules::surete::PageMainCourante/>
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
                     <Route path=path!("signaler-danger") view=modules::surete::PageSignalerDanger/>
+                    <Route path=path!("ppms") view=modules::surete::PagePpms/>
                     <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
                     <Route path=path!("portail/regles") view=modules::regles_sortie::PageReglesSortie/>

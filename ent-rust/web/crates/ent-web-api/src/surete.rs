@@ -528,3 +528,27 @@ impl ApiClient {
         .map(|_| ())
     }
 }
+
+impl ApiClient {
+    pub async fn ppms(&self) -> Result<Vec<PpmsElementDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms", None).await
+    }
+
+    pub async fn creer_ppms(&self, b: &PpmsSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/ppms", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn modifier_ppms(&self, id: Uuid, b: &PpmsSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, &format!("/accueil/ppms/{id}"), corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn supprimer_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Delete, &format!("/accueil/ppms/{id}"), None)
+            .await
+            .map(|_| ())
+    }
+}

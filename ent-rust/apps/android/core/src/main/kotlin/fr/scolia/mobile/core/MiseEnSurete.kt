@@ -1,5 +1,6 @@
 package fr.scolia.mobile.core
 
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
@@ -167,3 +168,11 @@ object SignalerDanger {
 suspend fun ApiClient.signalerDanger(corps: SignalerDangerBody, cle: String? = null) {
     postSansReponse("/accueil/alerte/signalements", json.encodeToString(SignalerDangerBody.serializer(), corps), cle)
 }
+
+// ---------- Consignes PPMS (socle 14, AS9) ----------
+
+@Serializable
+data class ConsignePpms(val id: String, val rubrique: String, val titre: String, val contenu: String)
+
+/** Le serveur filtre ce que chacun a le droit de lire. */
+suspend fun ApiClient.consignesPpms(): List<ConsignePpms> = get("/accueil/ppms", ListSerializer(ConsignePpms.serializer()))

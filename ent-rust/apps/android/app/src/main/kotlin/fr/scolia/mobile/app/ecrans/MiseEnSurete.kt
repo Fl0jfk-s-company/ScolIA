@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
@@ -51,6 +52,8 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MiseEnSurete
 import fr.scolia.mobile.core.PointageAlerteBody
 import fr.scolia.mobile.core.PresentsAlerte
+import fr.scolia.mobile.core.ConsignePpms
+import fr.scolia.mobile.core.consignesPpms
 import fr.scolia.mobile.core.SignalerDanger
 import fr.scolia.mobile.core.SignalerDangerBody
 import fr.scolia.mobile.core.signalerDanger
@@ -78,7 +81,18 @@ fun EcranSignalerDanger(modele: AppModele) {
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
+    var consignes by remember { mutableStateOf<List<ConsignePpms>>(emptyList()) }
     val portee = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        // Lecture de confort : son échec ne doit jamais gêner le signalement.
+        consignes = try {
+            client.consignesPpms()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Signaler un danger")
@@ -110,6 +124,15 @@ fun EcranSignalerDanger(modele: AppModele) {
             onClick = { erreur = null; info = null; aConfirmer = SignalerDangerBody(kind, lieu.trim()) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("danger-signaler"),
         ) { Text("Signaler") }
+        if (consignes.isNotEmpty()) Titre("Consignes PPMS")
+        consignes.forEach { c ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(c.titre, fontWeight = FontWeight.Bold)
+                    Text(c.contenu)
+                }
+            }
+        }
     }
 
     aConfirmer?.let { b ->

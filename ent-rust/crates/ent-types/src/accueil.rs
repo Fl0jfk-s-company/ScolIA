@@ -442,3 +442,38 @@ pub struct McReglageDto {
     #[serde(default)]
     pub categories_masquees: Vec<String>,
 }
+
+/// Élément du référentiel PPMS (AS9). `rubrique` : voir `RUBRIQUES_PPMS` ; `nature` : l'alerte concernée, si utile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PpmsSaisieDto {
+    pub rubrique: String,
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub titre: String,
+    pub contenu: String,
+    #[serde(default)]
+    pub ordre: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PpmsElementDto {
+    pub id: Uuid,
+    pub rubrique: String,
+    pub nature: Option<String>,
+    pub titre: String,
+    pub contenu: String,
+    pub ordre: i32,
+}
+
+/// Code et libellé des rubriques, dans l'ordre d'affichage.
+pub const RUBRIQUES_PPMS: [(&str, &str); 9] = [
+    ("fiche_reflexe", "Fiches réflexes"),
+    ("rassemblement", "Points de rassemblement"),
+    ("zone", "Zones de mise à l'abri"),
+    ("plan", "Plans"),
+    ("cellule", "Cellule de crise"),
+    ("annuaire", "Annuaire de crise"),
+    ("mallette", "Mallettes"),
+    ("evacuation", "Aide à l'évacuation"),
+    ("communication", "Communication"),
+];

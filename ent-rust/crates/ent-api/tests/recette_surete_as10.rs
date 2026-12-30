@@ -126,3 +126,24 @@ fn signal_alerte_avis_et_decisions() {
         assert!(apres.texte.contains("Fin d'alerte"), "{}", apres.texte);
     });
 }
+
+#[test]
+fn le_ppms_se_lit_par_les_personnels_et_cache_l_aide_a_l_evacuation() {
+    let m = monde_ou_skip!();
+    rt().block_on(async {
+        let dir = Some(m.jeton(Direction));
+        let fiche = json!({"rubrique": "fiche_reflexe", "nature": "intrusion", "titre": "Se barricader", "contenu": "Fermer, éteindre, silence."});
+        let aide = json!({"rubrique": "evacuation", "titre": "Aidants", "contenu": "Salle 12 : fauteuil roulant."});
+        for b in [&fiche, &aide] {
+            let r = m.appel("POST", "/accueil/ppms", dir, Some(b)).await;
+            assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        }
+        let r = m.appel("POST", "/accueil/ppms", Some(m.jeton(Prof)), Some(&fiche)).await;
+        assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
+        let prof = m.appel("GET", "/accueil/ppms", Some(m.jeton(Prof)), None).await;
+        assert!(prof.texte.contains("barricader") && !prof.texte.contains("fauteuil"), "{}", prof.texte);
+        assert!(m.appel("GET", "/accueil/ppms", dir, None).await.texte.contains("fauteuil"));
+        let famille = m.appel("GET", "/accueil/ppms", Some(m.jeton(Parent)), None).await;
+        assert_eq!(famille.statut, StatusCode::FORBIDDEN, "{}", famille.texte);
+    });
+}

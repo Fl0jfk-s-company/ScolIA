@@ -199,3 +199,17 @@ public extension ApiClient {
         _ = try await envoyer("POST", "/accueil/alerte/signalements", corps: try Self.encodeur.encode(corps), cle: cle)
     }
 }
+
+// MARK: Consignes PPMS (socle 14, AS9)
+
+public struct ConsignePpms: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let rubrique: String
+    public let titre: String
+    public let contenu: String
+}
+
+public extension ApiClient {
+    /// Le serveur filtre ce que chacun a le droit de lire.
+    func consignesPpms() async throws -> [ConsignePpms] { try await get("/accueil/ppms") }
+}

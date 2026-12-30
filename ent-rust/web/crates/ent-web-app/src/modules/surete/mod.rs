@@ -10,6 +10,8 @@ mod registre;
 mod visiteurs;
 
 pub use alerte::{PageSignalerDanger, PageSurete};
+pub use ppms::PagePpms;
+mod ppms;
 pub use main_courante::PageMainCourante;
 pub use portail::PagePortail;
 pub use recherche::PageRecherche;

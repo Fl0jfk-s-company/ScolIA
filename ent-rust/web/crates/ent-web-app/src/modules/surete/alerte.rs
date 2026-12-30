@@ -36,6 +36,7 @@ pub fn PageSurete() -> impl IntoView {
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
         <p class="fin-rangee"><a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a></p>
+        <p><a href="/web/ppms">"Consignes PPMS"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match ouverte.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -318,6 +319,7 @@ pub fn PageSignalerDanger() -> impl IntoView {
             titre="Signaler un danger".to_string()
             sous_titre="La direction est prévenue sur ScolIA. En cas d'urgence, appelez d'abord le 17, le 18 ou le 112.".to_string()
         />
+        <p><a href="/web/ppms">"Voir les consignes PPMS"</a></p>
         <RetourEcriture ecriture=ecriture/>
         <div class="dis-ligne">
             <Selection id="dgr-kind" libelle="Nature" valeur=genre

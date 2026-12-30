@@ -40,6 +40,8 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/alerte/signalements/{id}/traiter", post(traiter_danger))
         .route("/accueil/alerte/{id}/decisions", get(decisions).post(noter_decision))
         .route("/accueil/alerte/reglage", get(reglage_alerte).put(regler_alerte))
+        .route("/accueil/ppms", get(ppms).post(creer_ppms))
+        .route("/accueil/ppms/{id}", axum::routing::put(modifier_ppms).delete(supprimer_ppms))
         .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
         .route("/accueil/main-courante/historique", get(mc_historique))
@@ -338,6 +340,53 @@ async fn regler_alerte(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ppms(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let l = s
+        .ent
+        .ppms_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(l))
+}
+
+async fn creer_ppms(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<PpmsSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .ppms_enregistrer_a(se.etablissement_id, se.user_id, &se.role, None, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn modifier_ppms(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PpmsSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .ppms_enregistrer_a(se.etablissement_id, se.user_id, &se.role, Some(id), &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn supprimer_ppms(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .ppms_supprimer_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?
+        .then_some(StatusCode::NO_CONTENT)
+        .ok_or((StatusCode::NOT_FOUND, "élément introuvable".into()))
 }
 
 async fn presents_alerte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {

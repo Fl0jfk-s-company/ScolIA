@@ -994,6 +994,7 @@ mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
 pub mod accueil_as10;
+mod accueil_as9;
 mod sorties_suivi;
 mod accueil_ac5;
 mod remise_gestes;

@@ -17,6 +17,7 @@ struct EcranSignalerDanger: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var info: String?
+    @State private var consignes: [ConsignePpms] = []
 
     private var corps: SignalerDangerBody { SignalerDangerBody(kind: kind, lieu: lieu.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
@@ -33,7 +34,19 @@ struct EcranSignalerDanger: View {
                 Button("Signaler", role: .destructive) { erreur = nil; info = nil; aConfirmer = true }
                     .disabled(envoi || !SignalerDanger.envoyable(corps))
             }
+            if !consignes.isEmpty {
+                Section("Consignes PPMS") {
+                    ForEach(consignes) { c in
+                        VStack(alignment: .leading) {
+                            Text(c.titre).font(.headline)
+                            Text(c.contenu)
+                        }
+                    }
+                }
+            }
         }
+        // Lecture de confort : son échec ne doit jamais gêner le signalement.
+        .task { consignes = (try? await modele.client!.consignesPpms()) ?? [] }
         .navigationTitle("Signaler un danger")
         .confirmationDialog("Signaler ce danger ?", isPresented: $aConfirmer, titleVisibility: .visible) {
             Button("Signaler", role: .destructive) { Task { await envoyer(corps) } }
