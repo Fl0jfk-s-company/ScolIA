@@ -967,3 +967,43 @@ mod tests_metiers {
         assert!(metier_incomplet(&m("A", "aucune", None), "", "").is_none());
     }
 }
+
+/// Écran d'une destination reconnue : (adresse, libellé du lien). Le serveur ne donne jamais d'adresse.
+pub fn adresse_destination(code: &str) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        "absences" => ("/web/absences", "Ouvrir les absences"),
+        "notes" => ("/web/evaluations", "Ouvrir les évaluations"),
+        "messagerie" => ("/web/messages", "Ouvrir la messagerie"),
+        "agenda" => ("/web/agenda", "Ouvrir l'agenda"),
+        "emploi_du_temps" => ("/web/edt/semaine", "Ouvrir l'emploi du temps"),
+        "facturation" => ("/web/mes-factures", "Ouvrir les factures"),
+        "eleves" => ("/web/eleves", "Ouvrir les élèves"),
+        "assistant_reglages" => ("/web/assistant/reglages", "Ouvrir les réglages de l'assistant"),
+        _ => return None,
+    })
+}
+
+/// Ce qu'une demande de liste désigne.
+pub fn libelle_liste(code: &str) -> &'static str {
+    match code {
+        "absents_aujourdhui" => "les élèves absents aujourd'hui",
+        "absences_non_justifiees" => "les absences à justifier",
+        "retards" => "les retards",
+        "sans_compte" => "les élèves sans compte",
+        "impayes_famille" => "les factures impayées",
+        _ => "une liste d'élèves",
+    }
+}
+
+#[cfg(test)]
+mod tests_destinations {
+    use super::*;
+
+    #[test]
+    fn chaque_destination_du_coeur_a_son_ecran() {
+        for code in ["absences", "notes", "messagerie", "agenda", "emploi_du_temps", "facturation", "eleves", "assistant_reglages"] {
+            assert!(adresse_destination(code).is_some(), "{code}");
+        }
+        assert!(adresse_destination("inconnu").is_none());
+    }
+}
