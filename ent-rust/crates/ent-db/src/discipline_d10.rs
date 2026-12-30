@@ -130,6 +130,11 @@ pub struct AlerteVue {
     pub regle: String,
     #[sqlx(skip)]
     pub raisons: String,
+    /// Nom et classe, seulement pour qui voit l'élève et n'en est pas un responsable (déport).
+    #[sqlx(skip)]
+    pub eleve_nom: Option<String>,
+    #[sqlx(skip)]
+    pub eleve_classe: Option<String>,
 }
 
 const COLONNES_ALERTE: &str = "id, eleve_id, indicateur, seuil, fenetre_jours, constatee_le, valeur, etat, \
@@ -786,7 +791,35 @@ impl PgEnt {
         .map_err(db)?;
         raisons_alertes(&mut tx, etab, &mut v).await?;
         tx.commit().await.map_err(db)?;
+        self.nommer_alertes(etab, acteur, role, &mut v).await?;
         Ok(v)
+    }
+
+    /// Ajoute le nom et la classe de chaque élève que le lecteur voit ; un responsable de l'élève n'a pas son nom.
+    async fn nommer_alertes(&self, etab: Uuid, acteur: Uuid, role: &str, v: &mut [AlerteVue]) -> Result<(), EntDbError> {
+        for a in v.iter_mut() {
+            match self.exiger_action_eleve(etab, acteur, role, Action::DisciplineAlertesLire, a.eleve_id).await {
+                Ok(()) => {}
+                Err(EntDbError::Forbidden) => continue,
+                Err(e) => return Err(e),
+            }
+            if self.est_titulaire_autorise(etab, acteur, a.eleve_id).await? {
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (nom, classe): (String, Option<String>) = sqlx::query_as(
+                "SELECT btrim(concat_ws(' ', nom, prenom)), classe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(a.eleve_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            a.eleve_nom = Some(nom);
+            a.eleve_classe = classe.filter(|c| !c.is_empty());
+        }
+        Ok(())
     }
 
     async fn lire_alerte(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool)
@@ -821,6 +854,7 @@ impl PgEnt {
         .map_err(db)?;
         journaliser(&mut tx, etab, "alerte", id, "lecture", Some(acteur), Origine::Ecran, None).await?;
         tx.commit().await.map_err(db)?;
+        self.nommer_alertes(etab, acteur, role, &mut a).await?;
         Ok(AlerteDetail { alerte: a.remove(0), faits })
     }
 

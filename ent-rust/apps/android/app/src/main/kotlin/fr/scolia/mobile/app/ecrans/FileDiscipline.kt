@@ -36,10 +36,15 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.AlerteVigilance
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FileDiscipline
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.LigneFile
+import fr.scolia.mobile.core.Vigilance
+import fr.scolia.mobile.core.alertesVigilance
+import fr.scolia.mobile.core.cloreAlerte
+import fr.scolia.mobile.core.prendreEnChargeAlerte
 import fr.scolia.mobile.core.fileDiscipline
 import fr.scolia.mobile.core.prendreEnChargeIncident
 import kotlinx.coroutines.launch
@@ -58,6 +63,8 @@ fun EcranFileDiscipline(modele: AppModele) {
     val client = modele.client!!
     var version by remember { mutableIntStateOf(0) }
     var choisie by remember { mutableStateOf<LigneFile?>(null) }
+    var alerte by remember { mutableStateOf<AlerteVigilance?>(null) }
+    var aClore by remember { mutableStateOf<AlerteVigilance?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -83,6 +90,90 @@ fun EcranFileDiscipline(modele: AppModele) {
             }
             TextButton(onClick = recharger, modifier = Modifier.heightIn(min = 48.dp)) { Text("Actualiser") }
         }
+        Chargeur("discipline-vigilance#$version", modele::sessionPerdue, { directe(client.alertesVigilance()) }) { l, _ ->
+            if (l.isNotEmpty()) {
+                Titre("Vigilance")
+                Text(Vigilance.resume(l), style = MaterialTheme.typography.bodyMedium)
+                l.forEach { a ->
+                    Ligne(Vigilance.titre(a), Vigilance.detail(a))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (Vigilance.prenable(a)) {
+                            OutlinedButton(
+                                onClick = { erreur = null; info = null; alerte = a },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("vigilance-prendre-${a.id}"),
+                            ) { Text("Prendre") }
+                        }
+                        OutlinedButton(
+                            onClick = { erreur = null; info = null; aClore = a },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("vigilance-clore-${a.id}"),
+                        ) { Text("Clore") }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+
+    fun envoyer(message: String, intention: String, geste: suspend (String) -> Unit) {
+        envoi = true
+        portee.launch {
+            erreur = null
+            try {
+                modele.cles.executer(intention) { k -> geste(k) }
+                info = message
+                version++
+            } catch (x: ErreurApi.NonAuthentifie) {
+                modele.sessionPerdue()
+            } catch (x: ErreurApi.AppliTropAncienne) {
+                MiseAJour.exiger(x.message)
+            } catch (x: kotlinx.coroutines.CancellationException) {
+                throw x
+            } catch (x: ErreurApi.HorsLigne) {
+                erreur = "La connexion a échoué : actualisez avant de recommencer."
+                version++
+            } catch (x: Exception) {
+                erreur = x.message
+                version++
+            } finally {
+                envoi = false
+                alerte = null
+                aClore = null
+            }
+        }
+    }
+
+    alerte?.let { a ->
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { if (!envoi) alerte = null },
+            title = { Text("Prendre en charge cette alerte ?") },
+            text = { Text("${Vigilance.titre(a)}\n${Vigilance.detail(a)}") },
+            confirmButton = {
+                TextButton(enabled = !envoi, modifier = Modifier.testTag("vigilance-confirmer"), onClick = {
+                    envoyer("Alerte prise en charge.", Vigilance.intentionPrise(a.id)) { k -> client.prendreEnChargeAlerte(a.id, k) }
+                }) { Text("Prendre en charge") }
+            },
+            dismissButton = { TextButton(enabled = !envoi, onClick = { alerte = null }) { Text("Annuler") } },
+        )
+    }
+
+    aClore?.let { a ->
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { if (!envoi) aClore = null },
+            title = { Text("Clore avec quelle suite ?") },
+            text = {
+                Column {
+                    Vigilance.SUITES.forEach { (code, libelle) ->
+                        TextButton(enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("vigilance-suite-$code"), onClick = {
+                            envoyer("Alerte close.", Vigilance.intentionCloture(a.id)) { k -> client.cloreAlerte(a.id, code, k) }
+                        }) { Text(libelle) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(enabled = !envoi, onClick = { aClore = null }) { Text("Annuler") } },
+        )
     }
 
     choisie?.let { i ->

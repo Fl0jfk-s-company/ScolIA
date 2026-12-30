@@ -93,3 +93,67 @@ suspend fun ApiClient.fileDiscipline(): List<LigneFile> =
 suspend fun ApiClient.prendreEnChargeIncident(id: String, cle: String? = null) {
     postSansReponse("/discipline/incidents/${ApiClient.seg(id)}/prise-en-charge", "{}", cle)
 }
+
+// ---------- Alertes de vigilance (lot D10, DIS-238) : vie scolaire sur mobile ----------
+// Sources : `ent-api/src/discipline_d10.rs` (`alertes`, `prendre_en_charge`, `clore`). Une alerte n'est jamais montrée à la
+// famille ; le nom n'est donné par le serveur qu'à qui voit l'élève.
+
+@Serializable
+data class AlerteVigilance(
+    val id: String,
+    val regle: String = "",
+    val raisons: String = "",
+    /** `ouverte`, `prise_en_charge` ou `close` (liste ouverte). */
+    val etat: String,
+    @SerialName("pris_en_charge_par") val prisEnChargePar: String? = null,
+    @SerialName("eleve_nom") val eleveNom: String? = null,
+    @SerialName("eleve_classe") val eleveClasse: String? = null,
+)
+
+object Vigilance {
+    /** Liste fermée des suites d'une clôture (serveur : `ClotureAlerte`). */
+    val SUITES: List<Pair<String, String>> = listOf(
+        "entretien_eleve" to "Entretien avec l'élève",
+        "contact_famille" to "Contact avec la famille",
+        "suivi_educatif" to "Suivi éducatif ouvert ou en cours",
+        "mesure_educative" to "Mesure éducative",
+        "deja_connu" to "Situation déjà connue et suivie",
+        "sans_suite" to "Sans suite",
+    )
+
+    fun titre(a: AlerteVigilance): String {
+        val nom = a.eleveNom ?: "Un élève"
+        return a.eleveClasse?.let { "$nom ($it)" } ?: nom
+    }
+
+    fun detail(a: AlerteVigilance): String =
+        listOf(a.regle, a.raisons, if (a.prisEnChargePar == null) "à prendre en charge" else "prise en charge")
+            .filter { it.isNotBlank() }.joinToString(" · ")
+
+    fun prenable(a: AlerteVigilance) = a.prisEnChargePar == null && a.etat != "close"
+
+    fun resume(l: List<AlerteVigilance>) = when {
+        l.isEmpty() -> "Aucune alerte de vigilance."
+        else -> "${l.size} alerte(s) de vigilance, dont ${l.count(::prenable)} à prendre en charge."
+    }
+
+    fun intentionPrise(id: String) = "vigilance-prise:$id"
+    fun intentionCloture(id: String) = "vigilance-cloture:$id"
+}
+
+/** Les alertes ouvertes ; un compte sans ce droit n'a simplement pas de section. */
+suspend fun ApiClient.alertesVigilance(): List<AlerteVigilance> =
+    try {
+        get("/discipline/alertes", ListSerializer(AlerteVigilance.serializer()))
+    } catch (x: ErreurApi.Interdit) {
+        emptyList()
+    }
+
+suspend fun ApiClient.prendreEnChargeAlerte(id: String, cle: String? = null) {
+    postSansReponse("/discipline/alertes/${ApiClient.seg(id)}/prise-en-charge", "{}", cle)
+}
+
+suspend fun ApiClient.cloreAlerte(id: String, suite: String, cle: String? = null) {
+    require(Vigilance.SUITES.any { it.first == suite })
+    postSansReponse("/discipline/alertes/${ApiClient.seg(id)}/cloture", "{\"cloture\":\"$suite\"}", cle)
+}

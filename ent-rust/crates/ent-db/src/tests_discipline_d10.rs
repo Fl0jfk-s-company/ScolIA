@@ -118,6 +118,7 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     let alertes = ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea)).await.unwrap();
     assert_eq!(alertes.len(), 1);
     let a = &alertes[0];
+    assert!(a.eleve_nom.as_deref().is_some_and(|n| !n.is_empty()), "le lecteur des alertes a le nom");
     let jm = format!("{}/{}", jour.day(), jour.month());
     assert_eq!(a.raisons, format!("3 punitions : {jm}, {jm}, {jm}"));
     assert_eq!(a.regle, "3 punitions en 15 jours");
