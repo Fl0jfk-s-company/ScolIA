@@ -79,6 +79,7 @@ impl PgEnt {
         let mut comptes: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT m.user_id FROM ent_membership m
               WHERE m.etablissement_id = $1 AND m.user_id <> $2
+                AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1))
                 AND (m.role = 'cpe' OR EXISTS (SELECT 1 FROM ent_san_cercle_membre c
                         WHERE c.etablissement_id = m.etablissement_id AND c.user_id = m.user_id AND c.retire_le IS NULL
                           AND c.fonction IN ('infirmier', 'remplacant', 'medecin')
@@ -91,7 +92,8 @@ impl PgEnt {
         .map_err(db)?;
         if comptes.is_empty() {
             comptes = sqlx::query_scalar(
-                "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND user_id <> $2",
+                "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND user_id <> $2
+                    AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))",
             )
             .bind(etab)
             .bind(acteur)

@@ -180,4 +180,16 @@ async fn urgence_en_classe_previent_la_vie_scolaire_sans_motif() {
     .await
     .unwrap();
     assert_eq!(avis, 1);
+    // Un compte fermé n'est plus prévenu, et ne compte pas parmi les personnes prévenues.
+    sqlx::query("UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(cast.cpe.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let apres = ent
+        .sante_urgence_classe_for_actor(etab, cast.direction.user_id, DIR, corps("Salle 12"))
+        .await
+        .unwrap();
+    assert_eq!(apres.prevenus + 1, r.prevenus);
 }

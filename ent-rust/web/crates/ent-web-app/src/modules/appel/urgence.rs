@@ -39,11 +39,13 @@ pub fn UrgenceEnClasse(eleves: Vec<(Uuid, String)>) -> impl IntoView {
                         .map(|(n, t)| format!("{n} : {t}"))
                         .collect::<Vec<_>>()
                         .join(" · ");
-                    Ok(if u.prevenus == 0 {
-                        format!("Personne n'a pu être prévenu : appelez vous-même. {numeros}")
+                    if u.prevenus == 0 {
+                        Err(format!(
+                            "Personne n'a pu être prévenu : appelez vous-même. {numeros}"
+                        ))
                     } else {
-                        format!("{} personne(s) prévenue(s). {numeros}", u.prevenus)
-                    })
+                        Ok(format!("{} personne(s) prévenue(s). {numeros}", u.prevenus))
+                    }
                 }
                 Err(err) => Err(format!(
                     "{} Appelez le 112 et l'accueil.",
