@@ -16,13 +16,13 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::commun::GardeExamens;
+use super::cours_touches::CoursTouches;
 use super::gestes::{AmenagementsEpreuve, IncidentsEpreuve};
 use super::organisation_modele::{
     est_pret, libelle_role, options_role, phrase_place, places_de_salle, remplissage,
     resume_controle, suivi_lecture, valider_deplacement, valider_erratum, valider_modif_salle,
     valider_proposition, valider_salle, valider_surveillance,
 };
-use super::cours_touches::CoursTouches;
 use super::sujets_copies::{CopiesEpreuve, SujetsEpreuve};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
