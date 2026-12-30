@@ -21,6 +21,8 @@ Manques relevés par la vérification du 29 décembre 2026, vérifiés dans le c
 | 10/T2 | Aucune réaction aux fermetures, jours fériés, grilles ou services changés après publication | Les séances à venir sont recalculées dans la minute (tâche `edt.regeneration`) ; ce qui a commencé ne bouge pas. Un poste vacant s'affiche « Cours non assuré (poste à pourvoir) » dans la semaine de l'élève et de la classe. |
 | 10 (signalé au versement) | Créneaux importés sans cours ni service : le professeur ouvrait un appel vide | Le créneau qui lui est attribué (ou qu'il remplace ce jour-là) fait foi : l'appel porte les élèves de la classe. Les créneaux rattachés à un cours ou un service gardent la règle par public. |
 | 15/A5 | Suppléance sans aucun écran (ABP-180, 181, 239) | Onglet « Suppléance » de la fiche d'absence (web, droit de suppléance) : demande à l'employeur, réponse, nomination sur chaque service, état du remplacement. Pas d'écran mobile : tâche de secrétariat et de direction. |
+| 15/A3 | Présence d'un agent sans écran (155), calendrier des absences absent (173) | Page `/web/personnel/presences` : semaine des absences (noms seuls, « à confirmer ») et réponse présent, absent ou inconnu. Reste : impact AESH, postes et engagements d'autres socles (152 à 154), non calculé. |
+| 15/A2 | Gels, purge à la demande et confidentialité sans écran (161 à 164), export de ses données (149) absent | Onglet « Conservation » de la fiche, page « Conservation des absences » (effacements à venir), bouton « Télécharger mes absences (CSV) ». L'extrait complet des données reste la demande RGPD. |
 
 ## Limites
 
@@ -28,4 +30,4 @@ Manques relevés par la vérification du 29 décembre 2026, vérifiés dans le c
 - Rectorat : pas de compteurs annuels à plafond par nature (ABP-291).
 - iOS : pas de chaîne Swift dans l'environnement de travail ; la CI compile le cœur et les captures.
 - Écran du hall : l'adresse n'est montrée qu'à la création (seule l'empreinte est gardée).
-- Restent ouverts : cours vacant jamais encore projeté (placé sans intervenant : aucune séance datée, seulement compté au contrôle de publication), gels et purge (A2), présence (A3).
+- Restent ouverts : cours vacant jamais encore projeté (placé sans intervenant : aucune séance datée, seulement compté au contrôle de publication), impact AESH, postes et engagements (15/A3).

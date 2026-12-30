@@ -173,6 +173,7 @@ async fn les_pages_sont_rendues_avec_csp_et_sans_style_en_ligne() {
         ("/web/personnel/instruction-absences", "Files des absences"),
         ("/web/personnel/signaler-absence", "Signaler une absence"),
         ("/web/personnel/ce-matin", "Ce matin"),
+        ("/web/personnel/presences", "Présences"),
         ("/web/personnel/remplacements", "Mes remplacements"),
         (
             "/web/personnel/absences/00000000-0000-4000-8000-000000000001",

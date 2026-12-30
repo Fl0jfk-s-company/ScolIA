@@ -12,14 +12,17 @@
 //! (ABP-118) renvoie au cahier de textes, sans écriture ici.
 
 pub mod modele;
+pub mod modele_conservation;
 pub mod modele_heures;
 pub mod modele_parametrage;
+pub mod modele_presences;
 pub mod modele_rattrapages;
 pub mod modele_rcd;
 pub mod modele_suppleance;
 
 mod ce_matin;
 mod commun;
+mod conservation;
 mod declarer;
 mod etats_heures;
 mod fiche;
@@ -31,6 +34,7 @@ mod heures;
 mod mes_absences;
 mod paie;
 mod parametrage;
+mod presences;
 mod rattrapages;
 mod rcd;
 mod rectorat;
@@ -39,6 +43,7 @@ mod signaler;
 mod suppleance;
 
 pub use ce_matin::PageCeMatin;
+pub use conservation::PagePurgesAVenir;
 pub use declarer::PageDeclarerAbsence;
 pub use etats_heures::PageEtatsHeures;
 pub use fiche::PageFicheAbsence;
@@ -47,6 +52,7 @@ pub use greves::PageGreves;
 pub use heures::PageMesHeures;
 pub use mes_absences::PageMesAbsences;
 pub use parametrage::PageParametrageAbsences;
+pub use presences::PagePresences;
 pub use rattrapages::PageRattrapages;
 pub use rcd::PageRcd;
 pub use remplacements::PageMesRemplacements;

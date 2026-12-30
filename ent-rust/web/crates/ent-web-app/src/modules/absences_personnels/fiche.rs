@@ -23,6 +23,7 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::commun::GardePersonnel;
+use super::conservation::OngletConservation;
 use super::fiche_pieces::{OngletFil, OngletPieces};
 use super::modele::{
     actions_agent, actions_fiche, detail_journal, libelle_acteur, libelle_action_etape,
@@ -156,6 +157,9 @@ fn Fiche(
             if !est_mienne && moteur.get().a("personnels.absences.suppleer") {
                 options.insert(4, OptionSegment::new("suppleance", "Suppléance"));
             }
+            if !est_mienne && moteur.get().a("personnels.absences.conservation") {
+                options.push(OptionSegment::new("conservation", "Conservation"));
+            }
             view! { <Segmente nom="absp-onglet" legende="Section de la fiche" valeur=onglet options=options/> }
         }}
         </div>
@@ -165,6 +169,7 @@ fn Fiche(
                 "pieces" => view! { <OngletPieces a=a mienne=mienne instructeur=moteur.get().a("personnels.absences.instruire")/> }.into_any(),
                 "fil" => view! { <OngletFil id=id/> }.into_any(),
                 "impact" => view! { <OngletImpact id=id mienne=est_mienne a=a/> }.into_any(),
+                "conservation" => view! { <OngletConservation id=id/> }.into_any(),
                 "suppleance" => view! { <OngletSuppleance id=id agent_id=a.agent_id/> }.into_any(),
                 "historique" => view! { <OngletHistorique id=id/> }.into_any(),
                 _ => view! { <OngletDecision a=a mienne=mienne ecriture=ecriture/> }.into_any(),
