@@ -27,6 +27,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_echanges.rs", "commentaires, signalements, masquage (ET6)"),
     ("espaces_admin.rs", "volumes, quotas, gel, effacements programmés (ET9, ET11)"),
     ("espaces_portfolio.rs", "portfolio de l'élève (ET10)"),
+    ("espaces_notes.rs", "liens et pages d'un espace (ET4)"),
     ("visio_classe_outils.rs", "visio : vérifie en lecture que l'hôte accède au support qu'il montre (socle 33)"),
     ("visio_continuite_plan.rs", "visio : compte en lecture les classes sans espace de cours ouvert (continuité pédagogique)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
@@ -126,7 +127,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs", "espaces_admin.rs", "espaces_portfolio.rs", "espaces_branchements.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs", "espaces_admin.rs", "espaces_portfolio.rs", "espaces_branchements.rs", "espaces_notes.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
