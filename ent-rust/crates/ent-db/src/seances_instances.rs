@@ -419,7 +419,9 @@ impl PgEnt {
                 "INSERT INTO ent_seance_presence (etablissement_id, seance_id, mandat_id, statut, represente_par, saisi_par)
                  SELECT $1, $2, m.id, $4, $5, $6 FROM ent_mandat m WHERE m.etablissement_id = $1 AND m.id = $3 AND m.instance_id = $7
                     AND m.du <= $8 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $8
-                 ON CONFLICT (seance_id, mandat_id) DO UPDATE SET statut = EXCLUDED.statut, represente_par = EXCLUDED.represente_par, saisi_par = EXCLUDED.saisi_par, saisi_le = now()",
+                 ON CONFLICT (seance_id, mandat_id) DO UPDATE SET statut = EXCLUDED.statut, represente_par = EXCLUDED.represente_par, saisi_par = EXCLUDED.saisi_par, saisi_le = now(),
+                     arrive_a = CASE WHEN ent_seance_presence.statut = EXCLUDED.statut THEN ent_seance_presence.arrive_a END,
+                     parti_a = CASE WHEN ent_seance_presence.statut = EXCLUDED.statut THEN ent_seance_presence.parti_a END",
             )
             .bind(etab)
             .bind(seance_id)

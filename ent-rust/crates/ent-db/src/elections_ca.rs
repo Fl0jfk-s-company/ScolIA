@@ -1938,11 +1938,16 @@ fn rediger_pv(d: &ElectionDetail) -> String {
         t.push("Attribution des sièges :".to_string());
         t.push(x.clone());
     }
-    for x in d.journal.iter().filter(|x| x.nature != "rappel") {
-        t.push(format!("{} : {}", if x.nature == "incident" { "Incident" } else { "Report" }, x.texte));
-    }
     for s in &d.elus {
         t.push(format!("- {} {} : {} ({})", if s.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, s.rang, s.nom, s.liste_libelle));
+    }
+    // Au procès-verbal : les incidents, les reports et les candidats remplacés. Les envois et les dépôts restent au journal.
+    for x in &d.journal {
+        match x.nature.as_str() {
+            "incident" => t.push(format!("Incident : {}", x.texte)),
+            "report" | "remplacement" => t.push(x.texte.clone()),
+            _ => {}
+        }
     }
     if let Some(r) = e.recours_jusqu_au {
         t.push(format!("Résultats proclamés le {}. Contestation possible jusqu'au {}.", e.proclamee_le.map_or_else(String::new, jj), jj(r)));

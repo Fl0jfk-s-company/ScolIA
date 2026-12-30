@@ -86,6 +86,10 @@ impl PgEnt {
         if !texte_ligne(intitule, 1, 200) {
             return Err(refus(RefusMetier::Invalide, "intitulé de la pièce : 1 à 200 caractères, sur une ligne"));
         }
+        // Un fichier refusé ne laisse pas derrière lui une pièce annoncée qui bloquerait la convocation.
+        if let Some((nom, octets)) = &fichier {
+            self.politique_fichiers().valider(UsageFichier::Document, nom, None, octets).map_err(EntDbError::Fichier)?;
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "le dossier de séance ne change plus").await?;
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_seance_piece WHERE etablissement_id = $1 AND seance_id = $2")
@@ -228,13 +232,16 @@ impl PgEnt {
         if let Some(m) = mandat_id {
             mandat_en_exercice(&mut tx, etab, s.id, m).await?;
         }
-        sqlx::query("UPDATE ent_seance SET secretaire_mandat_id = $3 WHERE etablissement_id = $1 AND id = $2 AND pv_etat <> 'approuve'")
+        let n = sqlx::query("UPDATE ent_seance SET secretaire_mandat_id = $3 WHERE etablissement_id = $1 AND id = $2 AND pv_etat <> 'approuve'")
             .bind(etab)
             .bind(seance_id)
             .bind(mandat_id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if n.rows_affected() == 0 {
+            return Err(refus(RefusMetier::Conflit, "le procès-verbal est approuvé : le secrétaire ne change plus"));
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }

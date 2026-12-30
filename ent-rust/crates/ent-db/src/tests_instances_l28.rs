@@ -161,7 +161,9 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.election_emarger_for_actor(etab, dir, "direction", e.id, electeurs[0].id, "correspondance").await.is_err(), "un seul émargement");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "clore").await.unwrap();
     assert!(ent.election_reporter_for_actor(etab, dir, "direction", e.id, jour + Duration::days(3), "Grève").await.is_err(), "vote clos");
-    assert!(ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte.contains("Urne ouverte en retard"));
+    let pv = ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte;
+    assert!(pv.contains("Incident : Urne ouverte en retard"));
+    assert!(!pv.contains("Notice envoyée") && !pv.contains("Plis de vote"), "les envois restent au journal : {pv}");
 
     let detail = ent.election_detail_for_actor(etab, dir, "direction", e.id).await.unwrap();
     let l = detail.listes[0].id;
@@ -540,6 +542,8 @@ async fn suppleants_par_liste_reclamations_et_seconde_convocation() {
     sqlx::query("UPDATE ent_personne SET user_id = $1 WHERE id = $2").bind(cast.prof.user_id).bind(p[0]).execute(ent.pool_verif()).await.unwrap();
     let s5 = ent.seance_creer_for_actor(etab, dir, "direction", creer(50, None)).await.unwrap().id;
     ent.seance_point_ajouter_for_actor(etab, dir, "direction", s5, AjouterPoint { nature: "vote".into(), objet_type: Some("libre".into()), projet_texte: Some("Texte de départ".into()), ..point() }).await.unwrap();
+    assert!(ent.seance_piece_ajouter_for_actor(etab, dir, "direction", s5, "Budget", true, Some(("x.exe".into(), b"MZ\x90\0".to_vec()))).await.is_err());
+    assert!(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().pieces.is_empty(), "un fichier refusé n'annonce pas de pièce");
     let piece = ent.seance_piece_ajouter_for_actor(etab, dir, "direction", s5, "Budget", true, None).await.unwrap();
     assert!(ent.seance_convoquer_for_actor(etab, dir, "direction", s5).await.is_err(), "pièce annoncée manquante");
     assert!(ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "x.exe", b"MZ\x90\0".to_vec()).await.is_err(), "type refusé");
@@ -561,6 +565,13 @@ async fn suppleants_par_liste_reclamations_et_seconde_convocation() {
     ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.unwrap();
     assert!(ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.is_err(), "déjà parti");
     assert!(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().comptes <= avant);
+    // Renvoyer la feuille de présence ne fait pas revenir un membre reparti ; le noter absent efface son départ.
+    let feuille = |statut: &str| vec![Presence { mandat_id: titulaire, statut: statut.into(), represente_par: None }];
+    let parti = |d: crate::seances_instances::SeanceDetail| d.membres.into_iter().find(|m| m.mandat_id == titulaire).unwrap().parti_a.is_some();
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, feuille("present")).await.unwrap();
+    assert!(parti(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap()));
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, feuille("absent")).await.unwrap();
+    assert!(!parti(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap()));
     ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, false).await.unwrap();
     let pid = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().points[0].id;
     ent.seance_point_amender_for_actor(etab, dir, "direction", pid, "Texte amendé").await.unwrap();
