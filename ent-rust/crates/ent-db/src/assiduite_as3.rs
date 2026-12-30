@@ -194,6 +194,8 @@ pub struct EpisodeVueProfesseur {
     pub jour_fin: NaiveDate,
     /// `a_regulariser` ou `regularisee`.
     pub regularisation: String,
+    #[serde(default)]
+    pub eleve_nom: String,
 }
 
 /// Vue de la famille ou de l'élève majeur : libellé à liste fermée, jamais la note interne (R-AS22).
@@ -1344,8 +1346,14 @@ impl PgEnt {
                     jour_debut: r.jour_debut,
                     jour_fin: r.jour_fin,
                     regularisation: if r.etat == "qualifie" { "regularisee" } else { "a_regulariser" }.into(),
+                    eleve_nom: String::new(),
                 });
             }
+        }
+        let ids: Vec<Uuid> = out.iter().map(|e| e.eleve_id).collect();
+        let noms = self.eleve_labels(etab, &ids).await?;
+        for e in &mut out {
+            e.eleve_nom = noms.get(&e.eleve_id).cloned().unwrap_or_default();
         }
         Ok(out)
     }

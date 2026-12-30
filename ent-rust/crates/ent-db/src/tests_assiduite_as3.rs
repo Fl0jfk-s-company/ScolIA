@@ -574,6 +574,7 @@ async fn as3_nj30_le_professeur_ne_qualifie_pas_et_ne_voit_que_la_regularisation
     // Sa vue : l'état de régularisation, rien d'autre.
     let vue = ent.episodes_de_mes_seances_for_actor(etab, prof, "prof", jour).await.unwrap();
     assert_eq!(vue.len(), 1);
+    assert!(!vue[0].eleve_nom.is_empty(), "le professeur voit de qui il s'agit");
     assert_eq!(vue[0].regularisation, "a_regulariser");
     ent.qualifier_episode_for_actor(etab, cpe, "cpe", ep.id, qualifier("non_valable", ep.version)).await.unwrap();
     let vue = ent.episodes_de_mes_seances_for_actor(etab, prof, "prof", jour).await.unwrap();

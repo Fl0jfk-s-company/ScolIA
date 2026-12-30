@@ -223,6 +223,8 @@ pub struct EpisodeVueProfesseurDto {
     pub jour_fin: NaiveDate,
     /// `a_regulariser` ou `regularisee`.
     pub regularisation: String,
+    #[serde(default)]
+    pub eleve_nom: String,
 }
 
 /// Vue de la famille ou de l'élève majeur : libellé à liste fermée, jamais la note interne (R-AS22).
