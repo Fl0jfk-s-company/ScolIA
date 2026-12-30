@@ -1508,6 +1508,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_exa_echange", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_emargement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_epreuve", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_epreuve_commune", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_exa_epreuve_public", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_erratum", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_exa_erratum_lu", "evaluations_pedagogie", Portee::Etablissement).perso(),

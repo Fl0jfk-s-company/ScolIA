@@ -121,3 +121,35 @@ async fn ex8_copies_repartition_anonymat() {
     assert!(l.iter().all(|c| c.eleve_id.is_some()), "identités visibles après la levée");
     assert!(ent.examens_mes_copies_for_actor(etab, prof, "prof", ep).await.unwrap().iter().all(|c| c.eleve_id.is_some()));
 }
+
+#[tokio::test]
+async fn ex8_evaluations_de_l_epreuve_au_21() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (adm, dir, lea) = (cast.administratif.user_id, cast.direction.user_id, cast.eleve_lea_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    let (annee, debut_an, fin_an): (Uuid, NaiveDate, NaiveDate) = sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_one(pool).await.unwrap();
+    let midi = DateTime::<Utc>::from_naive_utc_and_offset(jour.and_hms_opt(11, 0, 0).unwrap(), Utc);
+    let (matiere, cours) = (Uuid::new_v4(), Uuid::new_v4());
+    let code = format!("X{}", &matiere.simple().to_string()[..7]);
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, $3)").bind(matiere).bind(etab).bind(&code).execute(pool).await.unwrap();
+    let classe: Uuid = sqlx::query_scalar("SELECT classe_id FROM ent_affectation WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL AND date_fin IS NULL LIMIT 1")
+        .bind(etab).bind(lea).fetch_one(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, matiere_id, classe_id, ouvert_le) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+        .bind(cours).bind(etab).bind(annee).bind(&code).bind(matiere).bind(classe).bind(debut_an).execute(pool).await.unwrap();
+    let sid = ent.examens_session_creer_for_actor(etab, adm, "administratif", NouvelleSession {
+        annee_id: None, nature: "interne".into(), gabarit_code: None, titre: format!("E-{code}"),
+        du: jour.max(debut_an), au: jour.min(fin_an).max(jour.max(debut_an)), responsable_user_id: None, regle_notes: None }).await.unwrap();
+    let ep = ent.examens_epreuve_ajouter_for_actor(etab, adm, "administratif", sid, NouvelleEpreuve {
+        matiere_id: Some(matiere), libelle: "Brevet blanc".into(), nature: "ecrit".into(), debut: midi, duree_minutes: 60, materiel: None, anonymat: Some(false) }).await.unwrap();
+    ent.examens_public_ajouter_for_actor(etab, adm, "administratif", ep, CiblePublic { niveau_id: None, classe_id: None, groupe_id: None, eleve_id: Some(lea) }).await.unwrap();
+    assert!(interdit(ent.examens_epreuve_evaluations_creer_for_actor(etab, adm, "administratif", ep, 20_000).await), "direction seulement");
+    let r = ent.examens_epreuve_evaluations_creer_for_actor(etab, dir, "direction", ep, 20_000).await.unwrap();
+    assert_eq!((r.evaluations, r.sans_cours), (1, 0));
+    let (n, commune): (i64, Option<Uuid>) = sqlx::query_as("SELECT count(*), min(commune_id::text)::uuid FROM eva_evaluation WHERE etablissement_id = $1 AND cours_id = $2")
+        .bind(etab).bind(cours).fetch_one(pool).await.unwrap();
+    assert_eq!((n, commune), (1, Some(r.commune_id)));
+    assert!(conflit(ent.examens_epreuve_evaluations_creer_for_actor(etab, dir, "direction", ep, 20_000).await), "une seule fois");
+}

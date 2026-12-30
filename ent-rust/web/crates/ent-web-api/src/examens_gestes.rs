@@ -443,6 +443,27 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /examens/epreuves/{id}/evaluations` (EXA-250) : rend (évaluations créées, candidats sans cours).
+    pub async fn examens_evaluations_creer(
+        &self,
+        epreuve: Uuid,
+        bareme_m: i64,
+    ) -> Result<(usize, usize), ApiError> {
+        #[derive(serde::Deserialize)]
+        struct R {
+            evaluations: usize,
+            sans_cours: usize,
+        }
+        let r: R = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/epreuves/{epreuve}/evaluations"),
+                Some(serde_json::json!({ "bareme_m": bareme_m })),
+            )
+            .await?;
+        Ok((r.evaluations, r.sans_cours))
+    }
+
     pub async fn examens_copies_ouvrir(&self, epreuve: Uuid) -> Result<i64, ApiError> {
         self.appel::<Nombre>(
             Methode::Post,
