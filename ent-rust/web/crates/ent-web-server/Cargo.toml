@@ -40,6 +40,7 @@ chrono = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
 ent-db = { workspace = true }
 ent-types = { workspace = true }
 reqwest = { workspace = true }
