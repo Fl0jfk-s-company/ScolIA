@@ -24,6 +24,7 @@ pub fn composer_rencontre(titre: &str, classe_id: &str) -> Result<NouvelleRencon
     Ok(NouvelleRencontreBody {
         titre: titre.to_string(),
         classe_id,
+        en_visio: false,
     })
 }
 
@@ -242,6 +243,7 @@ mod tests {
             statut: "brouillon".into(),
             nb_creneaux: 0,
             nb_reserves: 0,
+            en_visio: false,
         };
         assert!(!peut_ouvrir(&r), "pas de créneau");
         let r = RencontreDto {

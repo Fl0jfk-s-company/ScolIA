@@ -249,15 +249,21 @@ mod surete;
 mod surete_registre;
 pub use mobile_parc::*;
 mod visio;
+mod visio_classe;
+mod visio_continuite;
+mod visio_exploitation;
 pub use casier::*;
 pub use echanges::*;
 pub use espaces::*;
 pub use espaces_admin::*;
 pub use espaces_cours::*;
 pub use visio::{
-    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio, MessageSalleVisio,
     ParticipantSalleVisio, SalleDuJourVisio,
 };
+pub use visio_classe::*;
+pub use visio_continuite::*;
+pub use visio_exploitation::*;
 mod caisse_guichet;
 mod ntf_avis;
 mod ntf_envois;

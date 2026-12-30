@@ -93,18 +93,32 @@ impl ApiClient {
     }
 
     /// `Some((motif, jours))` suspend toutes les règles ; `None` les relance.
-    pub async fn regles_geler(&self, gel: Option<(&str, u16)>) -> Result<(), ApiError> {
+    pub async fn regles_geler(&self, gel: Option<(&str, u16, [bool; 3])>) -> Result<(), ApiError> {
         match gel {
-            Some((motif, jours)) => {
+            Some((motif, jours, [relances, rappels, resumes])) => {
                 self.appel(
                     Methode::Post,
                     "/regles/gel",
-                    Some(json!({ "motif": motif, "jours": jours })),
+                    Some(
+                        json!({ "motif": motif, "jours": jours, "relances": relances,
+                        "rappels": rappels, "resumes": resumes }),
+                    ),
                 )
                 .await
             }
             None => self.appel(Methode::Delete, "/regles/gel", None).await,
         }
+    }
+
+    /// Libère ou abandonne les envois retenus par la suspension.
+    pub async fn regles_envois_retenus(&self, liberer: bool) -> Result<(), ApiError> {
+        let action = if liberer { "liberer" } else { "abandonner" };
+        self.appel(
+            Methode::Post,
+            &format!("/regles/gel/retenus/{action}"),
+            None,
+        )
+        .await
     }
 
     pub async fn controles(&self) -> Result<PageControlesDto, ApiError> {

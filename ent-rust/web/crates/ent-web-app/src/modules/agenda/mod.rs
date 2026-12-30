@@ -8,13 +8,19 @@
 
 pub mod abonnement;
 pub mod accueil_jour;
+mod affichette;
 pub mod campagnes;
 pub mod creneau;
+mod gestion;
 pub mod modele;
+mod occupe;
 pub mod programmes;
 pub mod rdv;
 pub mod rdv_creation;
+mod rdv_fiche;
 pub mod reunions;
+mod reunions_complements;
+mod salle_libre;
 pub mod salles;
 pub mod salles_actions;
 pub mod salles_formulaire;
@@ -23,6 +29,8 @@ pub mod salles_reglages;
 pub mod seance_publique;
 pub mod sessions;
 pub mod sessions_plus;
+mod soiree;
+mod types_locaux;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
@@ -144,6 +152,9 @@ pub fn PageMonAgenda() -> impl IntoView {
                 <Icone nom=NomIcone::ChevronDroite petite=true/>
             </Bouton>
             <h2 class="agd-semaine-titre">{move || titre_semaine.get()}</h2>
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| imprimer())>
+                "Imprimer ou enregistrer en PDF"
+            </Bouton>
             {move || {
                 droits.get().personnel.then(|| view! {
                     <a class=classes_bouton(Variante::Secondaire, Taille::Compacte) href="/web/salles">
@@ -181,6 +192,9 @@ pub fn PageMonAgenda() -> impl IntoView {
                 view! { <SemaineAgenda vue=vue lundi=l ouvrir=ouvrir/> }.into_any()
             }
         }}
+        <gestion::Rechercher ouvrir=ouvrir/>
+        {move || droits.get().personnel.then(|| view! { <occupe::PlagesOccupees/> })}
+        {move || moteur.get().a("agenda.parametrer").then(|| view! { <types_locaux::TypesLocaux/> })}
         {move || {
             moteur.get().a("agenda.semaine.gerer").then(|| view! { <FormulaireSemaine recharger=recharger/> })
         }}
@@ -200,6 +214,16 @@ pub fn PageMonAgenda() -> impl IntoView {
         </Dialogue>
     }
 }
+
+#[cfg(feature = "hydrate")]
+fn imprimer() {
+    if let Some(w) = web_sys::window() {
+        let _ = w.print();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn imprimer() {}
 
 #[component]
 fn SemaineAgenda(vue: VueAgenda, lundi: NaiveDate, ouvrir: Callback<Uuid>) -> impl IntoView {
@@ -496,6 +520,9 @@ fn GestionOrganisateur(
                 </details>
             })}
             {brouillon.then(|| view! { <PublicationEvenement id=id ecriture=ecriture/> })}
+            {actif.then(|| view! { <gestion::ModificationFormulaire d=d.clone() ecriture=ecriture/> })}
+            <gestion::Dupliquer id=id ecriture=ecriture/>
+            <gestion::Historique id=id/>
             {actif.then(|| view! { <AnnulationFormulaire id=id ecriture=ecriture/> })}
         </section>
     }
@@ -627,11 +654,22 @@ fn FormulaireEvenement(
     let lieu = RwSignal::new(String::new());
     let confidentialite = RwSignal::new("participants".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let choix = salle_libre::ChoixSalle::nouveau();
+    let repeter = RwSignal::new(false);
+    let jusquau = RwSignal::new(String::new());
+    let toutes_les = RwSignal::new("1".to_string());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| recharger.run(())));
-    let options_type: Vec<(String, String)> = ent_types::agenda::TYPES_INTEGRES
-        .iter()
-        .map(|(c, l, _)| (c.to_string(), l.to_string()))
-        .collect();
+    // Les types de l'établissement ; à défaut de réponse, les types intégrés.
+    let types = LocalResource::new(|| async { session::client().agenda_types().await });
+    let options_type = move || -> Vec<(String, String)> {
+        match types.get() {
+            Some(Ok(l)) => l.into_iter().map(|t| (t.code, t.libelle)).collect(),
+            _ => ent_types::agenda::TYPES_INTEGRES
+                .iter()
+                .map(|(c, l, _)| (c.to_string(), l.to_string()))
+                .collect(),
+        }
+    };
     view! {
         <RetourEcriture ecriture=ecriture/>
         <form
@@ -658,25 +696,71 @@ fn FormulaireEvenement(
                     confidentialite: &c,
                 }) {
                     Err(m) => erreur.set(Some(m)),
-                    Ok(n) => {
+                    Ok(n) if repeter.get_untracked() => {
+                        match gestion::composer_serie(n, &jusquau.get_untracked(), &toutes_les.get_untracked()) {
+                            Err(m) => erreur.set(Some(m)),
+                            Ok(serie) => {
+                                erreur.set(None);
+                                ecriture.lancer(async move {
+                                    let c = session::client().agenda_creer_serie(&serie).await?;
+                                    ouvert.set(false);
+                                    ouvrir.run(c.id);
+                                    Ok(format!("{} brouillons créés : publiez-les depuis le détail.", c.nb_occurrences))
+                                });
+                            }
+                        }
+                    }
+                    Ok(mut n) => {
                         erreur.set(None);
+                        // Un événement d'un seul jour peut réserver sa salle ; le nom de la salle devient le lieu.
+                        let creneau = salle_libre::creneau(&j, &hd, &hf).filter(|_| n.jour_fin.is_none_or(|f| f == n.jour));
+                        let reservation = choix.reservation(creneau, &n.titre, "evenement");
+                        if reservation.is_some() {
+                            n.lieu_texte = choix.libelle().or(n.lieu_texte);
+                        }
                         ecriture.lancer(async move {
                             let c = session::client().agenda_creer_evenement(&n).await?;
+                            let message = match reservation {
+                                Some(r) => salle_libre::reserver(r).await,
+                                None => "Brouillon créé : publiez-le depuis son détail.".to_string(),
+                            };
+                            choix.vider();
                             ouvert.set(false);
                             ouvrir.run(c.id);
-                            Ok("Brouillon créé : publiez-le depuis son détail.".to_string())
+                            Ok(message)
                         });
                     }
                 }
             }
         >
-            <Selection id="agd-type" libelle="Type" valeur=type_code options=options_type/>
+            {move || view! { <Selection id="agd-type" libelle="Type" valeur=type_code options=options_type()/> }}
             <ChampTexte id="agd-titre" libelle="Titre" valeur=titre requis=true/>
             <ChampTexte id="agd-jour" libelle="Jour" genre="date" valeur=jour requis=true/>
             <ChampTexte id="agd-jour-fin" libelle="Dernier jour (si plusieurs jours)" genre="date" valeur=jour_fin/>
             <ChampTexte id="agd-h-debut" libelle="Heure de début (vide : journée entière)" genre="time" valeur=h_debut/>
             <ChampTexte id="agd-h-fin" libelle="Heure de fin" genre="time" valeur=h_fin/>
             <ChampTexte id="agd-lieu" libelle="Lieu" valeur=lieu/>
+            {move || (!repeter.get()).then(|| view! {
+                <salle_libre::SallesLibres
+                    choix=choix
+                    ecriture=ecriture
+                    id="agd-salle"
+                    creneau=Callback::new(move |_| salle_libre::creneau(&jour.get_untracked(), &h_debut.get_untracked(), &h_fin.get_untracked()))
+                />
+            })}
+            <Case id="agd-repeter" libelle="Répéter chaque semaine, le même jour" coche=repeter/>
+            {move || repeter.get().then(|| view! {
+                <ChampTexte id="agd-jusquau" libelle="Jusqu'au" genre="date" valeur=jusquau/>
+                <Selection
+                    id="agd-toutes-les"
+                    libelle="Fréquence"
+                    valeur=toutes_les
+                    options=vec![
+                        ("1".to_string(), "Chaque semaine".to_string()),
+                        ("2".to_string(), "Une semaine sur deux".to_string()),
+                    ]
+                />
+            })}
             <Selection
                 id="agd-confidentialite"
                 libelle="Visibilité"

@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::salle_libre::{self, ChoixSalle, SallesLibres};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -141,6 +142,7 @@ struct Champs {
     debut: RwSignal<String>,
     fin: RwSignal<String>,
     lieu: RwSignal<String>,
+    choix: ChoixSalle,
 }
 
 impl Champs {
@@ -157,6 +159,7 @@ impl Champs {
             debut: s(),
             fin: s(),
             lieu: s(),
+            choix: ChoixSalle::nouveau(),
         }
     }
 
@@ -176,6 +179,7 @@ impl Champs {
         ] {
             champ.set(String::new());
         }
+        self.choix.vider();
     }
 
     fn saisie(&self) -> SaisiePositionnement {
@@ -505,7 +509,12 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                         </ul>
                         <form on:submit=move |ev| {
                             ev.prevent_default();
-                            let saisie = champs.saisie();
+                            let mut saisie = champs.saisie();
+                            let creneau = salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked());
+                            let reservation = champs.choix.reservation(creneau, "Intervention en classe", "enseignement");
+                            if reservation.is_some() {
+                                saisie.lieu = champs.choix.libelle().or(saisie.lieu);
+                            }
                             let revision = champs.revision.get_untracked();
                             let seance = Uuid::parse_str(&champs.seance.get_untracked()).ok();
                             ecriture.lancer_unique("Vérifiez le programme avant de recommencer.", async move {
@@ -518,7 +527,11 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                     }
                                 }
                                 champs.vider();
-                                Ok("Enregistré.".to_string())
+                                // L'intervention est enregistrée d'abord : un échec de réservation ne la perd pas.
+                                Ok(match reservation {
+                                    Some(r) => salle_libre::reserver(r).await,
+                                    None => "Enregistré.".to_string(),
+                                })
                             });
                         }>
                             <h3>{move || if champs.revision.get().is_some() { "Modifier l'intervention" } else { "Se positionner" }}</h3>
@@ -539,6 +552,12 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                             <ChampTexte id="prg-debut" libelle="Début" genre="time" valeur=champs.debut/>
                             <ChampTexte id="prg-fin" libelle="Fin" genre="time" valeur=champs.fin/>
                             <ChampTexte id="prg-lieu" libelle="Salle ou lieu" valeur=champs.lieu/>
+                            <SallesLibres
+                                choix=champs.choix
+                                ecriture=ecriture
+                                id="prg-salle"
+                                creneau=Callback::new(move |_| salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked()))
+                            />
                             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                                 "Enregistrer"
                             </Bouton>

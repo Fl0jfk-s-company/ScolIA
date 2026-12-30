@@ -24,6 +24,23 @@ pub struct NouvelleRegleBody {
     /// Code de niveau (« 6E ») ; absent : tout l'établissement.
     #[serde(default)]
     pub niveau: Option<String>,
+    /// `tache` (défaut) ou `information` : informer la direction sans créer de tâche.
+    #[serde(default)]
+    pub effet: Option<String>,
+    /// Titre de la tâche ou de l'information ; vide : celui du modèle.
+    #[serde(default)]
+    pub titre: Option<String>,
+    /// Seconde condition, à remplir en même temps (le code est celui d'un autre modèle).
+    #[serde(default)]
+    pub et_aussi: Option<ConditionCombinee>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionCombinee {
+    pub recette: String,
+    pub seuil: i64,
+    pub jours: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,12 +108,38 @@ pub struct GelReglesBody {
     /// `deuil`, `evenement_grave`, `greve`, `fermeture`, `autre`.
     pub motif: String,
     pub jours: u16,
+    /// Envois automatiques retenus pendant la suspension. La sécurité (absence non justifiée, danger, alertes, codes
+    /// de connexion) et les messages écrits par une personne partent toujours.
+    #[serde(default = "oui")]
+    pub relances: bool,
+    #[serde(default = "oui")]
+    pub rappels: bool,
+    #[serde(default = "oui")]
+    pub resumes: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GelReglesDto {
     pub motif: String,
     pub jusqu_au: chrono::NaiveDate,
+    #[serde(default)]
+    pub relances: bool,
+    #[serde(default)]
+    pub rappels: bool,
+    #[serde(default)]
+    pub resumes: bool,
+}
+
+/// Envois que la suspension a retenus et qui attendent une décision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvoisRetenusDto {
+    pub relances: i64,
+    pub rappels: i64,
+    pub resumes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +149,8 @@ pub struct PageReglesDto {
     pub niveaux: Vec<String>,
     pub regles: Vec<RegleDto>,
     pub gel: Option<GelReglesDto>,
+    #[serde(default)]
+    pub retenus: EnvoisRetenusDto,
     pub peut_creer: bool,
     pub peut_valider: bool,
 }

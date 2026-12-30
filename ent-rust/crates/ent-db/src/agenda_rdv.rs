@@ -477,6 +477,7 @@ async fn participants_actifs(
 }
 
 mod campagne;
+mod campagne_public;
 
 impl PgEnt {
     async fn rdv_relation(

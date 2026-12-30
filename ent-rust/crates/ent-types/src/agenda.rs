@@ -8,6 +8,14 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Un type d'événement proposé à la saisie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeAgenda {
+    pub code: String,
+    pub libelle: String,
+    pub famille: String,
+}
+
 /// Types d'événements intégrés : (code, libellé, famille).
 pub const TYPES_INTEGRES: &[(&str, &str, &str)] = &[
     ("reunion", "Réunion", "reunion"),
@@ -831,6 +839,26 @@ pub struct GenererCreneaux {
     pub jour: NaiveDate,
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
+    /// Ne pas proposer de créneau pendant les cours ou les rendez-vous de l'hôte (oui par défaut).
+    #[serde(default)]
+    pub eviter_occupations: Option<bool>,
+}
+
+/// Ajouter comme hôtes tous les professeurs d'une classe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AjouterHotesClasse {
+    pub classe_id: Uuid,
+    /// `sur_place` (défaut), `telephone` ou `visio`.
+    #[serde(default)]
+    pub modalite: Option<String>,
+}
+
+/// Élève dont la famille n'a pris aucun rendez-vous dans une campagne.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveSansRdv {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub classe: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -869,6 +897,23 @@ pub struct CampagneVue {
     pub creneaux_total: i64,
     pub creneaux_reserves: i64,
     pub creneaux_bloques: i64,
+}
+
+/// Une ligne du planning d'une soirée : un rendez-vous pris, côté personnel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LigneSoiree {
+    pub campagne: String,
+    pub hote_nom: Option<String>,
+    pub eleve_nom: Option<String>,
+    pub salle: Option<String>,
+    pub modalite: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DupliquerCampagne {
+    pub nom: String,
 }
 
 /// Une campagne ouverte, telle qu'une famille la découvre pour son enfant : ni effectifs ni hôtes.
@@ -948,6 +993,12 @@ pub struct AttenduAccueil {
     pub nb_familles: i64,
     pub confidentiel: bool,
     pub annule: bool,
+    /// Rendez-vous seulement : à passer à l'arrivée.
+    #[serde(default)]
+    pub rdv_id: Option<Uuid>,
+    /// Heure d'arrivée notée à l'accueil.
+    #[serde(default)]
+    pub arrivee: Option<NaiveTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -971,4 +1022,17 @@ pub struct AbonnementAgendaCree {
     pub abonnement: AbonnementAgenda,
     /// Adresse à donner au calendrier ; montrée une seule fois.
     pub chemin: String,
+}
+
+/// Plage « occupé » déclarée (AG2) : chaque semaine (`jour_semaine`, 1 = lundi) ou un seul jour. Jamais de motif.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlageOccupee {
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    #[serde(default)]
+    pub jour_semaine: Option<i16>,
+    #[serde(default)]
+    pub jour: Option<NaiveDate>,
+    pub debut: NaiveTime,
+    pub fin: NaiveTime,
 }

@@ -2,7 +2,7 @@
 
 use chrono::NaiveDate;
 use ent_types::communication::{CreneauVuDto, LignePlanningDto};
-use ent_web_api::{ApiError, EntreeVisio};
+use ent_web_api::{ApiError, EntreeVisio, MessageSalleVisio, ParticipantSalleVisio};
 use leptos::prelude::{GetUntracked, RwSignal};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -235,6 +235,7 @@ pub struct EtatMedia {
     pub etat: String,
     pub micro: bool,
     pub camera: bool,
+    pub partage: bool,
     pub audio_bloque: bool,
     pub erreur: String,
     pub participants: Vec<Present>,
@@ -284,6 +285,124 @@ pub fn libelle_present(p: &Present) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// Dans la salle : ce que chacun peut faire
+// ---------------------------------------------------------------------------
+
+/// Motifs d'exclusion acceptés par le serveur (liste fermée).
+pub const MOTIFS_EXCLUSION: [(&str, &str); 4] = [
+    ("comportement", "Comportement"),
+    ("intrus", "Personne non attendue"),
+    ("signalement", "Signalement"),
+    ("autre", "Autre"),
+];
+
+/// Motifs d'un signalement (liste fermée).
+pub const MOTIFS_SIGNALEMENT: [(&str, &str); 4] = [
+    ("intrus", "Une personne non attendue"),
+    ("captation", "Quelqu'un enregistre"),
+    ("propos", "Des propos inacceptables"),
+    ("autre", "Autre chose"),
+];
+
+/// Réactions proposées (liste fermée du serveur) : code et mot lu.
+pub const REACTIONS: [(&str, &str); 5] = [
+    ("pouce", "D'accord"),
+    ("applaudir", "Bravo"),
+    ("rire", "Drôle"),
+    ("coeur", "Merci"),
+    ("question", "J'ai une question"),
+];
+
+pub fn libelle_motif_signalement(code: &str) -> &'static str {
+    MOTIFS_SIGNALEMENT
+        .iter()
+        .find(|m| m.0 == code)
+        .map_or("Signalement", |m| m.1)
+}
+
+pub fn libelle_reaction(code: &str) -> &'static str {
+    REACTIONS
+        .iter()
+        .find(|r| r.0 == code)
+        .map_or("Réaction", |r| r.1)
+}
+
+/// Hôte ou co-hôte : la modération lui est ouverte (le serveur revérifie).
+pub fn moderateur(role: &str) -> bool {
+    matches!(role, "hote" | "cohote")
+}
+
+/// Nom d'une personne de la salle, pour signer un message.
+pub fn nom_de(participants: &[ParticipantSalleVisio], qui: Uuid) -> String {
+    participants
+        .iter()
+        .find(|p| p.personne_id == qui)
+        .map_or_else(|| "Participant".to_string(), |p| p.nom.clone())
+}
+
+/// Ce que dit une ligne de la conversation.
+pub fn ligne_message(m: &MessageSalleVisio, participants: &[ParticipantSalleVisio]) -> String {
+    let auteur = nom_de(participants, m.auteur_id);
+    let a = m
+        .destinataire_id
+        .map(|d| format!(" (à {} seulement)", nom_de(participants, d)))
+        .unwrap_or_default();
+    match m.nature.as_str() {
+        "annonce" => format!("Annonce de {auteur} : {}", m.texte),
+        "reaction" => format!("{auteur} : {}", libelle_reaction(&m.texte)),
+        _ => format!("{auteur}{a} : {}", m.texte),
+    }
+}
+
+/// Répartit les personnes admises (hors hôtes) en `n` sous-groupes, tour à tour. Vide si `n` est à 0 ou s'il n'y a
+/// personne ; jamais de groupe vide.
+pub fn repartir(participants: &[ParticipantSalleVisio], n: usize) -> Vec<Vec<Uuid>> {
+    let membres: Vec<Uuid> = participants
+        .iter()
+        .filter(|p| p.admis && !moderateur(&p.role) && p.role != "observateur")
+        .map(|p| p.personne_id)
+        .collect();
+    let n = n.min(membres.len());
+    let mut groupes = vec![Vec::new(); n];
+    if n > 0 {
+        for (i, m) in membres.into_iter().enumerate() {
+            groupes[i % n].push(m);
+        }
+    }
+    groupes
+}
+
+/// Les réponses saisies d'un sondage : une par ligne, sans les vides.
+pub fn reponses_de_sondage(texte: &str) -> Vec<String> {
+    texte
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Un sondage se lance avec une question et 2 à 6 réponses de 80 caractères au plus.
+pub fn sondage_lancable(question: &str, texte: &str) -> bool {
+    let r = reponses_de_sondage(texte);
+    !question.trim().is_empty()
+        && question.trim().chars().count() <= 200
+        && (2..=6).contains(&r.len())
+        && r.iter().all(|o| o.chars().count() <= 80)
+}
+
+/// La phrase de présence proposée d'un élève.
+pub fn libelle_presence(statut: &str) -> &'static str {
+    match statut {
+        "present" => "Présent",
+        "retard" => "En retard",
+        "sorti_tot" => "Parti avant la fin",
+        "jamais_connecte" => "Jamais connecté",
+        _ => "À vérifier",
+    }
+}
+
 /// Message pour un code d'erreur de l'îlot (micro, caméra).
 pub fn erreur_materiel(code: &str) -> Option<&'static str> {
     match code {
@@ -317,6 +436,67 @@ mod tests {
             eleve_nom: Some("Martin".into()),
             responsable_nom: Some("Claire Martin".into()),
         }
+    }
+
+    fn personne(n: u128, nom: &str, role: &str, admis: bool) -> ParticipantSalleVisio {
+        ParticipantSalleVisio {
+            personne_id: Uuid::from_u128(n),
+            nom: nom.into(),
+            role: role.into(),
+            admis,
+            ..ParticipantSalleVisio::default()
+        }
+    }
+
+    #[test]
+    fn les_sous_groupes_ne_prennent_ni_les_hotes_ni_les_personnes_en_attente() {
+        let l = [
+            personne(1, "Prof", "hote", true),
+            personne(2, "Ana", "participant", true),
+            personne(3, "Ben", "participant", true),
+            personne(4, "Cam", "participant", true),
+            personne(5, "Dan", "participant", false),
+            personne(6, "Vis", "observateur", true),
+        ];
+        let g = repartir(&l, 2);
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0], vec![Uuid::from_u128(2), Uuid::from_u128(4)]);
+        assert_eq!(g[1], vec![Uuid::from_u128(3)]);
+        assert_eq!(repartir(&l, 10).len(), 3, "jamais de groupe vide");
+        assert!(repartir(&l, 0).is_empty());
+    }
+
+    #[test]
+    fn un_message_dit_qui_parle_et_a_qui() {
+        let l = [
+            personne(1, "Ana", "participant", true),
+            personne(2, "Prof", "hote", true),
+        ];
+        let mut m = MessageSalleVisio {
+            id: Uuid::nil(),
+            auteur_id: Uuid::from_u128(1),
+            destinataire_id: Some(Uuid::from_u128(2)),
+            nature: "message".into(),
+            texte: "J'ai une question".into(),
+            le: Utc.with_ymd_and_hms(2027, 3, 4, 8, 0, 0).unwrap(),
+        };
+        assert_eq!(
+            ligne_message(&m, &l),
+            "Ana (à Prof seulement) : J'ai une question"
+        );
+        m.destinataire_id = None;
+        m.nature = "reaction".into();
+        m.texte = "pouce".into();
+        assert_eq!(ligne_message(&m, &l), "Ana : D'accord");
+    }
+
+    #[test]
+    fn un_sondage_a_une_question_et_deux_a_six_reponses() {
+        assert!(sondage_lancable("Compris ?", "Oui\n\n Non "));
+        assert_eq!(reponses_de_sondage("Oui\n\n Non "), vec!["Oui", "Non"]);
+        assert!(!sondage_lancable("Compris ?", "Oui"));
+        assert!(!sondage_lancable(" ", "Oui\nNon"));
+        assert!(!sondage_lancable("Q", "1\n2\n3\n4\n5\n6\n7"));
     }
 
     #[test]

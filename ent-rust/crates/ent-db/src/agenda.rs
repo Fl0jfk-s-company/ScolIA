@@ -1923,6 +1923,30 @@ impl PgEnt {
         Ok((a, b))
     }
 
+    /// Recherche dans mes événements (AGD-111), un an en arrière et un an en avant : titre ou lieu. La visibilité est
+    /// celle de la vue agenda ; rien de plus n'est lisible par la recherche.
+    pub async fn agenda_rechercher(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        texte: &str,
+        jour: NaiveDate,
+    ) -> Result<Vec<ElementAgenda>, EntDbError> {
+        let cherche = texte.trim().to_lowercase();
+        if cherche.chars().count() < 2 || cherche.chars().count() > 100 {
+            return Err(invalide("recherche : 2 à 100 caractères"));
+        }
+        let an = chrono::Duration::days(365);
+        let mut l = self.source_evenements(etab, user, jour - an, jour + an, None).await?;
+        l.retain(|e| {
+            e.titre.to_lowercase().contains(&cherche)
+                || e.lieu.as_deref().is_some_and(|x| x.to_lowercase().contains(&cherche))
+        });
+        l.sort_by_key(|e| e.debut);
+        l.truncate(100);
+        Ok(l)
+    }
+
     async fn source_evenements(
         &self,
         etab: Uuid,

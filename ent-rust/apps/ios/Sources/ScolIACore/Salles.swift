@@ -123,7 +123,36 @@ public struct SaisieSalle: Equatable, Sendable {
     }
 }
 
+/// Corps de `POST /agenda/lieux/recherche`.
+public struct RechercheSalle: Encodable, Equatable, Sendable {
+    public let jour: String
+    public let heureDebut: String
+    public let heureFin: String
+}
+
+/// Une salle libre sur le créneau ; `raisonLibre` dit pourquoi une salle de classe l'est, jamais un motif d'absence.
+public struct SalleDispo: Decodable, Equatable, Identifiable, Sendable {
+    public let salleId: String
+    public let libelle: String
+    public let capacite: Int?
+    public let site: String?
+    public let mode: String
+    public let raisonLibre: String?
+    public var id: String { salleId }
+}
+
 public enum SallesMobile {
+    /// La recherche d'un créneau libre, ou `nil` si le jour ou les heures ne conviennent pas.
+    public static func recherche(jour: String, debut: String, fin: String) -> RechercheSalle? {
+        guard AgendaMobile.date(jour) != nil, fin > debut else { return nil }
+        return RechercheSalle(jour: jour, heureDebut: debut + ":00", heureFin: fin + ":00")
+    }
+
+    public static func libelleDispo(_ s: SalleDispo) -> String {
+        [s.site, s.capacite.map { "\($0) places" }, s.mode == "sur_validation" ? "sur validation" : nil, s.raisonLibre]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// Message à afficher, ou `nil` si la saisie peut partir.
     public static func erreur(_ s: SaisieSalle) -> String? {
         if s.salleId == nil { return "Choisissez la salle." }
@@ -224,6 +253,10 @@ public enum SallesMobile {
 }
 
 public extension ApiClient {
+    func sallesLibres(_ r: RechercheSalle) async throws -> [SalleDispo] {
+        try decoder(try await envoyer("POST", "/agenda/lieux/recherche", corps: try Self.encodeur.encode(r)))
+    }
+
     func salles() async throws -> [Salle] { try await get("/agenda/lieux") }
 
     func contexteSalles() async throws -> ContexteSalles { try await get("/agenda/lieux/contexte") }

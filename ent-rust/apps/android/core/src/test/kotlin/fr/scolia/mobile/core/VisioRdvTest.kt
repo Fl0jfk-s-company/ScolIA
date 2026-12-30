@@ -9,11 +9,13 @@ import kotlin.test.assertTrue
 
 /** Visioconférence d'un rendez-vous (socle 33, VI1c). */
 class VisioRdvTest {
-    private fun creneau(etat: String = "reserve_par_moi") = CreneauVu("c1", "2026-12-21T17:00:00Z", "2026-12-21T17:15:00Z", etat)
+    private fun creneau(etat: String = "reserve_par_moi") = CreneauVu("c1", "2026-12-21T17:00:00Z", "2026-12-21T17:15:00Z", etat, enVisio = true)
 
     @Test
-    fun bouton_masque_tant_qu_aucun_ecran_enseignant_n_ouvre_la_salle() {
-        assertFalse(VisioRdv.rejoignable(creneau(), Instant.parse("2026-12-21T17:05:00Z")))
+    fun bouton_propose_pour_un_creneau_en_visio_et_pas_pour_un_creneau_sur_place() {
+        val pendant = Instant.parse("2026-12-21T17:05:00Z")
+        assertTrue(VisioRdv.rejoignable(creneau(), pendant))
+        assertFalse(VisioRdv.rejoignable(creneau().copy(enVisio = false), pendant))
     }
 
     @Test

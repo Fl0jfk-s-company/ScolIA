@@ -214,9 +214,9 @@ impl CodeEffet {
             _ => return None,
         })
     }
-    /// Ouvert à ce lot : seule la création de tâche l'est (les autres arrivent avec AU3b, AU7 et AU8).
+    /// Ouverts : créer une tâche et informer en interne (les autres arrivent avec AU7 et AU8).
     pub fn ouvert(self) -> bool {
-        matches!(self, Self::TacheCreer)
+        matches!(self, Self::TacheCreer | Self::InformationInterne)
     }
     pub fn libelle(self) -> &'static str {
         match self {
@@ -883,7 +883,7 @@ mod tests {
     #[test]
     fn les_effets_non_ouverts_et_les_titres_non_neutres_sont_refuses() {
         let mut r = rc03();
-        r.effets[0].code = CodeEffet::InformationInterne;
+        r.effets[0].code = CodeEffet::BrouillonPreparer;
         assert!(valider(&r).unwrap_err().join("|").contains("pas encore ouvert"));
         for titre in ["", "  ", "Écrire à jean@exemple.fr", "Appeler le 0612345678", "ligne\nbis", "Bonjour {prenom}", &"x".repeat(101)] {
             let mut r = rc03();

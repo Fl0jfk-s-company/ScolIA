@@ -895,6 +895,20 @@ impl PgEnt {
                     "Aucune automatisation active.",
                 )
             }
+            "automatisations.regles" => {
+                let p = self.regles_page(etab, acteur, role).await?;
+                let lignes = p
+                    .regles
+                    .into_iter()
+                    .map(|r| {
+                        format!(
+                            "{} ({}) : {} Sur 30 jours, {} tâche(s) créée(s), dont {} faite(s).",
+                            r.titre, r.etat, r.phrase, r.effets_30_jours, r.faites_30_jours
+                        )
+                    })
+                    .collect();
+                vue("Règles de l'établissement :".into(), lignes, "Aucune règle pour le moment.")
+            }
             "orientation.a_relancer" => {
                 let mut l = self
                     .orientation_tableau_pp_for_actor(etab, acteur, role, true)
@@ -1240,6 +1254,62 @@ impl PgEnt {
                     lignes,
                     "Aucune séance à proposer.",
                 )
+            }
+            "agenda.mon_agenda" => {
+                let du = self.aujourdhui_etablissement(etab).await?;
+                let sources: Vec<String> = ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
+                    .map(String::from)
+                    .to_vec();
+                let v = self
+                    .agenda_vue(etab, acteur, role, du, du + chrono::Duration::days(6), &sources, None)
+                    .await?;
+                let lignes = v
+                    .elements
+                    .into_iter()
+                    .map(|x| match x.heure_debut {
+                        Some(h) => format!("{} à {} : {}", jj(x.jour), h.format("%H:%M"), x.titre),
+                        None => format!("{} : {}", jj(x.jour), x.titre),
+                    })
+                    .collect();
+                vue("Votre agenda :".into(), lignes, "Rien de prévu.")
+            }
+            "agenda.ma_soiree" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let lignes = self
+                    .agenda_campagne_planning(&a, None)
+                    .await?
+                    .into_iter()
+                    .map(|x| {
+                        let local = x.debut + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(x.debut));
+                        format!(
+                            "{} : {}{}",
+                            local.format("%d/%m %H:%M"),
+                            x.eleve_nom.unwrap_or_default(),
+                            x.salle.map(|s| format!(" ({s})")).unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                vue("Vos rendez-vous à venir :".into(), lignes, "Aucun rendez-vous à venir.")
+            }
+            "visio.continuite_suivi" => {
+                let maintenant = chrono::Utc::now();
+                let mut lignes = Vec::new();
+                for a in self.continuite_activations_a(etab, role, maintenant).await? {
+                    for l in self.continuite_tableau_a(etab, acteur, role, a.id, maintenant).await? {
+                        lignes.push(format!(
+                            "{} : {} non joints sur {} (depuis le {})",
+                            l.classe,
+                            l.non_joints,
+                            l.effectif,
+                            jj(a.debut)
+                        ));
+                    }
+                }
+                vue("Continuité pédagogique, cette semaine :".into(), lignes, "Aucune continuité en cours.")
             }
             "pilotage.enquetes" => {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;

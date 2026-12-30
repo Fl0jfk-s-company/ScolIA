@@ -48,6 +48,16 @@ const RECETTES: &[Recette] = &[
         jours: 14,
         tache: "Prendre contact avec la famille au sujet des absences",
     },
+    Recette {
+        code: "travaux_non_rendus",
+        titre: "Travaux non rendus",
+        description: "Quand un élève cumule des travaux notés « non rendu » au cahier de textes, une tâche demande de faire le point avec lui.",
+        declencheur: "calendrier.jour_ouvre",
+        fait: "cdt.travaux_non_rendus_n_jours",
+        seuil: 3,
+        jours: 14,
+        tache: "Faire le point avec l'élève sur les travaux non rendus",
+    },
 ];
 
 /// Jours passés rejoués par la simulation.
@@ -92,7 +102,7 @@ pub(crate) fn phrase(r: &Regle) -> String {
 /// Les élèves présents au `jour` avec, pour chacun, les faits que la règle lit. `deja` : jour où la règle a déjà agi pour
 /// l'élève ; ce qui date de ce jour ou d'avant a déjà donné une tâche et n'est pas recompté (sinon les mêmes retards
 /// rouvriraient une tâche à chaque période tant qu'ils restent dans la fenêtre).
-async fn faits_du_jour(
+pub(crate) async fn faits_du_jour(
     conn: &mut PgConnection,
     etab: Uuid,
     regle: &Regle,
@@ -149,6 +159,13 @@ async fn faits_du_jour(
                 "SELECT eleve_id, debut, count(*) FROM ent_absence WHERE etablissement_id = $1 AND debut BETWEEN $2 AND $3
                    AND statut <> 'annulee_present' GROUP BY eleve_id, debut"
             }
+            // Le dernier constat de chaque travail fait foi : un « non rendu » corrigé ensuite ne compte plus.
+            "cdt.travaux_non_rendus_n_jours" => {
+                "SELECT eleve_id, ent_aujourdhui_etab($1, cree_le), count(*) FROM (
+                    SELECT DISTINCT ON (travail_id, eleve_id) eleve_id, statut, cree_le FROM ent_cdt_statut
+                     WHERE etablissement_id = $1 ORDER BY travail_id, eleve_id, cree_le DESC, id DESC
+                 ) t WHERE statut = 'non_rendu' AND ent_aujourdhui_etab($1, cree_le) BETWEEN $2 AND $3 GROUP BY 1, 2"
+            }
             _ => continue,
         };
         let lignes: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(requete)
@@ -202,15 +219,60 @@ async fn exclus(conn: &mut PgConnection, etab: Uuid, regle: Uuid, jour: NaiveDat
 }
 
 async fn gel_en_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Option<GelReglesDto>, EntDbError> {
-    let l: Option<(String, NaiveDate)> = sqlx::query_as(
-        "SELECT motif, jusqu_au FROM ent_auto_gel WHERE etablissement_id = $1 AND leve_le IS NULL AND jusqu_au >= $2 ORDER BY jusqu_au DESC LIMIT 1",
+    let l: Option<(String, NaiveDate, bool, bool, bool)> = sqlx::query_as(
+        "SELECT motif, jusqu_au, gel_relances, gel_rappels, gel_resumes FROM ent_auto_gel
+          WHERE etablissement_id = $1 AND leve_le IS NULL AND jusqu_au >= $2 ORDER BY jusqu_au DESC LIMIT 1",
     )
     .bind(etab)
     .bind(jour)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map(|(motif, jusqu_au)| GelReglesDto { motif, jusqu_au }))
+    Ok(l.map(|(motif, jusqu_au, relances, rappels, resumes)| GelReglesDto { motif, jusqu_au, relances, rappels, resumes }))
+}
+
+/// Famille d'un envoi automatique, pour la suspension générale : `relances`, `rappels`, `resumes`, ou aucune (tout le
+/// reste part toujours).
+const FAMILLE_ENVOI: &str = "CASE WHEN e.kind LIKE '%relance%' OR e.kind = 'cdi.pret_en_retard' THEN 'relances'
+      WHEN e.kind LIKE '%rappel%' THEN 'rappels'
+      WHEN e.kind LIKE '%resume%' OR e.kind = 'bilan_cycle' THEN 'resumes' END";
+
+/// Met de côté (`retenu`) les envois échus que la suspension en cours couvre. Appelé avant chaque passage d'envoi.
+pub(crate) async fn retenir_envois_geles(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    maintenant: chrono::DateTime<Utc>,
+) -> Result<u64, EntDbError> {
+    let r = sqlx::query(&format!(
+        "UPDATE ent_notification_envoi e SET statut = 'retenu', motif = 'gel_general'
+          WHERE e.etablissement_id = $1 AND e.statut = 'en_attente' AND e.planifie_pour <= $2
+            AND EXISTS (SELECT 1 FROM ent_auto_gel g
+                         WHERE g.etablissement_id = e.etablissement_id AND g.leve_le IS NULL
+                           AND g.jusqu_au >= ent_aujourdhui_etab($1)
+                           AND (g.gel_relances AND ({FAMILLE_ENVOI}) = 'relances'
+                             OR g.gel_rappels AND ({FAMILLE_ENVOI}) = 'rappels'
+                             OR g.gel_resumes AND ({FAMILLE_ENVOI}) = 'resumes'))"
+    ))
+    .bind(etab)
+    .bind(maintenant)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(r.rows_affected())
+}
+
+async fn envois_retenus(conn: &mut PgConnection, etab: Uuid) -> Result<EnvoisRetenusDto, EntDbError> {
+    let (relances, rappels, resumes): (i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'relances'),
+                count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'rappels'),
+                count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'resumes')
+           FROM ent_notification_envoi e WHERE e.etablissement_id = $1 AND e.statut = 'retenu'"
+    ))
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(EnvoisRetenusDto { relances, rappels, resumes })
 }
 
 async fn noms(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
@@ -272,6 +334,7 @@ impl PgEnt {
         }
         regles.sort_by_key(|a| std::cmp::Reverse(a.0));
         let gel = gel_en_cours(&mut tx, etab, jour).await?;
+        let retenus = envois_retenus(&mut tx, etab).await?;
         let niveaux: Vec<String> = sqlx::query_scalar("SELECT code FROM (SELECT code, ordre::int AS rang FROM ent_niveau WHERE etablissement_id = $1 AND actif
              UNION ALL SELECT niveau, 100000 FROM ent_classe WHERE etablissement_id = $1 AND niveau_id IS NULL AND archivee_le IS NULL AND niveau IS NOT NULL) t
              GROUP BY code ORDER BY min(rang), code")
@@ -294,6 +357,7 @@ impl PgEnt {
             niveaux,
             regles: regles.into_iter().map(|r| r.1).collect(),
             gel,
+            retenus,
             peut_creer,
             peut_valider,
         })
@@ -324,13 +388,32 @@ impl PgEnt {
                 Some(code.ok_or_else(|| invalide("Niveau inconnu dans l'établissement."))?)
             }
         };
+        let effet = match b.effet.as_deref() {
+            None | Some("") | Some("tache") => CodeEffet::TacheCreer,
+            Some("information") => CodeEffet::InformationInterne,
+            Some(_) => return Err(invalide("Effet inconnu.")),
+        };
+        let titre_effet = b.titre.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(r.tache);
+        let mut conditions = vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }];
+        if let Some(c) = &b.et_aussi {
+            let autre = RECETTES.iter().find(|x| x.code == c.recette && x.code != r.code).ok_or_else(|| invalide("Seconde condition inconnue."))?;
+            if !(1..=1000).contains(&c.seuil) || !(1..=366).contains(&c.jours) {
+                return Err(invalide("Seuil de 1 à 1000, période de 1 à 366 jours."));
+            }
+            conditions.push(Condition { fait: autre.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(c.seuil), fenetre_jours: Some(c.jours) });
+        }
         let regle = Regle {
             declencheur: r.declencheur.into(),
             population: niveau.clone().map_or(Population::Tous, Population::Niveau),
-            conditions: vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }],
+            conditions,
             au_moins: None,
             jours_ouvres_seulement: true,
-            effets: vec![Effet { code: CodeEffet::TacheCreer, destinataire: DestinataireRegle::Direction, titre: r.tache.into(), echeance_jours: Some(7) }],
+            effets: vec![Effet {
+                code: effet,
+                destinataire: DestinataireRegle::Direction,
+                titre: titre_effet.into(),
+                echeance_jours: (effet == CodeEffet::TacheCreer).then_some(7),
+            }],
             une_fois_par: PeriodeLimite::Semaine,
             plafond_jour: PLAFOND_JOUR_DEFAUT,
         };
@@ -556,18 +639,47 @@ impl PgEnt {
             if !(1..=14).contains(&g.jours) || !["deuil", "evenement_grave", "greve", "fermeture", "autre"].contains(&g.motif.as_str()) {
                 return Err(invalide("Motif de la liste et durée de 1 à 14 jours."));
             }
-            sqlx::query("INSERT INTO ent_auto_gel (id, etablissement_id, motif, jusqu_au, pose_par) VALUES ($1,$2,$3,$4,$5)")
+            sqlx::query(
+                "INSERT INTO ent_auto_gel (id, etablissement_id, motif, jusqu_au, pose_par, gel_relances, gel_rappels, gel_resumes)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            )
                 .bind(Uuid::new_v4())
                 .bind(etab)
                 .bind(&g.motif)
                 .bind(jour + Duration::days(i64::from(g.jours) - 1))
                 .bind(actor)
+                .bind(g.relances)
+                .bind(g.rappels)
+                .bind(g.resumes)
                 .execute(&mut *tx)
                 .await
                 .map_err(ecriture)?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Décide du sort des envois retenus : `liberer` (ils repartent au prochain passage) ou `abandonner`. Refusé tant
+    /// que la suspension est en cours, sauf pour les abandonner.
+    pub async fn regles_envois_retenus(&self, etab: Uuid, actor: Uuid, role: &str, liberer: bool) -> Result<u64, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if liberer && gel_en_cours(&mut tx, etab, jour).await?.is_some() {
+            return Err(conflit("La suspension est en cours : levez-la avant de libérer les envois."));
+        }
+        let statut = if liberer { "en_attente" } else { "annule" };
+        let r = sqlx::query(
+            "UPDATE ent_notification_envoi SET statut = $2, motif = CASE WHEN $2 = 'annule' THEN 'gel_abandonne' END
+              WHERE etablissement_id = $1 AND statut = 'retenu'",
+        )
+        .bind(etab)
+        .bind(statut)
+        .execute(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        tx.commit().await.map_err(db)?;
+        Ok(r.rows_affected())
     }
 
     pub async fn regles_balayer_partout(&self) -> Result<usize, EntDbError> {

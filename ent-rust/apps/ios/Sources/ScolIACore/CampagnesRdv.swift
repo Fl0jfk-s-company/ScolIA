@@ -21,6 +21,15 @@ public struct CreneauCampagne: Decodable, Equatable, Identifiable, Sendable {
     public let dejaReserveRdvId: String?
 }
 
+/// Un rendez-vous de campagne à venir de la personne qui reçoit (« ma soirée »).
+public struct LigneSoiree: Decodable, Equatable, Sendable {
+    public let campagne: String
+    public let eleveNom: String?
+    public let salle: String?
+    public let modalite: String
+    public let debut: String
+}
+
 /// Les créneaux d'un hôte dans une campagne.
 public struct HoteCampagne: Equatable, Identifiable, Sendable {
     public let hoteUserId: String
@@ -52,6 +61,12 @@ public enum CampagnesRdv {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
+    public static func libelleSoiree(_ l: LigneSoiree) -> String {
+        [MesRendezVous.moment(l.debut), l.eleveNom.flatMap { $0.isEmpty ? nil : $0 },
+         MesRendezVous.libelleModalite(l.modalite), l.salle]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     public static func resume(_ c: CampagneOuverte) -> String {
         ["Créneaux de \(c.dureeMin) min", c.fermetureLe.map { "réservations jusqu'au \(MesRendezVous.moment($0))" }]
             .compactMap { $0 }.joined(separator: " · ")
@@ -61,6 +76,10 @@ public enum CampagnesRdv {
 public extension ApiClient {
     func campagnesOuvertes(_ eleveId: String) async throws -> [CampagneOuverte] {
         try await get("/agenda/campagnes-ouvertes?eleve_id=\(q(eleveId))")
+    }
+
+    func maSoiree() async throws -> [LigneSoiree] {
+        try await get("/agenda/campagnes-ma-soiree")
     }
 
     func creneauxCampagne(_ campagneId: String, eleveId: String) async throws -> [CreneauCampagne] {

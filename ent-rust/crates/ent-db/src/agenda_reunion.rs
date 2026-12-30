@@ -57,6 +57,54 @@ pub fn etat_reunion(statut_evenement: &str, convoquee: bool, diffusee: bool) -> 
     }
 }
 
+/// Délai par défaut d'un type de réunion : (jours, jours en urgence). Le conseil pédagogique suit le code de
+/// l'éducation (8 jours, 3 en urgence) ; les autres types n'imposent rien tant que l'établissement ne le règle pas.
+pub fn delai_par_defaut(type_reunion: &str) -> (i16, Option<i16>) {
+    match type_reunion {
+        "conseil_pedagogique" => (8, Some(3)),
+        _ => (0, None),
+    }
+}
+
+/// Contrôle R-AG10 à la convocation. `Ok(true)` : convocation d'urgence à consigner avec son motif.
+pub fn controler_delai(
+    jours_avant: i64,
+    delai: i16,
+    urgence: Option<i16>,
+    motif: Option<&str>,
+) -> Result<bool, &'static str> {
+    if delai == 0 || jours_avant >= i64::from(delai) {
+        return Ok(false);
+    }
+    let Some(minimum) = urgence else {
+        return Err("le délai de convocation n'est pas respecté : reportez la réunion, ou réglez le délai de ce type de réunion");
+    };
+    if jours_avant < i64::from(minimum) {
+        return Err("trop tard, même en urgence : reportez la réunion");
+    }
+    if motif.is_none_or(|m| m.trim().is_empty()) {
+        return Err("sous le délai de convocation : indiquez le motif de l'urgence");
+    }
+    Ok(true)
+}
+
+async fn delai_regle(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    type_reunion: &str,
+) -> Result<(i16, Option<i16>), EntDbError> {
+    let regle: Option<(i16, Option<i16>)> = sqlx::query_as(
+        "SELECT delai_jours, urgence_jours FROM ent_reunion_delai
+          WHERE etablissement_id = $1 AND type_reunion = $2",
+    )
+    .bind(etab)
+    .bind(type_reunion)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(regle.unwrap_or_else(|| delai_par_defaut(type_reunion)))
+}
+
 /// Ordre du jour recevable : au plus 40 points, intitulé de 1 à 200 caractères, nature connue, durée
 /// de 1 à 480 minutes.
 pub fn controler_points(points: &[SaisiePoint]) -> Result<(), &'static str> {
@@ -94,6 +142,8 @@ struct Ligne {
     motif_annulation: Option<String>,
     organisateur_user_id: Uuid,
     jour_debut: NaiveDate,
+    urgence_motif: Option<String>,
+    relancee_le: Option<DateTime<Utc>>,
 }
 
 impl Ligne {
@@ -125,7 +175,7 @@ async fn charger(
     let l: Ligne = sqlx::query_as(&format!(
         "SELECT r.id, r.evenement_id, r.type_reunion, r.secretaire_user_id, r.convoquee_le,
                 r.compte_rendu, r.cr_diffuse_le, r.version, e.titre, e.confidentialite, e.statut,
-                e.motif_annulation, e.organisateur_user_id, e.jour_debut
+                e.motif_annulation, e.organisateur_user_id, e.jour_debut, r.urgence_motif, r.relancee_le
            FROM ent_reunion r
            JOIN ent_agenda_evenement e
              ON e.etablissement_id = r.etablissement_id AND e.id = r.evenement_id
@@ -214,7 +264,8 @@ async fn prevenir(
     kind: &'static str,
     titre: &str,
     texte: &str,
-) -> Result<(), EntDbError> {
+    sans_reponse_seulement: bool,
+) -> Result<usize, EntDbError> {
     let tz = tz_sql("$1");
     let (quand,): (String,) = sqlx::query_as(&format!(
         "SELECT to_char(debut AT TIME ZONE {tz}, 'DD/MM/YYYY \"à\" HH24:MI')
@@ -244,15 +295,18 @@ async fn prevenir(
         .await?;
     let destinataires: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT user_id, eleve_contexte_id FROM ent_agenda_participant
-          WHERE etablissement_id = $1 AND evenement_id = $2 AND user_id <> $3",
+          WHERE etablissement_id = $1 AND evenement_id = $2 AND user_id <> $3
+            AND (NOT $4 OR reponse = 'en_attente')",
     )
     .bind(etab)
     .bind(l.evenement_id)
     .bind(acteur)
+    .bind(sans_reponse_seulement)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
     let maintenant = Utc::now();
+    let nombre = destinataires.len();
     for (u, eleve) in destinataires {
         notifier_personne(
             tx,
@@ -276,7 +330,7 @@ async fn prevenir(
         )
         .await?;
     }
-    Ok(())
+    Ok(nombre)
 }
 
 fn suite_vue(
@@ -472,6 +526,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let sans_reponse = if redacteur {
+            tous.iter()
+                .filter(|p| p.0 != l.organisateur_user_id && p.3 == "en_attente")
+                .count()
+        } else {
+            0
+        };
         let ma_presence = tous.iter().find(|p| p.0 == user).and_then(|p| p.4.clone());
         // Une signature ne se refait pas : le bouton disparaît une fois la feuille signée.
         let deja_signe = tous.iter().any(|p| p.0 == user && p.5.is_some());
@@ -517,6 +578,28 @@ impl PgEnt {
             .map(|s| suite_vue(s, user, redacteur))
             .collect();
         let (ouverte, _) = fenetre_emargement(&mut tx, etab, l.evenement_id).await?;
+        let (jours, urgence_jours) = delai_regle(&mut tx, etab, &l.type_reunion).await?;
+        let delai = if jours == 0 || famille {
+            None
+        } else {
+            let (jours_avant,): (i32,) = sqlx::query_as(&format!(
+                "SELECT ($2::date - (COALESCE($3, now()) AT TIME ZONE {tz})::date)"
+            ))
+            .bind(etab)
+            .bind(l.jour_debut)
+            .bind(l.convoquee_le)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let jours_avant = i64::from(jours_avant);
+            Some(DelaiConvocation {
+                jours,
+                urgence_jours,
+                jours_avant,
+                respecte: jours_avant >= i64::from(jours),
+                urgence_motif: l.urgence_motif.clone(),
+            })
+        };
         Ok(ReunionDetail {
             id: l.id,
             evenement_id: l.evenement_id,
@@ -557,6 +640,9 @@ impl PgEnt {
             je_peux_emarger: invite && ouverte && l.statut == "publie" && !diffuse && !deja_signe,
             ma_presence,
             nb_destinataires,
+            delai,
+            sans_reponse,
+            relancee_le: if redacteur { l.relancee_le } else { None },
         })
     }
 
@@ -752,6 +838,35 @@ impl PgEnt {
                 "la liste des participants a changé : relisez-la avant de convoquer",
             ));
         }
+        let (delai, urgence) = delai_regle(&mut tx, etab, &l.type_reunion).await?;
+        let tz = tz_sql("$1");
+        let (jours_avant,): (i32,) = sqlx::query_as(&format!(
+            "SELECT ($2::date - (now() AT TIME ZONE {tz})::date)"
+        ))
+        .bind(etab)
+        .bind(l.jour_debut)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let motif = d
+            .urgence_motif
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty());
+        if motif.is_some_and(|m| m.chars().count() > 300) {
+            return Err(invalide("motif de l'urgence : 300 caractères au plus"));
+        }
+        let en_urgence = controler_delai(i64::from(jours_avant), delai, urgence, motif)
+            .map_err(invalide)?;
+        sqlx::query(
+            "UPDATE ent_reunion SET urgence_motif = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(en_urgence.then_some(motif).flatten())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         if l.statut == "brouillon" {
             sqlx::query(
                 "UPDATE ent_agenda_evenement SET statut = 'publie', publie_le = now(),
@@ -791,10 +906,138 @@ impl PgEnt {
             "reunion_convocation",
             "Convocation",
             "Vous êtes convoqué(e)",
+            false,
         )
         .await?;
         tx.commit().await.map_err(db)?;
         self.reunion_lire(etab, acteur, role, id).await
+    }
+
+    /// Rappelle les convoqués qui n'ont pas répondu (organisateur), au plus une fois par jour.
+    pub async fn reunion_relancer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<ReunionDetail, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AgendaEvenementsCreer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = charger(&mut tx, etab, id, acteur, true).await?;
+        if l.organisateur_user_id != acteur {
+            return Err(EntDbError::Forbidden);
+        }
+        l.modifiable()?;
+        if l.statut != "publie" || l.convoquee_le.is_none() {
+            return Err(EntDbError::ConflitDossier(
+                "la réunion n'a pas été convoquée",
+            ));
+        }
+        let relancees = sqlx::query(
+            "UPDATE ent_reunion SET relancee_le = now()
+              WHERE etablissement_id = $1 AND id = $2
+                AND (relancee_le IS NULL OR relancee_le < now() - interval '20 hours')",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if relancees.rows_affected() == 0 {
+            return Err(EntDbError::ConflitDossier(
+                "une relance est déjà partie aujourd'hui",
+            ));
+        }
+        let cibles = prevenir(
+            &mut tx,
+            etab,
+            acteur,
+            &l,
+            "reunion_relance",
+            "Réponse attendue",
+            "Merci d'indiquer si vous serez présent(e)",
+            true,
+        )
+        .await?;
+        if cibles == 0 {
+            return Err(invalide("tout le monde a répondu"));
+        }
+        journaliser(
+            &mut tx,
+            etab,
+            "evenement",
+            l.evenement_id,
+            "reunion_relancer",
+            Some(acteur),
+            None,
+            Some(format!("{cibles} destinataires")),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        self.reunion_lire(etab, acteur, role, id).await
+    }
+
+    /// Les délais de convocation en vigueur, type par type (personnel).
+    pub async fn reunion_delais(
+        &self,
+        etab: Uuid,
+        role: &str,
+    ) -> Result<Vec<DelaiReunion>, EntDbError> {
+        if est_famille(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut liste = Vec::with_capacity(TYPES_REUNION.len());
+        for (code, _) in TYPES_REUNION {
+            let (delai_jours, urgence_jours) = delai_regle(&mut tx, etab, code).await?;
+            liste.push(DelaiReunion {
+                type_reunion: (*code).to_string(),
+                delai_jours,
+                urgence_jours,
+            });
+        }
+        Ok(liste)
+    }
+
+    /// Règle le délai d'un type de réunion (direction, administrateur).
+    pub async fn reunion_delai_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: DelaiReunion,
+    ) -> Result<Vec<DelaiReunion>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AgendaSemaineGerer)
+            .await?;
+        if !code_connu(TYPES_REUNION, &d.type_reunion) {
+            return Err(invalide("type de réunion inconnu"));
+        }
+        if !(0..=60).contains(&d.delai_jours)
+            || d.urgence_jours
+                .is_some_and(|u| !(0..=d.delai_jours).contains(&u))
+        {
+            return Err(invalide(
+                "délai : 0 à 60 jours, et le délai d'urgence ne le dépasse pas",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_reunion_delai (etablissement_id, type_reunion, delai_jours, urgence_jours)
+             VALUES ($1,$2,$3,$4)
+             ON CONFLICT (etablissement_id, type_reunion) DO UPDATE
+                SET delai_jours = EXCLUDED.delai_jours, urgence_jours = EXCLUDED.urgence_jours,
+                    modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(&d.type_reunion)
+        .bind(d.delai_jours)
+        .bind(d.urgence_jours)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.reunion_delais(etab, role).await
     }
 
     /// Signature de la feuille de présence par l'intéressé(e), le jour de la réunion. Une signature déjà
@@ -1015,6 +1258,7 @@ impl PgEnt {
             "reunion_compte_rendu",
             "Compte rendu disponible",
             "Le compte rendu est disponible",
+            false,
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1040,20 +1284,22 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("la réunion est annulée"));
         }
         controler_personnels(&mut tx, etab, &BTreeSet::from([n.responsable_user_id])).await?;
+        let suite = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_reunion_suite
                 (id, etablissement_id, reunion_id, texte, responsable_user_id, echeance)
              VALUES ($1,$2,$3,$4,$5,$6)",
         )
-        .bind(Uuid::new_v4())
+        .bind(suite)
         .bind(etab)
         .bind(id)
-        .bind(texte)
+        .bind(&texte)
         .bind(n.responsable_user_id)
         .bind(n.echeance)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        suite_afaire(&mut tx, etab, suite, &texte, n.responsable_user_id, n.echeance).await?;
         tx.commit().await.map_err(db)?;
         self.reunion_lire(etab, acteur, role, id).await
     }
@@ -1087,14 +1333,82 @@ impl PgEnt {
         if ecrit.rows_affected() == 0 {
             return Err(introuvable());
         }
+        let (texte, responsable, echeance): (String, Uuid, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT texte, responsable_user_id, echeance FROM ent_reunion_suite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(suite_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if faite {
+            let maintenant = Utc::now();
+            crate::afaire::fermer_tache(
+                &mut tx,
+                &crate::afaire::FermetureTache {
+                    etablissement_id: etab,
+                    nature: "agenda.suite_reunion",
+                    objet_id: suite_id,
+                    destinataire: None,
+                    motif: crate::afaire::MotifClotureAfaire::Faite,
+                    par_compte_id: Some(acteur),
+                    version_source: crate::afaire::version_de(maintenant),
+                    maintenant,
+                },
+            )
+            .await?;
+        } else {
+            suite_afaire(&mut tx, etab, suite_id, &texte, responsable, echeance).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 }
 
+/// AG7 : la suite d'une réunion apparaît dans « à faire » de son responsable.
+async fn suite_afaire(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    suite: Uuid,
+    texte: &str,
+    responsable: Uuid,
+    echeance: Option<NaiveDate>,
+) -> Result<(), EntDbError> {
+    let maintenant = Utc::now();
+    crate::afaire::ouvrir_tache(
+        conn,
+        &crate::afaire::OuvertureTache {
+            etablissement_id: etab,
+            nature: "agenda.suite_reunion",
+            objet_id: suite,
+            eleve_id: None,
+            valeurs: vec![(crate::afaire::Var::Libelle, texte.chars().take(100).collect())],
+            destinataires: vec![crate::afaire::Destinataire::Compte(responsable)],
+            echeance_le: echeance.and_then(|j| j.and_hms_opt(17, 0, 0)).map(|d| d.and_utc()),
+            version_source: crate::afaire::version_de(maintenant),
+            par_compte_id: None,
+            maintenant,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_delai_de_convocation_admet_une_urgence_motivee() {
+        assert_eq!(controler_delai(8, 8, Some(3), None), Ok(false));
+        assert!(controler_delai(5, 8, Some(3), None).is_err());
+        assert_eq!(controler_delai(5, 8, Some(3), Some("crue")), Ok(true));
+        assert!(controler_delai(2, 8, Some(3), Some("crue")).is_err());
+        assert!(controler_delai(5, 8, None, Some("crue")).is_err());
+        assert_eq!(controler_delai(0, 0, None, None), Ok(false));
+        assert_eq!(delai_par_defaut("conseil_pedagogique"), (8, Some(3)));
+        assert_eq!(delai_par_defaut("equipe"), (0, None));
+    }
 
     fn point(intitule: &str, nature: &str, duree: Option<i16>) -> SaisiePoint {
         SaisiePoint {

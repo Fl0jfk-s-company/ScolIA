@@ -4,7 +4,9 @@ use super::*;
 use crate::tests_agenda_ag0::labo;
 use ent_auth::Role;
 use ent_types::agenda::NouvelEvenement;
-use ent_types::agenda_reunion::{DemandeConvocation, NouvelleReunion, OrdreDuJour, SaisiePoint};
+use ent_types::agenda_reunion::{
+    DelaiReunion, DemandeConvocation, NouvelleReunion, OrdreDuJour, SaisiePoint,
+};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -64,6 +66,9 @@ async fn ag9_liste_du_jour_reservee_a_l_accueil() {
         role: Role::Parent.as_str(),
     };
     assert!(ent.agenda_accueil_jour(&parent, None).await.is_err());
+    // Arrivée : interdite aux familles, refusée pour un rendez-vous qui n'attend personne aujourd'hui.
+    assert!(ent.agenda_accueil_arrivee(&parent, Uuid::new_v4()).await.is_err());
+    assert!(ent.agenda_accueil_arrivee(&a, Uuid::new_v4()).await.is_err());
 }
 
 #[tokio::test]
@@ -118,6 +123,7 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
     // La confirmation porte le nombre lu à l'écran : un nombre faux est refusé.
     let faux = DemandeConvocation {
         nb_destinataires: r.nb_destinataires + 1,
+        urgence_motif: None,
     };
     assert!(ent
         .reunion_convoquer(etab, dir, role, r.id, faux)
@@ -125,12 +131,54 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
         .is_err());
     let juste = DemandeConvocation {
         nb_destinataires: r.nb_destinataires,
+        urgence_motif: None,
+    };
+    // R-AG10 : un délai réglé à 30 jours, avec urgence à 3, exige un motif pour une réunion dans 9 jours.
+    ent.reunion_delai_regler(
+        etab,
+        dir,
+        role,
+        DelaiReunion {
+            type_reunion: "equipe".into(),
+            delai_jours: 30,
+            urgence_jours: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(ent
+        .reunion_delai_regler(
+            etab,
+            prof,
+            "prof",
+            DelaiReunion {
+                type_reunion: "equipe".into(),
+                delai_jours: 0,
+                urgence_jours: None,
+            },
+        )
+        .await
+        .is_err());
+    assert!(ent
+        .reunion_convoquer(etab, dir, role, r.id, juste.clone())
+        .await
+        .is_err());
+    let juste = DemandeConvocation {
+        urgence_motif: Some("Situation de la classe".into()),
+        ..juste
     };
     let c = ent
         .reunion_convoquer(etab, dir, role, r.id, juste)
         .await
         .unwrap();
     assert!(c.convoquee_le.is_some());
+    let delai = c.delai.clone().expect("délai réglé");
+    assert!(!delai.respecte);
+    assert_eq!(delai.urgence_motif.as_deref(), Some("Situation de la classe"));
+    // Relance des sans réponse : une fois, pas deux le même jour.
+    assert_eq!(c.sans_reponse, 1);
+    ent.reunion_relancer(etab, dir, role, r.id).await.unwrap();
+    assert!(ent.reunion_relancer(etab, dir, role, r.id).await.is_err());
     assert!(ent
         .reunion_lire(etab, cast.parent_lea.user_id, "parent", r.id)
         .await
@@ -140,4 +188,62 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
         .reunion_lire(etab, prof, "prof", Uuid::new_v4())
         .await
         .is_err());
+    // Une suite apparaît dans « à faire » de son responsable, se ferme quand elle est faite, revient si on la décoche.
+    let r = ent
+        .reunion_suite_ajouter(etab, dir, role, r.id, ent_types::agenda_reunion::NouvelleSuite {
+            texte: "Envoyer le relevé".into(),
+            responsable_user_id: prof,
+            echeance: None,
+        })
+        .await
+        .unwrap();
+    let suite = r.suites[0].id;
+    let ouvertes = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND nature_code = 'agenda.suite_reunion' AND objet_id = $2
+                AND etat NOT IN ('faite', 'sans_objet', 'annulee', 'expiree')",
+        )
+        .bind(etab)
+        .bind(suite)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    assert_eq!(ouvertes().await, 1);
+    ent.reunion_suite_marquer(etab, prof, suite, true).await.unwrap();
+    assert_eq!(ouvertes().await, 0);
+    ent.reunion_suite_marquer(etab, prof, suite, false).await.unwrap();
+    assert_eq!(ouvertes().await, 1);
+}
+
+#[tokio::test]
+async fn ag2_plage_occupee_declaree_rend_indisponible_sans_motif() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let direction = Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: Role::Direction.as_str() };
+    let prof = Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: Role::Prof.as_str() };
+    let parent = Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: Role::Parent.as_str() };
+    for p in ent.agenda_occupe_miennes(&prof).await.unwrap() {
+        ent.agenda_occupe_retirer(&prof, p.id.unwrap()).await.unwrap();
+    }
+    let h = |x| chrono::NaiveTime::from_hms_opt(x, 0, 0).unwrap();
+    let plage = ent_types::agenda::PlageOccupee { id: None, jour_semaine: Some(2), jour: None, debut: h(8), fin: h(18) };
+    assert!(ent.agenda_occupe_ajouter(&parent, &plage).await.is_err());
+    assert!(ent
+        .agenda_occupe_ajouter(&prof, &ent_types::agenda::PlageOccupee { fin: h(7), ..plage.clone() })
+        .await
+        .is_err());
+    ent.agenda_occupe_ajouter(&prof, &plage).await.unwrap();
+    // Un mardi à venir.
+    let aujourdhui = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let mardi = aujourdhui + chrono::Duration::days(i64::from(8 - chrono::Datelike::weekday(&aujourdhui).number_from_monday()) + 1);
+    let r = ent.agenda_libre_occupe(&direction, &[cast.prof.user_id], mardi, h(9), h(10)).await.unwrap();
+    assert_eq!(r[0].etat, "occupe");
+    // Chacun ne retire que les siennes.
+    let id = ent.agenda_occupe_miennes(&prof).await.unwrap()[0].id.unwrap();
+    ent.agenda_occupe_retirer(&direction, id).await.unwrap();
+    assert_eq!(ent.agenda_occupe_miennes(&prof).await.unwrap().len(), 1);
+    ent.agenda_occupe_retirer(&prof, id).await.unwrap();
 }
