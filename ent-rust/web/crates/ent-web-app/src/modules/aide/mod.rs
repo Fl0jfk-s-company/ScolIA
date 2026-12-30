@@ -156,6 +156,8 @@ pub fn PageAide() -> impl IntoView {
         async { session::client().aide().await }
     });
     let recharger = Callback::new(move |_| version.update(|v| *v += 1));
+    // La visite garde sa place quand l'aide se recharge après chaque fiche lue.
+    let visite = RwSignal::new(None::<usize>);
     let moteur = use_droits_moteur();
     let support = move || moteur.get().a_etablissement("support.demander");
     view! {
@@ -175,7 +177,48 @@ pub fn PageAide() -> impl IntoView {
         {move || match donnees.get() {
             None => view! { <Squelette lignes=8 libelle="Chargement de l'aide…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(a)) => view! { <Contenu aide=a recharger=recharger/> }.into_any(),
+            Some(Ok(a)) => view! { <Contenu aide=a recharger=recharger visite=visite/> }.into_any(),
+        }}
+    }
+}
+
+/// Visite guidée de l'ENT pour mon rôle (MSE-238) : les fiches de mon parcours, une à une, avec l'écran à ouvrir.
+#[component]
+fn VisiteGuidee(parcours: StoredValue<Vec<FicheVue>>, visite: RwSignal<Option<usize>>, ecriture: Ecriture) -> impl IntoView {
+    let nombre = parcours.with_value(Vec::len);
+    let commencer = move |_| visite.set(Some(parcours.with_value(|p| modele::premiere_a_voir(p))));
+    view! {
+        {move || match visite.get().and_then(|i| parcours.with_value(|p| p.get(i).cloned().map(|f| (i, f)))) {
+            None => (nombre > 0).then(|| view! {
+                <Bouton variante=Variante::Primaire on_click=Callback::new(commencer)>"Faire la visite guidée"</Bouton>
+            }).into_any(),
+            Some((i, f)) => {
+                let code = StoredValue::new(f.code.clone());
+                let suivante = move || visite.set((i + 1 < nombre).then_some(i + 1));
+                view! {
+                    <div class="mac-section aide-visite" role="group" aria-label="Visite guidée">
+                        <p class="texte-attenue">{format!("Étape {} sur {nombre}", i + 1)}</p>
+                        <h3>{f.titre.clone()}</h3>
+                        <ol>{f.etapes.iter().map(|e| view! { <li>{e.clone()}</li> }).collect_view()}</ol>
+                        {f.astuce.clone().map(|a| view! { <p class="texte-attenue">{a}</p> })}
+                        {f.lien.clone().map(|l| view! { <p><a href=l>"Ouvrir cet écran"</a></p> })}
+                        <p class="mac-liens">
+                            {(i > 0).then(|| view! {
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| visite.set(Some(i - 1)))>"Précédent"</Bouton>
+                            })}
+                            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| {
+                                suivante();
+                                let c = code.get_value();
+                                ecriture.lancer(async move {
+                                    session::client().aide_marquer(&c, true).await?;
+                                    Ok(String::new())
+                                });
+                            })>{if i + 1 < nombre { "J'ai compris, suivant" } else { "Terminer la visite" }}</Bouton>
+                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| visite.set(None))>"Quitter"</Bouton>
+                        </p>
+                    </div>
+                }.into_any()
+            }
         }}
     }
 }
@@ -222,7 +265,7 @@ fn Recherche() -> impl IntoView {
 }
 
 #[component]
-fn Contenu(aide: AideVue, recharger: Callback<()>) -> impl IntoView {
+fn Contenu(aide: AideVue, recharger: Callback<()>, visite: RwSignal<Option<usize>>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
     let deplie = RwSignal::new(false);
     let phrase = modele::phrase_avancement(&aide.parcours);
@@ -248,6 +291,7 @@ fn Contenu(aide: AideVue, recharger: Callback<()>) -> impl IntoView {
         <section class="mac-section" aria-labelledby="aide-parcours">
             <h2 id="aide-parcours">"Prendre l'ENT en main"</h2>
             <p class="texte-attenue">{phrase}</p>
+            <VisiteGuidee parcours=parcours visite=visite ecriture=ecriture/>
             {move || liste(parcours.get_value(), true)}
         </section>
         <section class="mac-section" aria-labelledby="aide-toutes">
