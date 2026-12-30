@@ -160,3 +160,73 @@ async fn recours_enregistre_puis_repondu_une_seule_fois() {
         .await
         .is_err());
 }
+
+/// INS-64 et INS-67 : une fratrie ne se sépare pas sans le dire ; la justification rassemble tout.
+#[tokio::test]
+async fn fratrie_separee_confirmee_puis_justifiee() {
+    use crate::tests_inscriptions_i5::corps;
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (camp, demarche) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible)
+         VALUES ($1,$2,'admission','Fratrie','2067-2068')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_demarche (id, etablissement_id, canal) VALUES ($1,$2,'guichet')",
+    )
+    .bind(demarche)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for prenom in ["Jules", "Jade"] {
+        let id = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_inscription_dossier
+                (id, etablissement_id, campagne_id, nature, etat, eleve_nom, eleve_prenom, demarche_id)
+             VALUES ($1,$2,$3,'admission','en_instruction','Test',$4,$5)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(camp)
+        .bind(prenom)
+        .bind(demarche)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let dir = cast.direction.user_id;
+    let role = Role::Direction.as_str();
+    let maintenant = chrono::Utc::now();
+    ent.decider_complete_for_actor(etab, dir, role, ids[0], &corps("refuse", None, "complet"), false, maintenant)
+        .await
+        .unwrap();
+    let autre = corps("liste_attente", None, "attente");
+    // Admettre le second alors que le premier est refusé se confirme.
+    let ecart = ent
+        .decider_complete_for_actor(etab, dir, role, ids[1], &corps("admis", None, "place"), false, maintenant)
+        .await;
+    assert!(
+        matches!(&ecart, Err(EntDbError::ConflitDossierDetail(m)) if m.contains("Jules")),
+        "{ecart:?}"
+    );
+    // Liste d'attente comme refus : aucun des deux n'est pris, pas d'écart à confirmer.
+    ent.decider_complete_for_actor(etab, dir, role, ids[1], &autre, false, maintenant)
+        .await
+        .unwrap();
+    let j = ent
+        .justification_dossier_for_actor(etab, dir, role, ids[0])
+        .await
+        .unwrap();
+    assert!(j.sections.iter().any(|s| s.titre == "Décisions" && !s.lignes.is_empty()));
+}

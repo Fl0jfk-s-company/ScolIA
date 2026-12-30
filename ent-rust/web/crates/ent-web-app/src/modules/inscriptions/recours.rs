@@ -1,7 +1,7 @@
 //! Recours contre une décision (INS-66) : réception, échéance, réponse motivée. Le panneau ne
 //! s'affiche qu'aux personnes qui décident (le serveur refuse les autres).
 
-use ent_web_api::{RecoursBody, RecoursDto, ReponseRecoursBody};
+use ent_web_api::{JustificationDto, RecoursBody, RecoursDto, ReponseRecoursBody};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Variante};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -9,7 +9,22 @@ use uuid::Uuid;
 
 use super::message_echec;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::aujourdhui;
+
+fn texte(j: &JustificationDto) -> String {
+    let mut s = format!("\u{feff}{}\n{}\n", j.titre, j.filigrane);
+    for section in &j.sections {
+        s.push_str(&format!("\n{}\n", section.titre.to_uppercase()));
+        if section.lignes.is_empty() {
+            s.push_str("  néant\n");
+        }
+        for l in &section.lignes {
+            s.push_str(&format!("  - {l}\n"));
+        }
+    }
+    s
+}
 
 #[component]
 pub fn PanneauRecours(dossier_id: Uuid) -> impl IntoView {
@@ -59,6 +74,18 @@ pub fn PanneauRecours(dossier_id: Uuid) -> impl IntoView {
                     <ChampTexte id="ins-recours-auteur" libelle="Formé par" valeur=auteur/>
                     <ChampTexte id="ins-recours-objet" libelle="Objet du recours" valeur=objet/>
                     <p><Bouton variante=Variante::Secondaire on_click=enregistrer>"Enregistrer le recours (réponse sous 30 jours)"</Bouton></p>
+                    <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                        spawn_local(async move {
+                            match session::client().justification_dossier(dossier_id).await {
+                                Ok(j) => {
+                                    if let Err(m) = enregistrer_telechargement("justification.txt", "text/plain;charset=utf-8", texte(&j).as_bytes()) {
+                                        erreur.set(Some(m));
+                                    }
+                                }
+                                Err(e) => erreur.set(Some(message_echec(e))),
+                            }
+                        })
+                    })>"Produire le dossier de justification"</Bouton></p>
                 </details>
             }.into_any(),
         }}

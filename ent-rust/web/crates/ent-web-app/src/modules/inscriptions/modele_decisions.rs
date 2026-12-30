@@ -103,6 +103,7 @@ pub struct SaisieDecision {
     pub motif_interne: String,
     pub motif_communique: String,
     pub confirmer_depassement: bool,
+    pub confirmer_ecart_fratrie: bool,
     pub alternative: bool,
     pub offre_id: Option<Uuid>,
     /// Date et heure locales (Paris) de publication, `AAAA-MM-JJTHH:MM` ; vide = publication immédiate.
@@ -191,6 +192,7 @@ pub fn corps_decision(
         motif_interne: motif.to_string(),
         motif_communique: non_vide(&s.motif_communique),
         confirmer_depassement: s.confirmer_depassement,
+        confirmer_ecart_fratrie: s.confirmer_ecart_fratrie,
         alternative: s.alternative,
         publier_le,
         confirmer_plage_calme: s.confirmer_plage_calme,

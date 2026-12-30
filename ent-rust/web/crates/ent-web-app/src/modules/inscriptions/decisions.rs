@@ -177,6 +177,7 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
     let motif_interne = RwSignal::new(String::new());
     let motif_communique = RwSignal::new(String::new());
     let depassement = RwSignal::new(false);
+    let ecart_fratrie = RwSignal::new(false);
     let publier_le = RwSignal::new(String::new());
     let plage_calme = RwSignal::new(false);
     let passer_devant = RwSignal::new(false);
@@ -196,6 +197,7 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
             motif_interne: motif_interne.get_untracked(),
             motif_communique: motif_communique.get_untracked(),
             confirmer_depassement: depassement.get_untracked(),
+            confirmer_ecart_fratrie: ecart_fratrie.get_untracked(),
             alternative: false,
             offre_id: None,
             publier_le: publier_le.get_untracked(),
@@ -248,6 +250,7 @@ fn FormulaireDecision(dossier_id: Uuid, deja_decide: bool, apres: Callback<()>) 
             })}
             {move || (sens.get() == "admis").then(|| view! {
                 <Case id="ins-dec-depassement".to_string() libelle="Admettre au-delà de la capacité (confirmé et tracé)".to_string() coche=depassement/>
+                <Case id="ins-dec-fratrie".to_string() libelle="Décider autrement que pour un frère ou une sœur de la même demande".to_string() coche=ecart_fratrie/>
                 <Case id="ins-dec-devant".to_string() libelle="Admettre avant le premier de la liste d'attente (confirmé et tracé)".to_string() coche=passer_devant/>
                 {move || passer_devant.get().then(|| view! {
                     <ChampTexte id="ins-dec-devant-motif".to_string() libelle="Pourquoi passer devant ?".to_string() valeur=motif_passer requis=true/>

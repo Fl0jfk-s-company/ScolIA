@@ -1202,6 +1202,7 @@ pub mod inscriptions_reactions;
 mod inscriptions_effectifs;
 mod inscriptions_echeances;
 mod inscriptions_recours;
+mod inscriptions_justification;
 mod inscriptions_reprise;
 mod suivi_inscriptions;
 mod options_reconduites;

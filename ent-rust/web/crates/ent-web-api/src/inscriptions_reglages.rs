@@ -3,6 +3,7 @@
 
 use ent_types::inscriptions::*;
 use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto};
+use ent_types::inscriptions_justification::JustificationDto;
 use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
 use uuid::Uuid;
 
@@ -207,6 +208,16 @@ impl ApiClient {
             Methode::Post,
             &format!("/inscriptions/recours/{id}/reponse"),
             Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /inscriptions/dossiers/{id}/justification` (produit et journalisé par le serveur).
+    pub async fn justification_dossier(&self, id: Uuid) -> Result<JustificationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{id}/justification"),
+            None,
         )
         .await
     }

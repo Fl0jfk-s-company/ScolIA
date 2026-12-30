@@ -63,6 +63,7 @@ pub fn routes() -> Router<AppState> {
             get(recours).post(enregistrer_recours),
         )
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
+        .route("/inscriptions/dossiers/{id}/justification", get(justification))
         .route("/inscriptions/effectifs", get(effectifs))
         .route("/inscriptions/effectifs/instantanes", post(prendre_instantane))
         .route("/inscriptions/dossiers", get(dossiers))
@@ -1163,6 +1164,20 @@ async fn repondre_recours(
         state
             .ent
             .repondre_recours_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn justification(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::inscriptions_justification::JustificationDto>> {
+    Ok(Json(
+        state
+            .ent
+            .justification_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id)
             .await
             .map_err(map)?,
     ))
