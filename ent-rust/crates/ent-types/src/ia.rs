@@ -98,6 +98,35 @@ pub struct ReglerFournisseurIaBody {
 pub struct DemandeTacheIaBody {
     #[serde(default)]
     pub texte: String,
+    /// Pour `texte.reformuler` : [`INTENTIONS_TEXTE`] (`reformuler` par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intention: Option<String>,
+}
+
+/// Ce que l'on peut demander sur un texte collé : (code, libellé du bouton).
+pub const INTENTIONS_TEXTE: &[(&str, &str)] = &[
+    ("reformuler", "Reformuler"),
+    ("corriger", "Corriger les fautes"),
+    ("simplifier", "Simplifier"),
+    ("raccourcir", "Raccourcir"),
+    ("expliquer", "Expliquer simplement"),
+];
+
+/// Une demande écrite dans « Demandez à l'assistant » (compréhension sans modèle).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeComprisBody {
+    pub demande: String,
+}
+
+/// Ce que l'ENT a compris, sans aucun modèle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComprisDto {
+    /// `navigation`, `question`, `commande`, `commande_ecran`, `liste` ou `modele` (rien de reconnu).
+    pub genre: String,
+    /// Destination, tâche, commande ou critère selon le genre.
+    pub code: Option<String>,
+    /// Classe citée dans une demande de liste.
+    pub classe: Option<String>,
 }
 
 /// Réponse d'une tâche.
@@ -108,6 +137,9 @@ pub struct ReponseTacheIaDto {
     pub mode: String,
     pub texte: String,
     pub mention: String,
+    /// Ligne du journal qui trace une réponse du modèle : elle sert au retour « utile / pas utile ».
+    #[serde(default)]
+    pub journal_id: Option<uuid::Uuid>,
 }
 
 /// Longueur maximale du texte confié à l'assistant.

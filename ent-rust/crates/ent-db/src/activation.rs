@@ -102,6 +102,8 @@ impl PgEnt {
             relances_auto: r.relances_auto,
             fermes,
             invitations_jours: r.invitations_jours,
+            relance_premiere_jours: r.relance_premiere_jours,
+            relance_seconde_jours: r.relance_seconde_jours,
             adresses_en_erreur: erreurs
                 .into_iter()
                 .map(|(compte_id, nom, courriel, le)| AdresseEnErreur { compte_id, nom, courriel, le })
@@ -109,7 +111,7 @@ impl PgEnt {
         })
     }
 
-    /// Relances d'un établissement : trois jours puis dix jours après l'invitation, deux au plus. Rien vers les familles tant que
+    /// Relances d'un établissement : deux au plus, aux délais réglés (trois puis dix jours par défaut) après l'invitation. Rien vers les familles tant que
     /// leur porte est fermée ; rien à qui a demandé à ne pas être sollicité.
     pub async fn activation_relancer(&self, etab: Uuid, url: &str, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
         if url.trim().is_empty() || !self.mailer().is_ready() {
@@ -126,7 +128,10 @@ impl PgEnt {
                 AND coalesce((SELECT relances_auto FROM mes_reglage WHERE etablissement_id = $1), true)
                 AND NOT coalesce(d.echec, false)
                 AND NOT {FERMEE}
-                AND u.premiere_invitation_le <= $2 - make_interval(days => CASE coalesce(d.rang, 0) WHEN 0 THEN 3 WHEN 1 THEN 10 ELSE 100000 END)
+                AND u.premiere_invitation_le <= $2 - make_interval(days => CASE coalesce(d.rang, 0)
+                        WHEN 0 THEN coalesce((SELECT relance_premiere_jours FROM mes_reglage WHERE etablissement_id = $1), 3)::int
+                        WHEN 1 THEN coalesce((SELECT relance_seconde_jours FROM mes_reglage WHERE etablissement_id = $1), 10)::int
+                        ELSE 100000 END)
                 AND u.derniere_invitation_le <= $2 - interval '24 hours'
                 AND NOT EXISTS (SELECT 1 FROM eleve_compte_suspendu cs WHERE cs.etablissement_id = $1 AND cs.user_id = u.id)
                 AND NOT EXISTS (SELECT 1 FROM ent_personne pe JOIN ent_personne_reserve pr

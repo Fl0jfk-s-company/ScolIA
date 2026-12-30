@@ -610,6 +610,15 @@ impl PgEnt {
                    JOIN ent_espace_ancrage a ON a.etablissement_id = $1 AND a.type = 'equipe' AND a.equipe_id = em.equipe_id
                   WHERE ag.etablissement_id = $1 AND ag.personne_id = $2
                  UNION
+                 SELECT a.espace_id FROM ent_espace_ancrage a
+                  WHERE a.etablissement_id = $1 AND a.type IN ('service', 'instance', 'delegues')
+                    AND (a.service_famille IN (SELECT fo.famille FROM ent_agent ag
+                            JOIN ent_agent_fonction af ON af.etablissement_id = $1 AND af.agent_id = ag.id AND af.annule_le IS NULL
+                            JOIN ent_fonction fo ON fo.id = af.fonction_id
+                           WHERE ag.etablissement_id = $1 AND ag.personne_id = $2)
+                         OR a.instance_id IN (SELECT md.instance_id FROM ent_mandat md
+                           WHERE md.etablissement_id = $1 AND md.personne_id = $2))
+                 UNION
                  SELECT m.espace_id FROM ent_espace_membre_ajoute m
                   WHERE m.etablissement_id = $1 AND m.personne_id = $2 AND m.retire_le IS NULL),
              mes_espaces AS MATERIALIZED (

@@ -3710,13 +3710,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             public_base_url.trim_end_matches('/'),
             raw
         );
+        // MSE-249 : chaque message d'activation renvoie vers l'aide, lisible sans compte.
+        let aide = format!("{}/web/aide-activation", public_base_url.trim_end_matches('/'));
         let envoi = self
             .mailer
             .send(OutgoingMail {
                 to,
                 subject: sujet.into(),
                 body_text: format!(
-                    "Bonjour,\n\n{intro} :\n{lien}\n\nSi vous n'êtes pas concerné(e), ignorez ce message.\n"
+                    "Bonjour,\n\n{intro} :\n{lien}\n\nBesoin d'aide : {aide}\n\nSi vous n'êtes pas concerné(e), ignorez ce message.\n"
                 ),
                 attachments: vec![],
             })

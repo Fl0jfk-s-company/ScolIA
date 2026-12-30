@@ -6,6 +6,7 @@
 //! | Registre des traitements | `/web/rgpd/registre` | `conformite.lire` ; compléter `conformite.gerer` ; valider `conformite.valider` |
 //! | Durées de conservation | `/web/rgpd/durees` | idem ; ajuster `conservation.regles.proposer` ; valider `conservation.regles.valider` |
 //! | Analyse d'impact | `/web/rgpd/analyse-impact` | idem registre |
+//! | Revue et rapport annuels | `/web/rgpd/revue-annuelle` | lire `conformite.lire` ; enregistrer `conformite.valider` |
 //! | Fin de conservation, « ne pas supprimer », réquisitions, archives, fin de contrat | `/web/rgpd/…` | voir `rgpd_conservation` |
 //!
 //! Règle d'écran : tout arrive prérempli, l'établissement garde ou modifie. Rien n'est jamais dit « conforme » (R-RG9).
@@ -14,10 +15,12 @@ mod durees;
 mod impact;
 pub mod modele;
 mod registre;
+mod revue;
 
 pub use durees::PageDureesConservation;
 pub use impact::PageAnalyseImpact;
 pub use registre::PageRegistreTraitements;
+pub use revue::PageRevueAnnuelle;
 
 use ent_web_api::conservation_types::ConformiteEtablissementDto;
 use ent_web_api::rgpd_conformite_types::{
@@ -55,6 +58,11 @@ fn ecrans(m: &DroitsMoteur) -> Vec<(&'static str, &'static str, &'static str)> {
             "/web/rgpd/analyse-impact",
             "Analyse d'impact",
             "Les risques pour les personnes et les mesures prises.",
+        ));
+        v.push((
+            "/web/rgpd/revue-annuelle",
+            "Revue et rapport annuels",
+            "Le point de l'année et le rapport à présenter au conseil.",
         ));
     }
     let lire = m.a_etablissement("conformite.lire");

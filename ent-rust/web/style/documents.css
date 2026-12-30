@@ -11,3 +11,4 @@
 .documents__envoyer:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
 .documents__demande { flex-wrap: wrap; }
 .documents__demande .ui-liste__principal { flex-basis: 12rem; }
+.documents__page { white-space: pre-wrap; }

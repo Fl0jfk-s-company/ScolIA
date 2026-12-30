@@ -387,3 +387,76 @@ pub struct MentionDto {
     /// Le texte affiché est celui de la dernière version publiée.
     pub a_jour: bool,
 }
+
+// ───────────────────────────── « Vos données », « pourquoi garde-t-on ? », revue et rapport annuels ────────────────
+
+/// Page « Vos données » de la personne connectée : ce que l'établissement fait des données de son public.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VosDonneesDto {
+    pub dpo_contact: Option<String>,
+    pub rubriques: Vec<SectionMentionDto>,
+    pub droits: Vec<String>,
+    /// Absent quand la mention est publiée et à jour.
+    pub avertissement: Option<String>,
+}
+
+/// Réponse à « pourquoi garde-t-on cette donnée ? » (RGP-138), en une phrase à recopier.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PourquoiDto {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaitRevueDto {
+    pub code: String,
+    pub libelle: String,
+    pub constats: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PointRevueDto {
+    pub code: String,
+    /// `revu_sans_suite` ou `suite_a_donner` (le commentaire est alors exigé).
+    pub constat: String,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevueFaiteDto {
+    pub faite_le: DateTime<Utc>,
+    pub observations: Option<String>,
+    pub points: Vec<PointRevueDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevueAnnuelleDto {
+    pub annee_scolaire: i32,
+    pub faits: Vec<FaitRevueDto>,
+    pub faite: Option<RevueFaiteDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevueAnnuelleBody {
+    pub points: Vec<PointRevueDto>,
+    pub observations: Option<String>,
+}
+
+/// Rapport annuel (RGP-239) : des chiffres, aucun nom.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportAnnuelDto {
+    pub annee_scolaire: i32,
+    pub texte: String,
+    pub fiches_actives: usize,
+    pub fiches_validees: usize,
+    pub regles_validees: usize,
+    pub regles_total: usize,
+    pub mentions_publiees: i64,
+    pub demandes_recues: i64,
+    pub demandes_closes: i64,
+    pub demandes_hors_delai: i64,
+    pub demandes_en_cours: i64,
+    pub soustraitants_plateforme: usize,
+    pub soustraitants_locaux: i64,
+    pub aipd: String,
+    pub revue_faite: bool,
+}

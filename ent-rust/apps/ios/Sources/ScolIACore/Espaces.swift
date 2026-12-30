@@ -43,8 +43,12 @@ public struct FichierEspace: Decodable, Identifiable, Sendable, Equatable {
     public let etat: String
     public let auteurNom: String
     public let taille: Int?
+    /// `fichier`, `lien` ou `page`.
+    public let nature: String
+    /// Un lien ou une page : rien à enregistrer, on l'ouvre.
+    public var estNote: Bool { nature == "lien" || nature == "page" }
 
-    enum CodingKeys: String, CodingKey { case id, nom, etat, taille; case auteurNom }
+    enum CodingKeys: String, CodingKey { case id, nom, etat, taille, nature; case auteurNom }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -53,7 +57,17 @@ public struct FichierEspace: Decodable, Identifiable, Sendable, Equatable {
         etat = try c.decodeIfPresent(String.self, forKey: .etat) ?? ""
         auteurNom = try c.decodeIfPresent(String.self, forKey: .auteurNom) ?? ""
         taille = try c.decodeIfPresent(Int.self, forKey: .taille)
+        nature = try c.decodeIfPresent(String.self, forKey: .nature) ?? "fichier"
     }
+}
+
+/// Contenu d'un lien ou d'une page (texte simple).
+public struct NoteEspace: Decodable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public let nature: String
+    public let nom: String
+    public let url: String?
+    public let texte: String?
 }
 
 public struct ContenuEspace: Decodable, Sendable {
@@ -142,7 +156,8 @@ public enum Espaces {
     }
 
     public static func detail(_ f: FichierEspace) -> String {
-        [f.taille.map(tailleLisible), f.auteurNom.isEmpty ? nil : f.auteurNom,
+        [f.nature == "lien" ? "Lien" : (f.nature == "page" ? "Page" : nil),
+         f.taille.map(tailleLisible), f.auteurNom.isEmpty ? nil : f.auteurNom,
          f.etat == "analyse" ? "vérification antivirus en cours" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -163,6 +178,10 @@ public extension ApiClient {
         var corps = ["nom": nom.trimmingCharacters(in: .whitespacesAndNewlines)]
         if let p = parent { corps["parent_id"] = p }
         return try await post("/espaces/\(seg(espaceId))/dossiers", corps, cle: cle)
+    }
+
+    func noteEspace(_ elementId: String) async throws -> NoteEspace {
+        try await get("/espaces/elements/\(seg(elementId))/note")
     }
 
     func octetsFichierEspace(_ elementId: String, version: Int? = nil) async throws -> Data {

@@ -157,6 +157,7 @@ fn Formulaire(metier: MetierIaDto) -> impl IntoView {
                 // Texte seulement : jamais de HTML venu du modèle.
                 <p class="ia-reponse" style="white-space: pre-wrap">{r.texte.clone()}</p>
                 <p class="ia-mention">{r.mention.clone()}</p>
+                {r.journal_id.map(|id| view! { <super::copilote::Avis journal_id=id/> })}
             </section>
         })}
     }

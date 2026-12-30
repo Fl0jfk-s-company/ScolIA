@@ -136,6 +136,8 @@ enum RegistreEcrans {
             ecranEngagementVoyage,
             ecranEcrireEtablissement,
             ecranDroitsDonnees,
+            ecranConsultationsDossier,
+            ecranViolationsOuvertes,
             ecranPropositionsDossier,
             ecranEdtDemain,
             ecranDemandesFamille,

@@ -97,6 +97,8 @@ object Aide {
         "MESSAGERIE" to "/web/messages",
         "PROFIL" to "/web/securite",
         "DROITS_DONNEES" to "/web/rgpd",
+        "CONSULTATIONS_DOSSIER" to "/web/mes-donnees/consultations",
+        "VIOLATIONS_OUVERTES" to "/web/rgpd/violations",
         "ABSENCES" to "/web/absences",
         "NOTES" to "/web/evaluations",
         "BULLETINS" to "/web/evaluations",

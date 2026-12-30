@@ -1262,6 +1262,36 @@ pub fn PageMesDonnees() -> impl IntoView {
             Some(Ok(l)) => view! { <Suivi demandes=trier_suivi(l)/> }.into_any(),
         }}
         <remise::MesExtraits/>
+        <VosDonnees/>
+    }
+}
+
+/// « Vos données » : la mention d'information de son public, avec le contact du délégué (RGP-217).
+#[component]
+fn VosDonnees() -> impl IntoView {
+    let page = LocalResource::new(|| async { session::client().vos_donnees().await });
+    view! {
+        <section class="classe-section" aria-labelledby="vos-donnees">
+            <h2 id="vos-donnees">"Ce que l'établissement fait de vos données"</h2>
+            {move || match page.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement des informations…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| page.refetch())/>
+                }.into_any(),
+                Some(Ok(p)) => view! {
+                    {p.avertissement.map(|a| view! { <p class="texte-attenue">{a}</p> })}
+                    {p.rubriques.into_iter().map(|r| view! {
+                        <details class="rgpd-carte">
+                            <summary>{r.titre}</summary>
+                            <ul>{r.lignes.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+                        </details>
+                    }).collect_view()}
+                    <h3>"Vos droits"</h3>
+                    <ul>{p.droits.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+                    {p.dpo_contact.map(|c| view! { <p>{format!("Délégué à la protection des données : {c}")}</p> })}
+                }.into_any(),
+            }}
+        </section>
     }
 }
 

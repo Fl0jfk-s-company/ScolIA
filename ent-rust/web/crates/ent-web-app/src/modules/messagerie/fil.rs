@@ -117,7 +117,7 @@ pub fn PageConversation() -> impl IntoView {
 /// Résumé du fil par l'assistant, à la demande : rien n'est envoyé sans ce clic, et rien n'est gardé.
 #[component]
 fn ResumeFil(fil: Uuid) -> impl IntoView {
-    let resume = RwSignal::new(None::<String>);
+    let resume = RwSignal::new(None::<(String, Option<Uuid>)>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let demander = move |_| {
         resume.set(None);
@@ -127,7 +127,7 @@ fn ResumeFil(fil: Uuid) -> impl IntoView {
                 .await
                 .map_err(crate::modules::ia::modele::erreur_assistant)
                 .map(|r| {
-                    resume.set(Some(r.texte));
+                    resume.set(Some((r.texte, r.journal_id)));
                     "Résumé prêt.".to_string()
                 })
         });
@@ -136,9 +136,10 @@ fn ResumeFil(fil: Uuid) -> impl IntoView {
         <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
             on_click=Callback::new(demander)>"Résumer ce fil"</Bouton>
         <RetourEcriture ecriture=ecriture/>
-        {move || resume.get().map(|t| view! {
+        {move || resume.get().map(|(t, journal)| view! {
             <p class="ia-reponse">{t}</p>
             <p class="ui-champ__aide">"Résumé automatique : relisez le fil avant d'agir."</p>
+            {journal.map(|id| view! { <crate::modules::ia::copilote::Avis journal_id=id/> })}
         })}
     }
 }

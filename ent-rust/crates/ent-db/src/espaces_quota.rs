@@ -17,6 +17,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::espaces::RESERVATION_MINUTES;
+use crate::notif_modules::{notifier_comptes, Avis};
 
 fn db(e: sqlx::Error) -> EntDbError {
     EntDbError::Sqlx(e)
@@ -207,20 +208,21 @@ pub(crate) async fn quota_confirmer(
     octets: i64,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
-    occupation_verrouiller(conn, etab, espace, maintenant).await?;
-    let r = sqlx::query(
+    let avant = occupation_verrouiller(conn, etab, espace, maintenant).await?;
+    let demandeur: Option<Uuid> = sqlx::query_scalar(
         "UPDATE ent_espace_reservation SET confirmee_le = $3
-          WHERE etablissement_id = $1 AND id = $2 AND confirmee_le IS NULL AND liberee_le IS NULL",
+          WHERE etablissement_id = $1 AND id = $2 AND confirmee_le IS NULL AND liberee_le IS NULL
+      RETURNING demandeur_user_id",
     )
     .bind(etab)
     .bind(reservation)
     .bind(maintenant)
-    .execute(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    if r.rows_affected() != 1 {
+    let Some(demandeur) = demandeur else {
         return Err(EntDbError::Refus(RefusMetier::Conflit, "La réservation de cet envoi a expiré."));
-    }
+    };
     sqlx::query(
         "UPDATE ent_espace_occupation
             SET octets_reserves = GREATEST(octets_reserves - $3, 0), octets_confirmes = octets_confirmes + $3, modifie_le = $4
@@ -233,7 +235,36 @@ pub(crate) async fn quota_confirmer(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    if let Some(seuil) = seuil_franchi(avant.confirmes, octets, avant.quota) {
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "espaces.quota",
+            titre: if seuil == 95 {
+                "Espace presque plein"
+            } else {
+                "Espace bientôt plein"
+            },
+            corps: "Un espace où vous avez déposé un fichier approche de sa limite. Videz la corbeille, supprimez d'anciens fichiers ou demandez une extension.",
+            eleve_id: None,
+            objet_id: espace,
+            // La limite fait partie de la clé : après une extension, l'alerte peut de nouveau servir.
+            cle: format!("espace:{espace}:{}:{seuil}", avant.quota),
+        };
+        notifier_comptes(conn, &avis, &[demandeur]).await?;
+    }
     Ok(())
+}
+
+/// Seuil d'alerte (80 puis 95 %) que ce dépôt fait franchir, s'il en franchit un (ETR-264).
+fn seuil_franchi(avant: i64, ajout: i64, quota: i64) -> Option<u8> {
+    if quota <= 0 {
+        return None;
+    }
+    let apres = i128::from(avant) + i128::from(ajout);
+    [95u8, 80].into_iter().find(|&s| {
+        let limite = i128::from(quota) * i128::from(s);
+        i128::from(avant) * 100 < limite && apres * 100 >= limite
+    })
 }
 
 /// Libère une réservation ouverte (idempotent : une réservation déjà confirmée ou libérée ne change rien).
@@ -392,4 +423,19 @@ pub(crate) async fn occupation_reconcilier(
     .await
     .map_err(db)?;
     Ok((confirmes, reserves))
+}
+
+#[cfg(test)]
+mod tests_seuils {
+    use super::seuil_franchi;
+
+    #[test]
+    fn un_seuil_nest_signale_quau_depot_qui_le_franchit() {
+        assert_eq!(seuil_franchi(0, 79, 100), None);
+        assert_eq!(seuil_franchi(0, 80, 100), Some(80));
+        assert_eq!(seuil_franchi(81, 5, 100), None);
+        assert_eq!(seuil_franchi(81, 14, 100), Some(95));
+        assert_eq!(seuil_franchi(10, 90, 100), Some(95));
+        assert_eq!(seuil_franchi(0, 10, 0), None);
+    }
 }

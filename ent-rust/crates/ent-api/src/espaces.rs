@@ -22,8 +22,8 @@ use ent_db::espaces::{
 use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement};
 use ent_db::{FichePortfolio, Portfolio, TableauEspaces};
 use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
-use ent_db::Acteur;
-use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
+use ent_db::{Acteur, NoteVue};
+use ent_db::espaces_cours::{AncrePossible, CibleAncree, FAMILLES_SERVICE, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -109,6 +109,8 @@ pub fn routes() -> Router<AppState> {
         // Un espace par identifiant.
         .route("/espaces/{espace_id}", get(detail).patch(modifier))
         .route("/espaces/{espace_id}/contenu", get(contenu))
+        .route("/espaces/{espace_id}/notes", post(creer_note))
+        .route("/espaces/elements/{element_id}/note", get(lire_note).put(modifier_note))
         .route("/espaces/{espace_id}/journal", get(journal))
         .route("/espaces/{espace_id}/membres", post(ajouter_membre))
         .route("/espaces/{espace_id}/membres/{personne_id}", delete(retirer_membre))
@@ -131,7 +133,7 @@ pub fn routes() -> Router<AppState> {
         // Groupes d'élèves dans un espace de cours (lot ET3 : ETR-103, ETR-104).
         .route("/espaces/{espace_id}/groupes/apercu", post(groupes_apercu))
         .route("/espaces/{espace_id}/groupes", post(groupes_creer))
-        .route("/espaces/ancres", post(ancre_creer))
+        .route("/espaces/ancres", get(ancres).post(ancre_creer))
         .route("/espaces/projets", post(projet_creer))
 }
 
@@ -378,6 +380,57 @@ async fn creer_dossier(
         .espaces_dossier_creer(se.etablissement_id, se.user_id, &se.role, id, n.parent_id, &n.nom, Utc::now())
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct NouvelleNote {
+    nature: String,
+    nom: String,
+    dossier_id: Option<Uuid>,
+    url: Option<String>,
+    texte: Option<String>,
+}
+
+async fn creer_note(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(n): Json<NouvelleNote>,
+) -> Res<(StatusCode, Json<NoteVue>)> {
+    s.ent
+        .espaces_note_creer(
+            se.etablissement_id, se.user_id, &se.role, id, n.dossier_id, &n.nature, &n.nom, n.url.as_deref(), n.texte.as_deref(), Utc::now(),
+        )
+        .await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn lire_note(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<NoteVue>> {
+    s.ent
+        .espaces_note_lire(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ContenuNote {
+    url: Option<String>,
+    texte: Option<String>,
+}
+
+async fn modifier_note(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ContenuNote>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_note_modifier(se.etablissement_id, se.user_id, &se.role, id, c.url.as_deref(), c.texte.as_deref(), Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
@@ -678,6 +731,8 @@ async fn groupes_creer(State(s): State<AppState>, se: EntSession, Path(id): Path
 enum CibleAncreeCorps {
     Classe(Uuid),
     Equipe(Uuid),
+    Service(String),
+    Instance(Uuid),
 }
 
 #[derive(Debug, Deserialize)]
@@ -687,10 +742,22 @@ struct AncreCorps {
     libelle: Option<String>,
 }
 
+async fn ancres(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AncrePossible>>> {
+    s.ent.espaces_ancres_possibles(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+}
+
 async fn ancre_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<AncreCorps>) -> Res<(StatusCode, Json<Uuid>)> {
     let cible = match b.cible {
         CibleAncreeCorps::Classe(i) => CibleAncree::Classe(i),
         CibleAncreeCorps::Equipe(i) => CibleAncree::Equipe(i),
+        CibleAncreeCorps::Instance(i) => CibleAncree::Instance(i),
+        CibleAncreeCorps::Service(f) => CibleAncree::Service(
+            FAMILLES_SERVICE
+                .iter()
+                .find(|x| x.0 == f)
+                .map(|x| x.0)
+                .ok_or((StatusCode::BAD_REQUEST, "Service inconnu.".to_string()))?,
+        ),
     };
     s.ent.espaces_ancre_creer(se.etablissement_id, se.user_id, &se.role, cible, b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
 }

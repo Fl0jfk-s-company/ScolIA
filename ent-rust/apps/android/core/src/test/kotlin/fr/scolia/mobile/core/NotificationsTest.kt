@@ -24,7 +24,7 @@ class NotificationsTest {
             assertTrue(e.contient(MODULE_NOTIFICATIONS), m.role)
             // Le personnel a aussi « Mon repas au self » juste avant « Mon compte ».
             if (m.role == "prof") assertEquals(listOf(MODULE_NOTIFICATIONS, SelfRestauration.MODULE_MON_REPAS, SignalerDanger.MODULE, SignalementHarcelement.MODULE, Module.PROFIL), e.modules.takeLast(5))
-            else assertEquals(listOf(MODULE_NOTIFICATIONS, SignalementHarcelement.MODULE, Module.PROFIL), e.modules.takeLast(3))
+            else assertEquals(listOf(MODULE_NOTIFICATIONS, ConsultationsDossier.MODULE, SignalementHarcelement.MODULE, Module.PROFIL), e.modules.takeLast(4))
         }
         assertFalse(Capacites.espacePour(Me("u", "x", "e", "prof", null, 1, "enrolement", "mot_de_passe", "mobile", false), emptyList()).contient(MODULE_NOTIFICATIONS))
     }

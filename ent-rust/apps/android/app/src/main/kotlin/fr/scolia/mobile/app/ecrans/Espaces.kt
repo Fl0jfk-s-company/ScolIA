@@ -1,5 +1,8 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.platform.LocalUriHandler
+import fr.scolia.mobile.core.noteEspace
+import fr.scolia.mobile.core.NoteEspace
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -136,6 +139,8 @@ private fun DossierOuvert(
     var corbeille by remember { mutableStateOf(false) }
     var membres by remember { mutableStateOf(false) }
     var aJeter by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
+    var note by remember { mutableStateOf<NoteEspace?>(null) }
+    val adresses = LocalUriHandler.current
 
     /** Une action à la fois ; les erreurs du serveur sont dites telles quelles. */
     fun lancer(action: suspend () -> String) {
@@ -222,7 +227,23 @@ private fun DossierOuvert(
                 Column(Modifier.padding(16.dp)) {
                     Text(f.nom, style = MaterialTheme.typography.titleMedium)
                     Text(Espaces.detail(f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (f.etat != "analyse") {
+                    if (f.estNote) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                lancer {
+                                    val n = client.noteEspace(f.id)
+                                    if (n.nature == "lien") n.url?.let { adresses.openUri(it) } else note = n
+                                    ""
+                                }
+                            }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp).testTag("ouvrir-${f.id}")) { Text("Ouvrir") }
+                            TextButton(onClick = { aCommenter = f }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Commentaires") }
+                            if (c.peutEcrire) {
+                                TextButton(onClick = {
+                                    aJeter = f.nom to suspend { client.mettreFichierCorbeille(f.id) }
+                                }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Corbeille") }
+                            }
+                        }
+                    } else if (f.etat != "analyse") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { aEnregistrer = f; enregistrer.launch(f.nom) }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Enregistrer") }
                             if (c.role != null) TextButton(onClick = { aPartager = f }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Partager") }
@@ -261,6 +282,14 @@ private fun DossierOuvert(
                 }) { Text("Créer") }
             },
             dismissButton = { TextButton(onClick = { nouveauDossier = false }) { Text("Annuler") } },
+        )
+    }
+    note?.let { n ->
+        AlertDialog(
+            onDismissRequest = { note = null },
+            title = { Text(n.nom) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(n.texte.orEmpty()) } },
+            confirmButton = { TextButton(onClick = { note = null }) { Text("Fermer") } },
         )
     }
     aJeter?.let { (nom, action) ->

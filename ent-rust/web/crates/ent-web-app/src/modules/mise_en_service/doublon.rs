@@ -254,7 +254,7 @@ fn Depot(
                         aide="Un niveau à la fois : 400 élèves au plus par tableau."/>
                     {sans_periode.then(|| view! { <p>"Aucune période de notes cette année : créez-les d'abord."</p> })}
                 }.into_any(),
-                "absences" => view! {
+                "absences" | "retards" => view! {
                     <div class="mac-paire">
                         <ChampTexte id="dbl-debut" libelle="Du" valeur=debut genre="date"/>
                         <ChampTexte id="dbl-fin" libelle="Au" valeur=fin genre="date"/>
