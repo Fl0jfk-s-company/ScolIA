@@ -221,4 +221,12 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST /departs` : prépare (rejouable) la fiche de départ d'un élève.
+    pub async fn saisir_depart(&self, b: &DepartSaisieBody) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/departs", Some(corps(b)?))
+            .await?;
+        Ok(())
+    }
 }
