@@ -109,6 +109,7 @@ async fn droits_de_la_caisse_de_guichet() {
         nature: "apport".into(),
         montant_centimes: Some(20_000),
         reglement_id: None,
+        recharge_id: None,
         reference: None,
         motif: motif.map(Into::into),
     };

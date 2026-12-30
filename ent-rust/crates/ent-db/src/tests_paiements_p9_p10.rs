@@ -72,6 +72,22 @@ async fn porte_monnaie_jamais_de_refus_de_repas_et_l_eleve_ne_voit_que_son_solde
     let liste = ent.porte_monnaies_for_actor(etab, u, r, Some(foyer)).await.unwrap();
     let p = liste.iter().find(|p| p.id == pm.id).unwrap();
     assert!(p.solde_centimes < p.plancher_centimes && p.etat == EtatSolde::SousPlancher);
+    // P9 : la famille est prévenue au franchissement (seuil puis plancher), pas à chaque repas.
+    let avis = ent.mes_notifications(etab, c.parent_lea.user_id, 200).await.unwrap().into_iter().filter(|n| n.kind == "fin.porte_monnaie_solde_bas").count();
+    assert!((1..=2).contains(&avis), "{avis} avis");
+    // P9 : une recharge en espèces attend la caisse, y entre une fois, au montant exact.
+    let especes = RechargeBody { montant_centimes: 1_500, moyen: "especes".into(), reference: None, jour: None, cle_idempotence: None };
+    let m_esp = ent.porte_monnaie_recharger_for_actor(etab, u, r, pm.id, &especes).await.expect("recharge en espèces");
+    let caisse = ent.creer_caisse_for_actor(etab, u, r, &ent_types::paiements_caisse::CreerCaisseBody { libelle: format!("Self {}", m_esp.numero), lieu: Some("Self".into()), nature: None }).await.expect("caisse");
+    ent.ouvrir_caisse_for_actor(etab, u, r, caisse.id).await.expect("ouverture");
+    let attente = ent.recharges_a_entrer_en_caisse_for_actor(etab, u, r).await.unwrap();
+    assert!(attente.iter().any(|x| x.id == m_esp.id && x.montant_centimes == 1_500));
+    let entree = ent_types::paiements_caisse::MouvementBody { nature: "encaissement".into(), montant_centimes: None, reglement_id: None, recharge_id: Some(m_esp.id), reference: None, motif: None };
+    assert_eq!(ent.mouvement_caisse_for_actor(etab, u, r, caisse.id, &entree).await.expect("entrée").montant_centimes, 1_500);
+    assert!(matches!(ent.mouvement_caisse_for_actor(etab, u, r, caisse.id, &entree).await, Err(EntDbError::ConflitDossier(_))));
+    let cheque = ent_types::paiements_caisse::MouvementBody { recharge_id: Some(m.id), ..entree.clone() };
+    assert!(matches!(ent.mouvement_caisse_for_actor(etab, u, r, caisse.id, &cheque).await, Err(EntDbError::SaisieInvalide(_))));
+    assert!(!ent.recharges_a_entrer_en_caisse_for_actor(etab, u, r).await.unwrap().iter().any(|x| x.id == m_esp.id));
     // Une recharge ne s'annule pas si le solde passait sous le plancher (la dette ne se masque pas).
     assert!(matches!(ent.porte_monnaie_annuler_mouvement_for_actor(etab, u, Role::Compta.as_str(), pm.id, m.id, "chèque annulé par erreur").await, Err(EntDbError::ConflitDossier(_)) | Err(EntDbError::Forbidden)));
     // Passage annulé : son débit est contre-passé, une seule fois.

@@ -18,6 +18,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/paiements/caisses", get(lister).post(creer))
+        .route("/paiements/caisses/recharges-a-entrer", get(recharges_a_entrer))
         .route("/paiements/caisses/{id}/archivage", post(archiver))
         .route("/paiements/caisses/{id}/ouverture", post(ouvrir))
         .route("/paiements/caisses/{id}/mouvements", post(mouvement))
@@ -160,4 +161,8 @@ async fn creer_remise(State(s): State<AppState>, se: EntSession, Json(b): Json<C
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
+}
+
+async fn recharges_a_entrer(State(s): State<AppState>, se: EntSession) -> Result<Json<Vec<RechargeAEntrerDto>>, (StatusCode, String)> {
+    s.ent.recharges_a_entrer_en_caisse_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
