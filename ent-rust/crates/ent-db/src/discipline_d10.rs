@@ -327,8 +327,6 @@ pub struct RappelFaitsEtablissement {
 // Faits comptés par une règle
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Les faits d'un indicateur dans la fenêtre `[du, au]` (jour de l'établissement), hors faits déjà comptés par une
-/// alerte de la même règle : `(eleve_id, objet_type, objet_id, fait_le)`.
 /// Avis aux adultes qui suivent l'élève (DIS-239) : une punition ou un incident de plus. Ni nom ni motif : la liste
 /// « élèves suivis » relit les droits au moment de l'ouverture. L'auteur du fait n'est pas prévenu.
 pub(crate) async fn avertir_suiveurs(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fait: Uuid, acteur: Uuid)
@@ -338,7 +336,8 @@ pub(crate) async fn avertir_suiveurs(tx: &mut TenantTx<'_>, etab: Uuid, eleve: U
           WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.arrete_le IS NULL AND s.user_id <> $3
             AND s.fin >= ent_aujourdhui_etab($1, now())
             AND EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = s.user_id
-                         AND m.role NOT IN ('parent', 'eleve'))",
+                         AND m.role NOT IN ('parent', 'eleve') AND m.etat = 'ouvert'
+                         AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1, now())))",
     )
     .bind(etab)
     .bind(eleve)
@@ -359,6 +358,8 @@ pub(crate) async fn avertir_suiveurs(tx: &mut TenantTx<'_>, etab: Uuid, eleve: U
     Ok(())
 }
 
+/// Les faits d'un indicateur dans la fenêtre `[du, au]` (jour de l'établissement), hors faits déjà comptés par une
+/// alerte de la même règle : `(eleve_id, objet_type, objet_id, fait_le)`.
 async fn faits_indicateur(conn: &mut PgConnection, etab: Uuid, regle: Uuid, indicateur: IndicateurVigilance,
                           du: NaiveDate, au: NaiveDate) -> Result<Vec<(Uuid, String, Uuid, NaiveDate)>, EntDbError> {
     let (objet, select) = match indicateur {
@@ -713,7 +714,8 @@ impl PgEnt {
         let mut dest: Vec<Uuid> = lecteurs.iter().copied().filter(|u| referents.contains(u)).collect();
         if dest.is_empty() {
             let cpe: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'cpe'",
+                "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'cpe' AND etat = 'ouvert'
+                    AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1, now()))",
             )
             .bind(etab)
             .fetch_all(&mut **tx)

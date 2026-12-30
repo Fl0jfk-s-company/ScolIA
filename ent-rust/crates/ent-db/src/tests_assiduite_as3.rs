@@ -1011,7 +1011,7 @@ async fn as3_cpe_referent_voit_d_abord_ses_classes() {
     let mission = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
-         SELECT $1, $2, t.id, a.id, CURRENT_DATE - 30
+         SELECT $1, $2, t.id, a.id, ent_aujourdhui_etab($2, now()) - 30
            FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
           WHERE t.code = 'cpe_referent' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3 AND a.fusionne_dans_agent_id IS NULL",
     )
@@ -1046,7 +1046,7 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     let classe: Uuid = sqlx::query_scalar(
         "SELECT c.id FROM ent_classe c JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.classe IN (c.code, c.libelle)
            JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
-                AND y.date_debut <= CURRENT_DATE AND y.date_fin >= CURRENT_DATE
+                AND y.date_debut <= ent_aujourdhui_etab($1, now()) AND y.date_fin >= ent_aujourdhui_etab($1, now())
           WHERE c.etablissement_id = $1 AND e.id = $2 LIMIT 1",
     )
     .bind(etab)
@@ -1057,7 +1057,7 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     let mission = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
-         SELECT $1, $2, t.id, a.id, CURRENT_DATE - 30
+         SELECT $1, $2, t.id, a.id, ent_aujourdhui_etab($2, now()) - 30
            FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
           WHERE t.code = 'professeur_principal' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3
             AND a.fusionne_dans_agent_id IS NULL",

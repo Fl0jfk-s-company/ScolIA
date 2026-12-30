@@ -154,7 +154,7 @@ impl PgEnt {
         type Ligne = (Uuid, Option<Uuid>, Option<Uuid>, String, String, String, bool, Option<NaiveDate>, Option<NaiveDate>, NaiveDate);
         let l: Ligne = sqlx::query_as(
             "SELECT c.eleve_id, c.absence_id, c.personne_id, c.nature, c.statut, trim(e.prenom || ' ' || e.nom),
-                    coalesce(e.date_naissance <= (ent_aujourdhui_etab(c.etablissement_id, now()) - interval '18 years')::date, false),
+                    ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab(c.etablissement_id, now())),
                     a.jour_debut, a.jour_fin, ent_aujourdhui_etab(c.etablissement_id, now())
                FROM ent_asd_courrier c
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id

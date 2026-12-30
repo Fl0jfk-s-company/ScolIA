@@ -740,6 +740,8 @@ fn SansReponse() -> impl IntoView {
             .episodes(&FiltreEpisodesApi {
                 etat: Some("tous"),
                 limite: Some(200),
+                // Un référent garde ses classes dans la file ; ici, il faut le nom de tous les élèves.
+                tous_niveaux: Some(true),
                 ..Default::default()
             })
             .await

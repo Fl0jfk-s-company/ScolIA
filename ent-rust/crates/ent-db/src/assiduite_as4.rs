@@ -1124,10 +1124,12 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<(String, String)> = sqlx::query_as(
             "SELECT classe, btrim(concat_ws(' ', nom, prenom)) FROM ent_eleve
-              WHERE etablissement_id = $1 AND classe = ANY($2) ORDER BY classe, nom, prenom",
+              WHERE etablissement_id = $1 AND classe = ANY($2) AND (date_sortie IS NULL OR date_sortie > $3)
+              ORDER BY classe, nom, prenom",
         )
         .bind(etab)
         .bind(&classes)
+        .bind(jour)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -1169,6 +1171,7 @@ impl PgEnt {
                             AND a.eleve_id = e.id AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)))
               WHERE m.etablissement_id = $1 AND pe.user_id = $2 AND m.annule_le IS NULL
                 AND m.du <= $3 AND (m.au IS NULL OR m.au >= $3)
+                AND (e.date_sortie IS NULL OR e.date_sortie > $3)
               ORDER BY 3, 2",
         )
         .bind(etab)

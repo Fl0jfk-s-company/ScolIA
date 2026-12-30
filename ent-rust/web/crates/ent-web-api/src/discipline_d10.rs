@@ -34,9 +34,8 @@ impl ApiClient {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<u8>, ApiError> {
-        let chemin = format!("/discipline/punitions.csv?du={du}&au={au}");
-        let (statut, octets) =
-            crate::transport::envoyer_octets(&self.url(&chemin), self.auth()).await?;
+        let adresse = self.url(&format!("/discipline/punitions.csv?du={du}&au={au}"));
+        let (statut, octets) = crate::transport::envoyer_octets(&adresse, self.auth()).await?;
         if (200..300).contains(&statut) {
             Ok(octets)
         } else {
