@@ -58,6 +58,8 @@ pub fn routes() -> Router<AppState> {
             get(fermetures).post(declarer_fermeture),
         )
         .route("/inscriptions/fermetures/{id}", delete(annuler_fermeture))
+        .route("/inscriptions/effectifs", get(effectifs))
+        .route("/inscriptions/effectifs/instantanes", post(prendre_instantane))
         .route("/inscriptions/dossiers", get(dossiers))
         .route("/inscriptions/dossiers/{id}", get(dossier))
         .route("/inscriptions/dossiers/{id}/statut", post(statut))
@@ -1080,6 +1082,36 @@ async fn prolonger(
         state
             .ent
             .prolonger_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn effectifs(
+    State(state): State<AppState>,
+    s: EntSession,
+    axum::extract::Query(q): axum::extract::Query<
+        ent_types::inscriptions_effectifs::EffectifsDemande,
+    >,
+) -> Res<Json<ent_types::inscriptions_effectifs::EffectifsDto>> {
+    Ok(Json(
+        state
+            .ent
+            .effectifs_previsionnels_for_actor(s.etablissement_id, s.user_id, &s.role, &q)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn prendre_instantane(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ent_types::inscriptions_effectifs::EffectifsDemande>,
+) -> Res<Json<ent_types::inscriptions_effectifs::EffectifsDto>> {
+    Ok(Json(
+        state
+            .ent
+            .prendre_instantane_effectifs_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
             .await
             .map_err(map)?,
     ))

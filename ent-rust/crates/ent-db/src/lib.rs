@@ -1199,6 +1199,7 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_effectifs;
 mod inscriptions_reprise;
 mod suivi_inscriptions;
 mod options_reconduites;
@@ -2868,3 +2869,5 @@ mod integration_tests {
 mod tests_dossier_majeur;
 #[cfg(all(test, feature = "labo"))]
 mod tests_dossier_deces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_effectifs;

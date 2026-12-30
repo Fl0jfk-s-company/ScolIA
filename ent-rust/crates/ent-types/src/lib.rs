@@ -141,6 +141,7 @@ pub mod inclusion;
 pub mod individu;
 pub mod inscriptions;
 pub mod inscriptions_decisions;
+pub mod inscriptions_effectifs;
 pub mod inscriptions_pieces;
 pub mod internat;
 pub mod internat_argent;

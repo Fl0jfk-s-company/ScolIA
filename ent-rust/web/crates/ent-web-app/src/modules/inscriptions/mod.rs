@@ -18,6 +18,7 @@ mod commission;
 mod decision_famille;
 mod decisions;
 mod departs;
+mod effectifs;
 mod famille;
 mod invitations;
 mod lot;
@@ -32,6 +33,7 @@ mod validation;
 pub use accord::PageAccord;
 pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
+pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
 pub use reglages::PageReglagesInscriptions;
 
@@ -83,6 +85,7 @@ pub fn PageInscriptions() -> impl IntoView {
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
             <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
+            <LienBouton href="/web/inscriptions/effectifs" variante=Variante::Secondaire>"Prévisions d'effectifs"</LienBouton>
             <LienBouton href="/web/inscriptions/reglages" variante=Variante::Secondaire>"Offres et réglages"</LienBouton>
         </EnTetePage>
         {move || match campagnes.get() {

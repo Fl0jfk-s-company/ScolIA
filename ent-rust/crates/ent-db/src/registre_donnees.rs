@@ -1805,6 +1805,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_piece", "inscriptions", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_inscription_piece_regle", "inscriptions", Portee::Etablissement).export(),
     t("ent_inscription_piece_regle_condition", "inscriptions", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne fille : datée par la règle de pièce"),
+    t("ent_inscription_prevision_instantane", "inscriptions", Portee::Etablissement),
     t("ent_inscription_prolongation", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_proposition_place", "inscriptions", Portee::Etablissement).perso().export().hors_export(&["motif", "envoyee_par", "rang_au_moment", "place_no", "origine", "designee_le"])
         // Passe 3 (M-D) : la famille ne lit que les propositions **envoyées** et leur suite ; une place désignée, écartée

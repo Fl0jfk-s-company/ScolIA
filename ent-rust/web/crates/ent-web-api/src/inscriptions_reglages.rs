@@ -2,6 +2,7 @@
 //! validation et droits ouverts par type de lien (socle 3). Le serveur décide de tout.
 
 use ent_types::inscriptions::*;
+use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -125,6 +126,34 @@ impl ApiClient {
             Methode::Put,
             "/inscriptions/parametres/liens",
             Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /inscriptions/effectifs` : prévisions de la rentrée (taux en %).
+    pub async fn effectifs_previsionnels(
+        &self,
+        d: &EffectifsDemande,
+    ) -> Result<EffectifsDto, ApiError> {
+        let mut url = format!("/inscriptions/effectifs?annee_cible={}", d.annee_cible);
+        if let Some(t) = d.taux_reinscription {
+            url.push_str(&format!("&taux_reinscription={t}"));
+        }
+        if let Some(t) = d.taux_desistement {
+            url.push_str(&format!("&taux_desistement={t}"));
+        }
+        self.appel(Methode::Get, &url, None).await
+    }
+
+    /// `POST /inscriptions/effectifs/instantanes`.
+    pub async fn prendre_instantane_effectifs(
+        &self,
+        d: &EffectifsDemande,
+    ) -> Result<EffectifsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/inscriptions/effectifs/instantanes",
+            Some(corps(d)?),
         )
         .await
     }
