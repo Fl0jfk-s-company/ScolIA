@@ -354,6 +354,29 @@ async fn releve_publie_explique_statistiques_retrait_et_droits() {
     .unwrap();
     let prevu = ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await.unwrap();
     assert_eq!(prevu.calendrier.date_conseil, Some(d(2031, 12, 10)));
+    // BUL-120 : le dossier « en un clic » du conseil, réservé aux acteurs.
+    let conseil: Uuid = sqlx::query_scalar("SELECT id FROM cns_conseil WHERE etablissement_id = $1 AND periode_id = $2 LIMIT 1")
+        .bind(w.etab)
+        .bind(w.t1)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin, periode_id)
+         SELECT gen_random_uuid(), etablissement_id, 'DOS' || substr(md5(random()::text), 1, 8), libelle, date_debut, date_fin, id
+           FROM ent_periode WHERE id = $1",
+    )
+    .bind(w.t1)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let dossier = ent
+        .conseil_dossier_eleve_a(w.etab, w.direction, DIR, conseil, a, chrono::Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(dossier.moyenne_generale, Some(8.0));
+    assert!(dossier.alertes.iter().any(|x| x.contains("sous 10")), "{:?}", dossier.alertes);
+    assert!(ent.conseil_dossier_eleve_a(w.etab, parent, "parent", conseil, a, chrono::Utc::now()).await.is_err());
 }
 
 /// EVA-166, CE-59, R-V46 : demande tracée, une ouverte par résultat et demandeur, jamais sur le non publié ; le parent ne

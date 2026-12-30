@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/transitions", get(transitions))
         .route("/conseils/{id}/preparation", get(etat_preparation))
         .route("/conseils/{id}/preparation/ouvrir", post(ouvrir_preparation))
+        .route("/conseils/{id}/eleves/{eleve}/dossier", get(dossier_eleve))
         .route("/conseils/{id}/avis", get(avis).post(deposer_avis))
         .route("/conseils/{id}/avis/retirer", post(retirer_avis))
         .route("/conseils/{id}/marquages", get(a_discuter).post(marquer))
@@ -158,6 +159,15 @@ async fn convoquer(
 ) -> Res<Json<ConvocationDto>> {
     let personnes = svc!(s, session, convoquer_conseil_a, id)?;
     Ok(Json(ConvocationDto { personnes }))
+}
+
+async fn dossier_eleve(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, eleve)): Path<(Uuid, Uuid)>,
+) -> Res<([(axum::http::HeaderName, &'static str); 1], Json<DossierEleveDto>)> {
+    let d = svc!(s, session, conseil_dossier_eleve_a, id, eleve, Utc::now())?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(d)))
 }
 
 async fn creer_mention(

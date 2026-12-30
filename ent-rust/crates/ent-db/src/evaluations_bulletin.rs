@@ -264,7 +264,7 @@ type Compteurs = HashMap<Uuid, (i64, i64, i64)>;
 /// Appréciations imprimées au bulletin ($1 établissement, $2 période de notes, $3 élèves, $4 classe) : celles que les
 /// professeurs ont **validées** à l'écran actuel (`eva_appreciation`, par cours, rattaché à sa matière ; la générale n'a
 /// pas de matière), puis, pour ce qu'il ne couvre pas, celles de l'ancien écran du conseil (`ent_note_appreciation`).
-const APPRECIATIONS_DU_BULLETIN: &str = "
+pub(crate) const APPRECIATIONS_DU_BULLETIN: &str = "
     WITH nouvelles AS (
         SELECT a.eleve_id, co.matiere_id, string_agg(a.texte, ' ' ORDER BY a.cree_le, a.id) AS texte
           FROM eva_appreciation a

@@ -904,3 +904,8 @@
 .jvs-tableau { border-collapse: collapse; text-align: left; }
 .jvs-tableau th, .jvs-tableau td { padding: 0.25rem 0.75rem 0.25rem 0; }
 @media (max-width: 480px) { .jvs-tableau { display: block; max-width: 100%; overflow-x: auto; } }
+
+/* BUL-136 : devant les délégués, rien de confidentiel à l'écran. */
+.eva-conseil--projetee .eva-prive,
+.eva-conseil--projetee .eva-eleve details,
+.eva-conseil--projetee .eva-eleve__tete .ui-badge { display: none; }

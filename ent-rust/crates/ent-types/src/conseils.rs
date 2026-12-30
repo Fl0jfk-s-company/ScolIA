@@ -440,6 +440,46 @@ pub struct EleveConseilDto {
     pub absences: i64,
     pub absences_non_justifiees: i64,
     pub retards: i64,
+    /// BUL-140 : mentions que les règles de l'établissement proposent ; jamais appliquées seules (R-V20).
+    #[serde(default)]
+    pub mentions_proposees: Vec<Uuid>,
+}
+
+/// Une matière du dossier « en un clic » (BUL-120) : réservé au personnel du conseil, statistiques complètes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DossierMatiereDto {
+    pub matiere: String,
+    pub moyenne: Option<f64>,
+    /// Moyenne de la période de notes précédente : « ce qui a changé ».
+    pub precedente: Option<f64>,
+    pub classe: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Appréciation validée par le professeur ; absente tant qu'elle ne l'est pas.
+    pub appreciation: Option<String>,
+    /// Synthèse de compétences validée.
+    pub synthese: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MentionPasseeDto {
+    pub periode: String,
+    pub mentions: Vec<String>,
+    pub appreciation: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DossierEleveDto {
+    pub eleve_id: Uuid,
+    pub moyenne_generale: Option<f64>,
+    pub moyenne_precedente: Option<f64>,
+    pub matieres: Vec<DossierMatiereDto>,
+    /// Matières notées dont l'appréciation n'est pas encore validée.
+    pub sans_appreciation: u32,
+    /// Conseils précédents tenus, le plus récent d'abord.
+    pub mentions_passees: Vec<MentionPasseeDto>,
+    /// Signaux calculés (EVA-209), jamais une décision.
+    pub alertes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

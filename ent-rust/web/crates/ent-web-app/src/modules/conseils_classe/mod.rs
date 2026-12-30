@@ -235,11 +235,18 @@ fn Serie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+fn nombre(s: RwSignal<String>) -> Option<f64> {
+    s.get_untracked().trim().replace(',', ".").parse().ok()
+}
+
 #[component]
 fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let nature = RwSignal::new("distinction".to_string());
     let ordre = mentions.len() as i16 + 1;
+    let regle_moyenne = RwSignal::new(String::new());
+    let regle_sous = RwSignal::new(String::new());
+    let regle_absences = RwSignal::new(String::new());
     let ajouter = Callback::new(move |_| {
         let l = libelle.get_untracked().trim().to_string();
         if l.is_empty() {
@@ -254,9 +261,9 @@ fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView 
             nature: nature.get_untracked(),
             imprimee: true,
             ordre,
-            regle_moyenne_min: None,
-            regle_aucune_sous: None,
-            regle_absences_nj_max: None,
+            regle_moyenne_min: nombre(regle_moyenne),
+            regle_aucune_sous: nombre(regle_sous),
+            regle_absences_nj_max: nombre(regle_absences).map(|x| x as i16),
         };
         ecriture.lancer(async move {
             session::client().conseil_mention_creer(&body).await?;
@@ -288,6 +295,9 @@ fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView 
                     ("distinction".to_string(), "Distinction".to_string()),
                     ("mise_en_garde".to_string(), "Mise en garde".to_string()),
                 ]/>
+                <ChampTexte id="cc-regle-moy" libelle="Proposer si la moyenne atteint (facultatif)" valeur=regle_moyenne/>
+                <ChampTexte id="cc-regle-sous" libelle="Et aucune matière sous (facultatif)" valeur=regle_sous/>
+                <ChampTexte id="cc-regle-abs" libelle="Et au plus N demi-journées non justifiées (facultatif)" valeur=regle_absences/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=ajouter>"Ajouter"</Bouton>
             </div>
         </details>

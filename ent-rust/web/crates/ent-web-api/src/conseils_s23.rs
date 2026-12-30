@@ -36,6 +36,19 @@ impl ApiClient {
             .await
     }
 
+    pub async fn conseil_dossier(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<DossierEleveDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/conseils/{id}/eleves/{eleve}/dossier"),
+            None,
+        )
+        .await
+    }
+
     pub async fn conseil_mention_creer(
         &self,
         b: &MentionTypeSaisieDto,
