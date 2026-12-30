@@ -64,7 +64,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers",
-            post(deposer_reinscription).layer(depot.clone()),
+            post(deposer_reinscription).layer(depot),
         )
         // Famille (jeton de préinscription).
         .route("/preinscription/dossiers/{id}/pieces-attendues", get(pieces_famille))
