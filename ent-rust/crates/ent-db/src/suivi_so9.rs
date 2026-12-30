@@ -150,18 +150,6 @@ impl PgEnt {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn petits_effectifs_masques() {
-        assert_eq!(masquer(0), None);
-        assert_eq!(masquer(4), None);
-        assert_eq!(masquer(5), Some(5));
-    }
-}
-
 /// Au-delà de cet âge, un dossier de protection n'alerte plus.
 const IP_RECENTE_MOIS: i32 = 12;
 
@@ -228,5 +216,17 @@ impl PgEnt {
             }
         }
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn petits_effectifs_masques() {
+        assert_eq!(masquer(0), None);
+        assert_eq!(masquer(4), None);
+        assert_eq!(masquer(5), Some(5));
     }
 }

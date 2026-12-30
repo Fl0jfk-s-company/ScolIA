@@ -107,6 +107,16 @@ async fn or2_plan_activites_participations() {
     // Élève protégé : absent pour le secrétariat, présent pour l'encadrant qui en répond ce jour-là.
     let p = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "volontaires", Some(5))).await.unwrap();
     ent.orientation_activite_publier_for_actor(etab, adm, "administratif", p).await.unwrap();
+    // ORI-125 : l'élève voit l'activité et s'inscrit lui-même ; sa famille la voit sans pouvoir inscrire.
+    let lui = cast.eleves.iter().find(|e| e.id == lea).and_then(|e| e.compte.as_ref()).expect("compte élève").user_id;
+    let liste = ent.orientation_activites_eleve_for_actor(etab, lui, "eleve", lea).await.unwrap();
+    assert!(liste.iter().any(|a| a.id == p && a.volontaires && a.ouverte && a.inscription.is_none()));
+    assert!(interdit(ent.orientation_m_inscrire_for_actor(etab, par, "parent", p, lea).await));
+    assert!(ent.orientation_activites_eleve_for_actor(etab, par, "parent", el2).await.is_err(), "parent d'un autre élève");
+    assert!(ent.orientation_m_inscrire_for_actor(etab, lui, "eleve", p, el2).await.is_err(), "pour un autre élève");
+    assert_eq!(ent.orientation_m_inscrire_for_actor(etab, lui, "eleve", p, lea).await.unwrap(), "volontaire");
+    assert!(ent.orientation_activites_eleve_for_actor(etab, par, "parent", lea).await.unwrap().iter().any(|a| a.id == p && a.inscription.as_deref() == Some("volontaire")));
+    ent.orientation_me_desinscrire_for_actor(etab, lui, "eleve", p, lea).await.unwrap();
     for e in [lea, el2] {
         ent.orientation_inscrire_for_actor(etab, adm, "administratif", p, e).await.unwrap();
     }

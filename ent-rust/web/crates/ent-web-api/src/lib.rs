@@ -297,8 +297,8 @@ pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
-    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
-    TypeActiviteOri,
+    LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
+    SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
     CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,

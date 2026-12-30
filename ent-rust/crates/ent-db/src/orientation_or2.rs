@@ -6,7 +6,7 @@
 //!   groupe ce jour-là), ou volontaires avec capacité et liste d'attente.
 //! - **Pointage** : par un encadrant de l'activité ou un gestionnaire ; jamais pour un élève en attente.
 //! - **Liste des élèves sans activité** (ORI-128) : aucun pointage « présent » dans l'année.
-//!   Hors lot (D-069) : réservation de salle (19), séances touchées (10), intervenants extérieurs, inscription par l'élève lui-même.
+//!   Hors lot (D-069) : réservation de salle (19), séances touchées (10), intervenants extérieurs.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -123,6 +123,24 @@ pub struct ActiviteVue {
     pub en_attente: i64,
 }
 
+/// Une activité vue par l'élève ou sa famille.
+#[derive(Debug, Clone, Serialize)]
+pub struct MonActivite {
+    pub id: Uuid,
+    pub titre: String,
+    pub description: Option<String>,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub lieu: Option<String>,
+    pub volontaires: bool,
+    /// `volontaire`, `attente`, `impose` ou rien.
+    pub inscription: Option<String>,
+    pub presence: Option<String>,
+    pub complet: bool,
+    /// Publiée et pas encore commencée.
+    pub ouverte: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ParticipantVue {
     pub participation_id: Uuid,
@@ -186,6 +204,64 @@ pub(crate) async fn annee_ou_courante(conn: &mut PgConnection, etab: Uuid, annee
 async fn activite_chargee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(String, String, DateTime<Utc>, i32), EntDbError> {
     sqlx::query_as("SELECT etat, mode_public, debut, version FROM ent_ori_activite WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
         .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
+}
+
+async fn exiger_eleve_lui_meme(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+    let (est_eleve, _) = crate::examens_ex12::lien_avec_eleve(conn, etab, acteur, role, eleve).await?;
+    if est_eleve { Ok(()) } else { Err(EntDbError::Forbidden) }
+}
+
+async fn exiger_pas_commencee(conn: &mut PgConnection, etab: Uuid, activite: Uuid) -> Result<(), EntDbError> {
+    let (_, _, debut, _) = activite_chargee(conn, etab, activite).await?;
+    if debut <= Utc::now() {
+        return Err(refus(RefusMetier::Conflit, "L'activité a commencé : adressez-vous à l'équipe d'orientation."));
+    }
+    Ok(())
+}
+
+async fn inscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
+    let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
+    if etat != "publiee" || mode != "volontaires" {
+        return Err(refus(RefusMetier::Conflit, "Les inscriptions ne s'ouvrent que sur une activité publiée de volontaires."));
+    }
+        let (cap, pris): (Option<i32>, i64) = sqlx::query_as(
+            "SELECT a.capacite, (SELECT count(*) FROM ent_ori_participation p WHERE p.etablissement_id = a.etablissement_id AND p.activite_id = a.id AND p.inscription = 'volontaire' AND p.retire_le IS NULL)
+               FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = $2")
+            .bind(etab).bind(activite).fetch_one(&mut *conn).await.map_err(db)?;
+        let statut = if cap.is_some_and(|c| pris >= c as i64) { "attente" } else { "volontaire" };
+        let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as("SELECT id, retire_le FROM ent_ori_participation WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 FOR UPDATE")
+            .bind(etab).bind(activite).bind(eleve).fetch_optional(&mut *conn).await.map_err(db)?;
+        match existant {
+            Some((_, None)) => return Err(refus(RefusMetier::Conflit, "Cet élève est déjà inscrit.")),
+            Some((id, Some(_))) => {
+                sqlx::query("UPDATE ent_ori_participation SET inscription = $3, retire_le = NULL, presence = 'inconnue', cree_le = now() WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab).bind(id).bind(statut).execute(&mut *conn).await.map_err(erreur_garde)?;
+            }
+            None => {
+                sqlx::query("INSERT INTO ent_ori_participation (id, etablissement_id, activite_id, eleve_id, inscription) VALUES ($1, $2, $3, $4, $5)")
+                    .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(eleve).bind(statut).execute(&mut *conn).await.map_err(erreur_garde)?;
+            }
+        }
+    ori_evenement(conn, etab, types::PARTICIPATION, activite, acteur).await?;
+    Ok(statut.into())
+}
+
+async fn desinscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+        let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
+        if etat != "publiee" || mode != "volontaires" {
+            return Err(refus(RefusMetier::Conflit, "Désinscription impossible sur cette activité."));
+        }
+        let n = sqlx::query("UPDATE ent_ori_participation SET retire_le = now(), presence = 'inconnue' WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL")
+            .bind(etab).bind(activite).bind(eleve).execute(&mut *conn).await.map_err(erreur_garde)?.rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        sqlx::query("UPDATE ent_ori_participation SET inscription = 'volontaire' WHERE etablissement_id = $1 AND id = (
+                        SELECT p.id FROM ent_ori_participation p WHERE p.etablissement_id = $1 AND p.activite_id = $2 AND p.inscription = 'attente' AND p.retire_le IS NULL
+                         ORDER BY p.cree_le, p.id LIMIT 1)")
+            .bind(etab).bind(activite).execute(&mut *conn).await.map_err(erreur_garde)?;
+        ori_evenement(conn, etab, types::PARTICIPATION, activite, acteur).await?;
+    Ok(())
 }
 
 /// Recalcule les participants **imposés** à la date de l'activité : ajoute les nouveaux, retire (retire_le) ceux qui ne sont
@@ -556,52 +632,59 @@ impl PgEnt {
     pub async fn orientation_inscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (etat, mode, _, _) = activite_chargee(&mut tx, etab, activite).await?;
-        if etat != "publiee" || mode != "volontaires" {
-            return Err(refus(RefusMetier::Conflit, "Les inscriptions ne s'ouvrent que sur une activité publiée de volontaires."));
-        }
         self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
-        let (cap, pris): (Option<i32>, i64) = sqlx::query_as(
-            "SELECT a.capacite, (SELECT count(*) FROM ent_ori_participation p WHERE p.etablissement_id = a.etablissement_id AND p.activite_id = a.id AND p.inscription = 'volontaire' AND p.retire_le IS NULL)
-               FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = $2")
-            .bind(etab).bind(activite).fetch_one(&mut *tx).await.map_err(db)?;
-        let statut = if cap.is_some_and(|c| pris >= c as i64) { "attente" } else { "volontaire" };
-        let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as("SELECT id, retire_le FROM ent_ori_participation WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 FOR UPDATE")
-            .bind(etab).bind(activite).bind(eleve).fetch_optional(&mut *tx).await.map_err(db)?;
-        match existant {
-            Some((_, None)) => return Err(refus(RefusMetier::Conflit, "Cet élève est déjà inscrit.")),
-            Some((id, Some(_))) => {
-                sqlx::query("UPDATE ent_ori_participation SET inscription = $3, retire_le = NULL, presence = 'inconnue', cree_le = now() WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab).bind(id).bind(statut).execute(&mut *tx).await.map_err(erreur_garde)?;
-            }
-            None => {
-                sqlx::query("INSERT INTO ent_ori_participation (id, etablissement_id, activite_id, eleve_id, inscription) VALUES ($1, $2, $3, $4, $5)")
-                    .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(eleve).bind(statut).execute(&mut *tx).await.map_err(erreur_garde)?;
-            }
-        }
-        ori_evenement(&mut tx, etab, types::PARTICIPATION, activite, acteur).await?;
+        let statut = inscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
         tx.commit().await.map_err(db)?;
-        Ok(statut.into())
+        Ok(statut)
+    }
+
+    /// ORI-125 : l'élève s'inscrit lui-même, jusqu'au début de l'activité.
+    pub async fn orientation_m_inscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        exiger_eleve_lui_meme(&mut tx, etab, acteur, role, eleve).await?;
+        exiger_pas_commencee(&mut tx, etab, activite).await?;
+        let statut = inscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(statut)
+    }
+
+    /// ORI-125 : l'élève se désinscrit, jusqu'au début de l'activité.
+    pub async fn orientation_me_desinscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        exiger_eleve_lui_meme(&mut tx, etab, acteur, role, eleve).await?;
+        exiger_pas_commencee(&mut tx, etab, activite).await?;
+        desinscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// ORI-123 : les activités publiées à venir ou suivies par cet élève, lues par lui ou ses responsables. Les activités
+    /// imposées n'apparaissent que si l'élève y est attendu ; les activités de volontaires sont toutes proposées.
+    pub async fn orientation_activites_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MonActivite>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        crate::examens_ex12::lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        let annee = annee_ou_courante(&mut tx, etab, None).await?;
+        let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
+            "SELECT a.id, a.titre, a.description, a.debut, a.fin, a.lieu, a.mode_public, p.inscription, p.presence,
+                    a.capacite IS NOT NULL AND (SELECT count(*) FROM ent_ori_participation q WHERE q.etablissement_id = a.etablissement_id AND q.activite_id = a.id AND q.inscription = 'volontaire' AND q.retire_le IS NULL) >= a.capacite,
+                    a.etat = 'publiee' AND a.debut > now()
+               FROM ent_ori_activite a
+               LEFT JOIN ent_ori_participation p ON p.etablissement_id = a.etablissement_id AND p.activite_id = a.id AND p.eleve_id = $2 AND p.retire_le IS NULL
+              WHERE a.etablissement_id = $1 AND a.annee_id = $3 AND a.etat IN ('publiee', 'tenue')
+                AND (p.id IS NOT NULL OR (a.mode_public = 'volontaires' AND a.etat = 'publiee' AND a.debut > now()))
+              ORDER BY a.debut, a.id LIMIT 200")
+            .bind(etab).bind(eleve).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(id, titre, description, debut, fin, lieu, mode, inscription, presence, complet, ouverte)| MonActivite {
+            id, titre, description, debut, fin, lieu, volontaires: mode == "volontaires", inscription, presence, complet, ouverte,
+        }).collect())
     }
 
     /// Désinscrit un volontaire ; le premier en attente prend la place (ORI-125, ORI-124).
     pub async fn orientation_desinscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (etat, mode, _, _) = activite_chargee(&mut tx, etab, activite).await?;
-        if etat != "publiee" || mode != "volontaires" {
-            return Err(refus(RefusMetier::Conflit, "Désinscription impossible sur cette activité."));
-        }
-        let n = sqlx::query("UPDATE ent_ori_participation SET retire_le = now(), presence = 'inconnue' WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL")
-            .bind(etab).bind(activite).bind(eleve).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected();
-        if n == 0 {
-            return Err(introuvable());
-        }
-        sqlx::query("UPDATE ent_ori_participation SET inscription = 'volontaire' WHERE etablissement_id = $1 AND id = (
-                        SELECT p.id FROM ent_ori_participation p WHERE p.etablissement_id = $1 AND p.activite_id = $2 AND p.inscription = 'attente' AND p.retire_le IS NULL
-                         ORDER BY p.cree_le, p.id LIMIT 1)")
-            .bind(etab).bind(activite).execute(&mut *tx).await.map_err(erreur_garde)?;
-        ori_evenement(&mut tx, etab, types::PARTICIPATION, activite, acteur).await?;
+        desinscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

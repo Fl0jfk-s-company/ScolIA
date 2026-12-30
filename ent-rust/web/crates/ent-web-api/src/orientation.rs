@@ -102,6 +102,21 @@ pub struct CampagneOri {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonActiviteOri {
+    pub id: Uuid,
+    pub titre: String,
+    pub description: Option<String>,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub lieu: Option<String>,
+    pub volontaires: bool,
+    pub inscription: Option<String>,
+    pub presence: Option<String>,
+    pub complet: bool,
+    pub ouverte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RencontreOri {
     pub id: Uuid,
     pub eleve_id: Uuid,
@@ -373,6 +388,34 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `GET /orientation/eleves/{id}/activites` : activités publiées, vues par l'élève ou sa famille.
+    pub async fn ori_activites_eleve(&self, eleve: Uuid) -> Result<Vec<MonActiviteOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/eleves/{eleve}/activites"),
+            None,
+        )
+        .await
+    }
+
+    /// Inscription (`true`) ou désinscription de l'élève par lui-même.
+    pub async fn ori_m_inscrire(
+        &self,
+        eleve: Uuid,
+        activite: Uuid,
+        inscrire: bool,
+    ) -> Result<(), ApiError> {
+        let suite = if inscrire { "inscription" } else { "retrait" };
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/orientation/eleves/{eleve}/activites/{activite}/{suite}"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(())
     }
 
     /// `GET /orientation/eleves/{id}/rencontres` : famille (son enfant) ou élève (les siennes).
