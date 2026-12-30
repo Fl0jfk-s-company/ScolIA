@@ -530,7 +530,8 @@ impl Monde {
         }
 
         let dir = jetons[&Acteur::Direction].clone();
-        self.decouvrir(&mut o, &dir).await;
+        let cpe = jetons[&Acteur::Cpe].clone();
+        self.decouvrir(&mut o, &dir, &cpe).await;
         let prof = jetons[&Acteur::Prof].clone();
         let ens = self
             .appel("GET", "/referentiel/mes-enseignements", Some(&prof), None)
@@ -553,7 +554,7 @@ impl Monde {
 
     /// Objets créés par le seed (documents, fils, factures, absences) lus avec
     /// le jeton de la direction, par les API normales.
-    async fn decouvrir(&self, o: &mut Objets, dir: &str) {
+    async fn decouvrir(&self, o: &mut Objets, dir: &str, cpe: &str) {
         let liste = |r: &Rep| r.json.as_array().cloned().unwrap_or_default();
         let id_de = |v: &Value| v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
 
@@ -587,7 +588,9 @@ impl Monde {
         );
         o.doc_autre = docs2.first().and_then(id_de);
 
-        let fils = liste(&self.appel("GET", "/messages/fils", Some(dir), None).await);
+        // La direction ne liste que les fils dont elle est membre (M10) : les fils de vie scolaire du labo se
+        // découvrent avec la CPE.
+        let fils = liste(&self.appel("GET", "/messages/fils", Some(cpe), None).await);
         o.fil = fils
             .iter()
             .find(|f| f["eleve_id"] == json!(o.eleve))
