@@ -860,7 +860,54 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                 <classe_entiere::RetirerClasses id=id participants=l motif=motif ecriture=ecriture/>
             })}
             {peut.then(|| view! { <Registre id=id ecriture=ecriture/> })}
+            {peut.then(|| view! { <NonPartants id=id/> })}
         </section>
+    }
+}
+
+/// VOY-204 : qui, dans les classes et groupes visés, ne part pas (à répartir et à occuper pendant la sortie).
+#[component]
+fn NonPartants(id: Uuid) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let candidats = LocalResource::new(move || async move {
+        if ouvert.get() {
+            session::client().voyage_candidats(id, None).await
+        } else {
+            Ok(Vec::<CandidatsClasseDto>::new())
+        }
+    });
+    view! {
+        <div class="voy-actions">
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+                {move || if ouvert.get() { "Masquer les non-partants" } else { "Voir qui ne part pas" }}
+            </Bouton>
+        </div>
+        {move || ouvert.get().then(|| match candidats.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| candidats.refetch())/> }.into_any(),
+            Some(Ok(classes)) => {
+                let classes: Vec<(String, Vec<String>)> = classes
+                    .into_iter()
+                    .map(|c| {
+                        let l = c.eleves.into_iter().filter(|e| !e.deja_inscrit).map(|e| format!("{} {}", e.prenom, e.nom)).collect::<Vec<_>>();
+                        (c.libelle, l)
+                    })
+                    .filter(|(_, l)| !l.is_empty())
+                    .collect();
+                if classes.is_empty() {
+                    view! { <p role="status">"Tous les élèves des classes visées partent."</p> }.into_any()
+                } else {
+                    view! {
+                        {classes.into_iter().map(|(libelle, l)| view! {
+                            <h3 class="vs-section-titre">{format!("{libelle} : {} ne part{} pas", l.len(), if l.len() > 1 { "ent" } else { "" })}</h3>
+                            <ul class="voy-liste voy-liste--simple">
+                                {l.into_iter().map(|n| view! { <li>{n}</li> }).collect_view()}
+                            </ul>
+                        }).collect_view()}
+                    }.into_any()
+                }
+            }
+        })}
     }
 }
 
