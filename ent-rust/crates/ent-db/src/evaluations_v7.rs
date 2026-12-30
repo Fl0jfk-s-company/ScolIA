@@ -121,6 +121,21 @@ async fn situation_tx(
             break;
         }
     }
+    // BUL-112/113 : la date **prévue** du conseil de la classe, quand la période n'en porte pas.
+    if let (None, Some(classe)) = (s.date_conseil, s.classe_id) {
+        let fuseau = crate::structure_etab::structure::fuseau(&mut *tx, etab).await?;
+        s.date_conseil = sqlx::query_scalar(
+            "SELECT min((debut AT TIME ZONE $4)::date) FROM cns_conseil
+              WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND etat <> 'annule'",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .bind(&fuseau)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    }
     Ok(s)
 }
 

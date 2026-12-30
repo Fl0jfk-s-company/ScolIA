@@ -340,6 +340,20 @@ async fn releve_publie_explique_statistiques_retrait_et_droits() {
         )
         .await,
     );
+    // BUL-112 : la date prévue du conseil de la classe est montrée à la famille dès qu'il est planifié.
+    sqlx::query(
+        "INSERT INTO cns_conseil (id, etablissement_id, classe_id, periode_id, debut, president_user_id)
+         SELECT gen_random_uuid(), $1, (SELECT classe_id FROM eva_periode_eleve_jour($1, $2, '2031-10-01')), $3, '2031-12-10T15:00:00Z', $4",
+    )
+    .bind(w.etab)
+    .bind(a)
+    .bind(w.t1)
+    .bind(w.direction)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let prevu = ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await.unwrap();
+    assert_eq!(prevu.calendrier.date_conseil, Some(d(2031, 12, 10)));
 }
 
 /// EVA-166, CE-59, R-V46 : demande tracée, une ouverte par résultat et demandeur, jamais sur le non publié ; le parent ne

@@ -999,6 +999,64 @@ impl PgEnt {
         Ok(l)
     }
 
+    /// BUL-110 : convoque (ou prévient de l'annulation) les participants qui ont un compte : message dans l'ENT, puis
+    /// e-mail et notification selon leurs préférences. Geste explicite ; le refaire sans changement de date n'envoie rien.
+    /// Rend le nombre de personnes visées.
+    pub async fn convoquer_conseil_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<u32, EntDbError> {
+        self.exiger_conseils(etab, actor, role, Action::ConseilsPlanifier)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let fuseau = structure::fuseau(&mut tx, etab).await?;
+        let (classe, debut, local, etat): (String, DateTime<Utc>, NaiveDateTime, String) = sqlx::query_as(
+            "SELECT cl.code, c.debut, c.debut AT TIME ZONE $3, c.etat FROM cns_conseil c \
+               JOIN ent_classe cl ON cl.etablissement_id = c.etablissement_id AND cl.id = c.classe_id \
+              WHERE c.etablissement_id = $1 AND c.id = $2 FOR UPDATE OF c",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(&fuseau)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let annule = etat == "annule";
+        if !annule && !EtatConseil::depuis_code(&etat).is_some_and(EtatConseil::est_modifiable) {
+            return Err(conflit("le conseil a commencé ou s'est tenu : il n'y a plus à convoquer"));
+        }
+        let comptes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM cns_participant WHERE etablissement_id = $1 AND conseil_id = $2 AND user_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let quand = local.format("%d/%m/%Y à %Hh%M");
+        let (kind, titre, corps) = if annule {
+            ("conseils.annulation", format!("Conseil de classe {classe} annulé"), format!("Le conseil prévu le {quand} est annulé."))
+        } else {
+            ("conseils.convocation", format!("Convocation au conseil de classe {classe}"), format!("Le conseil se tient le {quand}."))
+        };
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind,
+            titre: &titre,
+            corps: &corps,
+            eleve_id: None,
+            objet_id: id,
+            cle: format!("{kind}:{id}:{}", debut.timestamp()),
+        };
+        crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(comptes.len() as u32)
+    }
+
     /// Ajoute un participant (invité pour un cas, PsyEN, CPE…). L'invité « pour un cas » porte un élève (R-B6).
     pub async fn ajouter_participant_a(
         &self,

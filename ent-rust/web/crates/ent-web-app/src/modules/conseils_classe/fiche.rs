@@ -267,7 +267,17 @@ fn Organisation(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
         .iter()
         .map(|(a, b)| (a.to_string(), b.to_string()))
         .collect();
+    let id_conseil = f.conseil.id;
+    let envoyer_convocations = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let c = session::client()
+                .conseil_classe_convoquer(id_conseil)
+                .await?;
+            Ok(format!("{} personne(s) convoquée(s).", c.personnes))
+        });
+    });
     view! {
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer_convocations>"Envoyer les convocations"</Bouton>
         <details class="eva-details">
             <summary>"Organisation : convoquer, déléguer, reporter, annuler"</summary>
             <div class="eva-formulaire">

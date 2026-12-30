@@ -23,6 +23,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/conseils", get(accueil).post(planifier))
         .route("/conseils/series", post(serie))
+        .route("/conseils/series/suite", post(serie_a_la_suite))
+        .route("/conseils/{id}/convocation", post(convoquer))
         .route("/conseils/mentions", post(creer_mention))
         .route("/conseils/mentions/{id}/archiver", post(archiver_mention))
         .route("/conseils/{id}", get(fiche))
@@ -109,6 +111,53 @@ async fn serie(
         svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
     }
     Ok(Json(serie))
+}
+
+/// Une série dont les conseils se suivent : heures locales de l'établissement, professeurs convoqués d'office.
+async fn serie_a_la_suite(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<SerieLocaleBody>,
+) -> Res<Json<SerieDto>> {
+    if !(15..=240).contains(&b.intervalle_minutes) || b.classes.is_empty() || b.classes.len() > 40 {
+        return Err((StatusCode::BAD_REQUEST, "de 1 à 40 classes, de 15 à 240 minutes entre deux conseils".into()));
+    }
+    let premier = s
+        .ent
+        .cns_instant(session.etablissement_id, b.jour, b.heure)
+        .await
+        .map_err(map_db)?;
+    let pas = Duration::minutes(i64::from(b.intervalle_minutes));
+    let classes = b
+        .classes
+        .iter()
+        .enumerate()
+        .map(|(i, classe_id)| {
+            let debut = premier + pas * i as i32;
+            ClasseDeSerieDto { classe_id: *classe_id, debut, fin: Some(debut + pas), salle_id: b.salle_id }
+        })
+        .collect();
+    let saisie = SerieSaisieDto {
+        periode_id: b.periode_id,
+        niveau_id: None,
+        libelle: b.libelle,
+        president_user_id: b.president_user_id,
+        classes,
+    };
+    let serie = svc!(s, session, creer_serie_a, &saisie, Utc::now())?;
+    for c in &serie.conseils {
+        svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
+    }
+    Ok(Json(serie))
+}
+
+async fn convoquer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ConvocationDto>> {
+    let personnes = svc!(s, session, convoquer_conseil_a, id)?;
+    Ok(Json(ConvocationDto { personnes }))
 }
 
 async fn creer_mention(

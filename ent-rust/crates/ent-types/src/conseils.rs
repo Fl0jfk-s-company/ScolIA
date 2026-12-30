@@ -386,6 +386,28 @@ pub struct PlanifierBody {
     pub secretaire_user_id: Option<Uuid>,
 }
 
+/// BUL-105 : les conseils de plusieurs classes à la suite, le même jour, à partir d'une heure.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SerieLocaleBody {
+    pub periode_id: Uuid,
+    pub libelle: String,
+    pub president_user_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure: chrono::NaiveTime,
+    /// Minutes entre deux débuts (15 à 240).
+    pub intervalle_minutes: u32,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    /// Dans l'ordre de passage.
+    pub classes: Vec<Uuid>,
+}
+
+/// Nombre de personnes convoquées (ou prévenues de l'annulation).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConvocationDto {
+    pub personnes: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReporterBody {
     pub jour: chrono::NaiveDate,
