@@ -4,7 +4,9 @@
 //! déclaré sans échelon.
 
 use ent_web_api::cahier_types::FichierDepotBody;
-use ent_web_api::{depot_fichier, lien_justificatif_crous, DemandeSuivieApi, FiltreListeEleves, ListeCrousApi};
+use ent_web_api::{
+    depot_fichier, lien_justificatif_crous, DemandeSuivieApi, FiltreListeEleves, ListeCrousApi,
+};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
     Variante,

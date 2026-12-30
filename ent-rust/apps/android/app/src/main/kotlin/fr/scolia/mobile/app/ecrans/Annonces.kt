@@ -27,12 +27,17 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.Annonces
+import android.speech.tts.TextToSpeech
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import java.util.Locale
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_ANNONCES
 import fr.scolia.mobile.core.PublicationFil
 import fr.scolia.mobile.core.accuserLecture
 import fr.scolia.mobile.core.filAnnonces
+import fr.scolia.mobile.core.mesAttentes
 import fr.scolia.mobile.core.prendreConnaissance
 
 /**
@@ -87,8 +92,62 @@ private fun Detail(modele: AppModele, p: PublicationFil, retour: () -> Unit) {
     Titre(p.titre)
     Text(Annonces.detail(p).replace(" · non lue", "").replace(" · à accuser", ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(Annonces.texte(p), Modifier.testTag("annonce-texte"))
+    Ecoute(p.titre + ".\n" + Annonces.texte(p))
     Annonces.libellePrise(p)?.let { Text(it, Modifier.testTag("annonce-prise-etat")) }
     if (Annonces.priseAFaire(p)) PriseDeConnaissance(modele, p, retour)
+    if (p.nature == "campagne") ReponsesAttendues(modele, p)
+}
+
+/** AN4 : ce que la campagne attend encore de chaque enfant ; la réponse se fait dans le module qui la porte. */
+@Composable
+private fun ReponsesAttendues(modele: AppModele, p: PublicationFil) {
+    val client = modele.client!!
+    Chargeur("annonce-attentes-${p.id}", modele::sessionPerdue, {
+        Lecture(Annonces.attentesDe(client.mesAttentes(), p.id), false, System.currentTimeMillis())
+    }) { l, _ ->
+        if (l.isNotEmpty()) {
+            Titre("Réponses attendues")
+            l.forEach { a ->
+                Text(Annonces.libelleAttente(a), Modifier.testTag("attente-${a.attenteId}-${a.eleveId}"))
+                if (a.etat != "fait") {
+                    Annonces.ouRepondre(a.type)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+/** ANN-194 : lecture à voix haute par la synthèse vocale de l'appareil (rien ne sort du téléphone par l'appli). */
+@Composable
+private fun Ecoute(texte: String) {
+    val contexte = LocalContext.current
+    var pret by remember { mutableStateOf(false) }
+    var parle by remember(texte) { mutableStateOf(false) }
+    val voix = remember { TextToSpeech(contexte) { statut -> pret = statut == TextToSpeech.SUCCESS } }
+    DisposableEffect(voix) {
+        onDispose {
+            voix.stop()
+            voix.shutdown()
+        }
+    }
+    OutlinedButton(
+        {
+            if (parle) {
+                voix.stop()
+                parle = false
+            } else {
+                voix.language = Locale.FRANCE
+                // Une phrase par envoi : le moteur refuse les textes trop longs d'un seul bloc.
+                texte.chunked(TextToSpeech.getMaxSpeechInputLength() - 1).forEachIndexed { i, bloc ->
+                    voix.speak(bloc, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "annonce-$i")
+                }
+                parle = true
+            }
+        },
+        Modifier.heightIn(min = 48.dp).testTag("annonce-ecouter"),
+        enabled = pret,
+    ) { Text(if (parle) "Arrêter la lecture" else "Écouter") }
 }
 
 /** Geste explicite : « j'ai pris connaissance » ; horodaté par le serveur, vaut pour cette version seulement. */

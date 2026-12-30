@@ -237,7 +237,11 @@ impl ApiClient {
             .await
     }
 
-    pub async fn prevention_regler_type_incident(&self, id: Uuid, a_verifier: bool) -> Result<(), ApiError> {
+    pub async fn prevention_regler_type_incident(
+        &self,
+        id: Uuid,
+        a_verifier: bool,
+    ) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/prevention/faits-graves/types/{id}"),

@@ -35,6 +35,10 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
     "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
+    "lien_justificatif_crous(id)", // préfixe du relais (`ent-web-api::postbac_crous`)
+    "lien_campagne_entreprises(c)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
+    "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
+    "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

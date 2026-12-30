@@ -392,11 +392,21 @@ impl ApiClient {
     }
 
     pub async fn cfa_suivi_employeur(&self, contrat: Uuid) -> Result<SuiviEmployeurApi, ApiError> {
-        self.appel(Methode::Get, &format!("/apprentissage/contrats/{contrat}/employeur"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/employeur"),
+            None,
+        )
+        .await
     }
 
-    pub async fn cfa_exclusion(&self, contrat: Uuid, du: NaiveDate, au: NaiveDate, motif: &str) -> Result<(), ApiError> {
+    pub async fn cfa_exclusion(
+        &self,
+        contrat: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+        motif: &str,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/apprentissage/contrats/{contrat}/exclusions"),
@@ -405,7 +415,13 @@ impl ApiClient {
         .await
     }
 
-    pub async fn cfa_heures_distance(&self, contrat: Uuid, jour: NaiveDate, minutes: i32, preuve: &str) -> Result<(), ApiError> {
+    pub async fn cfa_heures_distance(
+        &self,
+        contrat: Uuid,
+        jour: NaiveDate,
+        minutes: i32,
+        preuve: &str,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/apprentissage/contrats/{contrat}/heures-distance"),
@@ -415,8 +431,12 @@ impl ApiClient {
     }
 
     pub async fn cfa_attestation_vue(&self, attestation: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/apprentissage/employeur/attestations/{attestation}/vue"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/employeur/attestations/{attestation}/vue"),
+            None,
+        )
+        .await
     }
 
     pub async fn cfa_reglage_employeur(&self) -> Result<ReglageEmployeurApi, ApiError> {
@@ -424,19 +444,28 @@ impl ApiClient {
             .await
     }
 
-    pub async fn cfa_reglage_employeur_enregistrer(&self, r: &ReglageEmployeurApi) -> Result<(), ApiError> {
+    pub async fn cfa_reglage_employeur_enregistrer(
+        &self,
+        r: &ReglageEmployeurApi,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             "/apprentissage/employeur/reglage",
-            Some(serde_json::json!({ "informer_titulaires": r.informer_titulaires,
-                "motif_exclusion": r.motif_exclusion, "heures_distance": r.heures_distance })),
+            Some(
+                serde_json::json!({ "informer_titulaires": r.informer_titulaires,
+                "motif_exclusion": r.motif_exclusion, "heures_distance": r.heures_distance }),
+            ),
         )
         .await
     }
 
     pub async fn cfa_fermeture(&self, du: NaiveDate, au: NaiveDate) -> Result<(), ApiError> {
         let _: serde_json::Value = self
-            .appel(Methode::Post, "/apprentissage/employeur/fermetures", Some(serde_json::json!({ "du": du, "au": au })))
+            .appel(
+                Methode::Post,
+                "/apprentissage/employeur/fermetures",
+                Some(serde_json::json!({ "du": du, "au": au })),
+            )
             .await?;
         Ok(())
     }

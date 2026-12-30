@@ -63,6 +63,80 @@ struct SectionGestesConversation: View {
     }
 }
 
+/// Sous la conversation : où en est-elle (lecture, prise en charge), relancer, clore, « c'est réglé ».
+struct SectionSuiviConversation: View {
+    let modele: AppModele
+    let filId: String
+    let nbMessages: Int
+    let apres: () -> Void
+    @State private var suivi: SuiviFil?
+    @State private var lecture: LectureFil?
+    @State private var version = 0
+    @State private var aConfirmer: String?
+    @State private var info: String?
+    @State private var erreur: String?
+
+    var body: some View {
+        Section {
+            if let s = suivi {
+                ForEach(phrasesSuivi(s, lecture), id: \.self) { Text($0).font(.footnote) }
+                if let r = s.relanceeLe { Text("Relance envoyée le \(dateFr(r)).").font(.footnote) }
+                if s.peutRelancer { Button("Relancer les non-lecteurs") { aConfirmer = "relance" } }
+                if s.peutDireRegle { Button("Merci, c'est réglé") { aConfirmer = "regle" } }
+                if s.peutClore { Button("Clore la conversation") { aConfirmer = "clore" } }
+            }
+            if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
+            if let e = erreur { MessageErreur(texte: e) }
+        }
+        // Un échec de lecture laisse la conversation utilisable.
+        .task(id: "\(filId)#\(nbMessages)#\(version)") {
+            suivi = try? await modele.client!.suiviFil(filId)
+            lecture = try? await modele.client!.lectureFil(filId)
+        }
+        .confirmationDialog(titre, isPresented: Binding(get: { aConfirmer != nil }, set: { if !$0 { aConfirmer = nil } }),
+                            titleVisibility: .visible) {
+            Button("Confirmer") { if let g = aConfirmer { lancer(g) } }
+            Button("Annuler", role: .cancel) {}
+        }
+    }
+
+    private var titre: String {
+        switch aConfirmer {
+        case "relance": return "Envoyer une seule relance aux personnes qui n'ont pas lu ?"
+        case "regle": return "Dire que c'est réglé et fermer la conversation ?"
+        default: return "Clore la conversation ?"
+        }
+    }
+
+    private func lancer(_ geste: String) {
+        info = nil
+        erreur = nil
+        Task { @MainActor in
+            do {
+                info = try await modele.cles.executer("\(geste):\(filId)") { k -> String in
+                    switch geste {
+                    case "relance":
+                        try await modele.client!.relancerFil(filId, cle: k)
+                        return "La relance est envoyée."
+                    case "regle":
+                        try await modele.client!.direFilRegle(filId, cle: k)
+                        return "Merci, la conversation est fermée."
+                    default:
+                        try await modele.client!.cloreFil(filId, cle: k)
+                        return "La conversation est close."
+                    }
+                }
+                version += 1
+                apres()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
 /// Sous le message d'une autre personne : le signaler.
 struct SignalerMessageMobile: View {
     let modele: AppModele
@@ -177,6 +251,9 @@ struct EcranMotsASigner: View {
         List {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            if profil == .famille {
+                NavigationLink("Écrire un mot à l'établissement") { EcranMotFamille(modele: modele) }
+            }
             Chargeur(modele: modele, cle: "mots#\(version)", charger: { direct(try await charger()) }) { mots, _ in
                 if mots.isEmpty { Text("Rien à signer.") }
                 ForEach(mots) { m in

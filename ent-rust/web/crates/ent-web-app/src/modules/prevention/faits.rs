@@ -2,10 +2,10 @@
 //! avec la trace de l'envoi. L'ENT ne transmet rien lui-même : il rappelle ce qui reste à envoyer.
 
 use ent_types::prevention::{FaitGraveDto, NouveauFaitGraveBody, TransmissionFaitBody};
+use ent_web_api::SourceFaitApi;
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
-use ent_web_api::SourceFaitApi;
 use leptos::prelude::*;
 
 use super::modele::{date_fr, date_requise, libelle, options, CATEGORIES};
@@ -88,7 +88,12 @@ fn Sources(version: RwSignal<u32>) -> impl IntoView {
 fn UneSource(source: SourceFaitApi, version: RwSignal<u32>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let categorie = RwSignal::new(
-        if source.source_type == "situation" { "harcelement" } else { "violence_physique" }.to_string(),
+        if source.source_type == "situation" {
+            "harcelement"
+        } else {
+            "violence_physique"
+        }
+        .to_string(),
     );
     let resume = RwSignal::new(String::new());
     let id = source.source_id;
@@ -115,7 +120,8 @@ fn UneSource(source: SourceFaitApi, version: RwSignal<u32>) -> impl IntoView {
 /// Réglage : quels types d'incident sont proposés à la vérification.
 #[component]
 fn TypesAVerifier(version: RwSignal<u32>) -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().prevention_types_incident().await });
+    let liste =
+        LocalResource::new(|| async { session::client().prevention_types_incident().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         liste.refetch();
         version.update(|v| *v += 1);

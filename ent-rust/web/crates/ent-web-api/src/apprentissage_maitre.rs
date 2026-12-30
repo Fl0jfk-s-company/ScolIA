@@ -90,12 +90,21 @@ impl ApiClient {
             .await
     }
 
-    pub async fn maitre_informations(&self, jeton: &str) -> Result<Vec<InfoEmployeurApi>, ApiError> {
+    pub async fn maitre_informations(
+        &self,
+        jeton: &str,
+    ) -> Result<Vec<InfoEmployeurApi>, ApiError> {
         self.appel(Methode::Get, &chemin(jeton, "/informations"), None)
             .await
     }
 
-    pub async fn maitre_attester(&self, jeton: &str, du: NaiveDate, au: NaiveDate, texte: &str) -> Result<(), ApiError> {
+    pub async fn maitre_attester(
+        &self,
+        jeton: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+        texte: &str,
+    ) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Post,

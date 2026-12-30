@@ -119,7 +119,10 @@ fn LiensEvaluations(unite: Uuid, annee: Uuid) -> impl IntoView {
         let colloscopes = session::client().cpge_colloscopes(unite, annee).await?;
         match colloscopes.iter().find(|c| c.etat == "publie") {
             None => Ok(None),
-            Some(c) => Ok::<_, ent_web_api::ApiError>(Some((c.id, session::client().cpge_colle_evaluations(c.id).await?))),
+            Some(c) => Ok::<_, ent_web_api::ApiError>(Some((
+                c.id,
+                session::client().cpge_colle_evaluations(c.id).await?,
+            ))),
         }
     });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liens.refetch()));

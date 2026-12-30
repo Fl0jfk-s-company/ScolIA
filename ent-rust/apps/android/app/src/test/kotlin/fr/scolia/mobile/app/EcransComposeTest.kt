@@ -121,7 +121,7 @@ class EcransComposeTest {
 
     @Test
     fun navigation_du_professeur_selon_ses_droits() {
-        val api = FauxApi(mapOf("GET /edt/mes-creneaux" to CRENEAU, "GET /annonces" to "[]"))
+        val api = FauxApi(mapOf("GET /edt/mes-creneaux" to CRENEAU, "GET /publications/fil" to "[]"))
         connecter(api, "prof", listOf(Droit("absences.lire", "mes_classes"), Droit("notes.saisir", "mes_classes")))
         modele.verrouille = false
         afficher()
@@ -138,7 +138,7 @@ class EcransComposeTest {
 
     @Test
     fun navigation_de_la_famille_sans_appel() {
-        val api = FauxApi(mapOf("GET /annonces" to "[]"))
+        val api = FauxApi(mapOf("GET /publications/fil" to "[]"))
         connecter(api, "parent", emptyList())
         modele.verrouille = false
         afficher()
@@ -149,7 +149,7 @@ class EcransComposeTest {
 
     @Test
     fun un_role_inconnu_recoit_les_ecrans_de_ses_droits() {
-        val api = FauxApi(mapOf("GET /annonces" to "[]", "GET /absences/a-traiter" to "[]"))
+        val api = FauxApi(mapOf("GET /publications/fil" to "[]", "GET /absences/a-traiter" to "[]"))
         connecter(api, "role_invente_par_l_etablissement", listOf(Droit("appel.verifier", "etablissement")))
         modele.verrouille = false
         afficher()
@@ -162,7 +162,7 @@ class EcransComposeTest {
         val api = FauxApi(
             mapOf(
                 "GET /edt/mes-creneaux" to CRENEAU,
-                "GET /annonces" to "[]",
+                "GET /publications/fil" to "[]",
                 "POST /appels" to appel("ouvert", "present"),
                 "POST /appels/a1/lignes" to "",
                 "POST /appels/a1/clore" to appel("clos", "absent"),
@@ -191,7 +191,7 @@ class EcransComposeTest {
         val api = FauxApi(
             mapOf(
                 "GET /edt/mes-creneaux" to "[]",
-                "GET /annonces" to "[]",
+                "GET /publications/fil" to "[]",
                 "GET /eva/enseignements" to ENSEIGNEMENTS,
                 "GET /eva/cours/c1/periodes" to PERIODES,
                 "GET /eva/grille" to GRILLE,
@@ -234,7 +234,7 @@ class EcransComposeTest {
         val api = FauxApi(
             mapOf(
                 "GET /edt/mes-creneaux" to "[]",
-                "GET /annonces" to "[]",
+                "GET /publications/fil" to "[]",
                 "GET /rgpd/violations/declarations" to "[]",
                 "POST /rgpd/violations/declarations" to """{"id":"v1","reference":"V-2027-003","intitule":"Clé USB perdue",
                     "connue_le":"2027-03-08T10:00:00Z","avancement":"recue","message":"Merci : votre déclaration est enregistrée."}""",
@@ -268,7 +268,7 @@ class EcransComposeTest {
         val api = FauxApi(
             mapOf(
                 "GET /edt/mes-creneaux" to "[]",
-                "GET /annonces" to "[]",
+                "GET /publications/fil" to "[]",
                 "GET /personnels/absences/natures" to """[{"code":"maladie","libelle":"Maladie","famille":"sante","texte_libre_permis":false,"piece_attendue":"arret"}]""",
                 "GET /personnels/absences/moi" to "[]",
                 "POST /personnels/absences" to """{"absences":[$absence],"chevauchements":[]}""",
@@ -301,7 +301,7 @@ class EcransComposeTest {
         val api = FauxApi(
             mapOf(
                 "GET /edt/mes-creneaux" to "[]",
-                "GET /annonces" to "[]",
+                "GET /publications/fil" to "[]",
                 "GET /personnels/absences/organisation" to """[{"id":"a1","agent_id":"g1","agent_label":"Severus Rogue","debut":"2027-03-07T23:00:00Z","fin":"2027-03-08T23:00:00Z","confirmee":true}]""",
                 "GET /personnels/absences/a-valider" to "[$absence]",
                 "POST /personnels/absences/a1/valider" to absence.replace("declaree", "validee"),

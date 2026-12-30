@@ -466,6 +466,9 @@ const TABLES_MESSAGERIE: &[&str] = &[
     "ent_msg_participant",
     "ent_msg_brouillon",
     "ent_msg_lien_decision",
+    "ent_msg_passage",
+    "ent_msg_redirection",
+    "ent_msg_relance",
 ];
 
 /// F3 : tables de la messagerie qu'aucune règle ne rend, **déclarées** dans la section (l'extrait ne se dit pas

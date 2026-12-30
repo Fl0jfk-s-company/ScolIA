@@ -109,11 +109,11 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if crate::conservation::socle_instances(t) {
         return Some("vie démocratique (socle 46) : mandats, élections, séances, projets d'élèves et accords aux associations, tenus avec leur procès-verbal ; la direction les remet sur demande, l'extrait automatique ne les couvre pas encore");
     }
+    if t.nom == "ent_cg_declaration_interet" {
+        return Some("déclarations d'intérêts des administrateurs et dirigeants (socle 48, CCG-75) : saisies par nom libre, sans lien à une fiche personne ; la direction les remet sur demande, l'extrait automatique ne peut pas les rattacher à coup sûr");
+    }
     if t.domaine == "paie_rh" {
         return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
-    }
-    if t.nom == "ent_cg_declaration_interet" {
-        return Some("déclarations d'intérêts (CCG-75) : le déclarant est désigné par son nom en texte libre, sans rattachement à un compte ; la direction les remet sur demande");
     }
     None
 }

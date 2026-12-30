@@ -340,16 +340,31 @@ impl ApiClient {
     }
 
     pub async fn apprentissage_signer(&self, contrat: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/apprentissage/mes-contrats-a-signer/{contrat}"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/mes-contrats-a-signer/{contrat}"),
+            None,
+        )
+        .await
     }
 
-    pub async fn apprentissage_signatures(&self, contrat: Uuid) -> Result<Vec<SignatureTitulaireApi>, ApiError> {
-        self.appel(Methode::Get, &format!("/apprentissage/contrats/{contrat}/signatures"), None)
-            .await
+    pub async fn apprentissage_signatures(
+        &self,
+        contrat: Uuid,
+    ) -> Result<Vec<SignatureTitulaireApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/signatures"),
+            None,
+        )
+        .await
     }
 
-    pub async fn apprentissage_signature_papier(&self, contrat: Uuid, personne: Uuid) -> Result<(), ApiError> {
+    pub async fn apprentissage_signature_papier(
+        &self,
+        contrat: Uuid,
+        personne: Uuid,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/apprentissage/contrats/{contrat}/signatures"),
@@ -363,7 +378,12 @@ impl ApiClient {
             .await
     }
 
-    pub async fn apprentissage_accompagnement_suivre(&self, id: Uuid, suivi: &str, clore: bool) -> Result<(), ApiError> {
+    pub async fn apprentissage_accompagnement_suivre(
+        &self,
+        id: Uuid,
+        suivi: &str,
+        clore: bool,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/apprentissage/accompagnements/{id}"),

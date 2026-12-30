@@ -3,7 +3,7 @@ import Foundation
 // MARK: Appel du premier degré vu par la famille (socle 50, E50-1)
 // Miroir de `EcoleFamille.kt` : `GET /ecoles/famille/appels/{eleve}` et `POST /vs/declarations/famille`. Rien en cache.
 
-public struct AppelFamille: Codable, Equatable, Sendable {
+public struct AppelEcoleMobile: Codable, Equatable, Sendable {
     public let jour: String
     public let demiJournee: String
     public let statut: String
@@ -25,13 +25,13 @@ public enum EcoleFamille {
         ("journee", "Toute la journée"), ("matin", "Le matin"), ("apres_midi", "L'après-midi"),
     ]
 
-    public static func libelle(_ a: AppelFamille) -> String {
+    public static func libelle(_ a: AppelEcoleMobile) -> String {
         let p = a.jour.split(separator: "-")
         let date = p.count == 3 ? "\(p[2])/\(p[1])" : a.jour
         return "\(date) \(a.demiJournee == "matin" ? "matin" : "après-midi")"
     }
 
-    public static func presence(_ a: AppelFamille) -> String {
+    public static func presence(_ a: AppelEcoleMobile) -> String {
         switch a.statut {
         case "absent": return "Absent"
         case "retard": return a.heureArrivee.map { "Retard, arrivé à \($0.prefix(5))" } ?? "Retard"
@@ -55,7 +55,7 @@ public enum EcoleFamille {
 }
 
 public extension ApiClient {
-    func appelsFamilleEcole(_ eleveId: String, du: String, au: String) async throws -> [AppelFamille] {
+    func appelsFamilleEcole(_ eleveId: String, du: String, au: String) async throws -> [AppelEcoleMobile] {
         try await get("/ecoles/famille/appels/\(seg(eleveId))?du=\(du)&au=\(au)")
     }
 

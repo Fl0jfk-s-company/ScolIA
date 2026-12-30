@@ -27,6 +27,19 @@ impl ApiClient {
         self.appel(Methode::Post, chemin, Some(json!({}))).await
     }
 
+    /// Prépare le fichier de virement d'un règlement à un organisme.
+    pub async fn paie_compl_fichier_organisme<T: DeserializeOwned>(
+        &self,
+        id: Uuid,
+    ) -> Result<T, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paie/organismes/{id}/fichier"),
+            Some(json!({})),
+        )
+        .await
+    }
+
     /// Empreinte d'une DSN déposée, à joindre à l'enregistrement d'un retour.
     pub async fn paie_dsn_empreinte(&self, id: Uuid) -> Result<String, ApiError> {
         self.appel(

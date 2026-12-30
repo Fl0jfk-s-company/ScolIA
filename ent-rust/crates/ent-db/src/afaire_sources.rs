@@ -490,6 +490,10 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "pub.attente" => {
+            crate::publications_an4::taches_attentes(conn, etab, objets).await
+        }
+        "evt.repondre" => crate::publications_an4::taches_invitations(conn, etab, objets).await,
         "insc.reinscrire" => {
             let rows = sqlx::query(
                 "SELECT d.id, d.eleve_id, d.eleve_prenom

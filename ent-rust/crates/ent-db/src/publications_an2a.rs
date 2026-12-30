@@ -381,7 +381,10 @@ impl PgEnt {
             }
             let passage = async {
                 let jour = self.aujourdhui_etablissement(etab).await?;
-                self.pub_executer_echeances(etab, Utc::now(), jour).await
+                let r = self.pub_executer_echeances(etab, Utc::now(), jour).await?;
+                // AN4 : demandes de pièces des campagnes, relances J-7/J-3/J-1, rappel J-2 des invitations.
+                self.pub_an4_passage(etab).await?;
+                Ok::<_, EntDbError>(r)
             };
             match passage.await {
                 Ok(r) => total += r.publiees + r.expirees,

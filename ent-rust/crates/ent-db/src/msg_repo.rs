@@ -589,14 +589,17 @@ impl PgMsgRepo {
                    d.created_at AS en_attente_depuis
               FROM ent_msg_fil f
               JOIN LATERAL (
-                    SELECT m.auteur_user_id, m.created_at
+                    SELECT m.auteur_user_id, m.created_at, m.type
                       FROM ent_msg m
                      WHERE m.etablissement_id = f.etablissement_id AND m.fil_id = f.id
+                       AND NOT (m.type = 'systeme' AND EXISTS (SELECT 1 FROM ent_membership s
+                                 WHERE s.etablissement_id = m.etablissement_id AND s.user_id = m.auteur_user_id
+                                   AND s.role NOT IN ('parent', 'eleve')))
                        AND (m.remise_prevue_le IS NULL OR m.remise_prevue_le <= now())
                      ORDER BY m.created_at DESC, m.id DESC LIMIT 1) d ON true
              WHERE f.etablissement_id = $1
                AND NOT f.archive AND f.foyer_id IS NULL AND NOT f.vie_scolaire
-               AND f.nature <> 'boite' AND f.sensibilite <> 'C3'
+               AND f.nature <> 'boite' AND f.sensibilite <> 'C3' AND d.type <> 'systeme'
                AND (f.prive_user_id IS NOT NULL OR f.foyer_lecteur_id IS NOT NULL
                     OR f.audience = 'eleve')
                AND EXISTS (SELECT 1 FROM ent_membership mb

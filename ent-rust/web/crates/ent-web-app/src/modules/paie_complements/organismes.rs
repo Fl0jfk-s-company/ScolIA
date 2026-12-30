@@ -187,7 +187,7 @@ fn reglement(
             {(virement && (etat == "valide" || etat == "paye")).then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                     ecriture.lancer(async move {
-                        let f: FichierNetsDto = session::client().paie_compl_geste(&format!("/paie/organismes/{id}/fichier")).await?;
+                        let f: FichierNetsDto = session::client().paie_compl_fichier_organisme(id).await?;
                         fichier.set(Some((lien_telechargement(&f.contenu, "application/xml"), f.nom)));
                         Ok("Fichier de virement prêt.".to_string())
                     });

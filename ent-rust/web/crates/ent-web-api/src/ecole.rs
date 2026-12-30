@@ -4,11 +4,11 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, AppelFamilleApi, JoursEcoleApi, NiveauEleveApi, ClasseNiveauApi, ConventionCommuneApi, EcoleProfilApi,
-    EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi,
-    ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi,
-    MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi, TableauEcolesApi,
-    PREFIXE_RELAIS,
+    ApiClient, ApiError, AppelEcoleApi, AppelFamilleApi, ClasseNiveauApi, ConventionCommuneApi,
+    EcoleProfilApi, EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi,
+    JoursEcoleApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi,
+    MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, NiveauEleveApi, PageCahierJournalApi,
+    PositionLivretApi, TableauEcolesApi, PREFIXE_RELAIS,
 };
 
 impl ApiClient {
@@ -40,14 +40,25 @@ impl ApiClient {
         jours: JoursEcoleApi,
     ) -> Result<(), ApiError> {
         let corps = serde_json::json!({ "a_partir_du": a_partir_du, "jours": jours });
-        self.appel::<()>(Methode::Post, &format!("/ecoles/{site}/rythmes"), Some(corps))
-            .await
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/ecoles/{site}/rythmes"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `GET /ecoles/classes/{classe}/niveaux-eleves`.
-    pub async fn niveaux_eleves_ecole(&self, classe: Uuid) -> Result<Vec<NiveauEleveApi>, ApiError> {
-        self.appel(Methode::Get, &format!("/ecoles/classes/{classe}/niveaux-eleves"), None)
-            .await
+    pub async fn niveaux_eleves_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<NiveauEleveApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/classes/{classe}/niveaux-eleves"),
+            None,
+        )
+        .await
     }
 
     /// `PUT …/niveaux-eleves` : paires (élève, niveau).

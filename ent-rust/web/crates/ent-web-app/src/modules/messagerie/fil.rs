@@ -15,6 +15,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
+use super::complements::{AnalyseDuFil, DocumentsDuFil, DroitsSurMessages};
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
 use super::gestes::{
     CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,
@@ -25,6 +26,7 @@ use super::modele::{
     valider_dossier, valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
+use super::suivi_fil::SuiviConversation;
 use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
 use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
@@ -565,6 +567,20 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 />
             </ol>
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
+            {move || fil.get().map(|f| {
+                let personnel = droits.get().messagerie_personnel;
+                let moi = mon_id.get();
+                let mien = messages.with(|l| l.iter().rev().find(|m| Some(m.auteur_user_id) == moi).map(|m| m.id));
+                let extraits: Vec<(Uuid, String)> = messages.with(|l| l.iter()
+                    .map(|m| (m.id, format!("{} : {}", m.auteur_label.clone().unwrap_or_default(), m.corps.chars().take(60).collect::<String>())))
+                    .collect());
+                view! {
+                    <DocumentsDuFil fil_id=f.id eleve_id=f.eleve_id mon_message=mien.filter(|_| personnel)/>
+                    {personnel.then(|| view! { <AnalyseDuFil fil_id=f.id/> })}
+                    {droits.get().direction.then(|| view! { <DroitsSurMessages messages=extraits recharger=recharger/> })}
+                }
+            })}
+            <SuiviConversation fil_id=Signal::derive(fil_id) nb_messages=Signal::derive(move || messages.with(Vec::len)) recharger=recharger/>
         </section>
 
         <Show

@@ -42,7 +42,7 @@ pub const FENETRE_FAMILLE_JOURS: i32 = 30;
 const ECHEANCE_MAX_JOURS: i64 = 366;
 
 /// Compte joignable : un personnel dont l'accès est ouvert (parti ou suspendu, il ne lira plus rien) ; pour un élève, le compte de l'élève lui-même, ou un responsable au lien communicant (PD-03).
-const JOIGNABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
+pub(crate) const JOIGNABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
         OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces c WHERE c.etablissement_id = d.etablissement_id
@@ -50,7 +50,7 @@ const JOIGNABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.
 
 /// Compte sollicitable pour une relance : joignable **et**, pour un responsable, lien encore sollicitable
 /// (jamais d'une personne « à ne pas solliciter »).
-const SOLLICITABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
+pub(crate) const SOLLICITABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
         OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable s WHERE s.etablissement_id = d.etablissement_id

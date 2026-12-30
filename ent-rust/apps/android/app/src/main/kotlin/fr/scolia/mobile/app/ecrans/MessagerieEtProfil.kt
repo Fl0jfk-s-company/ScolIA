@@ -63,6 +63,8 @@ import fr.scolia.mobile.core.Traduction
 import fr.scolia.mobile.core.Traductions
 import fr.scolia.mobile.core.signalerTraduction
 import fr.scolia.mobile.core.traduireMessage
+import fr.scolia.mobile.core.CarteDocument
+import fr.scolia.mobile.core.cartesDocument
 import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -113,7 +115,9 @@ fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
         EcranNouveauMessage(modele, profil, eleveId, retour = { ecrit = false }, envoi = { ecrit = false; envoye = it })
         return
     }
-    Chargeur("fils", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.FILS, Chemins.listeFils) }) { fils, _ ->
+    BandeauCharteMobile(modele)
+    Chargeur("fils", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.FILS, Chemins.listeFils) }) { fils, relire ->
+        SuivreFluxMessages(modele, null, relire)
         envoye?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("message-envoye")) }
         if (MessagerieFamille.peutEcrire(profil)) {
             Button(onClick = { envoye = null; ecrit = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("nouveau-message")) { Text("Nouveau message") }
@@ -144,7 +148,13 @@ fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
 @Composable
 private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
     val client = modele.client!!
-    var reponse by remember { mutableStateOf("") }
+    var reponse by remember(filId) { mutableStateOf(modele.brouillonMessage(filId)) }
+    LaunchedEffect(filId, reponse) { modele.garderBrouillonMessage(filId, reponse) }
+    var document by remember { mutableStateOf<CarteDocument?>(null) }
+    document?.let { c ->
+        DocumentJoint(modele, c) { document = null }
+        return
+    }
     var confirmer by remember { mutableStateOf(false) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -158,6 +168,16 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
     OutlinedButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour aux messages") }
     Chargeur(filId, modele::sessionPerdue, { Lecture(client.fil(filId), false, System.currentTimeMillis()) }) { d, recharger ->
         Titre(d.fil.sujet)
+        SuivreFluxMessages(modele, filId, recharger)
+        var cartes by remember(filId) { mutableStateOf<List<CarteDocument>>(emptyList()) }
+        LaunchedEffect(d.messages) {
+            try {
+                cartes = client.cartesDocument(filId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
         // Traductions demandées depuis cet écran : elles priment sur celles lues avec le fil.
         var traductions by remember(filId) { mutableStateOf(mapOf<String, Traduction>()) }
         var demandes by remember(filId) { mutableStateOf(setOf<String>()) }
@@ -219,6 +239,15 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                         if (moi != null && m.auteurUserId != moi) {
                             SignalerMessageMobile(modele, filId, m.id, recharger)
                         }
+                        cartes.filter { it.messageId == m.id }.forEach { c ->
+                            if (c.lisible) {
+                                TextButton(onClick = { document = c }, modifier = Modifier.heightIn(min = 48.dp).testTag("document-${c.id}")) {
+                                    Text("Ouvrir ${c.titre ?: "le document"}")
+                                }
+                            } else {
+                                Text("Document non disponible", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         m.pieces.forEach { p ->
                             TextButton(onClick = { piece = p }, modifier = Modifier.heightIn(min = 48.dp).testTag("piece-${p.id}")) {
                                 Text("Ouvrir ${PiecesMessage.libelle(p)}")
@@ -228,6 +257,7 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                 }
             }
         }
+        SuiviConversationMobile(modele, filId, d.messages.size, recharger)
         GestesConversationMobile(modele, filId, recharger)
         if (d.peutRepondre == false) {
             Text(MessagerieGestes.FIL_FERME)
@@ -236,6 +266,7 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                 Text("Cette famille lit en ${Traductions.nom(it)} : faites des phrases courtes.", style = MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(reponse, { reponse = it.take(5000) }, label = { Text("Répondre") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            BoutonDictee { dicte -> reponse = fr.scolia.mobile.core.Dictee.ajouter(reponse, dicte, 5000) }
             MessageErreur(erreur)
             Button(onClick = { confirmer = true }, enabled = reponse.isNotBlank() && !envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer") }
         }

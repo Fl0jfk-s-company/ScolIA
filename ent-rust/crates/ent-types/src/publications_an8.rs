@@ -132,6 +132,13 @@ pub struct FluxEcranDto {
     pub emplacement: String,
     pub ouvert: bool,
     pub publications: Vec<ArticleEcranDto>,
+    /// Consigne neutre de l'alerte réelle en cours ; affichée même hors des heures.
+    #[serde(default)]
+    pub alerte: Option<String>,
+    #[serde(default)]
+    pub menus: Vec<String>,
+    #[serde(default)]
+    pub cours_annules: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

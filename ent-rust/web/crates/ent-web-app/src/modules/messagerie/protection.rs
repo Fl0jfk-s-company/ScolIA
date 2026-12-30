@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::complements::{DroitsDAcces, ReglageCharte};
 use ent_web_api::{ApiError, CollegueAnnuaire, FilARedistribuer, LotElimination};
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -58,6 +59,8 @@ fn ReserveDirection(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
             <Depart annuaire=annuaire.clone()/>
             <Suppleance annuaire=annuaire.clone()/>
             <Elimination/>
+            <DroitsDAcces/>
+            <ReglageCharte/>
         })}
     }
 }
@@ -276,9 +279,13 @@ fn Elimination() -> impl IntoView {
             return;
         }
         ecriture.lancer(async move {
-            let l = session::client().viser_elimination(id, &v).await?;
+            session::client().viser_elimination(id, &v).await?;
+            let b = session::client().executer_elimination(id).await?;
             lot.set(None);
-            Ok(format!("{} conversation(s) éliminée(s).", l.nb_fils))
+            Ok(format!(
+                "{} conversation(s) détruite(s), {} conservée(s), {} fichier(s) à reprendre.",
+                b.detruits, b.preserves, b.echecs_pieces
+            ))
         });
     });
     view! {
