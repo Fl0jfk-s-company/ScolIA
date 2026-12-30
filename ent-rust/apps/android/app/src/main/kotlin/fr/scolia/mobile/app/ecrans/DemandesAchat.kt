@@ -208,7 +208,7 @@ private fun AjouterArticle(modele: AppModele, demande: String, onAjoute: () -> U
         }
         Chargeur("achats-categories-ligne", modele::sessionPerdue, { directe(DemandesAchat.categoriesChoisissables(client.categoriesAchat())) }) { cats, _ ->
             cats.forEach { c ->
-                Column(Modifier.fillMaxWidth().clickable { categorie = c.code }) {
+                Column(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { categorie = c.code }) {
                     Ligne((if (categorie == c.code) "● " else "○ ") + c.libelle, c.code)
                 }
             }
