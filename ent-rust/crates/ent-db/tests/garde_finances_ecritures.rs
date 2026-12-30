@@ -167,6 +167,7 @@ fn ecritures(code: &str) -> Vec<(&'static str, String)> {
 /// purge d'établissement, fusion d'élèves, reprise de zone…). Nominatif et justifié : un nouveau fichier
 /// à table dynamique fait échouer la garde ; un fichier qui n'écrit plus de table dynamique aussi.
 const OUTILS_GENERIQUES: &[(&str, &str)] = &[
+    ("cdi_fusion.rs", "fusion de deux notices du CDI (CDI-51) : listes fermées LIENS et SIMPLES de tables `ent_cdi_*`, sans aucune table financière"),
     ("champs_chiffres.rs", "rechiffrement des colonnes scellées par le registre des champs (rotation de clé) : ne change aucune valeur métier, comprend les mandats et l'historique d'IBAN"),
     ("conservation_suppression_ent.rs", "suppression d'un établissement en fin de contrat (socle 27, L26) : vide toutes ses tables d'après le registre des données, après validation par deux personnes ; aucune écriture métier"),
     ("eleve_fusion.rs", "fusion d'élèves par le registre TABLES_ELEVE : aucune table financière n'y est déplacée (vérifié ci-dessous), les pièces restent sur la fiche facturée"),
