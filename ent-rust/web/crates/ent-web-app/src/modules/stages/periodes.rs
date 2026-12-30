@@ -241,7 +241,13 @@ fn LignePeriode(
             session::client()
                 .stages_dupliquer_periode(id)
                 .await
-                .map(|p| format!("Période reprise du {} au {}, à publier.", date_longue(p.du), date_longue(p.au)))
+                .map(|p| {
+                    format!(
+                        "Période reprise du {} au {}, à publier.",
+                        date_longue(p.du),
+                        date_longue(p.au)
+                    )
+                })
         });
     };
     let collective = p.type_periode == "collective";

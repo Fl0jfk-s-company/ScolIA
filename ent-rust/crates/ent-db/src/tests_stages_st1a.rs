@@ -447,12 +447,26 @@ async fn st12_purge_des_contacts_inactifs_et_apercu() {
     };
     let etab = cast.etablissement_id;
     let entreprise = organisme(&ent, &cast).await;
-    let (vieux, recent) = (Uuid::new_v4(), Uuid::new_v4());
-    for (id, age) in [(vieux, 2000), (recent, 30)] {
+    let (vieux, recent, sollicite) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, age) in [(vieux, 2000), (recent, 30), (sollicite, 2000)] {
         sqlx::query("INSERT INTO ent_entreprise_contact (id, etablissement_id, entreprise_id, nom, prenom, email, est_tuteur, cree_le, modifie_le)
                      VALUES ($1,$2,$3,'Weasley','Arthur','arthur@example.test',true, now() - make_interval(days => $4), now() - make_interval(days => $4))")
             .bind(id).bind(etab).bind(entreprise).bind(age).execute(&pool).await.unwrap();
     }
+    sqlx::query("INSERT INTO ent_stage_sollicitation (id, etablissement_id, entreprise_id, contact_id, envoyee_le, envoyee_par)
+                 VALUES ($1,$2,$3,$4, ent_aujourdhui_etab($2) - 20, $5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(entreprise).bind(sollicite).bind(cast.direction.user_id).execute(&pool).await.unwrap();
+    // Offres : seule celle qui est échue depuis plus d'un an part, avec ses candidatures.
+    let (echue, permanente, a_venir) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, fin) in [(echue, Some(-500)), (permanente, None), (a_venir, Some(20))] {
+        sqlx::query("INSERT INTO ent_stage_offre (id, etablissement_id, entreprise_id, intitule, etat, du, au, deposee_par_user_id, cree_le, modifie_le)
+                     VALUES ($1,$2,$3,'Offre','publiee', ent_aujourdhui_etab($2) + $4::int, ent_aujourdhui_etab($2) + $4::int, $5,
+                             now() - interval '800 days', now() - interval '800 days')")
+            .bind(id).bind(etab).bind(entreprise).bind(fin).bind(cast.direction.user_id).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO ent_stage_candidature (id, etablissement_id, offre_id, eleve_id, cree_le, modifie_le)
+                 VALUES ($1,$2,$3,$4, now() - interval '700 days', now() - interval '700 days')")
+        .bind(Uuid::new_v4()).bind(etab).bind(echue).bind(cast.eleve_lea_id).execute(&pool).await.unwrap();
     let r = ent.stages_purge_simuler_for_actor(etab, cast.direction.user_id, "direction").await.unwrap();
     assert!(r.contacts >= 1, "{r:?}");
     let refus = ent.stages_purge_simuler_for_actor(etab, cast.prof.user_id, "prof").await;
@@ -464,6 +478,10 @@ async fn st12_purge_des_contacts_inactifs_et_apercu() {
     };
     assert_eq!(lire(vieux).await.unwrap(), ("(effacé)".to_string(), None, false));
     assert_eq!(lire(recent).await.unwrap().0, "Weasley");
+    assert_eq!(lire(sollicite).await.unwrap().0, "Weasley", "sollicité il y a peu : gardé");
+    let restantes: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_stage_offre WHERE id = ANY($1)")
+        .bind(vec![echue, permanente, a_venir]).fetch_all(&pool).await.unwrap();
+    assert!(!restantes.contains(&echue) && restantes.contains(&permanente) && restantes.contains(&a_venir), "{restantes:?}");
     assert_eq!(ent.stages_purger(etab).await.unwrap().contacts, 0, "rejouable sans effet");
 }
 

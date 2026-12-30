@@ -1,6 +1,6 @@
 //! Socle 39, ST12 (STG-304, 305) : purge des données de stage qui n'ont plus d'utilité (§21.3) et aperçu de ce qu'elle
 //! retirerait. Liens de tuteur échus depuis plus de 30 jours, coordonnées des contacts sans stage depuis la durée réglée
-//! par l'établissement (la fiche reste, anonymisée : les conventions figées la citent), offres échues depuis plus d'un an
+//! par l'établissement, ni sollicitation récente (la fiche reste, anonymisée : les conventions figées la citent), offres échues depuis plus d'un an
 //! et jamais utilisées pour un stage.
 
 use ent_auth::Action;
@@ -16,9 +16,9 @@ fn total(r: PurgeStages) -> u64 {
     (r.liens_tuteur + r.contacts + r.offres).max(0) as u64
 }
 
-const LIENS: &str = "etablissement_id = $1 AND expire_le < now() - interval '30 days'";
+const LIENS: &str = "expire_le < now() - interval '30 days'";
 
-const CONTACTS: &str = "c.etablissement_id = $1 AND c.nom <> '(effacé)'
+const CONTACTS: &str = "c.nom <> '(effacé)'
     AND GREATEST(c.modifie_le::date, c.dernier_stage_le) < (ent_aujourdhui_etab($1) - make_interval(years =>
         COALESCE((SELECT p.conservation_contacts_annees FROM ent_stage_parametre p WHERE p.etablissement_id = $1), 3)))::date
     AND NOT EXISTS (SELECT 1 FROM ent_stage s WHERE s.etablissement_id = $1
@@ -27,9 +27,14 @@ const CONTACTS: &str = "c.etablissement_id = $1 AND c.nom <> '(effacé)'
                (ent_aujourdhui_etab($1) - make_interval(years => COALESCE((SELECT p.conservation_contacts_annees
                   FROM ent_stage_parametre p WHERE p.etablissement_id = $1), 3)))::date))
     AND NOT EXISTS (SELECT 1 FROM ent_stage_avenant a WHERE a.etablissement_id = $1 AND a.nouveau_tuteur_contact_id = c.id
-          AND a.etat IN ('demande', 'a_signer'))";
+          AND a.etat IN ('demande', 'a_signer'))
+    AND NOT EXISTS (SELECT 1 FROM ent_stage_sollicitation q WHERE q.etablissement_id = $1 AND q.contact_id = c.id
+          AND GREATEST(q.envoyee_le, q.modifie_le::date) >= (ent_aujourdhui_etab($1) - make_interval(years =>
+               COALESCE((SELECT p.conservation_contacts_annees FROM ent_stage_parametre p WHERE p.etablissement_id = $1), 3)))::date)";
 
-const OFFRES: &str = "o.etablissement_id = $1
+/// Fragments sans le filtre d'établissement : chaque requête l'écrit elle-même.
+/// Une offre sans dates reste ouverte tant que personne ne la ferme : elle ne périme pas toute seule.
+const OFFRES: &str = "(o.au IS NOT NULL OR o.etat IN ('pourvue', 'close', 'refusee'))
     AND GREATEST(o.modifie_le::date, o.au) < (ent_aujourdhui_etab($1) - interval '1 year')::date
     AND NOT EXISTS (SELECT 1 FROM ent_stage_candidature k WHERE k.etablissement_id = $1 AND k.offre_id = o.id
           AND (k.stage_id IS NOT NULL OR k.modifie_le > now() - interval '1 year'))";
@@ -37,9 +42,9 @@ const OFFRES: &str = "o.etablissement_id = $1
 async fn compter(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, EntDbError> {
     let mut n = [0i64; 3];
     for (i, sql) in [
-        format!("SELECT count(*) FROM ent_stage_lien_tuteur WHERE {LIENS}"),
-        format!("SELECT count(*) FROM ent_entreprise_contact c WHERE {CONTACTS}"),
-        format!("SELECT count(*) FROM ent_stage_offre o WHERE {OFFRES}"),
+        format!("SELECT count(*) FROM ent_stage_lien_tuteur WHERE etablissement_id = $1 AND {LIENS}"),
+        format!("SELECT count(*) FROM ent_entreprise_contact c WHERE c.etablissement_id = $1 AND {CONTACTS}"),
+        format!("SELECT count(*) FROM ent_stage_offre o WHERE o.etablissement_id = $1 AND {OFFRES}"),
     ]
     .iter()
     .enumerate()
@@ -52,19 +57,19 @@ async fn compter(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, Ent
 async fn purger(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, EntDbError> {
     let mut n = [0i64; 4];
     for (i, sql) in [
-        format!("DELETE FROM ent_stage_lien_tuteur WHERE {LIENS}"),
+        format!("DELETE FROM ent_stage_lien_tuteur WHERE etablissement_id = $1 AND {LIENS}"),
         format!(
             "UPDATE ent_entreprise_contact c SET nom = '(effacé)', prenom = '(effacé)', fonction = NULL, email = NULL,
                     telephone = NULL, est_signataire = false, actif = false,
                     desactive_le = COALESCE(c.desactive_le, now()), modifie_le = now(), version = c.version + 1
-              WHERE {CONTACTS}"
+              WHERE c.etablissement_id = $1 AND {CONTACTS}"
         ),
         format!(
             "DELETE FROM ent_stage_candidature x WHERE x.etablissement_id = $1
-                AND x.offre_id IN (SELECT o.id FROM ent_stage_offre o WHERE {OFFRES})"
+                AND x.offre_id IN (SELECT o.id FROM ent_stage_offre o WHERE o.etablissement_id = $1 AND {OFFRES})"
         ),
         // Les candidatures viennent de partir : la condition reste vraie pour les mêmes offres.
-        format!("DELETE FROM ent_stage_offre o WHERE {OFFRES}"),
+        format!("DELETE FROM ent_stage_offre o WHERE o.etablissement_id = $1 AND {OFFRES}"),
     ]
     .iter()
     .enumerate()

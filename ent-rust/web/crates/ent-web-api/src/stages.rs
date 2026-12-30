@@ -42,7 +42,8 @@ impl ApiClient {
 
     /// `GET /stages/conservation/apercu` : ce que la prochaine purge retirerait (STG-305).
     pub async fn stages_apercu_purge(&self) -> Result<PurgeStagesDto, ApiError> {
-        self.appel(Methode::Get, "/stages/conservation/apercu", None).await
+        self.appel(Methode::Get, "/stages/conservation/apercu", None)
+            .await
     }
 
     /// `GET /stages/parametres`.
@@ -223,7 +224,12 @@ impl ApiClient {
 
     /// `POST /stages/periodes/{id}/duplication` : la même période l'année suivante (STG-127).
     pub async fn stages_dupliquer_periode(&self, id: Uuid) -> Result<PeriodeStageDto, ApiError> {
-        self.appel(Methode::Post, &format!("/stages/periodes/{id}/duplication"), Some(json!({}))).await
+        self.appel(
+            Methode::Post,
+            &format!("/stages/periodes/{id}/duplication"),
+            Some(json!({})),
+        )
+        .await
     }
 
     /// `POST /stages/periodes/{id}/message-tuteurs` : rend (envoyés, non envoyés).
