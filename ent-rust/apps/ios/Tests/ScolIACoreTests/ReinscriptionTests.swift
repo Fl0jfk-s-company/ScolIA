@@ -94,6 +94,18 @@ final class ReinscriptionTests: XCTestCase {
             "liste": { _ = try await $0.reinscriptions() },
             "confirmer": { _ = try await $0.confirmerReinscription("00000000-0000-0000-0000-000000000001", regime: "demi_pension") },
             "depart": { _ = try await $0.annoncerDepart("00000000-0000-0000-0000-000000000001", CorpsDepart(motif: "Déménagement", dateDepart: "2027-07-05")) },
+            "pieces": { _ = try await $0.piecesReinscription("00000000-0000-0000-0000-000000000001") },
+            "deposer": { _ = try await $0.deposerPieceReinscription("00000000-0000-0000-0000-000000000001", code: "assurance", DepotFichiers(fichiers: ["AQID"])) },
         ])
+    }
+
+    func testDepotDePieces() {
+        let p = PieceADeposer(code: "assurance", statut: "refusee", motifRefus: "Illisible")
+        XCTAssertEqual(Reinscription.etatPiece(p), "Refusée : Illisible")
+        XCTAssertTrue(Reinscription.aDeposer(p))
+        XCTAssertFalse(Reinscription.aDeposer(PieceADeposer(statut: "acceptee")))
+        XCTAssertNil(Reinscription.corpsDepot([]))
+        XCTAssertEqual(Reinscription.erreurPages(Array(repeating: Data([1]), count: 11)), "10 pages au plus.")
+        XCTAssertEqual(Reinscription.corpsDepot([Data([1, 2, 3])])?.fichiers, ["AQID"])
     }
 }
