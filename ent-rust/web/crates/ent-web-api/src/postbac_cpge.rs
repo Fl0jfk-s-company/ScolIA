@@ -267,19 +267,6 @@ impl ApiClient {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn adresses_des_documents() {
-        let u = Uuid::from_u128(1);
-        assert!(adresse_planning_colloscope(u, None).ends_with("/planning.pdf"));
-        assert!(adresse_planning_colloscope(u, Some(u)).contains("?colleur="));
-        assert!(adresse_attestation_cpge(u).starts_with(PREFIXE_RELAIS));
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct EvaluationLiableApi {
     pub id: Uuid,
@@ -323,5 +310,18 @@ impl ApiClient {
             Some(corps),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adresses_des_documents() {
+        let u = Uuid::from_u128(1);
+        assert!(adresse_planning_colloscope(u, None).ends_with("/planning.pdf"));
+        assert!(adresse_planning_colloscope(u, Some(u)).contains("?colleur="));
+        assert!(adresse_attestation_cpge(u).starts_with(PREFIXE_RELAIS));
     }
 }
