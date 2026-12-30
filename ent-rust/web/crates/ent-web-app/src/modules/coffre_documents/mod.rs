@@ -55,6 +55,7 @@ pub fn PageMesDocuments() -> impl IntoView {
                 let d = droits.get();
                 if d.personnel || d.portail_famille || d.mes_absences {
                     view! {
+                        <crate::modules::pieces_demandees::MesPieces/>
                         <CasiersRecus famille=d.portail_famille eleve={d.mes_absences && !d.portail_famille && !d.personnel}/>
                         <Coffre famille=d.portail_famille demandeur={d.portail_famille || d.mes_absences}/>
                     }.into_any()

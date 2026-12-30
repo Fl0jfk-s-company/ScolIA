@@ -7,6 +7,7 @@ use ent_types::documents_coffre::FiltreRegistreDto;
 use ent_types::documents_signature::{
     LancerCircuitDto, LigneASignerDto, SignerCodeDto, SignerPasskeyDto,
 };
+use ent_web_api::ApiError;
 use ent_web_api::{lien_document_a_signer, lien_piece_circuit};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Selection,
@@ -282,6 +283,8 @@ fn Suivi() -> impl IntoView {
             <RetourEcriture ecriture=ecriture/>
             {move || match documents.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des documents…"/> }.into_any(),
+                // Qui gère des signatures sans lire le registre : pas de cadre « Accès refusé », rien.
+                Some(Err(ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| documents.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
                     let gestes = moteur.get().a("documents.emettre");

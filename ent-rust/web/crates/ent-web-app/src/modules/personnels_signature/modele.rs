@@ -239,7 +239,11 @@ pub fn phrase_natures(documents: &[String]) -> String {
     }
     documents
         .iter()
-        .map(|d| d.replace('_', " "))
+        .map(|d| match d.as_str() {
+            "certificat_scolarite" => "certificat de scolarité".to_string(),
+            "attestation_inscription" => "attestation d'inscription".to_string(),
+            d => d.replace('_', " "),
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -393,7 +397,7 @@ mod tests {
             active: true,
         };
         let p = phrase_habilitation(&h, "Mme Martin");
-        assert!(p.contains("certificat scolarite"));
+        assert!(p.contains("certificat de scolarité"));
         assert!(p.contains("sans limite"));
         assert!(p.ends_with("(habilitation, en vigueur)"));
         let tout = HabilitationDto {

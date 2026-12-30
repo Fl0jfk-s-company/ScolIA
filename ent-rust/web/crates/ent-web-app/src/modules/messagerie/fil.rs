@@ -159,6 +159,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
         })
     });
 
+    let alerte_majeur = RwSignal::new(None::<String>);
     // --- Cartes d'action et réponse d'absence -------------------------------------------------
     let contexte = RwSignal::new(ContexteFil::default());
     let relire_contexte = Callback::new(move |_: ()| {
@@ -587,14 +588,30 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                     let nom = LANGUES_TRADUCTION.iter().find(|(c, _)| *c == l).map(|(_, n)| (*n).to_string()).unwrap_or(l);
                     view! { <p class="ui-champ__aide">{format!("Cette famille lit en {nom} : faites des phrases courtes.")}</p> }
                 })}
-                <ZoneTexte
-                    id="msg-reponse"
-                    libelle="Votre réponse"
-                    valeur=corps
-                    requis=true
-                    erreur=erreur_corps
-                    desactive=en_envoi
-                />
+                <div on:focusout=move |_| {
+                    if !droits.get_untracked().messagerie_personnel {
+                        return;
+                    }
+                    let (Some(f), texte) = (fil_id(), corps.get_untracked()) else {
+                        return;
+                    };
+                    if texte.trim().is_empty() {
+                        return alerte_majeur.set(None);
+                    }
+                    spawn_local(async move {
+                        alerte_majeur.set(session::client().alerte_redaction(f, &texte).await.ok().flatten());
+                    });
+                }>
+                    <ZoneTexte
+                        id="msg-reponse"
+                        libelle="Votre réponse"
+                        valeur=corps
+                        requis=true
+                        erreur=erreur_corps
+                        desactive=en_envoi
+                    />
+                </div>
+                {move || alerte_majeur.get().map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
                 <div class="ui-champ">
                     <label class="ui-champ__libelle" for="msg-fichier">"Pièce jointe (facultative)"</label>
                     <input

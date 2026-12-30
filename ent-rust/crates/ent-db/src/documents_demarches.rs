@@ -400,7 +400,19 @@ impl PgEnt {
                 bilan.sans_adresse += 1;
                 continue;
             };
-            let parti = self.mailer().is_ready()
+            let voulu = self
+                .courriel_voulu(
+                    a.etablissement_id,
+                    &adresse,
+                    "documents.relance",
+                    None,
+                    "Un document vous attend",
+                    "Un document de l'établissement vous attend, rubrique « Mes documents ».",
+                    Uuid::new_v4(),
+                )
+                .await?;
+            let parti = !voulu
+                || self.mailer().is_ready()
                 && self
                     .mailer()
                     .send(OutgoingMail {

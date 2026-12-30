@@ -13,8 +13,12 @@ pub const FAMILLES: [(&str, &str); 2] = [
 ];
 
 /// Natures connues, avec leurs accents ; les autres sont lues dans leur code.
-const NATURES: [(&str, &str); 5] = [
+const NATURES: [(&str, &str); 6] = [
     ("eleve.certificat_scolarite", "Certificat de scolarité"),
+    (
+        "inscriptions.attestation_inscription",
+        "Attestation d'inscription",
+    ),
     (
         "inscriptions.notification_decision",
         "Notification de décision d'inscription",

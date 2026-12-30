@@ -903,6 +903,62 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// N11 : un courriel direct à une famille suit les réglages de la personne quand l'adresse est celle d'un compte.
+    /// `true` : à envoyer. `false` : la personne a coupé l'e-mail pour ce sujet, l'information lui est portée dans l'ENT
+    /// (et en push si elle le veut). Une adresse sans compte n'a aucun réglage : le courriel part.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn courriel_voulu(
+        &self,
+        etablissement_id: Uuid,
+        adresse: &str,
+        kind: &str,
+        eleve_id: Option<Uuid>,
+        titre: &str,
+        corps: &str,
+        source_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        use crate::notification_reglages::Consigne;
+        // Pré-notification d'un prélèvement : obligation envers le débiteur, elle ne se coupe pas.
+        if kind == "paiements.prenotification" {
+            return Ok(true);
+        }
+        let maintenant = chrono::Utc::now();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let Some(user_id) =
+            crate::notification_reglages::compte_de_l_adresse(&mut tx, etablissement_id, adresse).await?
+        else {
+            return Ok(true);
+        };
+        let consigne =
+            crate::notification_reglages::consigne(&mut tx, etablissement_id, user_id, kind, "email", maintenant).await?;
+        if !matches!(consigne, Consigne::Coupe) {
+            return Ok(true);
+        }
+        crate::notifications::notifier_personne(
+            &mut tx,
+            crate::notifications::EnvoiAPlanifier {
+                etablissement_id,
+                user_id,
+                kind,
+                titre,
+                corps,
+                eleve_id,
+                notification_id: None,
+                source_type: "systeme",
+                source_id,
+                cle_dedup: format!("courriel:{kind}:{source_id}"),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["push"],
+            },
+            source_id,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(false)
+    }
+
     /// Corps commun : envoie à tous les responsables liés à l'élève et journalise.
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_mail_parents(
@@ -934,6 +990,12 @@ impl PgEnt {
         };
         let mut n = 0usize;
         for to in emails {
+            if !self
+                .courriel_voulu(etablissement_id, &to, kind, Some(eleve_id), subject, body_text, source_id)
+                .await?
+            {
+                continue;
+            }
             let receipt = match self
                 .mailer
                 .send(OutgoingMail {
@@ -1207,6 +1269,51 @@ impl PgEnt {
         .await
     }
 
+    /// N11 : un push direct suit les réglages de la personne. `true` : à envoyer maintenant ; sinon il est tu (push
+    /// coupé) ou planifié à la fin des heures calmes par la chaîne d'envoi, qui relit le droit au départ.
+    #[allow(clippy::too_many_arguments)]
+    async fn push_a_envoyer_maintenant(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        kind: &str,
+        title: &str,
+        body: &str,
+        eleve_id: Option<Uuid>,
+        source_id: Uuid,
+        droit_requis: Option<&'static str>,
+    ) -> Result<bool, EntDbError> {
+        use crate::notification_reglages::Consigne;
+        let maintenant = chrono::Utc::now();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let consigne =
+            crate::notification_reglages::consigne(&mut tx, etablissement_id, user_id, kind, "push", maintenant).await?;
+        if matches!(consigne, Consigne::PlusTard) {
+            crate::notifications::planifier_envois(
+                &mut tx,
+                &crate::notifications::EnvoiAPlanifier {
+                    etablissement_id,
+                    user_id,
+                    kind,
+                    titre: title,
+                    corps: body,
+                    eleve_id,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id,
+                    cle_dedup: format!("push:{kind}:{source_id}"),
+                    droit_requis,
+                    regroupable: false,
+                    canaux_voulus: &["push"],
+                },
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(matches!(consigne, Consigne::Maintenant))
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_push_parents_vers(
         &self,
@@ -1231,6 +1338,12 @@ impl PgEnt {
                 continue;
             }
             if self.diffusion_coupee(etablissement_id, eleve_id, kind, Some(device.user_id)).await? {
+                continue;
+            }
+            if !self
+                .push_a_envoyer_maintenant(etablissement_id, device.user_id, kind, title, body, Some(eleve_id), source_id, Some("lien"))
+                .await?
+            {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -1364,6 +1477,12 @@ impl PgEnt {
         let mut n = 0usize;
         for device in devices {
             if actor_user_id == Some(device.user_id) {
+                continue;
+            }
+            if !self
+                .push_a_envoyer_maintenant(etablissement_id, device.user_id, kind, title, body, eleve_id, source_id, None)
+                .await?
+            {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -17417,26 +17536,28 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let mut crees = 0usize;
         for u in users {
             let mut txw = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
-            let r = sqlx::query(
-                "INSERT INTO ent_notification_envoi
-                    (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, eleve_id,
-                     source_type, source_id, cle_dedup, droit_requis, planifie_pour)
-                 VALUES ($1,$2,$3,'push','messagerie',$4,$5,$6,'systeme',$7,$8,'lien',$9)
-                 ON CONFLICT (etablissement_id, destinataire_user_id, canal, cle_dedup) DO NOTHING",
+            // N11 : push coupé ou heures calmes de la personne respectés ; l'instant demandé reste le plus tôt.
+            crees += crate::notifications::planifier_envois(
+                &mut txw,
+                &crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: fil.etablissement_id,
+                    user_id: u,
+                    kind: "messagerie",
+                    titre: TITRE_PUSH_MESSAGE,
+                    corps,
+                    eleve_id: Some(fil.eleve_id),
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: message_id,
+                    cle_dedup: format!("msg-avis:{message_id}"),
+                    droit_requis: Some("lien"),
+                    regroupable: false,
+                    canaux_voulus: &["push"],
+                },
+                quand,
             )
-            .bind(Uuid::new_v4())
-            .bind(fil.etablissement_id)
-            .bind(u)
-            .bind(TITRE_PUSH_MESSAGE)
-            .bind(corps)
-            .bind(fil.eleve_id)
-            .bind(message_id)
-            .bind(format!("msg-avis:{message_id}"))
-            .bind(quand)
-            .execute(&mut *txw)
             .await?;
             txw.commit().await?;
-            crees += r.rows_affected() as usize;
         }
         Ok(crees)
     }

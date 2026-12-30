@@ -202,6 +202,7 @@ pub mod personnels_signature;
 pub mod personnels_suivi;
 pub mod personnels_types_mission;
 pub mod personnes;
+pub mod pieces_demandees;
 pub mod pilotage;
 pub mod pilotage_paiements;
 pub mod planning_service;

@@ -125,6 +125,7 @@ mod inscriptions_pieces;
 mod documents_coffre;
 mod documents_acces;
 mod documents_lots;
+mod documents_pieces;
 mod documents_signatures;
 mod documents_identite;
 mod courriers;
