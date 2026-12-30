@@ -2,7 +2,6 @@
 //! lecteur (R-AG5) et l'audience sous les droits de l'auteur (R-AG8) sont décidés par le serveur.
 
 use chrono::NaiveDate;
-use ent_types::agenda::FicheRdv;
 use ent_types::agenda::{
     AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
     CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
@@ -15,6 +14,7 @@ use ent_types::agenda::{
 use ent_types::agenda::{
     ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
 };
+use ent_types::agenda::{DupliquerCampagne, FicheRdv, LigneSoiree};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -407,6 +407,36 @@ impl ApiClient {
     /// `GET /agenda/campagnes` : les campagnes de l'organisateur.
     pub async fn agenda_campagnes(&self) -> Result<Vec<CampagneVue>, ApiError> {
         self.appel(Methode::Get, "/agenda/campagnes", None).await
+    }
+
+    pub async fn agenda_campagne_ma_soiree(&self) -> Result<Vec<LigneSoiree>, ApiError> {
+        self.appel(Methode::Get, "/agenda/campagnes-ma-soiree", None)
+            .await
+    }
+
+    pub async fn agenda_campagne_planning(&self, id: Uuid) -> Result<Vec<LigneSoiree>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/planning"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn agenda_campagne_dupliquer(
+        &self,
+        id: Uuid,
+        nom: &str,
+    ) -> Result<CampagneVue, ApiError> {
+        let n = DupliquerCampagne {
+            nom: nom.to_string(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/dupliquer"),
+            Some(corps(&n)?),
+        )
+        .await
     }
 
     pub async fn agenda_campagne_creer(

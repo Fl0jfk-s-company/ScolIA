@@ -186,6 +186,105 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Planning des rendez-vous pris. Avec `campagne` : toute la soirée (organisateur). Sans : mes rendez-vous à
+    /// venir comme hôte, toutes campagnes.
+    pub async fn agenda_campagne_planning(
+        &self,
+        a: &Acteur<'_>,
+        campagne: Option<Uuid>,
+    ) -> Result<Vec<LigneSoiree>, EntDbError> {
+        if matches!(a.role, "parent" | "eleve") {
+            return Err(EntDbError::Forbidden);
+        }
+        if campagne.is_some() {
+            self.campagne_droit(a).await?;
+        }
+        let e = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let lignes: Vec<(String, Option<String>, Option<String>, Option<String>, String, DateTime<Utc>, DateTime<Utc>)> =
+            sqlx::query_as(
+                "SELECT p.nom, u.display_name, btrim(concat_ws(' ', el.prenom, el.nom)), s.libelle, h.modalite,
+                        c.debut, c.fin
+                   FROM ent_agenda_campagne_creneau c
+                   JOIN ent_agenda_campagne p ON p.etablissement_id = c.etablissement_id AND p.id = c.campagne_id
+                   JOIN ent_agenda_campagne_hote h ON h.etablissement_id = c.etablissement_id AND h.id = c.hote_id
+                   JOIN ent_agenda_rdv r ON r.etablissement_id = c.etablissement_id AND r.id = c.rdv_id
+                        AND r.statut IN ('confirme', 'honore', 'non_venu')
+                   JOIN ent_user u ON u.id = h.user_id
+                   LEFT JOIN ent_eleve el ON el.etablissement_id = r.etablissement_id AND el.id = r.eleve_id
+                   LEFT JOIN ent_salle s ON s.etablissement_id = h.etablissement_id AND s.id = h.salle_id
+                  WHERE c.etablissement_id = $1
+                    AND CASE WHEN $2::uuid IS NULL THEN h.user_id = $3 AND c.fin > now() ELSE c.campagne_id = $2 END
+                  ORDER BY c.debut, u.display_name LIMIT 2000",
+            )
+            .bind(e)
+            .bind(campagne)
+            .bind(a.user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(campagne, hote_nom, eleve_nom, salle, modalite, debut, fin)| LigneSoiree {
+                campagne,
+                hote_nom,
+                eleve_nom,
+                salle,
+                modalite,
+                debut,
+                fin,
+            })
+            .collect())
+    }
+
+    /// Nouvelle campagne en brouillon reprenant les réglages et les hôtes d'une autre (ni créneaux ni dates).
+    pub async fn agenda_campagne_dupliquer(
+        &self,
+        a: &Acteur<'_>,
+        source: Uuid,
+        nom: &str,
+    ) -> Result<CampagneVue, EntDbError> {
+        self.campagne_droit(a).await?;
+        let e = a.etablissement_id;
+        let nom = nom.trim();
+        if nom.is_empty() || nom.chars().count() > 120 {
+            return Err(invalide("nom : 1 à 120 caractères"));
+        }
+        let id = Uuid::new_v4();
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let copie = sqlx::query(
+            "INSERT INTO ent_agenda_campagne
+                (id, etablissement_id, nom, nature, duree_min, plafond_par_famille, un_par_hote, cree_par_user_id)
+             SELECT $3, etablissement_id, $4, nature, duree_min, plafond_par_famille, un_par_hote, $5
+               FROM ent_agenda_campagne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(e)
+        .bind(source)
+        .bind(id)
+        .bind(nom)
+        .bind(a.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if copie.rows_affected() == 0 {
+            return Err(introuvable());
+        }
+        sqlx::query(
+            "INSERT INTO ent_agenda_campagne_hote (id, etablissement_id, campagne_id, user_id, salle_id, modalite)
+             SELECT gen_random_uuid(), etablissement_id, $3, user_id, salle_id, modalite
+               FROM ent_agenda_campagne_hote WHERE etablissement_id = $1 AND campagne_id = $2",
+        )
+        .bind(e)
+        .bind(source)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let v = campagne_vue(&mut tx, e, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
     // ───── AGD-194 : ajouter un hôte ─────────────────────────────────────────────────────────────
 
     pub async fn agenda_campagne_ajouter_hote(

@@ -14,6 +14,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::soiree::SuitesCampagne;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -188,6 +189,7 @@ fn Campagne(campagne: CampagneVue, ecriture: Ecriture) -> impl IntoView {
                         })>{libelle}</Bouton>
                 }
             }).collect_view()}
+            <SuitesCampagne campagne=id nom=campagne.nom.clone() ecriture=ecriture/>
             <Confirmation ouvert=fermer id=format!("camp-{id}-fermer") titre="Fermer la campagne ?"
                 message="Une campagne fermée ne se rouvre pas. Les rendez-vous déjà pris sont conservés. Pour une pause, choisissez Suspendre."
                 libelle_confirmer="Fermer définitivement" danger=true

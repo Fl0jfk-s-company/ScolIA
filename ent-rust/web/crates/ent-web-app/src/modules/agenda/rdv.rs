@@ -19,6 +19,7 @@ use leptos_meta::Title;
 
 use super::campagnes::ReserverEnCampagne;
 use super::rdv_creation::{DemanderUnRendezVous, ProposerUnRendezVous};
+use super::soiree::MaSoiree;
 use crate::modules::visio::modele::page_salle;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -199,6 +200,9 @@ pub fn PageMesRendezVous() -> impl IntoView {
         <Show when=move || droits.get().portail_famille>
             <DemanderUnRendezVous ecriture=ecriture/>
             <ReserverEnCampagne ecriture=ecriture/>
+        </Show>
+        <Show when=move || !droits.get().portail_famille>
+            <MaSoiree/>
         </Show>
         <h2>"Mes rendez-vous"</h2>
         {move || match donnees.get() {

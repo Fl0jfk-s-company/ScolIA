@@ -102,6 +102,9 @@ pub fn routes() -> Router<AppState> {
             get(campagnes_liste).post(campagne_creer),
         )
         .route("/agenda/campagnes-ouvertes", get(campagnes_ouvertes))
+        .route("/agenda/campagnes-ma-soiree", get(campagne_ma_soiree))
+        .route("/agenda/campagnes/{id}/planning", get(campagne_planning))
+        .route("/agenda/campagnes/{id}/dupliquer", post(campagne_dupliquer))
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
@@ -813,6 +816,39 @@ async fn campagnes_ouvertes(
 ) -> Res<Json<Vec<CampagneOuverteVue>>> {
     s.ent
         .agenda_campagnes_ouvertes(&acteur(&se), q.eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_ma_soiree(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LigneSoiree>>> {
+    s.ent
+        .agenda_campagne_planning(&acteur(&se), None)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_planning(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneSoiree>>> {
+    s.ent
+        .agenda_campagne_planning(&acteur(&se), Some(id))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_dupliquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<DupliquerCampagne>,
+) -> Res<Json<CampagneVue>> {
+    s.ent
+        .agenda_campagne_dupliquer(&acteur(&se), id, &d.nom)
         .await
         .map(Json)
         .map_err(map_db)

@@ -879,6 +879,23 @@ pub struct CampagneVue {
     pub creneaux_bloques: i64,
 }
 
+/// Une ligne du planning d'une soirée : un rendez-vous pris, côté personnel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LigneSoiree {
+    pub campagne: String,
+    pub hote_nom: Option<String>,
+    pub eleve_nom: Option<String>,
+    pub salle: Option<String>,
+    pub modalite: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DupliquerCampagne {
+    pub nom: String,
+}
+
 /// Une campagne ouverte, telle qu'une famille la découvre pour son enfant : ni effectifs ni hôtes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CampagneOuverteVue {

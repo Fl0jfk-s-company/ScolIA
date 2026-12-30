@@ -26,6 +26,7 @@ pub mod salles_reglages;
 pub mod seance_publique;
 pub mod sessions;
 pub mod sessions_plus;
+mod soiree;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{

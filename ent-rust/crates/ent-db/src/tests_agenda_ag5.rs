@@ -346,3 +346,17 @@ async fn liste_d_attente_place_proposee_puis_expiree() {
     assert!(l3[0].libre, "la place est de nouveau libre pour tous");
     nettoyer_campagnes(&ent, c.etablissement_id).await;
 }
+
+#[tokio::test]
+async fn duplication_et_planning_reserves_au_personnel() {
+    let Some((ent, c)) = labo().await else { return };
+    let d = dir(&c);
+    let v = campagne_ouverte(&ent, &c).await;
+    let copie = ent.agenda_campagne_dupliquer(&d, v.id, "Rencontres de mars").await.unwrap();
+    assert_eq!((copie.statut.as_str(), copie.creneaux_total, copie.hotes.len()), ("brouillon", 0, 1));
+    assert!(ent.agenda_campagne_dupliquer(&d, Uuid::new_v4(), "x").await.is_err());
+    // Personne n'a réservé : planning vide ; une famille n'y accède jamais.
+    assert!(ent.agenda_campagne_planning(&d, Some(v.id)).await.unwrap().is_empty());
+    assert!(ent.agenda_campagne_planning(&d, None).await.unwrap().is_empty());
+    assert!(ent.agenda_campagne_planning(&parent(&c, c.parent_lea.user_id), None).await.is_err());
+}
