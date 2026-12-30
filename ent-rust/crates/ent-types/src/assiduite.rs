@@ -67,6 +67,31 @@ pub struct AppelV2Dto {
     pub consignes: Vec<String>,
 }
 
+/// Corps de `POST /appels/{id}/v2/lot` : la feuille du web part en une fois, avec « Appel fait ».
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotFeuilleBody {
+    pub lignes: Vec<PointerLigneBody>,
+    #[serde(default)]
+    pub confirme_non_pointes: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchecLigneDto {
+    pub eleve_id: Uuid,
+    pub message: String,
+}
+
+/// Réponse : `valide` seulement si toutes les lignes sont enregistrées **et** l'appel validé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotFeuilleDto {
+    pub valide: bool,
+    #[serde(default)]
+    pub echecs: Vec<EchecLigneDto>,
+    /// Refus de la validation alors que les lignes sont enregistrées.
+    #[serde(default)]
+    pub refus_validation: Option<String>,
+}
+
 /// Corps de `POST /appels/{id}/v2/lignes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PointerLigneBody {
@@ -214,6 +239,54 @@ pub struct DetailEpisodeDto {
     pub propositions: Vec<PropositionDto>,
 }
 
+/// Une classe de la feuille d'appel de secours (AS-197) : le strict nécessaire pour appeler sur papier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeuilleSecoursClasseDto {
+    pub classe: String,
+    /// « 08:00-09:00 Mathématiques ».
+    pub seances: Vec<String>,
+    pub eleves: Vec<String>,
+}
+
+/// Mission de représentation d'un élève délégué (AS-168) : ni absence, ni au bulletin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclarerMissionBody {
+    pub eleve_id: Uuid,
+    pub jour: NaiveDate,
+    #[serde(default)]
+    pub heure_debut: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_fin: Option<NaiveTime>,
+    /// Instance ou réunion (conseil de classe, CVL, CA…), lue par la vie scolaire seulement.
+    #[serde(default)]
+    pub instance: Option<String>,
+}
+
+/// Mission telle que l'élève et sa famille la voient (AS-250) : une « instance », sans détail.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissionDelegueDto {
+    pub jour: NaiveDate,
+    #[serde(default)]
+    pub heure_debut: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_fin: Option<NaiveTime>,
+}
+
+/// Vue de classe du professeur principal (AS-237) : des comptes par élève, aucun motif.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneMaClasseDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub classe: String,
+    /// Demi-journées d'absence de l'année scolaire.
+    pub demi_journees: i64,
+    pub non_justifiees: i64,
+    pub retards: i64,
+    /// Demi-journées des 30 derniers jours, et des 30 jours d'avant (tendance).
+    pub recentes: i64,
+    pub precedentes: i64,
+}
+
 /// Vue du professeur (R-AS21) : seulement l'état de régularisation, aucun motif.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpisodeVueProfesseurDto {
@@ -223,6 +296,8 @@ pub struct EpisodeVueProfesseurDto {
     pub jour_fin: NaiveDate,
     /// `a_regulariser` ou `regularisee`.
     pub regularisation: String,
+    #[serde(default)]
+    pub eleve_nom: String,
 }
 
 /// Vue de la famille ou de l'élève majeur : libellé à liste fermée, jamais la note interne (R-AS22).
@@ -496,6 +571,28 @@ pub struct CourrierDto {
     pub valide_le: Option<DateTime<Utc>>,
     pub poste_le: Option<DateTime<Utc>>,
     pub abandon_code: Option<String>,
+}
+
+/// Courrier à décider ou à poster (`GET /assiduite/courriers`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CourrierAFaireDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub nature: String,
+    /// `prepare` ou `valide`.
+    pub statut: String,
+    pub prepare_le: DateTime<Utc>,
+}
+
+/// Numéro signalé faux, à corriger (`GET /assiduite/contacts/numeros-faux`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NumeroFauxDto {
+    pub contact_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub personne_nom: Option<String>,
+    pub cree_le: DateTime<Utc>,
 }
 
 /// Rectification postérieure à l'arrêt d'un mois (`GET /assiduite/mois/{mois}/rectifications`).

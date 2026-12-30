@@ -29,6 +29,7 @@ import fr.scolia.mobile.core.ClesIntention
 import fr.scolia.mobile.core.CoffreFichesSecours
 import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
+import fr.scolia.mobile.core.AppelHorsLigne
 import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
@@ -150,6 +151,18 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private fun relireJournalRetenue() {
         val e = cache.lire(CLE_JOURNAL_RETENUE) ?: return
         if (e.echue(System.currentTimeMillis()) || runCatching { journalRetenue.importer(e.json) }.isFailure) cache.effacer(CLE_JOURNAL_RETENUE)
+    }
+
+    /** Garde les listes d'appel du jour (chiffrées, jusqu'à minuit) ; sans réseau ou sans droit, rien ne change. */
+    suspend fun preparerAppels() {
+        val l = lecteur ?: return
+        try {
+            l.lire(AppelHorsLigne.CHEMIN_PREPARATION, AppelHorsLigne.listePreparee)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Préparation de confort : l'écran d'appel dit lui-même ce qui ne marche pas.
+        }
     }
 
     fun enregistrerJournalAppel() {

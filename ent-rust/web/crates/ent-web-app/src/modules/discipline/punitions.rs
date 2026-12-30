@@ -46,6 +46,15 @@ fn ton(code: &str) -> TonEtat {
 
 // ═══════════════════════════════════ Donner ═══════════════════════════════════
 
+/// « Devoir supplémentaire (Devoir) » ; rien n'est ajouté quand le type porte déjà le nom de sa nature.
+fn libelle_avec_nature(libelle: &str, nature: &str) -> String {
+    if libelle.trim().to_lowercase() == nature.to_lowercase() {
+        libelle.to_string()
+    } else {
+        format!("{libelle} ({nature})")
+    }
+}
+
 #[component]
 pub fn PageDonnerPunition() -> impl IntoView {
     let types =
@@ -99,7 +108,7 @@ fn FormulairePunition(
             .chain(actifs.iter().map(|t| {
                 (
                     t.id.to_string(),
-                    format!("{} ({})", t.libelle, libelle_nature(&t.nature)),
+                    libelle_avec_nature(&t.libelle, &libelle_nature(&t.nature)),
                 )
             }))
             .collect();

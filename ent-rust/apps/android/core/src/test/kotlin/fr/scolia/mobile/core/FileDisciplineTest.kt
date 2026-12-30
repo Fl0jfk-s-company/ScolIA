@@ -60,3 +60,17 @@ class FaitsFamilleTest {
         ContratModule.verifier("faits_famille", mapOf("faits" to { c -> c.faitsFamille("00000000-0000-0000-0000-000000000003") }))
     }
 }
+
+class VigilanceTest {
+    @Test
+    fun titreDetailEtSuites() {
+        val a = AlerteVigilance("a", regle = "3 punitions en 15 jours", raisons = "3 punitions : 1/11", etat = "ouverte")
+        assertEquals("Un élève", Vigilance.titre(a))
+        assertEquals("Léa Martin (4B)", Vigilance.titre(a.copy(eleveNom = "Léa Martin", eleveClasse = "4B")))
+        assertTrue(Vigilance.prenable(a))
+        assertFalse(Vigilance.prenable(a.copy(prisEnChargePar = "u")))
+        assertTrue(Vigilance.detail(a).contains("à prendre en charge"))
+        assertEquals(6, Vigilance.SUITES.size)
+        assertEquals("1 alerte(s) de vigilance, dont 1 à prendre en charge.", Vigilance.resume(listOf(a)))
+    }
+}

@@ -529,6 +529,20 @@ async fn di_16_nuits_a_cheval_sur_minuit_et_changements_d_heure() {
     .unwrap();
     let att = b.ent.attendu_nuit_a(b.etab, b.cpe, CPE, nuit_dst(), utc(2026, 3, 28, 19, 0)).await.unwrap();
     assert_eq!(att.lignes.iter().find(|l| l.eleve_id == b.a[0]).unwrap().statut, "retire");
+    // Une situation posée par une sortie prête pour l'appel en classe ne retire personne de l'internat : seul le
+    // départ constaté compte (654, 6931). Toute migration qui redéfinit la fonction doit le garder.
+    sqlx::query(
+        "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure, source) \
+         VALUES ($1,$2,$3,'sortie','2026-03-28','18:00','2026-03-28','23:00','socle')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(b.etab)
+    .bind(b.a[1])
+    .execute(pool)
+    .await
+    .unwrap();
+    let att = b.ent.attendu_nuit_a(b.etab, b.cpe, CPE, nuit_dst(), utc(2026, 3, 28, 19, 0)).await.unwrap();
+    assert_eq!(att.lignes.iter().find(|l| l.eleve_id == b.a[1]).unwrap().statut, "attendu");
 }
 
 // ───────────────────────── Appels ─────────────────────────
@@ -2726,4 +2740,41 @@ async fn le_rappel_d_appel_non_termine_devient_un_avis() {
     .await
     .unwrap();
     assert_eq!(n, 1, "le CPE, qui pointe et valide, est prévenu une fois");
+}
+
+/// 13/D9 : un éloignement « chambre » interdit de loger ensemble les deux élèves, sans que le refus dise pourquoi.
+#[tokio::test]
+async fn eloignement_chambre_refuse_le_changement_de_chambre() {
+    let Some(b) = banc().await else { return };
+    let (x, y) = (b.a[0].min(b.b[0]), b.a[0].max(b.b[0]));
+    sqlx::query(
+        "INSERT INTO ent_dis_eloignement (id, etablissement_id, eleve_a_id, eleve_b_id, portee, origine_type, origine_id, debut, pose_par) \
+         VALUES ($1,$2,$3,$4,'chambre','incident',$5,'2026-01-01',$6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(b.etab)
+    .bind(x)
+    .bind(y)
+    .bind(Uuid::new_v4())
+    .bind(b.cpe)
+    .execute(b.ent.pool_verif())
+    .await
+    .unwrap();
+    let r = b
+        .ent
+        .changer_chambre_internat_for_actor(
+            b.etab,
+            b.cpe,
+            CPE,
+            b.a[0],
+            &ent_types::internat::ChangementChambreDto {
+                chambre_id: b.chambre_b,
+                lit_id: None,
+                date_effet: nuit_dst(),
+                motif_code: "conflit".into(),
+                besoin_accessibilite: false,
+            },
+        )
+        .await;
+    assert!(matches!(&r, Err(EntDbError::Refus(_, m)) if *m == crate::eloignements::REFUS), "{r:?}");
 }

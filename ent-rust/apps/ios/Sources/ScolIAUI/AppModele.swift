@@ -93,6 +93,11 @@ public final class AppModele {
         if e.echue(Date()) || (try? journalRetenue.importer(e.json)) == nil { cache.effacer(Self.cleJournalRetenue) }
     }
 
+    /// Garde les listes d'appel du jour (chiffrées, jusqu'à minuit) ; sans réseau ou sans droit, rien ne change.
+    public func preparerAppels() async {
+        _ = try? await lecteur?.lire(AppelHorsLigne.cheminPreparation, [AppelPrepare].self)
+    }
+
     public func enregistrerJournalAppel() {
         guard journalAppel.nbEnAttente() > 0, let data = try? journalAppel.exporter() else {
             cache.effacer(Self.cleJournalAppel)

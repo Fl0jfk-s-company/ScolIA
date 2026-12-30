@@ -7457,7 +7457,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
     /// Règle d'accès à un appel de cours : titulaire du créneau (sans remplaçant ce jour),
     /// remplaçant désigné par l'exception du jour, ou supervision (`appel.faire_tout`).
-    fn autoriser_acteur_appel(
+    pub(crate) fn autoriser_acteur_appel(
         creneau: &EdtCreneau,
         exception: Option<&EdtException>,
         acteur_user_id: Uuid,
@@ -7547,7 +7547,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Filtre A/B : sans calendrier, seuls les créneaux `toutes` restent visibles.
-    async fn filtrer_creneaux_semaine_ab(
+    pub(crate) async fn filtrer_creneaux_semaine_ab(
         &self,
         etablissement_id: Uuid,
         jour: NaiveDate,

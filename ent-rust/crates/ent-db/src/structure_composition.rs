@@ -837,6 +837,9 @@ impl PgEnt {
                 Vec::new()
             },
         };
+        if crate::eloignements::eloigne_de_la_classe(&mut t, etab, s.eleve_id, s.classe_id, date).await? {
+            return Err(crate::eloignements::refus());
+        }
         if s.apercu {
             t.rollback().await.map_err(db)?;
             return Ok(res);
@@ -1077,7 +1080,16 @@ impl PgEnt {
                             eleve_id: *e,
                             cause: "dans_une_autre_classe".into(),
                         }),
-                        None => affectes.push(*e),
+                        None => {
+                            // 13/D9 : ni avec un élève déjà dans la classe, ni avec un autre élève du même lot.
+                            if crate::eloignements::eloigne_de_la_classe(&mut t, etab, *e, s.classe_id, date).await?
+                                || crate::eloignements::eloignes_parmi(&mut t, etab, *e, &affectes, "classe").await? > 0
+                            {
+                                refuses.push(Refus { eleve_id: *e, cause: "consigne_de_protection".into() });
+                            } else {
+                                affectes.push(*e);
+                            }
+                        }
                     }
                 }
             }

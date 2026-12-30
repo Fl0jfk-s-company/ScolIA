@@ -3,6 +3,7 @@
 //! `/discipline/signalements-externes*` d'`ent-api/src/discipline_d10.rs` ; types d'`ent-types::discipline_d10`.
 //! Les droits, les seuils, les raisons des alertes et le secret statistique sont décidés par le serveur.
 
+use chrono::NaiveDate;
 use ent_types::discipline_d10::*;
 use serde_json::json;
 use uuid::Uuid;
@@ -27,6 +28,24 @@ async fn sans_corps(
 }
 
 impl ApiClient {
+    /// Liste nominative des punitions (DIS-263), en CSV ; chaque ligne est tracée par le serveur.
+    pub async fn punitions_export(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<u8>, ApiError> {
+        let adresse = self.url(&format!("/discipline/punitions.csv?du={du}&au={au}"));
+        let (statut, octets) = crate::transport::envoyer_octets(&adresse, self.auth()).await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
     /// `GET /discipline/vigilance/regles`.
     pub async fn vigilance_regles(&self) -> Result<Vec<RegleVigilanceDto>, ApiError> {
         self.appel(Methode::Get, "/discipline/vigilance/regles", None)

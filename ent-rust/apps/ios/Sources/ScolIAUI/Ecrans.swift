@@ -241,7 +241,7 @@ struct EcranAppel: View {
     }
 
     private func noterRetard(_ a: Appel, _ eleveId: String, _ minutes: Int) {
-        if !modele.journalAppel.enAttente(a.id).isEmpty {
+        if AppelHorsLigne.estLocal(a.id) || !modele.journalAppel.enAttente(a.id).isEmpty {
             noterLocalement(a.id, eleveId, .retard, minutes: minutes)
             lancer { try await envoyerLot(a.id, valider: false) }
             return
@@ -284,16 +284,53 @@ struct EcranAppel: View {
     }
 
     /// Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur).
-    private func envoyerLot(_ appelId: String, valider: Bool) async throws {
-        guard let corps = modele.journalAppel.corps(appelId: appelId, valider: valider) else { return }
+    private func envoyerLot(_ demande: String, valider: Bool) async throws {
+        var appelId = demande
+        if valider { modele.journalAppel.demanderValidation(appelId) }
+        defer { modele.enregistrerJournalAppel() }
         do {
+            // Appel préparé hors ligne : il s'ouvre d'abord au serveur, puis ses gestes le suivent.
+            if let local = appel, local.id == demande, AppelHorsLigne.estLocal(demande), let creneau = local.creneauId {
+                let ouvert = try await modele.cles.executer("ouvrir:\(creneau):\(local.jour)") { k in try await modele.client!.ouvrirAppel(creneauId: creneau, jour: local.jour, cle: k) }
+                modele.journalAppel.renommer(demande, ouvert.id)
+                appelId = ouvert.id
+                appel = avecGestes(ouvert)
+            }
+            guard let corps = modele.journalAppel.corps(appelId: appelId) else { return }
             let r = try await modele.client!.envoyerLotAppel(appelId, corps)
             bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId: appelId, r))
             if r.valide == true, var copie = appel { copie.statut = "clos"; appel = copie }
         } catch ErreurApi.horsLigne {
-            bilan = AppelHorsLigne.messageCoupure
+            bilan = modele.journalAppel.validationDemandee(appelId) ? AppelHorsLigne.messageValidationDifferee : AppelHorsLigne.messageCoupure
         }
-        modele.enregistrerJournalAppel()
+    }
+
+    private func avecGestes(_ a: Appel) -> Appel {
+        var copie = a
+        for o in modele.journalAppel.enAttente(a.id) {
+            if let i = copie.lignes.firstIndex(where: { $0.eleveId == o.eleveId }) { copie.lignes[i].etat = o.etat }
+        }
+        return copie
+    }
+
+    /// Ouvre la séance ; sans réseau, sur la liste préparée ce matin.
+    private func ouvrirSeance(_ creneauId: String) {
+        lancer {
+            let j = aujourdHui()
+            let local = AppelHorsLigne.idLocal(creneauId, j)
+            do {
+                let ouvert = try await modele.cles.executer("ouvrir:\(creneauId):\(j)") { k in try await modele.client!.ouvrirAppel(creneauId: creneauId, jour: j, cle: k) }
+                modele.journalAppel.renommer(local, ouvert.id)
+                modele.enregistrerJournalAppel()
+                appel = avecGestes(ouvert)
+                if modele.journalAppel.appelsEnAttente().contains(ouvert.id) { try await envoyerLot(ouvert.id, valider: false) }
+            } catch ErreurApi.horsLigne {
+                let liste = try await modele.lecteur!.lire(AppelHorsLigne.cheminPreparation, [AppelPrepare].self).valeur
+                guard let prepare = liste.first(where: { $0.creneauId == creneauId && $0.jour == j }) else { throw ErreurApi.horsLigne }
+                appel = AppelHorsLigne.appelLocal(prepare, modele.journalAppel)
+                bilan = "Sans réseau : la feuille préparée ce matin. Vos gestes restent sur le téléphone."
+            }
+        }
     }
 
     private func lancer(_ bloc: @escaping () async throws -> Void) {
@@ -328,16 +365,15 @@ struct EcranAppel: View {
                     if cr.isEmpty { Text("Aucune séance aujourd'hui.") }
                     ForEach(cr.sorted { $0.heureDebut < $1.heureDebut }) { s in
                         Button {
-                            lancer {
-                                let j = aujourdHui()
-                                appel = try await modele.cles.executer("ouvrir:\(s.id):\(j)") { k in try await modele.client!.ouvrirAppel(creneauId: s.id, jour: j, cle: k) }
-                            }
+                            ouvrirSeance(s.id)
                         } label: {
                             Ligne(titre: "\(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5)) · \(s.classe)", detail: s.matiereLibelle, droite: "Faire l'appel")
                         }
                     }
                 }
             }
+            // Préparation : les listes du jour sont gardées (chiffrées, jusqu'à minuit) pour le gymnase ou la sortie.
+            .task { await modele.preparerAppels() }
         }
     }
 
@@ -345,6 +381,7 @@ struct EcranAppel: View {
     private func feuille(_ a: Appel) -> some View {
         let absents = a.lignes.filter { $0.etat == "absent" }.count
         let retards = a.lignes.filter { $0.etat == "retard" }.count
+        let local = AppelHorsLigne.estLocal(a.id)
         List {
             Section {
                 Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
@@ -352,14 +389,15 @@ struct EcranAppel: View {
                 if let e = erreur { MessageErreur(texte: e) }
                 ForEach(a.consignes ?? [], id: \.self) { c in Text(c).font(Academie.police(.footnote).bold()).foregroundStyle(.red) }
                 let gestes = modele.journalAppel.enAttente(a.id).count
-                if gestes > 0 {
+                if modele.journalAppel.validationDemandee(a.id) { Text(AppelHorsLigne.messageValidationDifferee).foregroundStyle(.red) }
+                if gestes > 0 || modele.journalAppel.validationDemandee(a.id) {
                     Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
                     Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
                 }
                 if let b = bilan { Text(b).font(Academie.police(.footnote)) }
                 if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
-            if !a.estClos {
+            if !a.estClos && !local {
                 DicteeAppelVue(modele: modele, appelId: a.id) { m in
                     lancer {
                         try await modele.cles.executer("marquer:\(a.id):\(m.eleveId):\(m.etat):\(m.minutes ?? 0)", famille: "marquer:\(a.id):\(m.eleveId):") { k in
@@ -379,7 +417,7 @@ struct EcranAppel: View {
                     if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(Academie.police(.footnote).bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
-                    if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
+                    if (punit || incident) && !local { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
                     if a.estClos { BoutonHistoriqueAppel(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
@@ -389,7 +427,7 @@ struct EcranAppel: View {
                                 if l.etat != e.rawValue { saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: true) }
                             } else if e == .retard {
                                 saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: false)
-                            } else if !modele.journalAppel.enAttente(a.id).isEmpty {
+                            } else if local || !modele.journalAppel.enAttente(a.id).isEmpty {
                                 // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                 noterLocalement(a.id, l.eleveId, e)
                                 lancer { try await envoyerLot(a.id, valider: false) }
@@ -428,8 +466,16 @@ struct EcranAppel: View {
             Button(a.coursAVenir == nil ? "Valider l'appel" : "Valider quand même") {
                 lancer {
                     // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
-                    if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
-                    else { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } }
+                    if local || !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
+                    else {
+                        do {
+                            appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) }
+                        } catch ErreurApi.horsLigne {
+                            modele.journalAppel.demanderValidation(a.id)
+                            modele.enregistrerJournalAppel()
+                            bilan = AppelHorsLigne.messageValidationDifferee
+                        }
+                    }
                 }
             }
         } message: {
@@ -530,6 +576,9 @@ struct EcranAbsences: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "\(enfant.id)#\(rechargement)", charger: { direct(try await modele.client!.resumeEnfant(enfant.id)) }) { r, _ in
+                if enfant.peutJustifierAbsence {
+                    ActionsAbsencesFamille(modele: modele, enfant: enfant, recharger: { rechargement += 1 })
+                }
                 Section("Absences à justifier") {
                     if r.absencesAJustifier.isEmpty { Text("Aucune absence à justifier pour \(enfant.prenom).") }
                     ForEach(r.absencesAJustifier) { a in

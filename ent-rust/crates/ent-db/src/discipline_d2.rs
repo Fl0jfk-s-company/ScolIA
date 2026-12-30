@@ -1059,6 +1059,7 @@ impl PgEnt {
                 acteur,
             )
             .await?;
+            crate::discipline_d10::avertir_suiveurs(&mut tx, etab, *eleve, id, acteur).await?;
             let mut etat = EtatPunition::Donnee;
             if let Some(seance) = cmd.seance_id {
                 let p = lire_punition(&mut tx, etab, id).await?;
@@ -2428,6 +2429,7 @@ impl PgEnt {
             acteur,
         )
         .await?;
+        crate::discipline_d10::avertir_suiveurs(&mut tx, etab, cmd.eleve_id, id, acteur).await?;
         publier(
             &mut tx,
             etab,

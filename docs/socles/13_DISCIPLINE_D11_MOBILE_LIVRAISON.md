@@ -34,3 +34,11 @@ Fixtures `contrat/mobile/retenues_aed/{seances,liste}.json`, `contrat/mobile/exc
 ## Reste de D11 (non fait ici)
 - **Élève** : punitions, retenues et faits demandent une décision et une route serveur (vérifié le 27/12 : le serveur les réserve au représentant légal, rien n'est contourné côté mobile ; la décision reste à prendre).
 - Observations de défense : **faites sur mobile** (famille et élève destinataire, voir `72_MOBILE_MANQUES_LIVRAISON.md`). Signature d'un suivi : web. Ajout d'une personne à un incident et incident à plusieurs depuis le mobile : non fait.
+
+## Ajout du 30/12 : alertes de vigilance
+
+Sur mobile (Android et iOS), la vie scolaire voit dans « File discipline » les alertes ouvertes avec leurs raisons, les prend en charge et les clôt avec une suite de la liste fermée. Le nom et la classe de l'élève ne sont donnés par le serveur qu'à un lecteur qui voit l'élève et n'en est pas un responsable.
+
+## Reste : observations par photo (30/12)
+
+Non fait : la famille et l'élève déposent leurs observations en texte seulement. La conception (`13_DISCIPLINE.md`, « Mobile (socle 11) ») prévoit le dépôt par photo ; il faut d'abord une voie de dépôt de fichiers par les familles dans le domaine disciplinaire du socle 7 (contrôle du fichier, droits de lecture), qui n'existe pas.

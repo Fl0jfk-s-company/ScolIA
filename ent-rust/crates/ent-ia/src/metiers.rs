@@ -127,6 +127,17 @@ metiers! {
         cible: Aucune, sensibilite: C0, droits: [AssiduiteSuivre], saisie: Some("Faits à mentionner (absences, dates, ce que vous attendez)"),
         consigne: Some("Rédige une lettre de relance ou de convocation au sujet de l'assiduité, ferme et bienveillante, sans qualifier l'élève ni proposer de sanction, à partir des seuls faits fournis. Recopie tels quels les repères comme ELEVE_1."), filtree: false },
 
+    "assiduite.expliquer_decompte" => { socle: 12, domaine: "Assiduité", libelle: "Pourquoi ces demi-journées comptent",
+        description: "Explication du décompte des 30 derniers jours d'un élève : jour, demi-journée et règle appliquée. Sans motif ni pièce.",
+        cible: Eleve, sensibilite: C2, droits: [AbsencesLire], saisie: None, consigne: None, filtree: true },
+    "assiduite.preparer_signalement" => { socle: 12, domaine: "Assiduité", libelle: "Préparer la synthèse d'un signalement",
+        description: "Synthèse chronologique à partir des faits saisis. La CPE relit, la direction valide ; rien n'est transmis.",
+        cible: Aucune, sensibilite: C0, droits: [AssiduiteSuivre], saisie: Some("Faits datés du dossier, sans motif de santé"),
+        consigne: Some("Écris une synthèse chronologique de signalement d'absentéisme à partir des seuls faits fournis, dans l'ordre des dates, sans qualifier l'élève ni la famille, sans hypothèse et sans proposer de décision. N'invente aucune date. Recopie tels quels les repères comme ELEVE_1."), filtree: false },
+    "assiduite.statistiques" => { socle: 12, domaine: "Assiduité", libelle: "Absences par classe et par jour",
+        description: "Sur 30 jours : demi-journées d'absence par classe et le jour le plus touché. Aucun nom d'élève.",
+        cible: Aucune, sensibilite: C1, droits: [AssiduiteSuivre], saisie: None, consigne: None, filtree: false },
+
     // ───── Socle 13 : discipline ─────
     "discipline.file" => { socle: 13, domaine: "Vie scolaire", libelle: "Incidents en attente de suite",
         description: "File des incidents à traiter : numéro, date, gravité, état, élèves sans suite. Aucun nom d'élève, aucun récit.",

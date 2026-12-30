@@ -53,9 +53,9 @@ Une règle de vigilance est **déterministe et lisible** (« 3 punitions en 15 j
 
 ## Ce qui reste hors du lot
 
-1. Écrans Leptos (tuiles Bento), avis du socle 8 (alerte au référent, nouvelles punitions d'un élève suivi).
+1. Écrans Leptos (tuiles Bento). Les avis sont branchés depuis le 30/12 : une nouvelle alerte prévient les CPE référents de la classe (à défaut les CPE, à défaut ceux qui lisent les alertes), une punition ou un incident de plus prévient les adultes qui suivent l'élève (jamais l'auteur du fait) ; aucun nom d'élève ni motif dans le texte.
 2. Règles « absences répétées + punitions » (lecture du socle 12) et « baisse de moyenne » (retirée par §32 n° 7) ; barème de points (S-1314, non offert, Q-DS11).
-3. Export nominatif (DIS-263) : l'extraction pour le droit d'accès existe (D7), l'export « liste de punitions » non.
+3. Export nominatif (DIS-263) : livré le 30/12 (voir plus bas) ; l'extraction pour le droit d'accès existe (D7).
 4. Indicateurs par niveau ou classe, enquêtes officielles (SIVIS), interface avec le système « Faits établissement » du ministère (Q-DS12).
 5. Conservation et purge des alertes et des suivis d'élève (à écrire avec le registre).
 
@@ -70,3 +70,7 @@ Contre-revue indépendante de D8, D9, D10 et D13 : `/mnt/project-files/revues/13
 | F7 — le registre anonymisé donne la date exacte, la catégorie et la durée : réidentifiable par qui connaît l'établissement (question DPO déjà posée au §32.9 : le mois plutôt que la date) | faible | noté, décision DPO |
 | F9 — la liste des signalements externes montre à l'administrateur l'identifiant d'une situation sensible visée (sans contenu) | faible | noté |
 | Résiduel M4 — le secret secondaire est appliqué série par série ; un recoupement entre séries (mois, lieux, gravités d'une même période) reste théoriquement possible | — | défaut prudent conservé ; à revoir avec le DPO avant les indicateurs par niveau |
+
+## Ajout du 30/12
+
+DIS-263 : la liste nominative des punitions s'exporte en fichier (`/discipline/punitions.csv`, écran Pilotage) avec le droit `discipline.exporter`, qu'aucun rôle ne détient par défaut ; jamais un professeur ; ni motif ni texte ; punitions annulées, levées et purgées exclues ; chaque ligne sortie est journalisée.

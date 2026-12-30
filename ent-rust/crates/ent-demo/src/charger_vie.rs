@@ -400,6 +400,7 @@ async fn instruire_absences(
                     nature_code: None,
                     avec_justificatif: None,
                     source: None,
+                    tous_niveaux: None,
                     limite: Some(500),
                 },
             )

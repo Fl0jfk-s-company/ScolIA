@@ -2,6 +2,7 @@
 //! arrêt d'un mois, désignation du référent, trace des exports. Le serveur décide des droits.
 
 use chrono::{NaiveDate, NaiveTime};
+use ent_types::assiduite::DeclarerMissionBody;
 use ent_web_api::{RelanceEpisode, LIEUX_LOCALISATION};
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, Taille, Variante,
@@ -103,6 +104,97 @@ pub fn GestesAccueil(eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Annoncer le retard"</Bouton>
         </form>
+    }
+}
+
+/// Mission de représentation d'un élève délégué (AS-168) : pré-remplit l'appel, n'est jamais une absence.
+#[component]
+pub fn MissionDelegue(eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let instance = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(j) = jour.get_untracked().parse::<NaiveDate>() else {
+            erreur.set(Some("Choisissez le jour de la mission.".into()));
+            return;
+        };
+        erreur.set(None);
+        let heure = |s: String| NaiveTime::parse_from_str(s.trim(), "%H:%M").ok();
+        let corps = DeclarerMissionBody {
+            eleve_id,
+            jour: j,
+            heure_debut: heure(debut.get_untracked()),
+            heure_fin: heure(fin.get_untracked()),
+            instance: Some(instance.get_untracked()).filter(|t| !t.trim().is_empty()),
+        };
+        ecriture.lancer(async move {
+            session::client().declarer_mission(&corps).await?;
+            Ok(
+                "Mission notée : l'élève est attendu en instance, ce n'est pas une absence."
+                    .to_string(),
+            )
+        });
+    };
+    view! {
+        <details>
+            <summary>"Mission de délégué"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true aria-label="Déclarer une mission">
+                <ChampTexte id="mis-jour" libelle="Jour" valeur=jour genre="date" requis=true/>
+                <ChampTexte id="mis-debut" libelle="De (facultatif)" valeur=debut genre="time"/>
+                <ChampTexte id="mis-fin" libelle="À (facultatif)" valeur=fin genre="time"/>
+                <ChampTexte id="mis-instance" libelle="Instance (facultatif)" valeur=instance/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Noter la mission"</Bouton>
+            </form>
+        </details>
+    }
+}
+
+/// Feuille d'appel de secours du jour (AS-197) : préparée à la demande, puis imprimée.
+#[component]
+pub fn FeuilleSecours() -> impl IntoView {
+    let demandee = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let d = demandee.get();
+        async move {
+            if d {
+                session::client().feuille_secours().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let imprimer = move |_| {
+        #[cfg(feature = "hydrate")]
+        if let Some(w) = web_sys::window() {
+            let _ = w.print();
+        }
+    };
+    view! {
+        <section class="ra-section" aria-labelledby="asd-secours">
+            <h2 id="asd-secours" class="vs-section-titre">"Feuille d'appel de secours"</h2>
+            <p class="texte-attenue">"En cas de panne : les classes du jour et leurs élèves, à imprimer puis à saisir au retour."</p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| demandee.set(true))>"Préparer la feuille"</Bouton>
+            {move || match liste.get() {
+                None | Some(Ok(None)) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune classe n'a cours aujourd'hui."</p> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(imprimer)>"Imprimer"</Bouton>
+                    <div class="feuille-secours">
+                        {l.into_iter().map(|c| view! {
+                            <section class="feuille-secours__classe">
+                                <h3>{format!("{} — {}", c.classe, c.seances.join(" · "))}</h3>
+                                <ul class="jvs-liste">{c.eleves.into_iter().map(|n| view! { <li>"☐ " {n}</li> }).collect_view()}</ul>
+                            </section>
+                        }).collect_view()}
+                    </div>
+                }.into_any(),
+            }}
+        </section>
     }
 }
 

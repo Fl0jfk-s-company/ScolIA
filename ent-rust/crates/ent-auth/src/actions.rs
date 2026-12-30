@@ -209,6 +209,9 @@ pub enum Action {
     /// d'administration, indicateurs sous secret statistique, bilan des situations de harcèlement) et signalements
     /// externes tracés (« Faits établissement », RG-17 ; DIS-259, DIS-264, DIS-286). Direction.
     DisciplinePilotageLire,
+    /// Socle 13, D10 (DIS-263) : sortir la liste **nominative** des punitions (fichier). Aucun rôle ne l'a par défaut : la
+    /// direction l'attribue par un rôle D-017 ; chaque ligne sortie est journalisée ; jamais un professeur.
+    DisciplineExporter,
     /// Consulter le journal d'audit de l'établissement (dont les consultations sensibles).
     AuditLire,
     // ── R2 (D-017) : domaines de gestion — actions d'établissement entier ──
@@ -1391,6 +1394,7 @@ impl Action {
         CdiExemplaires,
         CdiPreter,
         // Socle 31.
+        DisciplineExporter,
         AutomatismesLire,
         AutomatismesRegler,
         AutomatismesCreer,
@@ -2026,6 +2030,7 @@ impl Action {
             Self::DisciplineHarcelementGerer => "discipline.harcelement.gerer",
             Self::PreventionGerer => "prevention.gerer",
             Self::DisciplinePilotageLire => "discipline.pilotage.lire",
+            Self::DisciplineExporter => "discipline.exporter",
             Self::AuditLire => "audit.lire",
             Self::FacturationGerer => "facturation.gerer",
             Self::FacturationLire => "facturation.lire",
@@ -2603,6 +2608,7 @@ impl Action {
             Self::DisciplineHarcelementGerer => "Situations de harcèlement : ouvrir, référents, étapes, éloignements, transmissions",
             Self::PreventionGerer => "Prévention : questionnaires annuels, personnes désignées, faits graves à transmettre",
             Self::DisciplinePilotageLire => "Pilotage de la discipline sans nom (registre, bilan au CA, indicateurs) et signalements externes",
+            Self::DisciplineExporter => "Exporter la liste nominative des punitions (journalisé)",
             Self::AuditLire => "Consulter le journal d'audit et des consultations sensibles",
             Self::FacturationGerer => "Facturation : créer, émettre, encaisser",
             Self::FacturationLire => "Facturation : consulter sans émettre",
@@ -3178,7 +3184,8 @@ impl Action {
             | Self::DisciplineSuiviGerer
             | Self::DisciplineHarcelementGerer
             | Self::PreventionGerer
-            | Self::DisciplinePilotageLire => {
+            | Self::DisciplinePilotageLire
+            | Self::DisciplineExporter => {
                 &[Portee::Etablissement]
             }
             Self::RolesGerer

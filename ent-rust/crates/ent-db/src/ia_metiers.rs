@@ -339,6 +339,36 @@ impl PgEnt {
                     "Aucune pièce ne manque.",
                 )
             }
+            "assiduite.expliquer_decompte" => {
+                let du = jour - chrono::Duration::days(30);
+                let l = self
+                    .decompte_eleve_explique_for_actor(etab, acteur, role, cible()?, du, jour)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|(d, _)| d.compte)
+                    .map(|(_, t)| t)
+                    .collect();
+                vue("Demi-journées comptées (30 jours) :".into(), lignes, "Aucune demi-journée comptée.")
+            }
+            "assiduite.statistiques" => {
+                let du = jour - chrono::Duration::days(30);
+                let s = self.statistiques_assiduite_for_actor(etab, acteur, role, du, jour).await?;
+                let mut classes: Vec<_> = s.classes.iter().filter(|c| c.demi_journees_absence > 0).collect();
+                classes.sort_by(|a, b| b.demi_journees_absence.cmp(&a.demi_journees_absence).then(a.classe.cmp(&b.classe)));
+                let mut lignes: Vec<String> = classes
+                    .iter()
+                    .take(10)
+                    .map(|c| format!("{} : {} demi-journée(s) dont {} non justifiée(s)", c.classe, c.demi_journees_absence, c.dont_non_justifiees))
+                    .collect();
+                if let Some(j) = s.jours.iter().max_by_key(|j| j.matin + j.apres_midi).filter(|j| j.matin + j.apres_midi > 0) {
+                    const NOMS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+                    let nom = NOMS[(j.jour_semaine.clamp(1, 7) - 1) as usize];
+                    let moment = if j.matin >= j.apres_midi { "le matin" } else { "l'après-midi" };
+                    lignes.push(format!("Jour le plus touché : le {nom} ({moment})"));
+                }
+                vue("Absences des 30 derniers jours :".into(), lignes, "Aucune absence comptée.")
+            }
             "assiduite.ce_matin" => {
                 let maintenant = self.maintenant_etablissement(etab).await?;
                 let t = self

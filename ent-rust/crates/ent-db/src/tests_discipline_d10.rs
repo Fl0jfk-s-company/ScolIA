@@ -118,6 +118,7 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     let alertes = ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea)).await.unwrap();
     assert_eq!(alertes.len(), 1);
     let a = &alertes[0];
+    assert!(a.eleve_nom.as_deref().is_some_and(|n| !n.is_empty()), "le lecteur des alertes a le nom");
     let jm = format!("{}/{}", jour.day(), jour.month());
     assert_eq!(a.raisons, format!("3 punitions : {jm}, {jm}, {jm}"));
     assert_eq!(a.regle, "3 punitions en 15 jours");
@@ -129,6 +130,10 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     let evt = compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1
                               AND type = 'discipline.vigilance_alerte'", a.id).await;
     assert_eq!(evt, 1);
+    // Avis à l'adulte qui peut traiter l'alerte : un seul, sans nom ; jamais la famille.
+    let avis = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'discipline.vigilance_alerte'";
+    assert_eq!(compter(&ent, avis, cpe.0).await, 1);
+    assert_eq!(compter(&ent, avis, parent.0).await, 0);
 
     // Prise en charge et clôture par une suite fermée ; une alerte close ne se rouvre pas.
     ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id).await.unwrap();
@@ -172,6 +177,14 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     assert!(!json.contains("Bavardages"), "aucun motif");
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE objet_id = $1 AND action = 'synthese_conseil'",
                     lea).await >= 1);
+
+    // L'adulte qui suit l'élève est prévenu d'une punition de plus ; pas celui qui la donne.
+    let suite = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'discipline.suivi_fait'";
+    ent.discipline_suivre_eleve_for_actor(etab, dir.0, dir.1, lea, None).await.unwrap();
+    ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, None).await.unwrap();
+    punir(&ent, etab, cpe.0, carnet, lea).await;
+    assert_eq!(compter(&ent, suite, dir.0).await, 1);
+    assert_eq!(compter(&ent, suite, cpe.0).await, 0, "l'auteur");
 
     // Tableau de bord : tuiles réservées selon les droits.
     assert!(interdit(ent.discipline_tableau_de_bord_for_actor(etab, prof.0, prof.1).await));
@@ -278,4 +291,30 @@ async fn d10_pilotage_sans_nom_et_faits_etablissement() {
     assert_eq!((h.situations, h.transmissions), (Some(0), Some(0)));
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND objet_type = 'pilotage'",
                     etab).await >= 4);
+}
+
+#[tokio::test]
+async fn d10_export_nominatif_des_punitions_eteint_par_defaut_et_journalise() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let (lea, jour) = (cast.eleve_lea_id, ent.aujourdhui_etablissement(etab).await.unwrap());
+    let dir = (cast.direction.user_id, "direction");
+    let cpe = (cast.cpe.user_id, "cpe");
+    let carnet = type_carnet(&ent, etab, cpe.0).await;
+    punir(&ent, etab, cpe.0, carnet, lea).await;
+    let export = |u: (Uuid, &'static str)| ent.discipline_punitions_export_for_actor(etab, u.0, u.1, jour, jour);
+    assert!(interdit(export(dir).await), "aucun rôle ne l'a par défaut");
+    crate::tests_paie_rh1::donner(&ent, etab, dir.0, &["discipline.exporter"]).await;
+    let csv = export(dir).await.unwrap();
+    assert!(csv.starts_with("\u{feff}numero;date;eleve;classe;punition;etat"));
+    assert_eq!(csv.lines().count(), 2);
+    assert!(!csv.contains("Bavardages"), "aucun motif");
+    assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND action = 'export_nominatif'", etab)
+        .await >= 1);
+    // Jamais un professeur, même avec le droit.
+    crate::tests_paie_rh1::donner(&ent, etab, cast.prof.user_id, &["discipline.exporter"]).await;
+    assert!(interdit(export((cast.prof.user_id, "prof")).await));
 }

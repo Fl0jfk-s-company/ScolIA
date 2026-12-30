@@ -55,4 +55,30 @@ final class AppelHorsLigneTests: XCTestCase {
         XCTAssertEqual(copie.nbEnAttente(), 0)
         XCTAssertEqual(AppelHorsLigne.libelleBilan(BilanLot(envoyees: 1, conflits: 0, refusees: 1, valide: false)), "1 geste envoyé : 1 refusé.")
     }
+
+    func testLaFeuillePrepareeSOuvreSansReseauEtLaValidationAttendLeRetour() throws {
+        var j = journal()
+        let p = AppelPrepare(creneauId: "c1", jour: "2026-10-12", heureDebut: "08:00:00", heureFin: "09:00:00", classe: "4B", matiereLibelle: "EPS",
+                             eleves: [ElevePrepare(eleveId: "e1", eleveLabel: "Léa Martin"), ElevePrepare(eleveId: "e2", eleveLabel: "Tom Petit")])
+        let id = AppelHorsLigne.idLocal("c1", "2026-10-12")
+        XCTAssertTrue(AppelHorsLigne.estLocal(id))
+        XCTAssertEqual(AppelHorsLigne.appelLocal(p, j).lignes.map(\.etat), ["present", "present"])
+
+        // Tous présents : la validation seule est gardée, et le lot part même sans geste.
+        j.demanderValidation(id)
+        XCTAssertEqual(j.nbEnAttente(), 1)
+        XCTAssertNotNil(try XCTUnwrap(j.corps(appelId: id)).valider)
+
+        j.noter(appelId: id, eleveId: "e2", etat: "absent", versionBase: nil)
+        XCTAssertEqual(AppelHorsLigne.appelLocal(p, j).lignes.map(\.etat), ["present", "absent"])
+
+        // Le journal survit au redémarrage, puis passe sous l'identifiant du serveur.
+        var relu = journal()
+        try relu.importer(try j.exporter())
+        relu.renommer(id, "a9")
+        XCTAssertEqual(relu.appelsEnAttente(), ["a9"])
+        XCTAssertTrue(relu.validationDemandee("a9"))
+        _ = relu.appliquerReponse(appelId: "a9", ReponseLotAppel(resultats: [ResultatOperationAppel(operationId: relu.enAttente("a9")[0].operationId, resultat: "appliquee")], valide: true))
+        XCTAssertEqual(relu.nbEnAttente(), 0)
+    }
 }

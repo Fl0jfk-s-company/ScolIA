@@ -67,6 +67,18 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
         "Assiduité : préparer un courrier d'assiduité",
     ),
     (
+        "assiduite.expliquer_decompte",
+        "Assiduité : pourquoi ces demi-journées comptent",
+    ),
+    (
+        "assiduite.preparer_signalement",
+        "Assiduité : préparer la synthèse d'un signalement",
+    ),
+    (
+        "assiduite.statistiques",
+        "Assiduité : absences par classe et par jour",
+    ),
+    (
         "discipline.file",
         "Vie scolaire : incidents en attente de suite",
     ),

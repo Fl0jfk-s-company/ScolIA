@@ -111,3 +111,63 @@ async fn as10_lot_idempotent_conflits_et_decision() {
     let vieux = ent.appel_lot_hors_ligne_for_actor(etab, appel, cpe, "cpe", lot(vec![op(c.eleve_id, "present", None)])).await.unwrap();
     assert_eq!((vieux.resultats[0].resultat.as_str(), vieux.resultats[0].raison_code.as_deref()), ("refusee", Some("trop_ancienne")));
 }
+
+#[tokio::test]
+async fn as10_preparation_du_jour_sans_ouvrir_d_appel() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let c = ent.seed_creneau_du_jour(etab, "4B", "AS10 prépa", prof, jour, t(10, 0), t(11, 0), None).await.expect("créneau").id;
+
+    let listes = ent.appels_a_preparer_for_actor(etab, prof, "prof").await.unwrap();
+    let mien = listes.iter().find(|l| l.creneau_id == c).expect("ma séance du jour");
+    assert!(mien.eleves.len() >= 3 && mien.eleves.iter().all(|e| !e.eleve_label.is_empty()));
+
+    // Un autre professeur ne reçoit pas cette liste ; une famille est refusée.
+    let autres = ent.appels_a_preparer_for_actor(etab, cast.profs[1].user_id, "prof").await.unwrap();
+    assert!(autres.iter().all(|l| l.creneau_id != c));
+    assert!(matches!(ent.appels_a_preparer_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+
+    // Préparer n'ouvre rien : aucun appel n'existe tant que le professeur ne l'a pas demandé.
+    assert!(ent.appels.get_by_creneau_jour(etab, c, jour).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn as10_validation_hors_ligne_tous_presents() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let appel = appel_ouvert(&ent, &cast, jour).await;
+    let lot = LotHorsLigne { operations: Vec::new(), valider: Some(ValiderLot { confirme_non_pointes: false }) };
+    let r = ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot).await.unwrap();
+    assert!(r.valide && r.resultats.is_empty());
+}
+
+#[tokio::test]
+async fn as10_journal_des_gestes_efface_apres_trois_mois() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let appel = appel_ouvert(&ent, &cast, jour).await;
+    let lu = ent.appel_v2_lu(etab, appel, prof, "prof").await.unwrap();
+    let (a, b) = (lu.lignes[0].clone(), lu.lignes[1].clone());
+    let (vieux, recent) = (op(a.eleve_id, "absent", Some(a.version)), op(b.eleve_id, "absent", Some(b.version)));
+    ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot(vec![vieux.clone(), recent.clone()])).await.unwrap();
+    sqlx::query("UPDATE ent_appel_operation SET recue_le = now() - interval '4 months' WHERE etablissement_id = $1 AND operation_id = $2")
+        .bind(etab)
+        .bind(vieux.operation_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.purger_operations_appel_partout().await.unwrap() >= 1);
+    let restants: Vec<Uuid> = sqlx::query_scalar("SELECT operation_id FROM ent_appel_operation WHERE etablissement_id = $1 AND appel_id = $2")
+        .bind(etab)
+        .bind(appel)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(restants, vec![recent.operation_id]);
+}
