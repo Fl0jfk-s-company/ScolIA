@@ -28,6 +28,7 @@ private func plageCourante() -> (du: String, au: String) {
 struct EcranCalendrier: View {
     let modele: AppModele
     let espace: Espace
+    @State private var aLAccueil = false
 
     var body: some View {
         switch espace.profil {
@@ -38,6 +39,12 @@ struct EcranCalendrier: View {
             Calendrier(modele: modele, eleveId: nil)
                 .toolbar {
                     NavigationLink("Réserver une salle") { EcranSalles(modele: modele) }
+                    // Montré à qui en a le droit seulement ; le serveur le revérifie.
+                    if aLAccueil { NavigationLink("Accueil du jour") { EcranAccueilJour(modele: modele) } }
+                }
+                .task {
+                    let droits = (try? await modele.client!.mesDroits()) ?? []
+                    aLAccueil = droits.contains { $0.action == AccueilMobile.droit }
                 }
         }
     }
