@@ -69,11 +69,21 @@ pub fn PageMateriel() -> impl IntoView {
                         <ul class="voy-liste voy-liste--simple">
                             {l.into_iter().map(|i| {
                                 let (id, version, suivre) = (i.id, i.version, a_suivre(&i));
+                                // RSM-175 : le serveur refuse au-delà de 30 jours.
+                                let rouvrable = i.etat == "resolue" && (gerer || i.mienne);
                                 let texte = ligne_demande(&i);
                                 view! {
                                     <li class="voy-ligne">
                                         <span>{texte}</span>
                                         {(gerer && suivre).then(|| view! { <Suivi id=id version=version ecriture=ecriture/> })}
+                                        {rouvrable.then(|| view! {
+                                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().materiel_intervention_rouvrir(id).await?;
+                                                    Ok("Demande rouverte.".to_string())
+                                                })
+                                            })>"Toujours en panne"</Bouton>
+                                        })}
                                     </li>
                                 }
                             }).collect_view()}

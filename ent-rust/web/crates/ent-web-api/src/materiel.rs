@@ -113,6 +113,19 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /materiel/interventions/{id}/reouverture` : « toujours en panne ».
+    pub async fn materiel_intervention_rouvrir(
+        &self,
+        id: Uuid,
+    ) -> Result<InterventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/reouverture"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /materiel/emprunteurs?q=` : cherche un élève ou un agent (gestionnaire, 2 caractères au moins).
     pub async fn materiel_emprunteurs(&self, q: &str) -> Result<Vec<EmprunteurDto>, ApiError> {
         self.appel(

@@ -3,3 +3,4 @@
 GET /materiel/cles/moi
 # « Mon matériel » (socle 44, RSM-136) : élèves et familles, lecture seule.
 GET /materiel/mon-materiel
+POST /materiel/interventions/{id}/reouverture

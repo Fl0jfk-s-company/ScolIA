@@ -465,6 +465,28 @@ async fn emprunteur_protege_cache_au_secretariat() {
 
 /// « Mon matériel » (RSM-136) : le responsable lié et l'élève voient le prêt et sa date de retour, personne d'autre.
 #[tokio::test]
+async fn une_demande_resolue_se_rouvre_par_son_demandeur() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let prof = c.a(c.prof, Role::Prof);
+    let saisie = InterventionSaisie {
+        bien_id: None,
+        lieu_libelle: Some("Salle 12".into()),
+        nature: "panne".into(),
+        urgence: None,
+        description: "Le projecteur ne s'allume plus.".into(),
+    };
+    let d = c.ent.materiel_intervention_ouvrir(&prof, saisie).await.unwrap();
+    assert!(c.ent.materiel_intervention_rouvrir(&prof, d.id).await.is_err(), "pas encore résolue");
+    let suivi = |etat: &str, version| SuiviSaisie { etat: etat.into(), version, note: None };
+    let d = c.ent.materiel_intervention_suivre(&dir, d.id, suivi("en_cours", d.version)).await.unwrap();
+    let d = c.ent.materiel_intervention_suivre(&dir, d.id, suivi("resolue", d.version)).await.unwrap();
+    let r = c.ent.materiel_intervention_rouvrir(&prof, d.id).await.unwrap();
+    assert_eq!((r.etat.as_str(), r.version), ("ouverte", d.version + 1));
+    assert!(c.ent.materiel_intervention_rouvrir(&prof, d.id).await.is_err(), "déjà ouverte");
+}
+
+#[tokio::test]
 async fn mon_materiel_de_l_eleve_et_de_sa_famille() {
     let Some(c) = cadre().await else { return };
     let dir = c.a(c.dir, Role::Direction);

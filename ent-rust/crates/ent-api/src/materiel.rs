@@ -72,6 +72,7 @@ pub fn routes() -> Router<AppState> {
             "/materiel/interventions",
             get(interventions).post(intervention_ouvrir),
         )
+        .route("/materiel/interventions/{id}/reouverture", post(intervention_rouvrir))
         .route(
             "/materiel/interventions/{id}/suivi",
             post(intervention_suivre),
@@ -242,6 +243,19 @@ async fn intervention_ouvrir(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn intervention_rouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<InterventionVue>> {
+    Ok(Json(
+        s.ent
+            .materiel_intervention_rouvrir(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn intervention_suivre(

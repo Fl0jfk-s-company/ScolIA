@@ -186,6 +186,11 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/materiel/interventions", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
+    /// « Toujours en panne » : rouvre une demande résolue (le serveur refuse au-delà de 30 jours).
+    func rouvrirDemandeMateriel(id: String) async throws -> DemandeMateriel {
+        try decoder(try await envoyer("POST", "/materiel/interventions/\(id)/reouverture", corps: Data("{}".utf8)))
+    }
+
     /// Mes demandes (le serveur ne rend que celles du compte pour le personnel sans droit de gestion).
     func mesDemandesMateriel() async throws -> [DemandeMateriel] { try await get("/materiel/interventions") }
 }

@@ -791,6 +791,56 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(v)
     }
+
+    /// RSM-175 : « toujours en panne ». Le demandeur (ou un gestionnaire) rouvre une demande résolue depuis 30 jours au plus.
+    pub async fn materiel_intervention_rouvrir(&self, a: &Acteur<'_>, id: Uuid) -> Result<InterventionVue, EntDbError> {
+        let gerer = self.materiel_signaler(a).await?;
+        let mut t = tx(self, a).await?;
+        let (etat, demandeur, bien): (String, Uuid, Option<Uuid>) = sqlx::query_as(
+            "SELECT etat, demandeur_user_id, bien_id FROM ent_materiel_intervention WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        // La demande d'un autre n'existe pas pour qui ne gère pas.
+        if !gerer && demandeur != a.user_id {
+            return Err(introuvable());
+        }
+        let recente: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_materiel_intervention_suivi WHERE etablissement_id = $1 AND intervention_id = $2
+                AND vers_etat = 'resolue' AND cree_le > now() - interval '30 days')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let deja_ouverte: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_materiel_intervention WHERE etablissement_id = $1 AND bien_id = $2 AND etat IN ('ouverte','en_cours'))",
+        )
+        .bind(a.etablissement_id)
+        .bind(bien)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        if etat != "resolue" || !recente || deja_ouverte {
+            return Err(conflit());
+        }
+        sqlx::query("UPDATE ent_materiel_intervention SET etat = 'ouverte', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        suivre(&mut t, a, id, "ouverte", Some("Rouverte : le problème persiste.")).await?;
+        crate::materiel_astreinte::alerter(&mut t, a.etablissement_id, id, Utc::now()).await?;
+        let v = intervention(&mut t, a, id).await?;
+        t.commit().await.map_err(db)?;
+        Ok(v)
+    }
 }
 
 const SELECT_BIEN: &str = "SELECT b.id, b.etiquette, b.categorie, b.libelle, b.numero_serie, b.acquis_le, b.lieu_libelle, b.etat, b.version, b.reservable,
