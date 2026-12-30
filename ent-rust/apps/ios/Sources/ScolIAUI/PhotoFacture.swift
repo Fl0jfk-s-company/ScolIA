@@ -7,7 +7,7 @@ import UIKit
 let ecranPhotoFacture = EcranDeclare(.photoFacture) { EcranPhotoFacture(modele: $0.modele) }
 
 /// Redresse, réduit et réencode en JPEG (le dessin applique l'orientation et ne recopie aucune métadonnée).
-private func preparerImage(_ image: UIImage) -> Data? {
+func preparerImagePartagee(_ image: UIImage) -> Data? {
     let cote = max(image.size.width, image.size.height) * image.scale
     guard cote > 0 else { return nil }
     let echelle = min(1, CGFloat(PhotoFacture.coteMax) / cote)
@@ -19,7 +19,7 @@ private func preparerImage(_ image: UIImage) -> Data? {
     }
 }
 
-private struct AppareilPhoto: UIViewControllerRepresentable {
+struct AppareilPhotoPartage: UIViewControllerRepresentable {
     let termine: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -84,7 +84,7 @@ struct EcranPhotoFacture: View {
         }
         .navigationTitle("Photo de facture")
         .fullScreenCover(isPresented: $appareil) {
-            AppareilPhoto { image in
+            AppareilPhotoPartage { image in
                 appareil = false
                 if let image { retenir(image) }
             }
@@ -109,7 +109,7 @@ struct EcranPhotoFacture: View {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "Europe/Paris")
         f.dateFormat = "yyyyMMdd-HHmmss"
-        photo = preparerImage(image).flatMap { PhotoFacture.corps(nom: PhotoFacture.nom(f.string(from: Date())), octets: $0, typePiece: type) }
+        photo = preparerImagePartagee(image).flatMap { PhotoFacture.corps(nom: PhotoFacture.nom(f.string(from: Date())), octets: $0, typePiece: type) }
         message = photo == nil ? "Image illisible ou trop lourde." : nil
     }
 

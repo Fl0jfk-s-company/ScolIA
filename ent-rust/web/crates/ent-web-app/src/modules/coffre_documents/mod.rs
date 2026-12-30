@@ -218,7 +218,7 @@ fn Demander(apres: Callback<()>) -> impl IntoView {
                                 let eleve_id = e.eleve_id;
                                 let nom = format!("{} {}", e.prenom, e.nom);
                                 view! {
-                                    <li class="ui-liste__element">
+                                    <li class="ui-liste__element documents__demande">
                                         <span class="ui-liste__principal">{nom.clone()}</span>
                                         {natures.get_value().into_iter().map(|n| {
                                             let code = n.nature_code.clone();
