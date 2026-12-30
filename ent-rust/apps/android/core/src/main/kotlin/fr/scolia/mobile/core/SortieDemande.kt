@@ -96,7 +96,7 @@ suspend fun ApiClient.controlerCarte(corps: PassageCarteBody, cle: String? = nul
     post("/vs/sorties/controle-carte", json.encodeToString(PassageCarteBody.serializer(), corps), VerdictPortail.serializer(), cle = cle)
 
 object ControleSortie {
-    val MODULE = Module("CONTROLE_SORTIE", "Contrôle au portail", 221, "personne")
+    val MODULE = Module("CONTROLE_SORTIE", "Contrôle au portail", 222, "personne")
     const val ACTION = "sorties.controler"
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.aEtablissement(ACTION) }
 

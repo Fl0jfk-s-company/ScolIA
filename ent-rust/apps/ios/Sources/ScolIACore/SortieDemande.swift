@@ -90,7 +90,7 @@ public struct VerdictPortail: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let controleSortie = Module(id: "controleSortie", titre: "Contrôle au portail", ordre: 221, symbole: "person.badge.shield.checkmark")
+    static let controleSortie = Module(id: "controleSortie", titre: "Contrôle au portail", ordre: 222, symbole: "person.badge.shield.checkmark")
 }
 
 public enum ControleSortie {
