@@ -392,6 +392,20 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             format!("/comptabilite/budgets/{id}/voter"),
             Some(json!({ "date_vote": "2026-12-01", "instance": "CA" })),
         ),
+        // CG12 : commande publique.
+        ("GET", "/comptabilite/commande-publique".into(), None),
+        ("PUT", "/comptabilite/commande-publique".into(), Some(json!({ "actif": true }))),
+        ("GET", "/comptabilite/commande-publique/engagements".into(), None),
+        ("GET", format!("/comptabilite/achats/commandes/{id}/service-fait"), None),
+        // CG2 : enveloppes, scénario et document du conseil.
+        ("GET", "/comptabilite/enveloppes".into(), None),
+        ("POST", "/comptabilite/enveloppes".into(), Some(json!({ "exercice_id": id, "nature": "projet", "libelle": "P", "postes": [] }))),
+        ("POST", "/comptabilite/enveloppes/virements".into(), Some(json!({ "source_enveloppe_id": id, "source_poste": "a", "cible_enveloppe_id": id, "cible_poste": "b", "montant_centimes": 1, "motif": "m" }))),
+        ("POST", format!("/comptabilite/enveloppes/{id}/demandes"), Some(json!({ "demande_id": id }))),
+        ("POST", format!("/comptabilite/enveloppes/{id}/depassements"), Some(json!({ "poste": "a", "montant_centimes": 1, "motif": "m" }))),
+        ("POST", format!("/comptabilite/enveloppes/depassements/{id}/decision"), Some(json!({ "accorde": true }))),
+        ("POST", format!("/comptabilite/budgets/{id}/variation"), Some(json!({ "charges_bp": 0, "produits_bp": 0 }))),
+        ("GET", format!("/comptabilite/budgets/{id}/presentation"), None),
         // CG9b : lettrage, balance du cabinet, dossier de révision.
         ("GET", "/comptabilite/lettrage".into(), None),
         ("GET", "/comptabilite/lettrage/lignes?compte=411000".into(), None),

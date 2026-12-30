@@ -987,6 +987,7 @@ impl PgEnt {
         if let Some(f) = dto.fournisseur_id {
             fournisseur_actif(&mut tx, etab, f).await?;
         }
+        crate::comptabilite_enveloppes::controler_demande(&mut tx, etab, id).await?;
         let c = controles(&mut tx, etab, entite, &dto, maintenant).await?;
         if c.devis_requis && c.devis_fournis < 2 && derogation.is_none() {
             return Err(conflit("au-delà du seuil, deux devis sont demandés (ou un motif de dérogation)"));

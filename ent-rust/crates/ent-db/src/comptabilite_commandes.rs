@@ -1368,6 +1368,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let reception = reception_dto(&mut tx, etab, brute).await?;
+        crate::comptabilite_receptions::colis_controles(&mut tx, etab, commande, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(ReceptionResultatDto { reception, commande_etat: nouvel_etat.into(), alertes })
     }

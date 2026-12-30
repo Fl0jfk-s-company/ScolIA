@@ -301,6 +301,15 @@ async fn evaluer(
             format!("{} pièce(s) sans écriture : {}{}", manquantes.len(), debut.join(", "), if manquantes.len() > 10 { "…" } else { "" })
         }),
     ));
+    if crate::comptabilite_inventaire::reglages_cloture(&mut *conn, etab).await?.cloture_exige_inventaire {
+        let restantes = crate::comptabilite_inventaire::propositions_fnp(&mut *conn, etab, exercice, au).await?;
+        controles.push(controle(
+            "factures_non_parvenues",
+            "Livraisons sans facture rattachées",
+            restantes.is_empty(),
+            (!restantes.is_empty()).then(|| format!("{} commande(s) à rattacher en facture non parvenue", restantes.len())),
+        ));
+    }
     // Les à-nouveaux se datent du premier jour de la première période ouverte de l'exercice suivant (une période close ne se rouvre pas).
     let date_an: Option<NaiveDate> = match &prochain {
         Some((id, _)) => sqlx::query_scalar(
@@ -388,6 +397,7 @@ impl PgEnt {
                 "aucun_brouillard" => "clôture refusée : des écritures sont encore en brouillard",
                 "balance_equilibree" => "clôture refusée : débits et crédits diffèrent",
                 "reprise_absente" => "clôture refusée : une balance d'ouverture est déjà reprise dans l'exercice suivant",
+                "factures_non_parvenues" => "clôture refusée : des livraisons sans facture ne sont pas rattachées",
                 "pieces_comptabilisees" => "clôture refusée : des pièces de l'exercice n'ont pas d'écriture",
                 "exercice_suivant" => "clôture refusée : l'exercice suivant doit être ouvert et contigu",
                 "periode_suivante_ouverte" => "clôture refusée : aucune période ouverte dans l'exercice suivant pour les à-nouveaux",
@@ -425,6 +435,8 @@ impl PgEnt {
                 lignes.push(LigneAn::solde(compte, tiers, solde - reporte));
             }
         }
+        // Livre d'inventaire scellé puis extournes, tant que l'exercice est ouvert.
+        crate::comptabilite_inventaire::a_la_cloture(&mut tx, etab, actor, exercice, date_an, maintenant).await?;
         let mut ecriture_id = None;
         let mut nb_lignes = 0_i64;
         if !lignes.is_empty() || e.resultat != 0 {

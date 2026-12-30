@@ -7,8 +7,11 @@
 mod achats;
 mod catalogue;
 mod contrats;
+mod enveloppes;
 mod fournisseurs;
 pub(crate) mod modele;
+mod public;
+mod receptions;
 
 pub use achats::PageAchats;
 pub use catalogue::{PageCatalogueAchats, ADRESSE_CATALOGUE_ACHATS};

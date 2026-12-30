@@ -297,6 +297,24 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Sans exercice précédent tenu ici, la balance N-1 reprise à la bascule (CG18).
+        let n1 = if n1.is_empty() {
+            let repris: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT compte_numero, solde_centimes FROM ent_cg_balance_n1 WHERE etablissement_id = $1 AND exercice_id = $2",
+            )
+            .bind(etab)
+            .bind(exercice)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if repris.is_empty() {
+                n1
+            } else {
+                calculer(&repris).0.into_iter().map(|(t, c, _, m)| (t.to_string(), c, m)).collect()
+            }
+        } else {
+            n1
+        };
         let a_n1 = !n1.is_empty();
         let n1: BTreeMap<(String, String), i64> =
             n1.into_iter().map(|(t, c, m)| ((t, c), m)).collect();

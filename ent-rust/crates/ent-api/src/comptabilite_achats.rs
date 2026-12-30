@@ -60,6 +60,13 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/achats/commandes/{id}/solder", post(solder_commande))
         .route("/comptabilite/achats/commandes/{id}/engagement", post(ajuster_engagement))
         .route("/comptabilite/achats/commandes/{id}/receptions", post(enregistrer_reception))
+        .route("/comptabilite/achats/receptions/suivi", get(suivi_receptions))
+        .route("/comptabilite/achats/receptions/reglages", axum::routing::put(regler_receptions))
+        .route("/comptabilite/achats/colis", post(recevoir_colis))
+        .route("/comptabilite/achats/colis/{id}/traiter", post(traiter_colis))
+        .route("/comptabilite/achats/denrees", get(denrees).post(creer_denree))
+        .route("/comptabilite/achats/denrees/{id}/prix", post(prix_denree))
+        .route("/comptabilite/achats/denrees/commande", post(commander_denrees))
         .route("/comptabilite/achats/factures", get(factures).post(deposer_facture))
         .route("/comptabilite/achats/factures/{id}", get(facture))
         .route("/comptabilite/achats/factures/{id}/rapprocher", post(rapprocher_facture))
@@ -410,6 +417,41 @@ async fn ajuster_engagement(
     Json(b): Json<AjusterEngagementBody>,
 ) -> Res<Json<AjustementEngagementDto>> {
     Ok(Json(st.ent.cg_ajuster_engagement_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn suivi_receptions(State(st): State<AppState>, s: EntSession) -> Res<Json<SuiviReceptionsDto>> {
+    Ok(Json(st.ent.cg_suivi_receptions_a(s.etablissement_id, s.user_id, &s.role, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn regler_receptions(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglerReceptionsBody>) -> Res<Json<SuiviReceptionsDto>> {
+    Ok(Json(st.ent.cg_regler_receptions_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn recevoir_colis(State(st): State<AppState>, s: EntSession, Json(b): Json<RecevoirColisBody>) -> Res<Json<SuiviReceptionsDto>> {
+    Ok(Json(st.ent.cg_recevoir_colis_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn traiter_colis(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<TraiterColisBody>) -> Res<Json<SuiviReceptionsDto>> {
+    Ok(Json(st.ent.cg_traiter_colis_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn denrees(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DenreeDto>>> {
+    Ok(Json(st.ent.cg_denrees_a(s.etablissement_id, s.user_id, &s.role, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn creer_denree(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerDenreeBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st.ent.cg_creer_denree_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn prix_denree(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<PrixDenreeBody>) -> Res<StatusCode> {
+    st.ent.cg_prix_denree_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn commander_denrees(State(st): State<AppState>, s: EntSession, Json(b): Json<CommanderDenreesBody>) -> Res<(StatusCode, Json<CommandeDetailDto>)> {
+    let c = st.ent.cg_commander_denrees_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(c)))
 }
 
 async fn enregistrer_reception(

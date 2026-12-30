@@ -3,16 +3,19 @@
 //! L'écran n'ajoute aucune règle : droits `comptabilite.*`, équilibre, période ouverte, pièce, auteur différent du valideur et
 //! immuabilité sont ceux du serveur. Montants en centimes ; aucun nom de famille ni d'élève (R-CG21).
 
+mod annexe;
 mod budget;
 mod cloture;
 mod ddfip;
 mod etats;
 mod fec;
 mod immobilisations;
+mod inventaire;
 mod lettrage;
 mod modele;
 mod regimes;
 mod reglementation;
+mod reprise;
 mod schemas;
 mod ventilation;
 
@@ -29,12 +32,14 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use annexe::Annexe;
 use budget::Budget;
 use cloture::Cloture;
 use ddfip::EnvoiDdfip;
 use etats::Etats;
 use fec::FecConserves;
 use immobilisations::Immobilisations;
+use inventaire::FinExercice;
 use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
@@ -45,6 +50,7 @@ use modele::{
 };
 use regimes::Regimes;
 use reglementation::Reglementation;
+use reprise::RepriseComplements;
 use schemas::Schemas;
 use ventilation::Ventilation;
 
@@ -118,7 +124,10 @@ pub fn PageEcritures() -> impl IntoView {
                 <Lettrage rev=budget_rev ecriture=ecriture/>
                 <BalanceCabinet exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <FinExercice exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <Annexe exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <RepriseComplements exercice=exercice ecriture=ecriture/>
                 <EnvoiDdfip exercice=exercice/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>
