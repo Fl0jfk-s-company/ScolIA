@@ -53,6 +53,11 @@ pub(super) struct Salle {
 }
 
 impl Salle {
+    /// Conseil de classe ou instance : le président peut faire sortir quelqu'un d'une délibération.
+    pub(super) fn deliberation(self) -> bool {
+        self.source.with_value(|s| matches!(s, Source::Salle { contexte, .. } if contexte == "conseil" || contexte == "instance"))
+    }
+
     fn client(self) -> ent_web_api::ApiClient {
         if self.source.with_value(Source::invite) {
             session::client_public()

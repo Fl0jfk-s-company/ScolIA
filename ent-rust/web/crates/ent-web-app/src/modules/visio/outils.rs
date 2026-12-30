@@ -305,6 +305,16 @@ fn LigneModeree(
                     GesteModeration::Partage { personne_id: id, autorise: !partage },
                 )}
                 {(!cohote && !personne.invite).then(|| bouton("Nommer co-hôte", GesteModeration::Cohote { personne_id: id }))}
+                {(!cohote && salle.deliberation()).then(|| view! {
+                    <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=occupe
+                        libelle_accessible=format!("Mettre à part : {}", nom.get_value())
+                        on_click=Callback::new(move |_| {
+                            let Some(s) = salle.session.get_untracked() else { return };
+                            geste(salle, occupe, async move { session::client().visio_mettre_a_part(s, &[id]).await });
+                        })>
+                        "Mettre à part (délibération)"
+                    </Bouton>
+                })}
             </span>
             <details>
                 <summary>"Faire sortir"</summary>

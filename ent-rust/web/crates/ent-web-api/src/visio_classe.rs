@@ -177,6 +177,15 @@ impl ApiClient {
         .await
     }
 
+    /// Conseil ou instance : ces personnes sortent de la salle pendant une délibération et devront y être réadmises.
+    pub async fn visio_mettre_a_part(&self, session: Uuid, personnes: &[Uuid]) -> Result<(), ApiError> {
+        self.visio_salle_geste(
+            format!("/visio/sessions/{session}/mettre-a-part"),
+            json!({ "personnes": personnes }),
+        )
+        .await
+    }
+
     pub async fn visio_conserver_chat(&self, session: Uuid) -> Result<(), ApiError> {
         self.visio_salle_geste(
             format!("/visio/sessions/{session}/conserver-chat"),

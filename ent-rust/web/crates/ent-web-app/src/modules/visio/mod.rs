@@ -3,6 +3,7 @@
 //!
 //! Le serveur décide de tout. Le jeton du serveur média va de la réponse à l'îlot média sans passer par un signal.
 
+mod charte;
 mod continuite;
 pub mod continuite_modele;
 mod exploitation;
@@ -54,6 +55,7 @@ pub fn PageVisio() -> impl IntoView {
             sous_titre="Cours à distance, rendez-vous, réunions et conseils du jour. La salle ouvre quelques minutes avant l'heure.".to_string()
         />
         {move || personnel.get().then(|| view! { <AppelsEntrants/> })}
+        <charte::CharteVisio/>
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}
         <p><a href="/web/visio/continuite">"Continuité pédagogique"</a></p>
