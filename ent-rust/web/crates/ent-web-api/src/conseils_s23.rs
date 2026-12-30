@@ -36,6 +36,18 @@ impl ApiClient {
             .await
     }
 
+    pub async fn conseil_alertes(&self) -> Result<ReglageAlertesDto, ApiError> {
+        self.appel(Methode::Get, "/conseils/alertes", None).await
+    }
+
+    pub async fn conseil_regler_alertes(
+        &self,
+        r: &ReglageAlertesDto,
+    ) -> Result<ReglageAlertesDto, ApiError> {
+        self.appel(Methode::Put, "/conseils/alertes", corps(r)?)
+            .await
+    }
+
     pub async fn conseil_dossier(
         &self,
         id: Uuid,

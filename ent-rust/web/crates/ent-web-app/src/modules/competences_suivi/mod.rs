@@ -231,8 +231,10 @@ fn SectionPositionnements(eleve: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -
     });
     let historique_de = RwSignal::new(None::<PositionnementDto>);
     let annulation_de = RwSignal::new(None::<PositionnementDto>);
+    let correction_de = RwSignal::new(None::<PositionnementDto>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         annulation_de.set(None);
+        correction_de.set(None);
         recharge.update(|v| *v += 1);
     }));
     view! {
@@ -250,14 +252,66 @@ fn SectionPositionnements(eleve: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -
                     let resume = decompte(&l);
                     view! {
                         <p class="texte-attenue">{resume}</p>
-                        <TableauPositionnements l=l echelles=echelles historique_de=historique_de annulation_de=annulation_de/>
+                        <TableauPositionnements l=l echelles=echelles historique_de=historique_de annulation_de=annulation_de correction_de=correction_de/>
                     }.into_any()
                 }
             }}
         </section>
         {move || annulation_de.get().map(|p| view! { <AnnulerPositionnement p=p annulation_de=annulation_de ecriture=ecriture/> })}
+        {move || correction_de.get().map(|p| view! { <CorrigerPositionnement p=p echelles=echelles correction_de=correction_de ecriture=ecriture/> })}
         {move || historique_de.get().map(|p| view! { <Historique p=p echelles=echelles historique_de=historique_de/> })}
         <FormulairePositionner eleve=eleve echelles=echelles ecriture=ecriture/>
+    }
+}
+
+/// CMP-131 : correction par la direction, motif écrit obligatoire ; la valeur précédente reste à l'historique.
+#[component]
+fn CorrigerPositionnement(
+    p: PositionnementDto,
+    echelles: StoredValue<Vec<EchelleDto>>,
+    correction_de: RwSignal<Option<PositionnementDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let niveau = RwSignal::new(p.niveau_code.clone().unwrap_or_default());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let id = p.id;
+    let options = echelles.with_value(|e| {
+        let mut v = modele::echelle_imposee(e, p.echelle_code.as_deref())
+            .or_else(|| modele::echelle_synthese(e))
+            .map(options_niveaux)
+            .unwrap_or_default();
+        if let Some(premier) = v.first_mut() {
+            premier.1 = "Non évalué".to_string();
+        }
+        v
+    });
+    let envoyer = Callback::new(move |_| {
+        let m = motif.get_untracked().trim().to_string();
+        if m.chars().count() < 3 {
+            erreur.set(Some("Écrivez le motif.".into()));
+            return;
+        }
+        erreur.set(None);
+        let n = Some(niveau.get_untracked()).filter(|n| !n.is_empty());
+        ecriture.lancer(async move {
+            session::client()
+                .cmpsv_corriger(id, n.as_deref(), &m)
+                .await?;
+            Ok("Positionnement corrigé.".to_string())
+        });
+    });
+    view! {
+        <section class="cmpsv-section" aria-labelledby="cmpsv-corr">
+            <h2 id="cmpsv-corr" class="vs-section-titre">{format!("Corriger « {} »", p.element_libelle)}</h2>
+            <p class="texte-attenue">"Possible même après l'arrêt de la période. Le bulletin déjà publié ne change pas."</p>
+            <Selection id="cmpsv-corr-niveau" libelle="Niveau" valeur=niveau options=options/>
+            <ChampTexte id="cmpsv-corr-motif" libelle="Motif" valeur=motif erreur=Signal::derive(move || erreur.get())/>
+            <div class="cmpsv-actions">
+                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Enregistrer la correction"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| correction_de.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
     }
 }
 
@@ -267,7 +321,21 @@ fn TableauPositionnements(
     echelles: StoredValue<Vec<EchelleDto>>,
     historique_de: RwSignal<Option<PositionnementDto>>,
     annulation_de: RwSignal<Option<PositionnementDto>>,
+    correction_de: RwSignal<Option<PositionnementDto>>,
 ) -> impl IntoView {
+    let droits = use_droits();
+    let session_ctx = session::use_session();
+    let direction = Signal::derive(move || {
+        droits.track();
+        session_ctx.securite.with(|s| {
+            s.as_ref().is_some_and(|m| {
+                matches!(
+                    crate::noyau::droits::Role::depuis(&m.role),
+                    Some(crate::noyau::droits::Role::Direction | crate::noyau::droits::Role::Admin)
+                )
+            })
+        })
+    });
     view! {
         <table class="ui-tableau cmpsv-tableau">
             <caption class="ui-sr">"Positionnements : élément, date, état, source, version, actions"</caption>
@@ -315,6 +383,17 @@ fn TableauPositionnements(
                             <td class="cmpsv-actions">
                                 <Bouton variante=Variante::Secondaire libelle_accessible=libelle_hist
                                     on_click=Callback::new(move |_| historique_de.set(Some(p_hist.clone())))>"Historique"</Bouton>
+                                {(!annule).then(|| {
+                                    let p = p.clone();
+                                    let libelle = format!("Corriger : {phrase}");
+                                    move || direction.get().then(|| {
+                                        let p = p.clone();
+                                        view! {
+                                            <Bouton variante=Variante::Secondaire libelle_accessible=libelle.clone()
+                                                on_click=Callback::new(move |_| correction_de.set(Some(p.clone())))>"Corriger"</Bouton>
+                                        }
+                                    })
+                                })}
                                 {annulable.then(|| view! {
                                     <Bouton variante=Variante::Danger libelle_accessible=libelle_annul
                                         on_click=Callback::new(move |_| annulation_de.set(Some(p_annul.clone())))>"Annuler"</Bouton>

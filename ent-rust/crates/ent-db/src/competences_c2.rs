@@ -224,6 +224,75 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// CMP-131 : la direction corrige un positionnement, même d'une période arrêtée, avec un motif écrit. L'ancienne valeur
+    /// reste à l'historique ; le bulletin publié, lui, ne change pas.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn competences_positionnement_corriger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        statut: &str,
+        niveau: Option<&str>,
+        motif: &str,
+    ) -> Result<PositionnementVue, EntDbError> {
+        if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let motif = motif.trim();
+        if !(3..=300).contains(&motif.chars().count()) {
+            return Err(refus(RefusMetier::Invalide, "écrivez le motif de la correction (3 à 300 caractères)"));
+        }
+        if !["positionne", "non_evalue"].contains(&statut) || (statut == "positionne") != niveau.is_some() {
+            return Err(refus(RefusMetier::Invalide, "choisissez un niveau, ou « non évalué » sans niveau"));
+        }
+        let (eleve_id, _) = self.c2_autoriser_sur_positionnement(etab, acteur, role, id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ligne = sqlx::query("SELECT element_id, date_positionnement, annule_le FROM cmp_positionnement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if ligne.get::<Option<DateTime<Utc>>, _>("annule_le").is_some() {
+            return Err(refus(RefusMetier::Conflit, "positionnement annulé : saisissez-en un nouveau"));
+        }
+        let niveau_id = match niveau {
+            None => None,
+            Some(code) => {
+                let echelle = c2_echelle_de_l_element(&mut tx, etab, ligne.get("element_id"), eleve_id, ligne.get("date_positionnement")).await?;
+                let n: Option<(Uuid,)> = sqlx::query_as(
+                    "SELECT n.id FROM ref_cmp_echelle_niveau n JOIN ref_cmp_echelle e ON e.id = n.echelle_id WHERE e.code = $1 AND n.code = $2",
+                )
+                .bind(&echelle)
+                .bind(code.trim())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                Some(n.ok_or_else(|| refus(RefusMetier::Invalide, "niveau inconnu pour l'échelle de l'année de cet élève"))?.0)
+            }
+        };
+        sqlx::query(
+            "UPDATE cmp_positionnement SET niveau_id = $3, statut = $4, motif_non_evaluable_code = NULL, version = version + 1,
+                    correction_motif = $5, correction_par = $6, correction_le = now(), modifie_le = now()
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(niveau_id)
+        .bind(statut)
+        .bind(motif)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        c2_evenement(&mut tx, etab, types::POSITIONNEMENT_MODIFIE, id, eleve_id, acteur).await?;
+        let v = c2_vue(&mut tx, etab, id, true).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
     /// Annule un positionnement avec un motif codé (CMP-129) : jamais supprimé. Son auteur, ou la direction.
     pub async fn competences_positionnement_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, motif: &str) -> Result<PositionnementVue, EntDbError> {
         if !MOTIFS.contains(&motif) {

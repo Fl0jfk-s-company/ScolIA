@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/preparation", get(etat_preparation))
         .route("/conseils/{id}/preparation/ouvrir", post(ouvrir_preparation))
         .route("/conseils/{id}/eleves/{eleve}/dossier", get(dossier_eleve))
+        .route("/conseils/alertes", get(alertes).put(regler_alertes))
         .route("/conseils/{id}/avis", get(avis).post(deposer_avis))
         .route("/conseils/{id}/avis/retirer", post(retirer_avis))
         .route("/conseils/{id}/marquages", get(a_discuter).post(marquer))
@@ -161,6 +162,18 @@ async fn convoquer(
 ) -> Res<Json<ConvocationDto>> {
     let personnes = svc!(s, session, convoquer_conseil_a, id)?;
     Ok(Json(ConvocationDto { personnes }))
+}
+
+async fn alertes(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageAlertesDto>> {
+    Ok(Json(svc!(s, session, cns_reglage_alertes_a)?))
+}
+
+async fn regler_alertes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReglageAlertesDto>,
+) -> Res<Json<ReglageAlertesDto>> {
+    Ok(Json(svc!(s, session, cns_regler_alertes_a, &b)?))
 }
 
 async fn dossier_eleve(

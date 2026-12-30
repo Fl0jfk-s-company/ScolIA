@@ -133,6 +133,13 @@ async fn un_positionnement_se_corrige_par_version_et_s_annule_sans_disparaitre()
 
     // Après annulation, on peut ressaisir : une nouvelle ligne vivante.
     let neuf = ent.competences_positionner_for_actor(etab, prof, "prof", pos(eleve, e1, "positionne", Some("tres_bonne"))).await.unwrap();
+    // CMP-131 : la correction avec motif est réservée à la direction ; l'ancienne valeur reste à l'historique.
+    assert!(matches!(ent.competences_positionnement_corriger_for_actor(etab, prof, "prof", neuf.id, "positionne", Some("fragile"), "Erreur").await, Err(EntDbError::Forbidden)));
+    assert!(ent.competences_positionnement_corriger_for_actor(etab, cast.direction.user_id, "direction", neuf.id, "positionne", Some("fragile"), "x").await.is_err());
+    let corrige = ent.competences_positionnement_corriger_for_actor(etab, cast.direction.user_id, "direction", neuf.id, "positionne", Some("fragile"), "Erreur de saisie").await.unwrap();
+    assert_eq!(corrige.niveau_code.as_deref(), Some("fragile"));
+    let h = ent.competences_positionnement_historique_for_actor(etab, cast.direction.user_id, "direction", neuf.id).await.unwrap();
+    assert!(h.iter().any(|v| v.niveau_code.as_deref() == Some("tres_bonne")));
     assert_ne!(neuf.id, p1.id);
 }
 

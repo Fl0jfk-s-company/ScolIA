@@ -64,7 +64,10 @@ fn Accueil(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
         }
     });
     let mentions = accueil.peut_parametrer.then(|| {
-        view! { <Mentions mentions=accueil.mentions.clone() ecriture=ecriture/> }
+        view! {
+            <Mentions mentions=accueil.mentions.clone() ecriture=ecriture/>
+            <Signaux ecriture=ecriture/>
+        }
     });
     view! {
         {planifier}
@@ -237,6 +240,67 @@ fn Serie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
 
 fn nombre(s: RwSignal<String>) -> Option<f64> {
     s.get_untracked().trim().replace(',', ".").parse().ok()
+}
+
+/// Les seuils des signaux du dossier, propres à l'établissement.
+#[component]
+fn Signaux(ecriture: Ecriture) -> impl IntoView {
+    let donnees = LocalResource::new(|| async { session::client().conseil_alertes().await });
+    view! {
+        <details class="eva-details">
+            <summary>"Signaux du dossier de conseil"</summary>
+            {move || match donnees.get() {
+                Some(Ok(r)) => view! { <FormulaireSignaux r=r ecriture=ecriture/> }.into_any(),
+                Some(Err(e)) => view! { <p class="ui-erreur">{e.to_string()}</p> }.into_any(),
+                None => view! { <Squelette libelle="Chargement des seuils"/> }.into_any(),
+            }}
+        </details>
+    }
+}
+
+#[component]
+fn FormulaireSignaux(
+    r: ent_types::conseils::ReglageAlertesDto,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let moyenne = RwSignal::new(r.moyenne_sous.to_string());
+    let baisse = RwSignal::new(r.baisse.to_string());
+    let matiere = RwSignal::new(r.matiere_sous.to_string());
+    let nb = RwSignal::new(r.nb_matieres.to_string());
+    let absences = RwSignal::new(r.absences_nj.to_string());
+    let enregistrer = Callback::new(move |_| {
+        let (Some(moyenne_sous), Some(b), Some(matiere_sous), Some(n), Some(a)) = (
+            nombre(moyenne),
+            nombre(baisse),
+            nombre(matiere),
+            nombre(nb),
+            nombre(absences),
+        ) else {
+            ecriture.erreur.set(Some("Saisissez des nombres.".into()));
+            return;
+        };
+        let r = ent_types::conseils::ReglageAlertesDto {
+            moyenne_sous,
+            baisse: b,
+            matiere_sous,
+            nb_matieres: n as i16,
+            absences_nj: a as i16,
+        };
+        ecriture.lancer(async move {
+            session::client().conseil_regler_alertes(&r).await?;
+            Ok("Seuils enregistrés.".into())
+        });
+    });
+    view! {
+        <div class="eva-formulaire">
+            <ChampTexte id="cc-sig-moy" libelle="Signaler une moyenne générale sous" valeur=moyenne/>
+            <ChampTexte id="cc-sig-baisse" libelle="Signaler une baisse d'au moins (points)" valeur=baisse/>
+            <ChampTexte id="cc-sig-mat" libelle="Matière faible sous" valeur=matiere/>
+            <ChampTexte id="cc-sig-nb" libelle="Nombre de matières faibles (0 : jamais)" valeur=nb/>
+            <ChampTexte id="cc-sig-abs" libelle="Demi-journées non justifiées (0 : jamais)" valeur=absences/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer les seuils"</Bouton>
+        </div>
+    }
 }
 
 #[component]

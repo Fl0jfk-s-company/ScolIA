@@ -603,6 +603,9 @@ fn ContenuDossier(d: DossierEleveDto) -> impl IntoView {
                 </li>
             }).collect_view()}
         </ul>
+        {(!d.voeux.is_empty()).then(|| view! {
+            <p><strong>"Vœux de l'élève : "</strong>{d.voeux.join(", ")}</p>
+        })}
         {(!d.mentions_passees.is_empty()).then(|| view! {
             <p><strong>"Conseils précédents"</strong></p>
             <ul class="jvs-liste">

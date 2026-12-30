@@ -432,6 +432,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cns_examen_mention", "evaluations_pedagogie", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne de détail de l'examen, datée par la version de l'examen (arrete_le) et par son historique"),
     t("cns_marquage", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_mention_type", "evaluations_pedagogie", Portee::Etablissement),
+    t("cns_reglage_alertes", "evaluations_pedagogie", Portee::Etablissement),
     t("cns_participant", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_pv", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_serie", "evaluations_pedagogie", Portee::Etablissement),

@@ -41,6 +41,27 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /competences/positionnements/{id}/correction` : la direction, avec un motif écrit, même période arrêtée.
+    pub async fn cmpsv_corriger(
+        &self,
+        id: Uuid,
+        niveau: Option<&str>,
+        motif: &str,
+    ) -> Result<PositionnementDto, ApiError> {
+        let statut = if niveau.is_some() {
+            "positionne"
+        } else {
+            "non_evalue"
+        };
+        let corps = serde_json::json!({ "statut": statut, "niveau": niveau, "motif": motif });
+        self.appel(
+            Methode::Post,
+            &format!("/competences/positionnements/{id}/correction"),
+            Some(corps),
+        )
+        .await
+    }
+
     /// `POST /competences/positionnements/{id}/annulation` : motif codé obligatoire, jamais de suppression.
     pub async fn cmpsv_annuler(
         &self,

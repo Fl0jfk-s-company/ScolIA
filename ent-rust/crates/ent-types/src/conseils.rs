@@ -478,6 +478,28 @@ pub struct MentionPasseeDto {
     pub appreciation: Option<String>,
 }
 
+/// Seuils des signaux du dossier (EVA-209). 0 dans `nb_matieres` ou `absences_nj` éteint le signal.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReglageAlertesDto {
+    pub moyenne_sous: f64,
+    pub baisse: f64,
+    pub matiere_sous: f64,
+    pub nb_matieres: i16,
+    pub absences_nj: i16,
+}
+
+impl Default for ReglageAlertesDto {
+    fn default() -> Self {
+        Self {
+            moyenne_sous: 10.0,
+            baisse: 2.0,
+            matiere_sous: 8.0,
+            nb_matieres: 2,
+            absences_nj: 4,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DossierEleveDto {
     pub eleve_id: Uuid,
@@ -490,6 +512,9 @@ pub struct DossierEleveDto {
     pub mentions_passees: Vec<MentionPasseeDto>,
     /// Signaux calculés (EVA-209), jamais une décision.
     pub alertes: Vec<String>,
+    /// Vœux d'orientation de l'élève les plus récents, dans son ordre.
+    #[serde(default)]
+    pub voeux: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
