@@ -153,6 +153,23 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 10, lot T4 (EDT-238) : un changement de dernière minute sans accusé une heure avant alerte la vie scolaire.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = ent
+                    .tache_de_fond("edt.accuses", &instance_id(), || async {
+                        ent.edt_alerter_non_accuses(chrono::Utc::now()).await.map(|n| n as i64)
+                    })
+                    .await
+                {
+                    tracing::warn!("alerte des changements non vus : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
     // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
     if distributeur_actif() {
         let ent = state.ent.clone();

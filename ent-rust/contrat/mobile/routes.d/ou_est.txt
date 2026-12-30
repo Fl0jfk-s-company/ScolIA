@@ -1,0 +1,5 @@
+# Socle 10, lot T4 : « où est cet élève » (journalisé), élèves sans cours, « J'ai vu » d'un changement de dernière minute.
+GET /edt/maintenant/eleves/{id}
+GET /edt/sans-cours
+GET /edt/changements-a-confirmer
+POST /edt/changements-a-confirmer/{id}/vu

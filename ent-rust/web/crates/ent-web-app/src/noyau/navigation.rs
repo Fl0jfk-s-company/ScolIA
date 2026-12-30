@@ -17,6 +17,8 @@ pub const EDT_COURS: &str = "/web/edt/cours";
 pub const REMPLACEMENTS: &str = "/web/edt/remplacements";
 /// Publication des versions d'emploi du temps (socle 10, T5) : réservée à `edt.publication_lire`.
 pub const PUBLICATION_EDT: &str = "/web/edt/publications";
+/// « Où est… ? » : élève, personnel, permanence et écran du hall (`edt.maintenant_lire`).
+pub const OU_EST: &str = "/web/edt/localiser";
 /// Changements d'emploi du temps vus par l'élève et sa famille : S2-5.
 pub const CHANGEMENTS_EDT: &str = "/web/changements-edt";
 /// Demandes d'emploi du temps des professeurs (T13) : les miennes (`edt.demande_faire`) et la file de l'adjoint (`edt.demande_traiter`).
@@ -826,6 +828,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel {
         v.push(entree("EDT de la semaine", EDT_SEMAINE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.a("edt.maintenant_lire") {
+        v.push(entree("Où est… ?", OU_EST, NomIcone::Personne));
     }
     // Socle 10 : demandes des professeurs, file de l'adjoint, abonnement à un agenda (le serveur revérifie chaque route).
     if moteur.a("edt.demande_faire") {

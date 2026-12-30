@@ -47,6 +47,7 @@ fun EcranRemplacementsCours(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes remplacements de cours")
         message?.let { Text(it, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("remp-message")) }
+        ChangementsAConfirmer(modele, { message = it })
         Chargeur("remplacements-cours", modele::sessionPerdue, {
             Lecture(RemplacementsCours.trier(modele.client!!.mesRemplacementsCours()), false, System.currentTimeMillis())
         }) { l, recharger ->

@@ -103,6 +103,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/visio-invitation") view=modules::visio::PageInvitationVisio/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
                 <Route path=path!("/web/portes-ouvertes") view=modules::accueil_public::PagePortesOuvertes/>
+                // Socle 10, EDT-217 : écran du hall, sans compte (jeton révocable).
+                <Route path=path!("/web/affichage-hall") view=modules::edt_localiser::PageEcranHall/>
                 <Route path=path!("/web/evenement/:slug") view=modules::invitations::PageInvitationPublique/>
                 <Route path=path!("/web/offres-partenaires") view=modules::partenariats::PageOffresPubliques/>
                 <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
@@ -667,6 +669,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("postbac/crous") view=modules::postbac_crous::PagePostbacCrous/>
                         <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
                         <Route path=path!("edt/demain") view=modules::edt_demain::PageDemainEdt/>
+                        <Route path=path!("edt/localiser") view=modules::edt_localiser::PageLocaliser/>
                         <Route path=path!("edt/perturbations") view=modules::edt_perturbations::PagePerturbationsEdt/>
                         <Route path=path!("edt/seances") view=modules::edt_seances::PageSeancesEdt/>
                         <Route path=path!("edt/contraintes") view=modules::edt_contraintes::PageContraintesEdt/>

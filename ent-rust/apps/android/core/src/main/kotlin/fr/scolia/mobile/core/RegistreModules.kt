@@ -17,6 +17,7 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_EQUIPE,
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         RemplacementsCours.DECLARATION,
+        OuEstEleve.DECLARATION,
         Annuaire.DECLARATION,
         QuiAppeler.DECLARATION,
         EquipeEnfant.DECLARATION,

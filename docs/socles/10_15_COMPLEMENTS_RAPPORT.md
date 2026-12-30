@@ -13,10 +13,16 @@ Manques relevés par la vérification du 29 décembre 2026, vérifiés dans le c
 | 15/A4, A12 | Le remplaçant n'était jamais averti | Avis de sollicitation, désignation, réponse, expiration et annulation ; écran « Mes remplacements de cours » sur Android et iOS. |
 | 15/A7 | Pas d'export au rectorat | File « Rectorat » : liste, export CSV (nature codée seulement), marquage, bordereau du jour. |
 | 15/A1 | L'agent n'apprenait pas la décision | Avis à la prise en compte, au refus, à la demande de précision et à l'annulation, sans nature ni motif. |
+| 10/T4 | Pas d'écran « où est tel élève » ni « élèves sans cours » (EDT-109, 111, 219) ; présence d'un personnel absente du web (110) | `/web/edt/localiser` et module mobile « Où est… ? » : recherche journalisée avec son usage, liste nominative de permanence par heure, « disponible / non disponible » journalisé. |
+| 10/T4 | Écran du hall (217) | Liens révocables, page publique `/web/affichage-hall` : changements du jour sans nom de personnel, motif ni élève. |
+| 10/T4 | Relevé des localisations (218) | Direction et CPE : mêmes élèves cherchés trois fois ou plus, ou réponses refusées, sur 92 jours au plus. |
+| 10/T4 | État du remplacement pour les familles (228) | Semaine de l'élève et de la classe : « Remplacement en recherche » ou « Remplacé par… », jamais le motif. |
+| 10/T4 | Accusé d'un changement de moins de 24 h (238) | « J'ai vu » (web, mobile) ; sans accusé une heure avant, le CPE est alerté une fois. |
 
 ## Limites
 
 - Annuler et rétablir ne valent que tant que la page de l'atelier reste ouverte ; le retrait et l'ajout d'un cours ne sont pas annulables.
 - Rectorat : pas de compteurs annuels à plafond par nature (ABP-291).
-- iOS : écrit sans compilation possible (pas de chaîne Swift dans l'environnement ni dans la CI).
-- Restent ouverts : réactions automatiques (T2), écrans T4, suppléance (A5), gels et purge (A2), présence (A3).
+- iOS : pas de chaîne Swift dans l'environnement de travail ; la CI compile le cœur et les captures.
+- Écran du hall : l'adresse n'est montrée qu'à la création (seule l'empreinte est gardée).
+- Restent ouverts : réactions automatiques (T2), suppléance (A5), gels et purge (A2), présence (A3).

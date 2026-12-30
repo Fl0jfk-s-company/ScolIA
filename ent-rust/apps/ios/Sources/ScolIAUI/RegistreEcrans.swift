@@ -16,6 +16,7 @@ enum RegistreEcrans {
             ecranAbsencesEquipe,
             ecranMesAbsences,
             ecranRemplacementsCours,
+            ecranOuEst,
             ecranAchats,
             ecranNotesFrais,
             ecranAlertesCours,

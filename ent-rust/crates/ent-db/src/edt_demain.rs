@@ -130,6 +130,8 @@ pub struct EleveSansCours {
     pub seance_id: Uuid,
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
 }
 
 impl PgEnt {
@@ -267,9 +269,11 @@ impl PgEnt {
         }
         let etab = a.etablissement_id;
         let mut lignes = sqlx::query_as::<_, EleveSansCours>(
-            "SELECT DISTINCT p.eleve_id, s.classe_id, s.id AS seance_id, s.heure_debut, s.heure_fin
+            "SELECT DISTINCT p.eleve_id, s.classe_id, s.id AS seance_id, s.heure_debut, s.heure_fin,
+                    trim(e.nom || ' ' || e.prenom) AS eleve_nom, s.classe
                FROM ent_edt_seance s
                CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, s.jour, s.cours_id) p
+               JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = p.eleve_id
               WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.cours_id IS NOT NULL
                 AND s.etat IN ('annulee', 'non_assuree', 'deplacee')
                 AND ($3::time IS NULL OR (s.heure_debut < $4 AND $3 < s.heure_fin))
@@ -280,7 +284,7 @@ impl PgEnt {
                      WHERE o.etablissement_id = s.etablissement_id AND o.jour = s.jour AND o.id <> s.id
                        AND o.cours_id IS NOT NULL AND o.etat IN ('prevue', 'modifiee', 'ajoutee', 'neutralisee')
                        AND o.heure_debut < s.heure_fin AND s.heure_debut < o.heure_fin)
-              ORDER BY s.heure_debut, s.classe_id, p.eleve_id, s.id",
+              ORDER BY s.heure_debut, s.classe, eleve_nom, p.eleve_id, s.id",
         )
         .bind(etab)
         .bind(jour)
@@ -517,6 +521,20 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // R-E37 : lecture unitaire, à l'instant, journalisée (en ajout seul).
+        sqlx::query(
+            "INSERT INTO ent_edt_presence_journal (id, etablissement_id, lecteur_user_id, agent_user_id, disponible)
+             VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(a.user_id)
+        .bind(user_id)
+        .bind(present)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         Ok(PresenceProfesseur { present })
     }
 }

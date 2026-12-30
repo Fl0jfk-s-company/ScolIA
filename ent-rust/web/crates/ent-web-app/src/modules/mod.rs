@@ -83,6 +83,7 @@ pub mod edt_contraintes;
 pub mod edt_demain;
 pub mod edt_demandes;
 pub mod edt_import;
+pub mod edt_localiser;
 pub mod edt_perturbations;
 pub mod edt_publication;
 pub mod edt_seances;

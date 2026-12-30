@@ -85,6 +85,13 @@ pub fn routes() -> Router<AppState> {
             "/edt/maintenant/professeurs/{id}",
             get(t4_maintenant_professeur),
         )
+        // Socle 10, lot T4 : accusé d'un changement de dernière minute, relevé des localisations, écran du hall.
+        .route("/edt/changements-a-confirmer", get(t4_a_confirmer))
+        .route("/edt/changements-a-confirmer/{id}/vu", post(t4_vu))
+        .route("/edt/localisation/releve", get(t4_releve))
+        .route("/edt/affichages", get(t4_affichages).post(t4_affichage_creer))
+        .route("/edt/affichages/{id}", delete(t4_affichage_revoquer))
+        .route("/edt/hall/{jeton}", get(t4_hall))
         // Délégations datées (ADM-04).
         .route("/delegations", get(delegations).post(accorder_delegation))
         .route("/delegations/mes", get(mes_delegations))
@@ -938,4 +945,106 @@ async fn t4_maintenant_professeur(
             .await
             .map_err(map_db)?,
     ))
+}
+
+use ent_db::edt_t4_complements::{
+    AffichageCree, AffichageHall, ChangementAConfirmer, ReleveLocalisation,
+};
+
+async fn t4_a_confirmer(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ChangementAConfirmer>>> {
+    Ok(Json(
+        s.ent
+            .edt_changements_a_confirmer(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn t4_vu(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_confirmer_changement(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn t4_releve(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<Json<Vec<ReleveLocalisation>>> {
+    Ok(Json(
+        s.ent
+            .edt_releve_localisation(&acteur(&session), p.du, p.au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn t4_affichages(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<AffichageHall>>> {
+    Ok(Json(
+        s.ent
+            .edt_affichages(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct AffichageBody {
+    libelle: String,
+}
+
+async fn t4_affichage_creer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AffichageBody>,
+) -> Res<(StatusCode, Json<AffichageCree>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .edt_affichage_creer(&acteur(&session), &b.libelle)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
+}
+
+async fn t4_affichage_revoquer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_affichage_revoquer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Route publique de l'écran du hall : le jeton seul, réponse jamais mise en cache ni indexée.
+async fn t4_hall(State(s): State<AppState>, Path(jeton): Path<String>) -> axum::response::Response {
+    use axum::http::{header, HeaderValue};
+    use axum::response::IntoResponse;
+    match s.ent.edt_hall_par_jeton(&jeton).await {
+        Ok(ecran) => {
+            let mut r = Json(ecran).into_response();
+            let h = r.headers_mut();
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            h.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+            r
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }

@@ -1077,3 +1077,99 @@ async fn t4_maintenant_eleve_journalise_interdiction_protection_et_presence_du_p
         Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
     ));
 }
+
+// ───────────────────────── Compléments T4 : hall, accusé, état du remplacement, élèves sans cours ─────────────────────────
+
+#[tokio::test]
+async fn t4_hall_accuse_sans_cours_et_etat_du_remplacement() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let c = cadre(&ent, &cast).await;
+    let g = dir(&cast);
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let remplacant = cast.profs.iter().find(|p| p.user_id != cast.prof.user_id).unwrap().user_id;
+    let r = ent
+        .edt_modifier_seance(&g, &cmd(s, ChangementSeance::Intervenant { remplacant_user_id: remplacant }))
+        .await
+        .unwrap();
+    assert!(r.applique);
+    // Décidé deux heures avant le cours (le journal est en ajout seul : on rapproche la séance, pas la décision) :
+    // à confirmer par le remplaçant, et par lui seul.
+    let debut: DateTime<Utc> = sqlx::query_scalar(
+        "UPDATE ent_edt_seance SET debut_utc = now() + interval '2 hours', fin_utc = now() + interval '3 hours'
+          WHERE id = $1 RETURNING debut_utc",
+    )
+    .bind(s)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    let moi = acteur(&cast, remplacant, Role::Prof);
+    let titulaire = acteur(&cast, cast.prof.user_id, Role::Prof);
+    let liste = ent.edt_changements_a_confirmer(&moi).await.unwrap();
+    assert_eq!(liste.len(), 1);
+    assert!(ent.edt_changements_a_confirmer(&titulaire).await.unwrap().is_empty());
+    let modif = liste[0].modification_id;
+    assert!(ent.edt_confirmer_changement(&titulaire, modif).await.is_err());
+    // Deux heures avant : pas encore d'alerte ; une demi-heure avant, une seule.
+    assert_eq!(ent.edt_alerter_non_accuses(debut - Duration::hours(2)).await.unwrap(), 0);
+    assert_eq!(ent.edt_alerter_non_accuses(debut - Duration::minutes(30)).await.unwrap(), 1);
+    assert_eq!(ent.edt_alerter_non_accuses(debut - Duration::minutes(20)).await.unwrap(), 0);
+    assert_eq!(notifs(&ent, cast.cpe.user_id, "edt.changement_non_accuse").await.len(), 1);
+    ent.edt_confirmer_changement(&moi, modif).await.unwrap();
+    ent.edt_confirmer_changement(&moi, modif).await.unwrap();
+    assert!(ent.edt_changements_a_confirmer(&moi).await.unwrap()[0].vu_le.is_some());
+
+    // Écran du hall : jeton, aucune personne nommée, révocation.
+    let cree = ent.edt_affichage_creer(&g, "Hall principal").await.unwrap();
+    assert!(ent.edt_affichage_creer(&titulaire, "x").await.is_err());
+    let ecran = ent.edt_hall_par_jeton(&cree.jeton).await.unwrap();
+    let json = serde_json::to_string(&ecran).unwrap();
+    assert!(!json.contains("user_id") && !json.contains("motif"), "{json}");
+    assert!(ent.edt_hall_par_jeton(&format!("{}-{}", e.simple(), "0".repeat(64))).await.is_err());
+    ent.edt_affichage_revoquer(&g, cree.affichage.id).await.unwrap();
+    assert!(ent.edt_hall_par_jeton(&cree.jeton).await.is_err());
+
+    // Élèves sans cours : nominatif (pour l'appel de permanence).
+    let s2 = seance_du(&ent, c.cr, c.lundi + Duration::days(7)).await;
+    ent.edt_modifier_seance(&g, &cmd(s2, ChangementSeance::Annulation)).await.unwrap();
+    let sans = ent.edt_eleves_sans_cours(&g, c.lundi + Duration::days(7), None, None).await.unwrap();
+    assert!(!sans.is_empty() && sans.iter().all(|x| !x.eleve_nom.is_empty() && x.classe.is_some()), "{sans:?}");
+
+    // Absence longue : l'élève lit l'état du remplacement, jamais le motif.
+    let agent = crate::tests_competences_c7b::agent_de(&ent, e, cast.prof.user_id).await;
+    let absence = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_absp_absence (id, etablissement_id, agent_id, debut, fin, saisie_par_user_id, saisie_canal, etat)
+         VALUES ($1,$2,$3,$4,$5,$6,'agent','validee')",
+    )
+    .bind(absence)
+    .bind(e)
+    .bind(agent)
+    .bind(paris(&ent, c.lundi + Duration::days(14), h(0, 0)).await)
+    .bind(paris(&ent, c.lundi + Duration::days(21), h(0, 0)).await)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_absp_remplacement (id, etablissement_id, absence_id, etape) VALUES ($1,$2,$3,'en_recherche')")
+        .bind(Uuid::new_v4())
+        .bind(e)
+        .bind(absence)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let harry = &cast.eleves[0];
+    let famille = acteur(&cast, harry.parent.user_id, Role::Parent);
+    let semaine = ent
+        .edt_semaine(&famille, crate::edt_admin::CibleEdt::Eleve(harry.id), c.lundi + Duration::days(14))
+        .await
+        .unwrap();
+    assert!(
+        semaine.seances.iter().any(|x| x.remplacement_etat.as_deref() == Some("Remplacement en recherche")),
+        "{:?}",
+        semaine.seances
+    );
+}

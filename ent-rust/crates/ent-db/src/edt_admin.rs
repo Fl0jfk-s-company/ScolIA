@@ -912,6 +912,10 @@ pub struct SeanceSemaine {
     /// Nouveau jour d'un cours déplacé (sur la séance d'origine) ou jour d'origine (sur la nouvelle).
     pub deplace_vers: Option<NaiveDate>,
     pub deplace_depuis: Option<NaiveDate>,
+    /// Absence longue du professeur (élève et classe) : « remplacement en recherche » ou « remplacé par… », jamais
+    /// le motif (EDT-228, R-E35).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remplacement_etat: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1244,6 +1248,7 @@ impl PgEnt {
                 statut: statut.to_string(),
                 deplace_vers: depl.map(|d| d.nouveau_jour),
                 deplace_depuis: None,
+                remplacement_etat: None,
             });
             ids.push(pl.prof_user_id);
             ids.extend(pl.remplacant_user_id);
@@ -1281,6 +1286,7 @@ impl PgEnt {
                 statut: "ajoutee".to_string(),
                 deplace_vers: None,
                 deplace_depuis: Some(d.jour_origine),
+                remplacement_etat: None,
             });
             ids.push(src.plan.prof_user_id);
         }
@@ -1332,6 +1338,7 @@ impl PgEnt {
                 statut: statut.to_string(),
                 deplace_vers: None,
                 deplace_depuis: None,
+                remplacement_etat: None,
             };
             match place {
                 Some(s) => *s = ajout,
@@ -1341,6 +1348,14 @@ impl PgEnt {
         ids.sort();
         ids.dedup();
         // Cette vue est lue aussi par les familles et les élèves (cible « élève ») : AR-04.
+        // Une absence longue se lit par l'état de son remplacement, chez l'élève, sa famille et la classe.
+        if matches!(cible, CibleEdt::Eleve(_) | CibleEdt::Classe(_)) {
+            let profs: Vec<Uuid> = seances.iter().map(|s| s.prof_user_id).collect();
+            let etats = crate::edt_t4_complements::etats_remplacement_tx(&mut tx, etab, &profs, lundi, dimanche).await?;
+            for s in &mut seances {
+                s.remplacement_etat = etats.get(&(s.prof_user_id, s.jour)).cloned();
+            }
+        }
         let noms = self.noms_publics(etab, &ids).await?;
         for s in &mut seances {
             s.prof_nom = noms.get(&s.prof_user_id).cloned();

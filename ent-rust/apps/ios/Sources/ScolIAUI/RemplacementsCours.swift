@@ -17,6 +17,7 @@ struct EcranRemplacementsCours: View {
         List {
             if let m = message { Section { Text(m).font(Academie.police(.headline)) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            ChangementsAConfirmer(modele: modele) { message = $0 }
             Chargeur(modele: modele, cle: "remplacements-cours", charger: {
                 let l = try await modele.client!.mesRemplacementsCours()
                 return Lecture(valeur: RemplacementsCours.trier(l), horsLigne: false, horodatage: Date())
