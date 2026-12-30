@@ -98,6 +98,8 @@ private struct InternatEnfant: View {
     }
 }
 
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
 /// La nuit à l'internat, pour le surveillant : qui est attendu, dans quelle chambre. Lecture seule ; l'appel de la nuit se
 /// fait dans l'écran d'appel. Un élève protégé n'est jamais nommé. Rien en cache hors ligne.
 struct EcranInternatNuit: View {
