@@ -262,6 +262,7 @@ private fun RegistreDesPai(modele: AppModele) {
 fun EcranMonPai(modele: AppModele, c: EtatConnexion.Connecte) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Projet d'accueil individualisé")
+        CarteInfirmerie(modele)
         when (c.espace.profil) {
             Profil.ELEVE -> c.me.eleveId?.let { PaiDe(modele, it) } ?: Text("Compte élève non lié.")
             Profil.FAMILLE -> AvecEnfants(modele) { e -> PaiDe(modele, e.id) }

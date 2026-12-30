@@ -14,7 +14,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use ent_db::sante_s2::{
-    Arrivee, Correction, EnvoiSuivi, Envoyer, EtatInfirmerie, Fermer, FermetureVue, FileInfirmerie, FiltreRegistre,
+    Arrivee, Correction, DeclarationInfirmerie, EnvoiSuivi, Envoyer, EtatInfirmerie, Fermer, FermetureVue, FileInfirmerie, FiltreRegistre,
     Issue, MouvementVue, PremiersSecours, VueVieScolaire,
 };
 use ent_db::sante_urgence::{UrgenceClasse, UrgenceEnvoyee};
@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // Infirmerie ouverte ou fermée (CS-14, CS-63)
         .route("/sante/infirmerie/etat", get(etat))
+        .route("/sante/infirmerie/declaration", get(declaration).put(declarer))
         .route("/sante/infirmerie/fermetures", post(fermer))
         .route("/sante/infirmerie/fermetures/{id}/reouverture", post(rouvrir))
         // Urgence en classe (SAN-308)
@@ -50,6 +51,15 @@ pub fn routes() -> Router<AppState> {
         // Registre des mouvements et urgences (SAN-134, 135)
         .route("/sante/registre", get(registre))
         .route("/sante/registre/export", get(registre_export))
+}
+
+async fn declaration(State(st): State<AppState>, s: EntSession) -> Res<Json<DeclarationInfirmerie>> {
+    json(st.ent.sante_infirmerie_declaration_for_actor(s.etablissement_id, &s.role).await)
+}
+
+async fn declarer(State(st): State<AppState>, s: EntSession, Json(d): Json<DeclarationInfirmerie>)
+    -> Res<Json<DeclarationInfirmerie>> {
+    json(st.ent.sante_infirmerie_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
 }
 
 fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {

@@ -2232,6 +2232,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pay_creancier", "finances", Portee::Etablissement),
     t("ent_pay_credit", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_credit_mouvement", "finances", Portee::Etablissement).perso().export(),
+    // Lot 8503 : report ou difficulté signalés par la famille, et leur réglage.
+    t("ent_pay_demande", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_demande_reglage", "finances", Portee::Etablissement)
+        .exc(Exception::SansHorodatage, "réglage unique par établissement"),
     t("ent_pay_dossier", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_iban_saisi", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_lot", "finances", Portee::Etablissement).neutralise(N_LOT),
@@ -2563,6 +2567,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_crise", "sante", Portee::Etablissement).perso(),
     t("ent_san_crise_cas", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_crise_contacts", "sante", Portee::Etablissement).perso(),
+    // SAN-105 : lieu, horaires et téléphone de l'infirmerie (aucune donnée d'élève).
+    t("ent_san_declaration", "sante", Portee::Etablissement),
     // Socle 34, lot S9 (7500) : journal des destructions (sans contenu) et pièces à effacer du magasin.
     t("ent_san_destruction", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_destruction_cible", "sante", Portee::Etablissement)

@@ -262,9 +262,11 @@ struct EcranMonPai: View {
     let modele: AppModele
     let me: Me
     let espace: Espace
+    @State private var infirmerie: [String] = []
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if !infirmerie.isEmpty { CarteInfirmerie(lignes: infirmerie).padding(.horizontal) }
             switch espace.profil {
             case .eleve:
                 if let id = me.eleveId { PaiDe(modele: modele, eleveId: id) } else { Text("Compte élève non lié.") }
@@ -275,6 +277,7 @@ struct EcranMonPai: View {
             }
         }
         .navigationTitle("Projet d'accueil individualisé")
+        .task { infirmerie = await lignesInfirmerie(modele) }
         .masqueSiCapture()
     }
 }

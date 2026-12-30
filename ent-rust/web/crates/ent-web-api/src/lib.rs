@@ -642,7 +642,9 @@ pub use sante_pai::{
     OppositionSaisie, PaiAChef, PaiDetail, ReconductionPai, ResultatSerieChef, SerieChef,
     SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
-pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
+pub use sante_registre::{
+    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, LigneRegistre,
+};
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
 };

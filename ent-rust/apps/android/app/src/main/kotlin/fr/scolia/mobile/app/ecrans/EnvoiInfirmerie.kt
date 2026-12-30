@@ -78,6 +78,7 @@ fun EcranEnvoiInfirmerie(modele: AppModele) {
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Envoyer à l'infirmerie")
+        CarteInfirmerie(modele)
         info?.let {
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("infirmerie-info")) { Text(it, Modifier.padding(16.dp)) }
         }
