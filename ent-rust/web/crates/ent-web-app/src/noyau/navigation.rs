@@ -159,6 +159,8 @@ pub const SIGNATURES: &str = "/web/signatures";
 /// Pièces demandées aux familles (socle 7, D5) : demander à une classe, contrôler.
 pub const PIECES_DEMANDEES: &str = "/web/documents/pieces";
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
+/// Ce qui attend et ce qui bloque dans les documents (socle 7, DCT-126).
+pub const SUIVI_DOCUMENTS: &str = "/web/documents/suivi";
 /// Classement de scans dans les dossiers d'élèves (socle 7, D11) : `documents.deposer`.
 pub const CLASSEMENT_SCANS: &str = "/web/documents/classement";
 pub const AUTOMATISMES: &str = "/web/automatismes";
@@ -1740,6 +1742,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Pièces demandées",
             PIECES_DEMANDEES,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel
+        && crate::modules::documents_suivi::DROITS
+            .iter()
+            .any(|d| moteur.a(d))
+    {
+        v.push(entree(
+            "Suivi des documents",
+            SUIVI_DOCUMENTS,
             NomIcone::Messages,
         ));
     }

@@ -70,6 +70,7 @@ pub mod demandes_famille;
 pub mod discipline;
 pub mod documents;
 pub mod documents_eleve;
+pub mod documents_suivi;
 pub mod dossier;
 pub mod dossier_arrivee;
 pub mod echanges_ecrans;

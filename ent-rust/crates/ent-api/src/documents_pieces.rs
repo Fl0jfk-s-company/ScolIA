@@ -28,6 +28,7 @@ const ELEVES_MAX: usize = 400;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/documents/bord", get(bord))
         .route("/documents/pieces/types", get(types))
         .route("/documents/pieces/demandes", post(demander))
         .route("/documents/pieces/demandes/{id}/annuler", post(annuler))
@@ -231,6 +232,26 @@ async fn deposer(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
+}
+
+/// Tableau de bord des documents (DCT-126) : des nombres, selon les droits de chacun.
+async fn bord(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ent_types::documents_bord::LigneBordDocumentsDto>>> {
+    let l = st
+        .ent
+        .documents_bord_for_actor(&acteur(&s))
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|x| ent_types::documents_bord::LigneBordDocumentsDto {
+                code: x.code.to_string(),
+                nombre: x.nombre,
+            })
+            .collect(),
+    ))
 }
 
 async fn a_controler(

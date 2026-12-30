@@ -109,6 +109,7 @@ mod bilans_cycle;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_vs;
+mod documents_bord;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;

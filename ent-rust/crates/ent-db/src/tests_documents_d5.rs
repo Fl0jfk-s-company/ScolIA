@@ -2906,3 +2906,37 @@ async fn t_famille_prevenue_et_relancee() {
     w.ent.distributeur(config(w.m.etab)).distribuer_tout().await.unwrap();
     assert_eq!(avis("Une pièce est à déposer de nouveau").await, 1);
 }
+
+// ───────────────────────── Tableau de bord (DCT-126) ─────────────────────────
+
+#[tokio::test]
+async fn t_tableau_de_bord_selon_les_droits() {
+    let Some(w) = W::nouveau().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let eleve = w.eleve("Bord").await;
+    w.lier(eleve, &w.lily, true, None).await;
+    let s = SujetPiece::Eleve(eleve);
+    let mut en_retard = w.demande("acte_naissance", s);
+    en_retard.echeance = Some(w.jour - chrono::Duration::days(3));
+    w.ent.demander_piece_for_actor(&w.adm(), en_retard).await.unwrap();
+    w.deposer_et_analyser(
+        &w.lily_a(),
+        w.depot("justificatif_domicile", s, None, vec![pdf_simple()]),
+    )
+    .await;
+    let bord = w.ent.documents_bord_for_actor(&w.adm()).await.unwrap();
+    let nombre = |c: &str| bord.iter().find(|l| l.code == c).map(|l| l.nombre);
+    assert_eq!(nombre("pieces_a_controler"), Some(1));
+    assert_eq!(nombre("demandes_en_retard"), Some(1));
+    // Un bloc vide ne s'affiche pas.
+    assert_eq!(nombre("pieces_ecartees"), None);
+    assert!(matches!(
+        w.ent.documents_bord_for_actor(&w.lily_a()).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        w.ent.documents_bord_for_actor(&w.prof()).await,
+        Err(EntDbError::Forbidden)
+    ));
+}

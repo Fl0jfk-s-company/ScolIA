@@ -79,6 +79,7 @@ pub mod discipline_d4;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod documents_acces;
+pub mod documents_bord;
 pub mod documents_coffre;
 pub mod documents_courrier;
 pub mod documents_identite;

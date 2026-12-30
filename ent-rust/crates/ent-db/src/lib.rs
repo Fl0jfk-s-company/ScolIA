@@ -204,6 +204,7 @@ pub mod competences_c5;
 pub mod competences_c8a;
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
+pub mod documents_bord;
 pub mod documents_pieces;
 pub mod documents_pieces_familles;
 pub mod documents_pieces_taches;
