@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import ScolIACore
 
@@ -24,3 +25,4 @@ struct SectionSurCeTelephone: View {
         }
     }
 }
+#endif
