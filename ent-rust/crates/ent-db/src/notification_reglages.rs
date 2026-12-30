@@ -44,6 +44,12 @@ pub fn jamais_retardee(kind: &str) -> bool {
                 | "acces.secours"
                 | "acces.visite"
                 | "discipline.incident_grave"
+                | "internat_absence_nuit"
+                | "internat_absence_nuit_annulee"
+                | "internat_malaise"
+                | "periscolaire_non_recuperes"
+                | "voyages_avis_familles"
+                | "voyages_terrain"
                 | "rgpd.violation_declaree"
                 | "rgpd.violation_echeance_72h"
                 | "securite_locaux.dgi"
@@ -475,7 +481,19 @@ mod tests {
 
     #[test]
     fn ce_qui_ne_peut_pas_attendre_n_est_pas_retarde_par_l_etablissement() {
-        for k in ["absence_constatee", "securite_locaux.dgi", "suivi.urgent", "visio_appel_entrant", "acces.alerte"] {
+        for k in [
+            "absence_constatee",
+            "securite_locaux.dgi",
+            "suivi.urgent",
+            "visio_appel_entrant",
+            "acces.alerte",
+            "internat_absence_nuit",
+            "internat_absence_nuit_annulee",
+            "internat_malaise",
+            "periscolaire_non_recuperes",
+            "voyages_avis_familles",
+            "voyages_terrain",
+        ] {
             assert!(jamais_retardee(k), "{k}");
         }
         for k in ["absence_justifiee", "copie_corrigee", "campagne", "formulaire"] {
