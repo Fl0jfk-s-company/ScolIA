@@ -455,4 +455,42 @@ pub struct DesignationMandatBody {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegleFratrieDto {
     pub par_foyer_de_vie: bool,
+    /// Absent à l'écriture : l'ordre en place est gardé.
+    #[serde(default)]
+    pub ordre: Option<OrdreFratrie>,
+}
+
+/// Quel enfant a le rang 1 d'une fratrie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrdreFratrie {
+    #[default]
+    Aine,
+    Cadet,
+    /// L'inscrit depuis le plus longtemps dans l'établissement.
+    Anciennete,
+}
+
+impl OrdreFratrie {
+    pub const TOUS: [OrdreFratrie; 3] = [Self::Aine, Self::Cadet, Self::Anciennete];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Aine => "aine",
+            Self::Cadet => "cadet",
+            Self::Anciennete => "anciennete",
+        }
+    }
+
+    pub fn depuis_code(code: &str) -> Self {
+        Self::TOUS.into_iter().find(|o| o.code() == code).unwrap_or_default()
+    }
+
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Self::Aine => "L'aîné",
+            Self::Cadet => "Le plus jeune",
+            Self::Anciennete => "Le plus anciennement inscrit",
+        }
+    }
 }

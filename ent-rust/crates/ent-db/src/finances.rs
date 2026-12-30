@@ -25,6 +25,7 @@
 
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
+use ent_types::finances_comptes::OrdreFratrie;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::{masquer_iban, DomainError};
 use ent_auth::Action;
@@ -1047,7 +1048,17 @@ pub(crate) async fn payeurs_liens(
     Ok(out)
 }
 
-/// Rang de l'élève dans la fratrie payée par un foyer (aîné = 1), parmi les
+/// (élève, naissance, entrée) du rang 1 au dernier ; une date inconnue passe après les autres.
+fn classer_fratrie(rows: &mut [(Uuid, Option<NaiveDate>, Option<NaiveDate>)], ordre: OrdreFratrie) {
+    let aine = |d: Option<NaiveDate>| (d.is_none(), d);
+    match ordre {
+        OrdreFratrie::Aine => rows.sort_by_key(|r| (aine(r.1), r.0)),
+        OrdreFratrie::Cadet => rows.sort_by_key(|r| (r.1.is_none(), std::cmp::Reverse(r.1), r.0)),
+        OrdreFratrie::Anciennete => rows.sort_by_key(|r| (aine(r.2), aine(r.1), r.0)),
+    }
+}
+
+/// Rang de l'élève dans la fratrie payée par un foyer (1 selon l'ordre réglé, l'aîné par défaut), parmi les
 /// élèves actifs ou préinscrits dont ce foyer est payeur.
 pub(crate) async fn rang_fratrie(
     conn: &mut PgConnection,
@@ -1056,18 +1067,17 @@ pub(crate) async fn rang_fratrie(
     eleve: Uuid,
 ) -> Result<i64, EntDbError> {
     // Réglage « foyer de vie » (6459) : les enfants de tous les comptes du même foyer comptent, pas seulement ceux du compte.
-    let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
+    let mut rows: Vec<(Uuid, Option<NaiveDate>, Option<NaiveDate>)> = sqlx::query_as(
         "WITH r AS (SELECT COALESCE((SELECT fratrie_par_foyer_de_vie FROM ent_fin_parametres WHERE etablissement_id = $1), false) AS vie),
               vie AS (SELECT DISTINCT x.foyer_id FROM ent_eleve_lien x, r
                        WHERE r.vie AND x.etablissement_id = $1 AND x.est_payeur AND x.suspendu_le IS NULL AND x.foyer_id IS NOT NULL
                          AND ent_lien_debiteur(x.etablissement_id, x.id, x.foyer_id) = $2)
-         SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
+         SELECT DISTINCT e.id, e.date_naissance, e.date_entree FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
           WHERE e.etablissement_id = $1 AND l.est_payeur
             AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 OR l.foyer_id IN (SELECT foyer_id FROM vie))
             AND l.suspendu_le IS NULL
-            AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
-          ORDER BY e.date_naissance NULLS LAST, e.id",
+            AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)",
     )
     .bind(etab)
     .bind(foyer)
@@ -1075,6 +1085,14 @@ pub(crate) async fn rang_fratrie(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let ordre: Option<String> =
+        sqlx::query_scalar("SELECT fratrie_ordre FROM ent_fin_parametres WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    let ordre = OrdreFratrie::depuis_code(ordre.as_deref().unwrap_or_default());
+    classer_fratrie(&mut rows, ordre);
     Ok(rows
         .iter()
         .position(|r| r.0 == eleve)
@@ -7124,4 +7142,25 @@ async fn ventilation_tx(
             montant_precedent_centimes,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests_fratrie {
+    use super::*;
+
+    #[test]
+    fn ordre_de_fratrie() {
+        let id = |n| Uuid::from_u128(n);
+        let d = |a| NaiveDate::from_ymd_opt(a, 1, 1);
+        // Aîné entré en dernier, cadet entré en premier, un enfant sans dates.
+        let base = vec![(id(1), d(2010), d(2024)), (id(2), d(2014), d(2020)), (id(3), None, None)];
+        let rangs = |o| {
+            let mut v = base.clone();
+            classer_fratrie(&mut v, o);
+            v.iter().map(|r| r.0.as_u128()).collect::<Vec<_>>()
+        };
+        assert_eq!(rangs(OrdreFratrie::Aine), [1, 2, 3]);
+        assert_eq!(rangs(OrdreFratrie::Cadet), [2, 1, 3]);
+        assert_eq!(rangs(OrdreFratrie::Anciennete), [2, 1, 3]);
+    }
 }

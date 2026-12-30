@@ -1,7 +1,7 @@
 //! « Qui paie » : les comptes payeurs d'un enfant (partage, moyen de paiement, quotient, tranche imposée, manques) et la
 //! liste des comptes incomplets avant l'émission. Montants et motif : le serveur ne les rend qu'à qui gère la facturation.
 
-use ent_web_api::finances_comptes_types::{CompteEnfantDto, TrancheImposeeBody};
+use ent_web_api::finances_comptes_types::{CompteEnfantDto, OrdreFratrie, RegleFratrieDto, TrancheImposeeBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Squelette, TonEtat, Variante,
@@ -336,15 +336,31 @@ pub fn RegleFratrie(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
                     <label class="fgc-case">
                         <input type="checkbox" prop:checked=r.par_foyer_de_vie disabled=!parametrer
                             on:change=move |ev| {
-                                let coche = event_target_checked(&ev);
+                                let regle = RegleFratrieDto { par_foyer_de_vie: event_target_checked(&ev), ordre: None };
                                 ecriture.lancer(async move {
-                                    session::client().finances_regler_fratrie(coche).await?;
+                                    session::client().finances_regler_fratrie(regle).await?;
                                     Ok("Règle de fratrie enregistrée. Elle s'applique aux prochains calculs.".to_string())
                                 });
                             }/>
                         " Compter les enfants de tous les comptes d'un même foyer de vie"
                     </label>
                     <p class="texte-attenue">"Décochée, le rang se compte sur les enfants payés par le même compte."</p>
+                    <label for="fgp-fratrie-ordre">"Premier enfant de la fratrie"</label>
+                    <select id="fgp-fratrie-ordre" disabled=!parametrer
+                        on:change=move |ev| {
+                            let regle = RegleFratrieDto {
+                                par_foyer_de_vie: r.par_foyer_de_vie,
+                                ordre: Some(OrdreFratrie::depuis_code(&event_target_value(&ev))),
+                            };
+                            ecriture.lancer(async move {
+                                session::client().finances_regler_fratrie(regle).await?;
+                                Ok("Règle de fratrie enregistrée. Elle s'applique aux prochains calculs.".to_string())
+                            });
+                        }>
+                        {OrdreFratrie::TOUS.map(|o| view! {
+                            <option value=o.code() selected=r.ordre.unwrap_or_default() == o>{o.libelle()}</option>
+                        }).collect_view()}
+                    </select>
                 </section>
             }
         })}
