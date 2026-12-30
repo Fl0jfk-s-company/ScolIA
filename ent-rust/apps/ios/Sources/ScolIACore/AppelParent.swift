@@ -109,4 +109,12 @@ public extension ApiClient {
     func declarerAbsenceAccueil(_ corps: DeclarationAccueilBody, cle: String? = nil) async throws -> DeclarationEnregistree {
         try decoder(try await envoyer("POST", "/vs/declarations/accueil", corps: try Self.encodeur.encode(corps), cle: cle))
     }
+
+    func motifsFamille() async throws -> [MotifAccueil] {
+        DeclarationFamille.motifsProposes(try await get("/motifs-absence"))
+    }
+
+    func declarerAbsenceFamille(_ corps: DeclarationFamilleBody, cle: String? = nil) async throws -> DeclarationEnregistree {
+        try decoder(try await envoyer("POST", "/vs/declarations/famille", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
 }

@@ -529,6 +529,7 @@ struct EcranAbsences: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "\(enfant.id)#\(rechargement)", charger: { direct(try await modele.client!.resumeEnfant(enfant.id)) }) { r, _ in
+                if enfant.peutJustifierAbsence { SectionPrevenirAbsence(modele: modele, eleveId: enfant.id, prenom: enfant.prenom, recharger: { rechargement += 1 }) }
                 Section("Absences à justifier") {
                     if r.absencesAJustifier.isEmpty { Text("Aucune absence à justifier pour \(enfant.prenom).") }
                     ForEach(r.absencesAJustifier) { a in
