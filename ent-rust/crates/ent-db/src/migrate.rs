@@ -405,6 +405,9 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    // 8502 puis 8503 ajoutent des motifs d'écart : rejouer la liste plus courte échoue sur les lignes qui les portent déjà.
+    ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
+    ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
