@@ -13,6 +13,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::*;
+use super::receptions::{Denrees, SuiviReceptions};
 use super::ActionMotif;
 use crate::modules::finances::modele::euros;
 use crate::noyau::coquille::use_droits_moteur;
@@ -107,6 +108,10 @@ pub fn PageAchats() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(c))) => view! { <DetailCommande detail=c ecriture=ecriture/> }.into_any(),
         }}
+        {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
+            <SuiviReceptions/>
+            <Denrees/>
+        })}
         <section aria-labelledby="ac-reliquats">
             <h2 id="ac-reliquats" class="vs-section-titre">"Reliquats à recevoir"</h2>
             {move || match reliquats.get() {

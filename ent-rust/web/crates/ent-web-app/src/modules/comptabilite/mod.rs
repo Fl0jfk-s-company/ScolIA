@@ -14,8 +14,8 @@ mod inventaire;
 mod lettrage;
 mod modele;
 mod regimes;
-mod reprise;
 mod reglementation;
+mod reprise;
 mod schemas;
 mod ventilation;
 
@@ -49,8 +49,8 @@ use modele::{
     phrase_totaux, plus_anciens_brouillards, totaux_balance, LigneSaisie,
 };
 use regimes::Regimes;
-use reprise::RepriseComplements;
 use reglementation::Reglementation;
+use reprise::RepriseComplements;
 use schemas::Schemas;
 use ventilation::Ventilation;
 

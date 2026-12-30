@@ -42,7 +42,7 @@ pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
-        "ent_cg_balance_n1", "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
+        "ent_cg_colis", "ent_cg_denree_prix", "ent_cg_denree_produit", "ent_cg_balance_n1", "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
         "ent_cg_demande_contributeur",
         "ent_cg_collision_levee",
         "ent_cg_declaration_interet",
@@ -1820,4 +1820,66 @@ async fn cg13a_facture_non_parvenue_calculee_de_la_reception() {
         ent.cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(12, 11))
             .await,
     );
+}
+
+/// CG4 : colis reçu puis contrôlé par la réception, commande de denrées à la mercuriale, facture attendue signalée.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg4_colis_denrees_et_facture_attendue() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_commandes(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Primeurs du Marais", None).await;
+    let produit = ent
+        .cg_creer_denree_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerDenreeBody { fournisseur_id: f.id, libelle: "Pommes".into(), unite: "kg".into(), compte_numero: "606300".into() },
+            t(10, 9),
+        )
+        .await
+        .unwrap();
+    let cmd_body = CommanderDenreesBody { fournisseur_id: f.id, date_livraison: d_(2026, 10, 15), lignes: vec![LigneCommandeDenreeBody { produit_id: produit, quantite: 20 }] };
+    en_conflit(ent.cg_commander_denrees_a(c.etab, c.sec, SEC, &cmd_body, t(10, 10)).await);
+    for (du, pu) in [(d_(2026, 10, 1), 200), (d_(2026, 10, 14), 250), (d_(2026, 10, 20), 300)] {
+        ent.cg_prix_denree_a(c.etab, c.sec, SEC, produit, &PrixDenreeBody { du, pu_ht_centimes: pu, tva_bp: 0 }, t(10, 10)).await.unwrap();
+    }
+    // Le prix en vigueur à la date de livraison.
+    let cmd = ent.cg_commander_denrees_a(c.etab, c.sec, SEC, &cmd_body, t(10, 11)).await.unwrap();
+    assert_eq!(cmd.lignes[0].total_ht_centimes, 5_000);
+
+    let colis = ent
+        .cg_recevoir_colis_a(c.etab, c.sec, SEC, &RecevoirColisBody { description: "Cagette".into(), transporteur: None, commande_id: None }, t(10, 12))
+        .await
+        .unwrap();
+    assert_eq!(colis.colis[0].etat, "a_identifier");
+    let s = ent
+        .cg_traiter_colis_a(c.etab, c.sec, SEC, colis.colis[0].id, &TraiterColisBody { commande_id: Some(cmd.commande.id) }, t(10, 13))
+        .await
+        .unwrap();
+    assert_eq!(s.colis[0].etat, "a_controler");
+    let rec = EnregistrerReceptionBody {
+        date_reception: d_(2026, 10, 15),
+        lignes: vec![ReceptionLigneBody { commande_ligne_id: cmd.lignes[0].id, quantite_conforme: 18, quantite_ecart: 2, ecart_nature: Some("non_conforme".into()), commentaire: None }],
+        ..Default::default()
+    };
+    ent.cg_enregistrer_reception_a(c.etab, c.sec, SEC, cmd.commande.id, &rec, t(12, 9)).await.unwrap();
+    let s = ent.cg_suivi_receptions_a(c.etab, c.sec, SEC, t(12, 10)).await.unwrap();
+    assert!(s.colis.is_empty(), "contrôlé par la réception");
+    assert_eq!((s.a_facturer.len(), s.a_facturer[0].montant_ttc_centimes), (1, 4_500));
+
+    let corps = CreerContratBody {
+        fournisseur_id: f.id,
+        objet: "Maintenance".into(),
+        compte_numero: "616000".into(),
+        tva_bp: Some(0),
+        periodicite: "trimestrielle".into(),
+        montant_echeance_ht_centimes: 100_000,
+        date_debut: d_(2026, 9, 1),
+        date_fin: d_(2027, 8, 31),
+        reconduction_tacite: false,
+        preavis_jours: None,
+    };
+    ent.cg_creer_contrat_a(c.etab, c.sec, SEC, &corps, t(10, 14)).await.unwrap();
+    let s = ent.cg_suivi_receptions_a(c.etab, c.sec, SEC, t(12, 11)).await.unwrap();
+    assert!(s.factures_attendues.iter().any(|x| x.date_echeance == d_(2026, 9, 1)));
 }

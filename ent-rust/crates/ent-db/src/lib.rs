@@ -920,6 +920,7 @@ mod comptabilite_analytique;
 mod comptabilite_immo;
 mod comptabilite_annexe;
 mod comptabilite_inventaire;
+mod comptabilite_receptions;
 mod comptabilite_budget;
 mod comptabilite_tresorerie;
 mod tresorerie_formats;
