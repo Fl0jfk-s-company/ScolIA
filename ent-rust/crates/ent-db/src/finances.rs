@@ -5882,6 +5882,7 @@ impl PgEnt {
         let par_enfant = crate::finances_famille_vue::totaux_par_enfant(&mut tx, etab, &payes).await?;
         let releve_informatif =
             crate::finances_famille_vue::releve_informatif(&mut tx, etab, user, &foyers, aujourd_hui()).await?;
+        let releves = crate::finances_famille_vue::releves_simplifies(&mut tx, etab, &payes, aujourd_hui()).await?;
         let mut comptes = Vec::new();
         for f in foyers {
             let lecteur = partages.contains(&f).then_some(user);
@@ -5903,6 +5904,7 @@ impl PgEnt {
             c.soldes_comptabilite.retain(|s| vus.insert((s.payeur.clone(), s.au)));
         }
         Ok(EspaceFamilleFinancesDto {
+            releves,
             par_enfant,
             releve_informatif,
             comptes,

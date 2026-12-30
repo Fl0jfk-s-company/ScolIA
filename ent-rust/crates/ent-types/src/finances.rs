@@ -742,6 +742,23 @@ pub struct EspaceFamilleFinancesDto {
     pub releve_informatif: Vec<TotalEnfantDto>,
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
+    /// FAC-252 : pour chaque compte payé, ce qu'il faut payer, quand, comment et qui appeler.
+    #[serde(default)]
+    pub releves: Vec<ReleveSimplifieDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleveSimplifieDto {
+    pub foyer_id: Uuid,
+    pub en_retard_centimes: i64,
+    /// Tout ce qui reste à payer, retard compris.
+    pub du_centimes: i64,
+    pub prochaine_date: Option<NaiveDate>,
+    pub prochaine_centimes: i64,
+    /// Phrase prête à afficher : prélèvement, chèque ou virement avec sa référence.
+    pub comment_payer: String,
+    /// Coordonnées de l'établissement ; vide s'il n'en a pas réglé.
+    pub contact: String,
 }
 
 /// Un mois comptable (socle 24, lot F9).
