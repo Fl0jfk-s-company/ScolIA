@@ -212,33 +212,6 @@ fn Ligne(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn regle(niveau: &str, midi: bool) -> RegleSortieNiveau {
-        RegleSortieNiveau {
-            niveau: niveau.into(),
-            matin_autorise: false,
-            midi_autorise: midi,
-            soir_autorise: true,
-            choix_parent_interdit: false,
-        }
-    }
-
-    #[test]
-    fn niveaux_habituels_puis_ceux_de_l_etablissement_sans_doublon() {
-        let l = lignes_niveau(
-            &["6ème".into(), "2de".into(), "CM2".into()],
-            &[regle("cm2", true)],
-        );
-        assert_eq!(l.len(), 8);
-        assert_eq!(l[0], ("6e".into(), LIBRE, false));
-        assert_eq!(l[7].0, "CM2");
-        assert!(l[7].2 && !l[7].1.matin && l[7].1.midi);
-    }
-}
-
 /// Laisser sortir un élève dont le prochain cours est sur un autre site.
 #[component]
 fn ChangementSite() -> impl IntoView {
@@ -264,5 +237,32 @@ fn ChangementSite() -> impl IntoView {
             <ent_web_ui::Case id="rs-site-oui" libelle="Autoriser la sortie quand le cours suivant est sur un autre site" coche=coche/>
             <ent_web_ui::Bouton variante=Variante::Secondaire on_click=enregistrer>"Enregistrer"</ent_web_ui::Bouton>
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn regle(niveau: &str, midi: bool) -> RegleSortieNiveau {
+        RegleSortieNiveau {
+            niveau: niveau.into(),
+            matin_autorise: false,
+            midi_autorise: midi,
+            soir_autorise: true,
+            choix_parent_interdit: false,
+        }
+    }
+
+    #[test]
+    fn niveaux_habituels_puis_ceux_de_l_etablissement_sans_doublon() {
+        let l = lignes_niveau(
+            &["6ème".into(), "2de".into(), "CM2".into()],
+            &[regle("cm2", true)],
+        );
+        assert_eq!(l.len(), 8);
+        assert_eq!(l[0], ("6e".into(), LIBRE, false));
+        assert_eq!(l[7].0, "CM2");
+        assert!(l[7].2 && !l[7].1.matin && l[7].1.midi);
     }
 }

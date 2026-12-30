@@ -212,17 +212,6 @@ fn FormulaireAccord(fiche: AutorisationFicheDto, ecriture: Ecriture) -> impl Int
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn creneaux_en_clair() {
-        assert_eq!(libelle_creneaux(false, true, true), "midi, soir");
-        assert_eq!(libelle_creneaux(false, false, false), "aucune sortie");
-    }
-}
-
 /// Une classe : qui n'a pas choisi, saisie des coupons papier, relance des familles et export.
 #[component]
 fn ParClasse(ecriture: Ecriture) -> impl IntoView {
@@ -350,4 +339,15 @@ fn csv_accords(l: &[AccordClasseDto]) -> String {
         ));
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creneaux_en_clair() {
+        assert_eq!(libelle_creneaux(false, true, true), "midi, soir");
+        assert_eq!(libelle_creneaux(false, false, false), "aucune sortie");
+    }
 }
