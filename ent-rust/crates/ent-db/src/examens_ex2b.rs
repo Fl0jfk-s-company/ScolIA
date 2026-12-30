@@ -142,7 +142,8 @@ impl PgEnt {
                 motif_interne: None,
                 origine: None,
                 origine_ref: Some(epreuve),
-                cle: Some(format!("exa:{epreuve}:{}", s.seance_id)),
+                // Pas de clé : un cours neutralisé n'est plus proposé, et une neutralisation levée doit pouvoir être refaite.
+                cle: None,
                 forcer: None,
                 apercu: false,
             };

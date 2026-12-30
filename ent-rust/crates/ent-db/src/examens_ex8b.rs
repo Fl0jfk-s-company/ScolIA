@@ -12,6 +12,8 @@ use chrono::NaiveDate;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::evaluations_v3::types_v3;
+use crate::evaluations_v3_eval::publier_evt;
 use crate::evaluations_v10::{creer_commune_tx, NouvelleCommune};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
@@ -92,13 +94,16 @@ impl PgEnt {
         if candidats.is_empty() {
             return Err(refus(RefusMetier::Invalide, "aucun candidat"));
         }
-        // Public de chaque cours de la matière ce jour-là.
-        let public: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-            "SELECT c.id, c.annee_id, p.eleve_id FROM ent_cours c
+        // Public de chaque cours de la matière ce jour-là, et si la période de l'élève est encore ouverte. Le cours de la
+        // classe passe avant celui d'un groupe quand un candidat suit les deux ; un cours repris non vérifié ne compte pas.
+        let public: Vec<(Uuid, Uuid, Uuid, bool)> = sqlx::query_as(
+            "SELECT c.id, c.annee_id, p.eleve_id, COALESCE(pe.etat = 'ouverte', false) FROM ent_cours c
               CROSS JOIN LATERAL ent_public_cours_jour(c.etablissement_id, $3, c.id) p
+              LEFT JOIN LATERAL eva_periode_eleve_jour($1, p.eleve_id, $3) pe ON true
               WHERE c.etablissement_id = $1 AND c.matiere_id = $2 AND c.ouvert_le <= $3
                 AND (c.ferme_le IS NULL OR c.ferme_le >= $3)
-              ORDER BY c.id",
+                AND NOT (c.source = 'reprise' AND c.a_verifier)
+              ORDER BY (c.classe_id IS NULL), c.id",
         )
         .bind(etab)
         .bind(matiere)
@@ -106,19 +111,28 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let candidats: BTreeSet<Uuid> = candidats.into_iter().collect();
         let mut places = BTreeSet::new();
+        let mut ouverts = BTreeSet::new();
         let mut par_cours: BTreeMap<Uuid, (Uuid, usize, Vec<Uuid>)> = BTreeMap::new();
-        for (cours, annee, eleve) in public {
+        for (cours, annee, eleve, ouverte) in public {
             let e = par_cours.entry(cours).or_insert((annee, 0, Vec::new()));
             e.1 += 1;
             if candidats.contains(&eleve) && places.insert(eleve) {
                 e.2.push(eleve);
+                if ouverte {
+                    ouverts.insert(cours);
+                }
             }
         }
         par_cours.retain(|_, v| !v.2.is_empty());
         let annee = par_cours.values().next().map(|v| v.0).ok_or_else(|| {
             refus(RefusMetier::Invalide, "aucun candidat n'a de cours de cette matière à la date de l'épreuve")
         })?;
+        // Même règle que la création à la main (CE-47) : pas d'évaluation dans une période arrêtée pour tous.
+        if par_cours.keys().any(|c| !ouverts.contains(c)) {
+            return Err(refus(RefusMetier::Invalide, "la période est arrêtée pour les candidats d'un des cours à la date de l'épreuve"));
+        }
         let titre: String = libelle.chars().take(160).collect::<String>().replace('\n', " ");
         let mut ids = Vec::new();
         for (cours, (annee_cours, effectif, eleves)) in &par_cours {
@@ -153,6 +167,7 @@ impl PgEnt {
                     .map_err(db)?;
                 }
             }
+            publier_evt(&mut tx, etab, types_v3::EVALUATION_CREEE, id, acteur).await?;
             ids.push(id);
         }
         let commune = creer_commune_tx(

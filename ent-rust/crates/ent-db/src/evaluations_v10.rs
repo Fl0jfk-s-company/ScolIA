@@ -471,8 +471,6 @@ fn liste_evaluations(ids: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
     Ok(ids)
 }
 
-/// Rattache des évaluations à une commune (verrou sur la commune puis sur chaque évaluation). Tout ou rien. Rend
-/// les évaluations effectivement rattachées (celles déjà dans la commune sont ignorées).
 /// Ce qu'il faut pour ouvrir une évaluation commune.
 pub(crate) struct NouvelleCommune<'a> {
     pub annee: Uuid,
@@ -527,6 +525,8 @@ pub(crate) async fn creer_commune_tx(
     Ok(c)
 }
 
+/// Rattache des évaluations à une commune (verrou sur la commune puis sur chaque évaluation). Tout ou rien. Rend
+/// les évaluations effectivement rattachées (celles déjà dans la commune sont ignorées).
 async fn rattacher_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,

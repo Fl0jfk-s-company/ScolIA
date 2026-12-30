@@ -151,6 +151,9 @@ async fn ex8_evaluations_de_l_epreuve_au_21() {
     let (n, commune): (i64, Option<Uuid>) = sqlx::query_as("SELECT count(*), min(commune_id::text)::uuid FROM eva_evaluation WHERE etablissement_id = $1 AND cours_id = $2")
         .bind(etab).bind(cours).fetch_one(pool).await.unwrap();
     assert_eq!((n, commune), (1, Some(r.commune_id)));
+    let crees: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event e JOIN eva_evaluation v ON v.id = e.aggregate_id WHERE e.etablissement_id = $1 AND v.cours_id = $2 AND e.type = 'evaluations.creee'")
+        .bind(etab).bind(cours).fetch_one(pool).await.unwrap();
+    assert_eq!(crees, 1, "création annoncée comme une évaluation saisie à la main");
     assert!(conflit(ent.examens_epreuve_evaluations_creer_for_actor(etab, dir, "direction", ep, 20_000).await), "une seule fois");
 }
 
@@ -192,4 +195,10 @@ async fn ex2_cours_touches_et_neutralisation() {
     assert!(r.neutralisees >= 1, "{r:?} {c:?}");
     let apres = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
     assert!(apres.iter().all(|s| s.seance_id != mien.seance_id), "plus proposé");
+    // Le cours est rétabli : la neutralisation peut être refaite pour de bon.
+    sqlx::query("UPDATE ent_edt_seance SET statut = 'prevue' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(mien.seance_id).execute(pool).await.unwrap();
+    let r = ent.examens_seances_neutraliser_for_actor(etab, dir, "direction", ep).await.unwrap();
+    assert!(r.neutralisees >= 1, "{r:?}");
+    let encore = ent.examens_seances_touchees_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(encore.iter().all(|s| s.seance_id != mien.seance_id), "neutralisé une seconde fois");
 }
