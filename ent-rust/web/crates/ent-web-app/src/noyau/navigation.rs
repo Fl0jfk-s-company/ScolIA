@@ -313,6 +313,7 @@ pub const MES_ABSENCES_PERSONNEL: &str = "/web/personnel/absences";
 pub const DECLARER_ABSENCE_PERSONNEL: &str = "/web/personnel/absences/declarer";
 pub const FILES_ABSENCES_PERSONNEL: &str = "/web/personnel/instruction-absences";
 pub const CE_MATIN: &str = "/web/personnel/ce-matin";
+pub const CONSERVATION_ABSENCES: &str = "/web/personnel/conservation-absences";
 pub const SIGNALER_ABSENCE: &str = "/web/personnel/signaler-absence";
 pub const MES_REMPLACEMENTS: &str = "/web/personnel/remplacements";
 /// Heures, remplacement de courte durée et paramétrage (socle 15, A11d à A11f). « Mes heures » et le volontariat
@@ -1893,6 +1894,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Absences à instruire",
             FILES_ABSENCES_PERSONNEL,
             NomIcone::Annonce,
+        ));
+    }
+    if moteur.a("personnels.absences.conservation") {
+        v.push(entree(
+            "Conservation des absences",
+            CONSERVATION_ABSENCES,
+            NomIcone::Horloge,
         ));
     }
     if moteur.a("personnels.absences.signaler") {
