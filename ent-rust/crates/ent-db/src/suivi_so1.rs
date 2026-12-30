@@ -71,6 +71,10 @@ pub struct MembreCercle {
     pub au: Option<NaiveDate>,
     /// Vrai si un empêchement couvre aujourd'hui (cellule protection).
     pub empeche: bool,
+    /// Nom affiché de l'agent.
+    pub nom: String,
+    /// L'empêchement en cours, pour le lever.
+    pub empechement_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
@@ -91,6 +95,7 @@ pub struct AdulteConfiance {
     pub agent_id: Uuid,
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
+    pub nom: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, serde::Serialize)]
@@ -103,6 +108,7 @@ pub struct EntreeAcces {
     pub objet_id: Option<Uuid>,
     pub contexte: Option<String>,
     pub le: DateTime<Utc>,
+    pub acteur_nom: String,
 }
 
 impl PgEnt {
@@ -478,7 +484,12 @@ impl PgEnt {
         let v = sqlx::query_as::<_, MembreCercle>(
             "SELECT m.id, m.cercle, m.agent_id, m.role_cercle, m.du, m.au, \
                     EXISTS (SELECT 1 FROM ent_ip_empechement e WHERE e.etablissement_id = m.etablissement_id AND e.agent_id = m.agent_id \
-                            AND e.du <= $3 AND (e.au IS NULL OR e.au >= $3)) AS empeche \
+                            AND e.du <= $3 AND (e.au IS NULL OR e.au >= $3)) AS empeche, \
+                    COALESCE((SELECT btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_agent a \
+                        JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+                       WHERE a.etablissement_id = m.etablissement_id AND a.id = m.agent_id), 'Agent') AS nom, \
+                    (SELECT e.id FROM ent_ip_empechement e WHERE e.etablissement_id = m.etablissement_id AND e.agent_id = m.agent_id \
+                        AND e.du <= $3 AND (e.au IS NULL OR e.au >= $3) ORDER BY e.du LIMIT 1) AS empechement_id \
              FROM ent_sui_cercle_membre m WHERE m.etablissement_id = $1 AND m.cercle = $2 AND m.au IS NULL ORDER BY m.du, m.id",
         )
         .bind(etab)
@@ -717,7 +728,11 @@ impl PgEnt {
         self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, AdulteConfiance>(
-            "SELECT id, agent_id, du, au FROM ent_sui_adulte_confiance WHERE etablissement_id = $1 AND au IS NULL ORDER BY du, id",
+            "SELECT c.id, c.agent_id, c.du, c.au, \
+                    COALESCE((SELECT btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_agent a \
+                        JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+                       WHERE a.etablissement_id = c.etablissement_id AND a.id = c.agent_id), 'Agent') AS nom \
+               FROM ent_sui_adulte_confiance c WHERE c.etablissement_id = $1 AND c.au IS NULL ORDER BY c.du, c.id",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -775,7 +790,11 @@ impl PgEnt {
         }
         let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let v = sqlx::query_as::<_, EntreeAcces>(
-            "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le FROM ent_sui_acces \
+            "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le, \
+                    COALESCE((SELECT btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_personne p \
+                       WHERE p.etablissement_id = ent_sui_acces.etablissement_id AND p.user_id = ent_sui_acces.acteur_user_id LIMIT 1), \
+                       'Compte') AS acteur_nom \
+               FROM ent_sui_acces \
              WHERE etablissement_id = $1 AND cercle = $2 \
                AND (objet_id IS NULL OR (objet_id NOT IN (SELECT id FROM ent_ip_dossier WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
                     AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \

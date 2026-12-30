@@ -45,6 +45,9 @@ pub struct PieceEntranteDto {
     pub quarantaine_motif: Option<String>,
     /// Le PDF portait du texte lisible (sinon la pièce se saisit à la main : pas d'OCR).
     pub texte_natif: bool,
+    /// Le texte vient de la lecture d'un scan (reconnaissance de caractères) : chaque champ est à vérifier.
+    #[serde(default)]
+    pub texte_ocr: bool,
     pub fournisseur_id: Option<Uuid>,
     pub fournisseur_numero: Option<String>,
     pub fournisseur_nom: Option<String>,
@@ -81,7 +84,7 @@ pub struct ChampLuDto {
     pub champ: String,
     /// Dates `AAAA-MM-JJ`, montants en centimes, taux en points de base.
     pub valeur: String,
-    /// `texte_natif` ou `modele_fournisseur` (`structure`, `ocr_regle` et `ia` sont réservés).
+    /// `texte_natif`, `ocr_regle` (scan), `structure` ou `modele_fournisseur` (`ia` est réservé).
     pub source: String,
     pub confiance: i32,
     pub page: Option<i32>,
@@ -175,4 +178,121 @@ pub struct ExactitudeFournisseurDto {
     pub identiques: i64,
     /// Ancres connues pour ce champ chez ce fournisseur.
     pub ancres: i64,
+}
+
+// ───────────────────────── Réception par courriel (CG20, CGA-372 et CGA-373) ─────────────────────────
+
+/// Réglage de la réception et de la lecture des scans, par établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglageReception {
+    /// Adresse choisie par l'établissement à la place de l'adresse attribuée (unique entre établissements).
+    pub adresse: Option<String>,
+    pub actif: bool,
+    /// Les adresses des contacts des fournisseurs actifs sont acceptées sans autre geste.
+    pub contacts_fournisseurs: bool,
+    /// Un message en quarantaine non traité est rejeté après ce délai (1 à 180 jours).
+    pub jours_quarantaine: i32,
+    /// Lire automatiquement les images et les PDF sans texte.
+    pub lecture_scans: bool,
+    /// Vrai si le serveur dispose du lecteur de scans (ignoré à l'enregistrement).
+    #[serde(default)]
+    pub lecteur_disponible: bool,
+    /// Le fichier d'un message rejeté est détruit après ce délai (0 à 180 jours).
+    #[serde(default = "conservation_rejetes_par_defaut")]
+    pub jours_conservation_rejetes: i32,
+    /// Adresse propre à l'établissement, attribuée d'office (ignorée à l'enregistrement).
+    #[serde(default)]
+    pub adresse_attribuee: String,
+    /// Vrai tant qu'aucun domaine de réception n'est relié (ignoré à l'enregistrement).
+    #[serde(default)]
+    pub adresse_provisoire: bool,
+}
+
+fn conservation_rejetes_par_defaut() -> i32 {
+    30
+}
+
+impl Default for ReglageReception {
+    fn default() -> Self {
+        Self {
+            adresse: None,
+            actif: true,
+            contacts_fournisseurs: true,
+            jours_quarantaine: 30,
+            lecture_scans: true,
+            lecteur_disponible: false,
+            jours_conservation_rejetes: conservation_rejetes_par_defaut(),
+            adresse_attribuee: String::new(),
+            adresse_provisoire: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpediteurDto {
+    pub id: Uuid,
+    /// Une adresse (`compta@fournisseur.fr`) ou un domaine (`@fournisseur.fr`).
+    pub motif: String,
+    pub fournisseur_id: Option<Uuid>,
+    pub fournisseur_nom: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AjouterExpediteurBody {
+    pub motif: String,
+    #[serde(default)]
+    pub fournisseur_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CourrielPieceDto {
+    pub nom: String,
+    pub piece_id: Option<Uuid>,
+    pub piece_numero: Option<String>,
+    pub refus: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CourrielRecuDto {
+    pub id: Uuid,
+    pub expediteur: String,
+    pub objet: String,
+    pub recu_le: DateTime<Utc>,
+    /// `quarantaine`, `a_traiter`, `traite` ou `rejete`.
+    pub etat: String,
+    pub motif: Option<String>,
+    pub nb_pieces: i32,
+    pub pieces: Vec<CourrielPieceDto>,
+}
+
+/// Simulation d'un message reçu : soit un fichier `.eml` complet (`eml_base64`), soit expéditeur, objet et une pièce jointe.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimulerCourrielBody {
+    #[serde(default)]
+    pub eml_base64: Option<String>,
+    #[serde(default)]
+    pub expediteur: Option<String>,
+    #[serde(default)]
+    pub objet: Option<String>,
+    #[serde(default)]
+    pub nom_piece: Option<String>,
+    #[serde(default)]
+    pub contenu_base64: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccepterCourrielBody {
+    /// Ajouter l'expéditeur aux adresses acceptées.
+    #[serde(default)]
+    pub retenir_expediteur: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RejeterCourrielBody {
+    pub motif: String,
 }

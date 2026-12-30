@@ -290,7 +290,9 @@ mod structure_l4;
 mod structure_lieux;
 pub use structure_l4::*;
 mod suivi;
+mod suivi_cercles;
 pub use orientation_suite::*;
+pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -373,6 +375,7 @@ mod personnels_suivi;
 mod personnels_temporaires;
 mod personnels_types_mission;
 pub mod pilotage;
+pub use pilotage::{FicheIndicateurApi, VersionFicheApi};
 mod planning_service;
 mod portail;
 mod publications;
@@ -796,8 +799,8 @@ pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
     CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
-    ScrutinDetailApi, SiegeInstance, TypeInstance,
+    LigneComposition, MandatApi, PersonneChoixApi, RegleInstance, ResultatApi, SaisieApi,
+    ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
     CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,

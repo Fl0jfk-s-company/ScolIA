@@ -1109,6 +1109,7 @@ pub fn PageActes() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok((l, delais))) => view! {
+                <p><a href="/web/api/deliberations/export" rel="external" download="registre-des-actes.csv">"Exporter le registre (CSV)"</a></p>
                 {if l.is_empty() {
                     view! { <EtatVide titre="Aucune délibération" message="Elles naissent des votes en séance."/> }.into_any()
                 } else {

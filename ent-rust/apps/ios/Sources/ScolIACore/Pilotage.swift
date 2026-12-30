@@ -86,6 +86,9 @@ public extension ApiClient {
     /// Les périodes existantes d'une nature (droit `pilotage.lire`) ; aucune n'est créée par cette lecture.
     func periodesPilotage(_ nature: String) async throws -> [PeriodePilotage] { try await get(Pilotage.cheminPeriodes(nature)) }
 
+    /// Les profils de tableau que la personne peut ouvrir (le serveur refuse les autres).
+    func profilsPilotage() async throws -> [String] { try await get(Pilotage.cheminProfils) }
+
     /// Le tableau de bord d'un profil pour une période : les tuiles et leurs valeurs diffusables.
     func tableauPilotage(_ profil: String, _ periode: String) async throws -> TableauPilotage { try await get(Pilotage.cheminTableau(profil, periode)) }
 
@@ -121,7 +124,19 @@ public enum Pilotage {
     public static let profils: [(code: String, libelle: String)] = [
         ("direction", "Direction"), ("adjoint", "Adjoint"), ("cpe", "Vie scolaire"),
         ("secretariat", "Secrétariat"), ("gestion", "Gestion"), ("inclusion", "Inclusion"),
+        ("professeur", "Professeur"), ("dpo", "Protection des données"),
     ]
+
+    public static let cheminProfils = "/pilotage/profils"
+    public static let aucunProfil = "Aucun tableau de bord n'est prévu pour votre fonction."
+
+    /// Les profils à proposer : ceux que le serveur ouvre à la personne, dans l'ordre de l'appli.
+    public static func profilsProposes(_ permis: [String]) -> [(code: String, libelle: String)] { profils.filter { permis.contains($0.code) } }
+
+    /// Le profil affiché : le choix s'il est permis, sinon le premier permis.
+    public static func profilAffiche(_ choix: String, _ proposes: [(code: String, libelle: String)]) -> String? {
+        (proposes.first { $0.code == choix } ?? proposes.first)?.code
+    }
 
     public static let aucunePeriode = "Aucune période calculée pour le moment : les chiffres sont calculés chaque nuit."
     public static let tableauVide = "Aucune tuile pour ce profil : le modèle ne contient pas encore d'indicateur disponible."

@@ -47,6 +47,21 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     assert_eq!(ent.examens_ceremonie_inviter_for_actor(etab, adm, "administratif", c, vec![lea, tom]).await.unwrap(), 0, "idempotent");
     assert!(interdit(ent.examens_ceremonie_liste_imprimable_for_actor(etab, par, "parent", c).await));
 
+    // EXA-442 : inviter les lauréats publiés (ni l'ajourné, ni le résultat non publié, ni qui s'est opposé).
+    let session = format!("S{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let c2 = ent.examens_ceremonie_creer_for_actor(etab, adm, "administratif", n()).await.unwrap();
+    assert!(refus(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await), "aucun lauréat");
+    for (e, decision) in [(lea, "admis"), (tom, "ajourne")] {
+        sqlx::query("INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, date_resultat, source, saisi_par) \
+                     VALUES (gen_random_uuid(), $1, $2, 'dnb', $3, $4, ent_aujourdhui_etab($1), 'saisie', $5)")
+            .bind(etab).bind(e).bind(&session).bind(decision).bind(adm).execute(ent.pool_verif()).await.unwrap();
+    }
+    sqlx::query("UPDATE ent_exa_resultat_officiel SET publie_le = now(), publie_par = $3 WHERE etablissement_id = $1 AND session_libelle = $2")
+        .bind(etab).bind(&session).bind(adm).execute(ent.pool_verif()).await.unwrap();
+    assert!(interdit(ent.examens_ceremonie_inviter_laureats_for_actor(etab, cpe, "cpe", c2, "dnb", &session).await));
+    assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 1);
+    assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 0, "idempotent");
+
     // Léa (mineure) : sans accord du responsable, absente de la liste ; Tom (majeur) y figure.
     let l = ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap();
     assert!(l.lignes.iter().all(|x| x.eleve_id != lea) && l.lignes.iter().any(|x| x.eleve_id == tom));

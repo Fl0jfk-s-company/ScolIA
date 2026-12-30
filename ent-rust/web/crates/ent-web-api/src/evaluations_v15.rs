@@ -88,6 +88,61 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /eva/v15/non-ouverts` (BUL-208) : destinataires en ligne qui n'ont pas ouvert le bulletin.
+    pub async fn eva15_non_ouverts(
+        &self,
+        classe_id: Uuid,
+        periode_id: Uuid,
+    ) -> Result<NonOuvertsBulletinsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eva/v15/non-ouverts?classe_id={classe_id}&periode_id={periode_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /eva/v15/non-ouverts/relancer`.
+    pub async fn eva15_relancer(
+        &self,
+        classe_id: Uuid,
+        periode_id: Uuid,
+    ) -> Result<RelanceBulletinsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eva/v15/non-ouverts/relancer?classe_id={classe_id}&periode_id={periode_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /eva/v15/bulletins/{id}/remise` (BUL-207).
+    pub async fn eva15_remise(
+        &self,
+        bulletin: Uuid,
+        b: &RemiseBulletinBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eva/v15/bulletins/{bulletin}/remise"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /eva/v15/bulletins/{id}/destinataires` (BUL-209).
+    pub async fn eva15_ajouter_destinataires(
+        &self,
+        bulletin: Uuid,
+    ) -> Result<AjoutDestinatairesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eva/v15/bulletins/{bulletin}/destinataires"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /eva/v15/eleves/{id}/guichet` (EVA-244) : qui peut recevoir un document, jamais un motif.
     pub async fn eva15_guichet(&self, eleve: Uuid) -> Result<GuichetEleveDto, ApiError> {
         self.appel(

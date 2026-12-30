@@ -1,5 +1,5 @@
-//! **Messages à la suite** (socle 30, lot CH6) : de 2 à 5 réponses préparées l'une après l'autre. Chaque étape a sa carte,
-//! confirmée à part (R-CH17) ; la suivante ne se prépare qu'après l'envoi de la précédente. Rien n'est envoyé ici.
+//! **Actions à la suite** (socle 30, lot CH6) : de 2 à 5 étapes, réponses à envoyer ou absences annoncées à enregistrer. Chaque
+//! étape a sa carte, confirmée à part (R-CH17) ; la suivante ne se prépare qu'après la précédente. Rien ne s'exécute ici.
 
 use ent_web_api::ia_types::{EtapePlanIaDto, NouveauPlanIaBody, PlanIaDto};
 use ent_web_ui::{
@@ -11,31 +11,50 @@ use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
+use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
-/// Seule action que l'assistant sait aujourd'hui enchaîner.
-const COMMANDE: &str = "message.envoyer_brouillon";
+/// Les actions que l'assistant sait enchaîner.
+const MESSAGE: &str = "message.envoyer_brouillon";
+const ABSENCE: &str = "assiduite.absence.declarer";
+const ACTIONS: [(&str, &str); 2] = [(MESSAGE, "Message"), (ABSENCE, "Absence annoncée")];
 
 pub const RACINE: &str = "/web/assistant/enchainements";
+
+pub fn libelle_action(commande: &str) -> &'static str {
+    ACTIONS
+        .iter()
+        .find(|(c, _)| *c == commande)
+        .map_or("Action", |(_, l)| l)
+}
+
+/// Une absence ne se propose qu'à qui peut l'enregistrer (le serveur la refuserait).
+pub fn actions_offertes(absences: bool) -> Vec<(String, String)> {
+    ACTIONS
+        .iter()
+        .filter(|(c, _)| absences || *c != ABSENCE)
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect()
+}
 
 pub fn libelle_etape(etat: &str) -> &'static str {
     match etat {
         "prevue" => "À préparer",
         "preparee" => "Carte à confirmer",
-        "executee" => "Envoyé",
+        "executee" => "Fait",
         "abandonnee" => "Arrêté",
         "echec" => "Échec",
         _ => "—",
     }
 }
 
-/// « 1 message envoyé sur 3 » : ce que dit la liste des enchaînements.
+/// « 1 étape faite sur 3 » : ce que dit la liste des enchaînements.
 pub fn avancement(etapes: &[EtapePlanIaDto]) -> String {
     let n = etapes.iter().filter(|e| e.etat == "executee").count();
     let s = if n > 1 { "s" } else { "" };
-    format!("{n} message{s} envoyé{s} sur {}", etapes.len())
+    format!("{n} étape{s} faite{s} sur {}", etapes.len())
 }
 
 /// L'étape où l'on en est : la première qui n'est pas terminée.
@@ -48,11 +67,11 @@ pub fn etape_courante(p: &PlanIaDto) -> Option<&EtapePlanIaDto> {
 #[component]
 pub fn PageEnchainementsIa() -> impl IntoView {
     view! {
-        <Title text="Messages à la suite"/>
+        <Title text="Actions à la suite"/>
         <EnTetePage
             surtitre="Assistant".to_string()
-            titre="Messages à la suite".to_string()
-            sous_titre="De 2 à 5 réponses, une carte à la fois : chacune part seulement quand vous la confirmez.".to_string()
+            titre="Actions à la suite".to_string()
+            sous_titre="De 2 à 5 étapes, une carte à la fois : chacune ne s'exécute que quand vous la confirmez.".to_string()
         />
         <super::formation::PorteIa><Liste/></super::formation::PorteIa>
     }
@@ -61,7 +80,12 @@ pub fn PageEnchainementsIa() -> impl IntoView {
 #[component]
 fn Liste() -> impl IntoView {
     let plans = LocalResource::new(|| async { session::client().ia_plans().await });
+    let moteur = use_context::<Signal<DroitsMoteur>>();
+    let absences =
+        Memo::new(move |_| moteur.is_some_and(|m| m.get().a_etablissement("absences.declarer")));
     let nombre = RwSignal::new("2".to_string());
+    let actions: [RwSignal<String>; 5] =
+        std::array::from_fn(|_| RwSignal::new(MESSAGE.to_string()));
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let navigate = use_navigate();
     let creer = Callback::new(move |_| {
@@ -69,7 +93,7 @@ fn Liste() -> impl IntoView {
         let navigate = navigate.clone();
         ecriture.lancer(async move {
             let b = NouveauPlanIaBody {
-                commandes: vec![COMMANDE.to_string(); n],
+                commandes: actions.iter().take(n).map(|a| a.get_untracked()).collect(),
             };
             let p = session::client()
                 .ia_plan_creer(&b)
@@ -80,13 +104,21 @@ fn Liste() -> impl IntoView {
         });
     });
     let choix = (2..=5)
-        .map(|n| (n.to_string(), format!("{n} messages")))
+        .map(|n| (n.to_string(), format!("{n} étapes")))
         .collect::<Vec<_>>();
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section ia-section" aria-labelledby="ia-plan-nouveau">
             <h2 id="ia-plan-nouveau">"Nouvel enchaînement"</h2>
-            <Selection id="ia-plan-nombre" libelle="Combien de messages ?" valeur=nombre options=choix/>
+            <Selection id="ia-plan-nombre" libelle="Combien d'étapes ?" valeur=nombre options=choix/>
+            {move || actions.into_iter().enumerate().map(|(i, action)| {
+                let options = actions_offertes(absences.get());
+                view! {
+                    <Show when={move || nombre.get().parse::<usize>().is_ok_and(|n| i < n)}>
+                        <Selection id=format!("ia-plan-action-{}", i + 1) libelle=format!("Étape {}", i + 1) valeur=action options=options.clone()/>
+                    </Show>
+                }
+            }).collect_view()}
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=creer>
                 "Commencer"
             </Bouton>
@@ -120,11 +152,11 @@ pub fn PageEnchainementIa() -> impl IntoView {
             .and_then(|i| i.parse::<Uuid>().ok())
     });
     view! {
-        <Title text="Messages à la suite"/>
+        <Title text="Actions à la suite"/>
         <EnTetePage
             surtitre="Assistant".to_string()
-            titre="Messages à la suite".to_string()
-            sous_titre="Préparez un message, confirmez sa carte, puis passez au suivant.".to_string()
+            titre="Actions à la suite".to_string()
+            sous_titre="Préparez une étape, confirmez sa carte, puis passez à la suivante.".to_string()
         >
             <LienBouton href=RACINE.to_string() variante=Variante::Secondaire>"Mes enchaînements"</LienBouton>
         </EnTetePage>
@@ -163,7 +195,7 @@ fn Etapes(plan: PlanIaDto, ecriture: Ecriture) -> impl IntoView {
                 let ton = if e.etat == "executee" { TonEtat::Info } else { TonEtat::Neutre };
                 view! {
                     <li class="ia-tache">
-                        {format!("Message {} ", e.rang)}
+                        {format!("Étape {} · {} ", e.rang, libelle_action(&e.commande_code))}
                         <Badge libelle=libelle_etape(&e.etat).to_string() ton=ton/>
                     </li>
                 }
@@ -173,10 +205,14 @@ fn Etapes(plan: PlanIaDto, ecriture: Ecriture) -> impl IntoView {
             None => view! { <Alerte niveau=Niveau::Info titre=format!("Terminé : {envoyes}.")/> }.into_any(),
             Some(e) => match e.brouillon_id {
                 Some(carte) => view! {
-                    <p>{format!("La carte du message {} attend votre confirmation.", e.rang)}</p>
+                    <p>{format!("La carte de l'étape {} attend votre confirmation.", e.rang)}</p>
                     <LienBouton href=format!("/web/assistant/brouillons/{carte}?plan={id}") variante=Variante::Primaire>
                         "Ouvrir la carte"
                     </LienBouton>
+                }.into_any(),
+                None if e.commande_code == ABSENCE => view! {
+                    <h2>{format!("Étape {} : absence annoncée", e.rang)}</h2>
+                    <super::absence::Formulaire etape=Some((id, e.rang))/>
                 }.into_any(),
                 None => view! { <Preparer plan=id rang=e.rang/> }.into_any(),
             },
@@ -185,7 +221,7 @@ fn Etapes(plan: PlanIaDto, ecriture: Ecriture) -> impl IntoView {
             <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(move |_| ecriture.lancer(async move {
                     session::client().ia_plan_arreter(id, rang).await.map_err(super::modele::erreur_assistant)?;
-                    Ok("Enchaînement arrêté : les messages déjà envoyés le restent.".to_string())
+                    Ok("Enchaînement arrêté : les étapes déjà faites le restent.".to_string())
                 }))>
                 "Arrêter l'enchaînement"
             </Bouton>
@@ -226,7 +262,7 @@ fn Preparer(plan: Uuid, rang: i32) -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section ia-section" aria-labelledby="ia-plan-etape">
-            <h2 id="ia-plan-etape">{format!("Message {rang}")}</h2>
+            <h2 id="ia-plan-etape">{format!("Étape {rang} : message")}</h2>
             {move || match fils.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des conversations…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fils.refetch())/> }.into_any(),
@@ -257,7 +293,7 @@ mod tests {
     fn etape(rang: i32, etat: &str) -> EtapePlanIaDto {
         EtapePlanIaDto {
             rang,
-            commande_code: COMMANDE.into(),
+            commande_code: MESSAGE.into(),
             etat: etat.into(),
             brouillon_id: None,
         }
@@ -275,8 +311,15 @@ mod tests {
             termine: false,
             prochaine: Some(3),
         };
-        assert_eq!(avancement(&p.etapes), "1 message envoyé sur 3");
+        assert_eq!(avancement(&p.etapes), "1 étape faite sur 3");
         assert_eq!(etape_courante(&p).map(|e| e.rang), Some(2));
         assert_eq!(libelle_etape("preparee"), "Carte à confirmer");
+        assert_eq!(libelle_action(ABSENCE), "Absence annoncée");
+    }
+
+    #[test]
+    fn l_absence_ne_se_propose_qu_avec_le_droit() {
+        assert_eq!(actions_offertes(false).len(), 1);
+        assert!(actions_offertes(true).iter().any(|(c, _)| c == ABSENCE));
     }
 }

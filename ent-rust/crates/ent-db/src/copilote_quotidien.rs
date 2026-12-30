@@ -22,7 +22,7 @@ fn refus(intention: &str, question: &str) -> Reponse {
     Ok((ReponseCopilote::refus(intention, question), 0))
 }
 
-fn date_fr(j: NaiveDate) -> String {
+pub(crate) fn date_fr(j: NaiveDate) -> String {
     const JOURS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
     format!("{} {}", JOURS[j.weekday().num_days_from_monday() as usize], j.format("%d/%m"))
 }

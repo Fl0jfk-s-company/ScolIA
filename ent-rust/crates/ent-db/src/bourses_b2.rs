@@ -121,7 +121,10 @@ impl PgEnt {
     pub async fn bourses_piece_fichier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, piece: Uuid) -> Result<(EleveDocument, Vec<u8>), EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let document: Option<Uuid> = sqlx::query_scalar("SELECT document_id FROM brs_piece WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
+        let document: Option<Uuid> = sqlx::query_scalar(
+            "SELECT p.document_id FROM brs_piece p JOIN ent_eleve_document d ON d.etablissement_id = p.etablissement_id AND d.id = p.document_id
+              WHERE p.etablissement_id = $1 AND p.id = $2 AND p.retire_le IS NULL AND d.tiroir <> 'sante' AND d.confidentialite <> 'sante'",
+        )
             .bind(etab)
             .bind(piece)
             .fetch_optional(&mut *tx)
@@ -150,13 +153,16 @@ impl PgEnt {
         if matches!(statut.as_str(), "refusee" | "annulee") {
             return Err(refus(RefusMetier::Conflit, "le dossier est clos : plus de pièce à joindre"));
         }
-        let doc: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2")
+        let doc: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT eleve_id FROM ent_eleve_document
+              WHERE etablissement_id = $1 AND id = $2 AND tiroir <> 'sante' AND confidentialite <> 'sante'",
+        )
             .bind(etab)
             .bind(cmd.document_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        // Un document d'un autre élève ou d'un autre établissement n'est pas révélé : même réponse qu'un document absent.
+        // Un document de santé ne passe jamais par la bourse. Un document d'un autre élève ou d'un autre établissement n'est pas révélé : même réponse qu'un document absent.
         if doc.map(|x| x.0) != Some(eleve) {
             return Err(introuvable());
         }

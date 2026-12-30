@@ -206,7 +206,7 @@ impl PgEnt {
         };
         let mut rangs = d.eleves.certains.clone();
         rangs.extend(d.eleves.ambigus.iter().flatten());
-        let a_choisir = rangs.len() != 1;
+        let seul = rangs.len() == 1;
         // Trop d'homonymes : une liste coupée ferait choisir un autre élève, la personne précise le nom.
         if rangs.len() > CANDIDATS_MAX {
             return Ok(vide(None));
@@ -238,8 +238,9 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let (debut, fin) = periode_de(d.debut, d.fin, aujourdhui);
         Ok(PropositionDeclaration {
+            // Un élève écarté se comporte comme un nom inconnu.
+            a_choisir: !seul || candidats.len() != 1,
             eleves: candidats,
-            a_choisir,
             debut,
             fin,
             moment: d.moment.code(),

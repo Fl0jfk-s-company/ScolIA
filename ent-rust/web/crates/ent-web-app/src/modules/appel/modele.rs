@@ -397,6 +397,7 @@ mod tests {
             creneau_id: Some(id(1000)),
             matiere_libelle: Some("Potions".into()),
             cours_a_venir: None,
+            consignes: Vec::new(),
             lignes: lignes
                 .iter()
                 .enumerate()

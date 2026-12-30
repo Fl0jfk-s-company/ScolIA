@@ -6,6 +6,7 @@ use ent_types::stages::{DispositifStageDto, FiltrePeriodesStage, PeriodeStageDto
 use ent_web_api::{ApiError, ClasseApi};
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -132,6 +133,28 @@ fn LignePeriode(
     let v = p.version;
     let etat = p.etat.clone();
     let modif = RwSignal::new(false);
+    let message = RwSignal::new(false);
+    let objet = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    let envoyer = move |_| {
+        let (o, t) = (objet.get_untracked(), texte.get_untracked());
+        message.set(false);
+        ecriture.lancer(async move {
+            session::client()
+                .stages_message_tuteurs(id, &o, &t)
+                .await
+                .map(|(ok, ko)| {
+                    format!(
+                        "Message envoyé à {ok} tuteur(s){}.",
+                        if ko > 0 {
+                            format!(", {ko} sans adresse ou non parti")
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+        });
+    };
     let libelle = RwSignal::new(p.libelle.clone());
     let du = RwSignal::new(p.du.format("%Y-%m-%d").to_string());
     let au = RwSignal::new(p.au.format("%Y-%m-%d").to_string());
@@ -206,10 +229,22 @@ fn LignePeriode(
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modif.set(true))>"Modifier"</Bouton>
                     })}
                     {peut_fer.then(|| view! {
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| message.set(true))>"Écrire aux tuteurs"</Bouton>
+                    })}
+                    {peut_fer.then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(fermer)>"Fermer"</Bouton>
                     })}
                 </div>
             })}
+            <Dialogue ouvert=message titre="Message aux tuteurs de la période".to_string() id=format!("stg-msg-{id}")>
+                <p>"Le message part par courriel à tous les tuteurs des stages signés de cette période. Les stages mis à l'abri sont exclus."</p>
+                <ChampTexte id=format!("stg-msg-o-{id}") libelle="Objet".to_string() valeur=objet requis=true/>
+                <ZoneTexte id=format!("stg-msg-t-{id}") libelle="Message".to_string() valeur=texte/>
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| message.set(false))>"Retour"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(envoyer)>"Envoyer"</Bouton>
+                </div>
+            </Dialogue>
             <Dialogue ouvert=modif titre=titre_dialogue id=format!("stg-modif-{id}")>
                 <p>"Les publics ne changent pas ici. Une période fermée ne se modifie plus."</p>
                 <ChampTexte id=format!("stg-m-libelle-{id}") libelle="Nom".to_string() valeur=libelle requis=true/>

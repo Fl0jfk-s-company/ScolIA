@@ -396,12 +396,15 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
 
 /// Listes fermées qu'une migration plus récente élargit : au rejeu, le fichier d'origine est rejoué **sans** reposer la
 /// sienne (sinon 23514 dès qu'un essai voisin a écrit une valeur récente) ; le reste du fichier est rejoué, et la
-/// contrainte complète déjà en place reste (7497 la repose ensuite).
+/// contrainte complète déjà en place reste (la migration la plus récente la repose ensuite).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
 const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("4402_materiel_m4", "ent_materiel_journal_action_check"),
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
+    ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
+    ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).

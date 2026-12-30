@@ -348,7 +348,7 @@ pub const NATURES: &[NatureDeclaree] = &[
         echeance_jours: Some(2),
         priorite: PrioriteAfaire::AFaire,
         montee_due_heures: Some(24),
-        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/absences" }),
+        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/assiduite?vue=justificatifs" }),
         file_repli: FILE_JUSTIFICATIFS,
         ..BASE
     },

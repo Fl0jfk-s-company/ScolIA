@@ -86,6 +86,15 @@ class PilotageTest {
     }
 
     @Test
+    fun seuls_les_profils_permis_sont_proposes() {
+        val p = Pilotage.profilsProposes(listOf("cpe", "dpo", "inconnu"))
+        assertEquals(listOf("cpe", "dpo"), p.map { it.first })
+        assertEquals("cpe", Pilotage.profilAffiche("direction", p))
+        assertEquals("dpo", Pilotage.profilAffiche("dpo", p))
+        assertNull(Pilotage.profilAffiche("direction", emptyList()))
+    }
+
+    @Test
     fun le_pilotage_se_montre_avec_le_droit_de_lecture() {
         assertTrue(Capacites.espacePour(me("direction"), listOf(Droit("pilotage.lire", "etablissement"))).contient(Pilotage.MODULE))
         assertFalse(Capacites.espacePour(me("direction"), listOf(Droit("pilotage.parametrer", "etablissement"))).contient(Pilotage.MODULE))
@@ -99,6 +108,7 @@ class PilotageTest {
             "pilotage",
             mapOf(
                 "periodes" to { c -> c.periodesPilotage("mois") },
+                "profils" to { c -> c.profilsPilotage() },
                 "tableau" to { c -> c.tableauPilotage("direction", "p1") },
                 "comparaison" to { c -> c.comparaisonPilotage("effectifs.au_jour", "p1") },
             ),

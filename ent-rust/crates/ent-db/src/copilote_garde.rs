@@ -276,6 +276,36 @@ impl PgEnt {
         })
     }
 
+    /// RD-06 : un groupe de l'année en cours porte-t-il ce nom (même normalisation que les classes) ?
+    pub(crate) async fn copilote_est_un_groupe(
+        &self,
+        etablissement_id: Uuid,
+        texte: &str,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
+        let cle = cle_classe(texte);
+        if cle.is_empty() {
+            return Ok(false);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM ent_groupe g
+                  JOIN ent_annee_scolaire a ON a.id = g.annee_id AND a.etablissement_id = g.etablissement_id
+                 WHERE g.etablissement_id = $1 AND a.date_debut <= $2 AND a.date_fin >= $2
+                   AND (upper(regexp_replace(g.code, '[^[:alnum:]]', '', 'g')) = $3
+                     OR upper(regexp_replace(g.libelle, '[^[:alnum:]]', '', 'g')) = $3))",
+        )
+        .bind(etablissement_id)
+        .bind(jour)
+        .bind(&cle)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(existe)
+    }
+
     /// DI-03 : trace d'une question posée au copilote. Intention, volume et refus seulement : ni la
     /// question, ni la réponse, ni un nom ne sont écrits. Un échec d'écriture ne bloque pas la réponse
     /// (la lecture est déjà faite) mais est consigné.

@@ -452,8 +452,20 @@ fn EcranFeuille(
     let compter = move |c: Choix| Signal::derive(move || compteurs.get().pour(c).to_string());
     let lecture_seule = !en_cours_appel;
 
+    let consignes = feuille.consignes.clone();
     view! {
         <Annonce message=Signal::derive(move || annonce.get())/>
+
+        {(!consignes.is_empty())
+            .then(|| {
+                view! {
+                    <Alerte niveau=Niveau::Avertissement titre="Consignes de protection">
+                        <ul>
+                            {consignes.into_iter().map(|c| view! { <li>{c}</li> }).collect_view()}
+                        </ul>
+                    </Alerte>
+                }
+            })}
 
         {(etat == EtatAppel::NonAssuree)
             .then(|| {

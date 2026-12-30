@@ -10,21 +10,35 @@ struct PlansAssistantVue: View {
     let ouvrir: (String) -> Void
     @State private var erreur: String?
     @State private var envoi = false
+    @State private var etapes: [String] = []
 
     var body: some View {
         Section(PlansIa.titre) {
             Text(PlansIa.explication).font(Academie.police(.footnote))
-            ForEach(PlansIa.nombres, id: \.self) { n in
-                Button("Commencer \(n) messages") {
-                    envoi = true; erreur = nil
-                    Task {
-                        let (p, e) = await ecrire(modele, "ia-plan:\(n)") { k in try await modele.client!.creerPlanIa(n, cle: k) }
-                        envoi = false; erreur = e
-                        if let p { ouvrir(p.id) }
-                    }
-                }
-                .disabled(envoi).frame(minHeight: 44).accessibilityIdentifier("ia-plan-creer-\(n)")
+            ForEach(Array(etapes.enumerated()), id: \.offset) { i, c in
+                Text("Étape \(i + 1) : \(PlansIa.libelleAction(c))").accessibilityIdentifier("ia-plan-etape-\(i + 1)")
             }
+            Button("Ajouter un message") { etapes.append(PlansIa.commande) }
+                .disabled(etapes.count >= PlansIa.maximum).frame(minHeight: 44).accessibilityIdentifier("ia-plan-ajouter-message")
+            Chargeur(modele: modele, cle: "ia-droits-plan", charger: { frais(try await modele.client!.mesDroits()) }) { d, _ in
+                if AbsenceAnnoncee.ouverte(d) {
+                    Button("Ajouter une absence annoncée") { etapes.append(AbsenceAnnoncee.commande) }
+                        .disabled(etapes.count >= PlansIa.maximum).frame(minHeight: 44).accessibilityIdentifier("ia-plan-ajouter-absence")
+                }
+            }
+            if !etapes.isEmpty {
+                Button("Retirer la dernière étape") { etapes.removeLast() }.frame(minHeight: 44).accessibilityIdentifier("ia-plan-retirer")
+            }
+            Button("Commencer (2 à 5 étapes)") {
+                envoi = true; erreur = nil
+                let choisies = etapes
+                Task {
+                    let (p, e) = await ecrire(modele, "ia-plan:\(choisies.joined(separator: ","))") { k in try await modele.client!.creerPlanIa(choisies, cle: k) }
+                    envoi = false; erreur = e
+                    if let p { etapes = []; ouvrir(p.id) }
+                }
+            }
+            .disabled(envoi || etapes.count < PlansIa.minimum).frame(minHeight: 44).accessibilityIdentifier("ia-plan-creer")
             if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("ia-erreur") }
         }
         Chargeur(modele: modele, cle: "ia-plans", charger: { frais(try await modele.client!.plansIa()) }) { l, _ in
@@ -51,14 +65,16 @@ struct PlanAssistantVue: View {
         Chargeur(modele: modele, cle: "ia-plan-\(id)-\(version)", charger: { frais(try await modele.client!.planIa(id)) }) { p, _ in
             Section(PlansIa.titre) {
                 ForEach(p.etapes, id: \.rang) { e in
-                    Ligne(titre: "Message \(e.rang)", droite: PlansIa.libelleEtape(e.etat))
+                    Ligne(titre: "Étape \(e.rang) : \(PlansIa.libelleAction(e.commandeCode))", droite: PlansIa.libelleEtape(e.etat))
                 }
             }
             if let c = PlansIa.courante(p) {
                 if let carte = c.brouillonId {
                     Section {
-                        Button("Ouvrir la carte du message \(c.rang)") { ouvrirCarte(carte) }.frame(minHeight: 44).accessibilityIdentifier("ia-plan-carte")
+                        Button("Ouvrir la carte de l'étape \(c.rang)") { ouvrirCarte(carte) }.frame(minHeight: 44).accessibilityIdentifier("ia-plan-carte")
                     }
+                } else if c.commandeCode == AbsenceAnnoncee.commande {
+                    AbsenceVue(modele: modele, etape: (id, c.rang), ouvrirCarte: ouvrirCarte)
                 } else {
                     PreparerEtapeVue(modele: modele, plan: id, rang: c.rang, ouvrirCarte: ouvrirCarte)
                 }
@@ -94,7 +110,7 @@ private struct PreparerEtapeVue: View {
     var body: some View {
         let texte = AssistantIa.texteValide(saisie)
         Chargeur(modele: modele, cle: "ia-plan-fils", charger: { frais(Array(try await modele.client!.fils().prefix(30))) }) { l, _ in
-            Section("Message \(rang) : la conversation") {
+            Section("Étape \(rang) : la conversation") {
                 if l.isEmpty { Text("Aucun fil de messagerie à répondre.") }
                 ForEach(l) { f in
                     Button {

@@ -24,6 +24,7 @@ on:
     branches: [ENT]
     paths:
       - "ent-rust/deploy/demo/**"
+      - "ent-rust/ocr/**"
       - ".github/workflows/demo-images.yml"
 
 permissions:
@@ -196,6 +197,39 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Lecteur de scans (espace de travail à part, ent-rust/ocr) avec ses modèles et ONNX Runtime, figés par empreinte.
+  lecteur:
+    name: Lecteur de scans (release)
+    needs: preparer
+    if: needs.preparer.outputs.construire == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ent-rust/ocr
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          workspaces: "ent-rust/ocr -> target"
+          shared-key: demo-lecteur
+      - name: Binaire, modèles et ONNX Runtime
+        run: |
+          cargo build --locked --release
+          install -D target/release/ent-ocr "$RUNNER_TEMP/ent-ocr/ent-ocr"
+          python3 -I scripts/modeles.py "$RUNNER_TEMP/ent-ocr/modeles"
+          python3 -I scripts/onnxruntime.py "$RUNNER_TEMP/ent-ocr"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-lecteur
+          path: ${{ runner.temp }}/ent-ocr
+          if-no-files-found: error
+          retention-days: 3
+
   # Chargeur seed_demo (espace de travail backend).
   chargeur:
     name: Chargeur — seed_demo (release)
@@ -246,7 +280,7 @@ jobs:
 
   images:
     name: Empaqueter et publier (sha)
-    needs: [preparer, wasm, serveur, chargeur]
+    needs: [preparer, wasm, serveur, chargeur, lecteur]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -269,9 +303,13 @@ jobs:
         with:
           name: demo-seed
           path: ${{ runner.temp }}/ctx-seed
+      - uses: actions/download-artifact@v8
+        with:
+          name: demo-lecteur
+          path: ${{ runner.temp }}/ctx-web/ent-ocr
       - name: Contextes de construction
         run: |
-          chmod 0755 "$RUNNER_TEMP/ctx-web/ent-web-server" "$RUNNER_TEMP/ctx-seed/seed_demo"
+          chmod 0755 "$RUNNER_TEMP/ctx-web/ent-ocr/ent-ocr" "$RUNNER_TEMP/ctx-web/ent-web-server" "$RUNNER_TEMP/ctx-seed/seed_demo"
           cp ent-rust/deploy/demo/seed-entrypoint.sh ent-rust/deploy/demo/verifier_roles.py "$RUNNER_TEMP/ctx-seed/"
           echo "STATIC_DIR=$(cat "$RUNNER_TEMP/ctx-web/static-dir.txt")" >> "$GITHUB_ENV"
           ls -lR "$RUNNER_TEMP/ctx-web" | head -40

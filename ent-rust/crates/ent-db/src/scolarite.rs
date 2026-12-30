@@ -1987,3 +1987,43 @@ impl PgEnt {
         Ok(bilan)
     }
 }
+
+impl PgEnt {
+    /// Inscrit pour l'année courante les étudiants rattachés à une classe de BTS ou de prépa et encore sans
+    /// inscription (jeu de démonstration). Rejouable ; rend le nombre d'inscriptions créées.
+    pub async fn inscrire_etudiants_postbac_systeme(&self, etab: Uuid, acteur: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let etudiants: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT e.id, c.annee_id, c.niveau_id FROM ent_classe c
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id AND y.courante
+               JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+               -- Rattachement par la fiche (prépas) ou par une affectation en cours (BTS).
+               JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.fusionne_dans IS NULL
+                AND (e.classe_id = c.id OR EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id
+                                                    AND a.eleve_id = e.id AND a.classe_id = c.id AND a.date_fin IS NULL))
+              WHERE c.etablissement_id = $1 AND (n.code LIKE 'BTS%' OR n.code LIKE 'CPGE%')
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = c.etablissement_id
+                                  AND i.eleve_id = e.id AND i.annee_id = c.annee_id)",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        for (eleve_id, annee_id, niveau_id) in &etudiants {
+            self.enregistrer_inscription_annuelle_systeme(InscriptionAnnuelle {
+                etablissement_id: etab,
+                eleve_id: *eleve_id,
+                annee_id: *annee_id,
+                niveau_id: Some(*niveau_id),
+                mef_id: None,
+                statut_apprenant: StatutApprenant::Etudiant,
+                etat: EtatInscription::EnCours,
+                redoublement: None,
+                source: "import".into(),
+                acteur: Some(acteur),
+            })
+            .await?;
+        }
+        Ok(etudiants.len())
+    }
+}

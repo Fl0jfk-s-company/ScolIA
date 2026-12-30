@@ -1892,6 +1892,14 @@ pub fn controler_modules(jeu: &Jeu) -> Vec<String> {
     a
 }
 
+/// BTS et prépas : rattache leurs classes aux niveaux post-bac et inscrit leurs étudiants pour l'année, sans quoi
+/// les effectifs du pilotage et du simulateur restent à zéro. Rejouable.
+pub async fn inscrire_postbac(ent: &PgEnt, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+    let amorceur = ent_db::Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    ent.ref_amorcer_niveaux(&amorceur).await.map_err(etape("niveaux post-bac"))?;
+    ent.inscrire_etudiants_postbac_systeme(etab, admin).await.map_err(etape("inscription de l'année"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1550,3 +1550,103 @@ async fn d2_l_eleve_voit_ses_punitions_si_l_etablissement_le_coche() {
     regler(false).await.unwrap();
     assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea).await));
 }
+
+// ─── T9. La famille est prévenue (manque 13/D2) ─────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let lea = cast.eleve_lea_id;
+    let prof = (cast.prof.user_id, "prof");
+    let cpe = (cast.cpe.user_id, "cpe");
+    let devoir = type_de(&ent, &cast, NaturePunition::DevoirSupplementaire).await;
+    let retenue = type_de(&ent, &cast, NaturePunition::Retenue).await;
+    let s = seance(&ent, &cast, jour_ouvre_dans(&ent, &cast, 7).await, 5, None).await;
+    ent.discipline_donner_punitions_for_actor(
+        prof.0,
+        prof.1,
+        donner(&cast, devoir, vec![(lea, "Leçon non apprise.")], Some("Exercice 2."), None),
+    )
+    .await
+    .expect("devoir");
+    let p = ent
+        .discipline_donner_punitions_for_actor(
+            prof.0,
+            prof.1,
+            donner(&cast, retenue, vec![(lea, "Travail non fait.")], None, Some(s)),
+        )
+        .await
+        .expect("retenue datée")[0]
+        .clone();
+    let d = ent.distributeur(crate::outbox::ConfigDistribution {
+        etablissement: Some(etab),
+        ..Default::default()
+    });
+    d.distribuer_tout().await.unwrap();
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 ORDER BY kind",
+    )
+    .bind(etab)
+    .bind(cast.parent_lea.user_id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    // Le devoir : un avis ; la retenue datée : le seul avis daté.
+    assert_eq!(kinds, ["punition", "retenue_planifiee"]);
+    // Aucun motif dans les textes, et un rejeu n'ajoute rien.
+    let textes: Vec<String> =
+        sqlx::query_scalar("SELECT titre || ' ' || corps FROM ent_notification WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(textes.iter().all(|t| !t.contains("Travail non fait") && !t.contains("Leçon")));
+    ent.discipline_annuler_ou_lever_punition_for_actor(etab, cpe.0, cpe.1, p.id, false, "Erreur d'élève.")
+        .await
+        .expect("annulation");
+    d.distribuer_tout().await.unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'punition_annulee'",
+    )
+    .bind(etab)
+    .bind(cast.parent_lea.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+
+    // Un mot au carnet n'est jamais annoncé à la famille ; son annulation non plus.
+    let carnet = type_de(&ent, &cast, NaturePunition::InscriptionCarnet).await;
+    let mot = ent
+        .discipline_donner_punitions_for_actor(
+            prof.0,
+            prof.1,
+            donner(&cast, carnet, vec![(lea, "Oubli de matériel.")], Some("Mot au carnet."), None),
+        )
+        .await
+        .expect("mot au carnet")[0]
+        .clone();
+    d.distribuer_tout().await.unwrap();
+    let compter = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2";
+    let avant: i64 = sqlx::query_scalar(compter)
+        .bind(etab)
+        .bind(cast.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.discipline_annuler_ou_lever_punition_for_actor(etab, cpe.0, cpe.1, mot.id, false, "Erreur d'élève.")
+        .await
+        .expect("annulation du mot");
+    d.distribuer_tout().await.unwrap();
+    let apres: i64 = sqlx::query_scalar(compter)
+        .bind(etab)
+        .bind(cast.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(apres, avant);
+}

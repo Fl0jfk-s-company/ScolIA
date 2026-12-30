@@ -43,9 +43,13 @@ import fr.scolia.mobile.core.MaSurveillance
 import fr.scolia.mobile.core.SurveillanceExamens
 import fr.scolia.mobile.core.accuserErratum
 import fr.scolia.mobile.core.appelSalleExamen
+import fr.scolia.mobile.core.demanderEchange
+import fr.scolia.mobile.core.echangesSurveillance
+import fr.scolia.mobile.core.reprendreSurveillance
 import fr.scolia.mobile.core.emargerCandidat
 import fr.scolia.mobile.core.erratasExamen
 import fr.scolia.mobile.core.mesSurveillancesExamen
+import fr.scolia.mobile.core.rendreTempsExamen
 import fr.scolia.mobile.core.signalerIncidentExamen
 import fr.scolia.mobile.core.sortieCandidat
 import kotlinx.coroutines.CancellationException
@@ -60,11 +64,24 @@ import kotlinx.coroutines.launch
 fun EcranSurveillanceExamen(modele: AppModele) {
     val client = modele.client!!
     var salle by remember { mutableStateOf<MaSurveillance?>(null) }
+    var version by remember { mutableIntStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    fun agir(bloc: suspend () -> Unit) {
+        portee.launch {
+            try { erreur = null; bloc(); version++ } catch (x: CancellationException) { throw x }
+            catch (x: ErreurApi.NonAuthentifie) { modele.sessionPerdue() }
+            catch (x: ErreurApi.AppliTropAncienne) { MiseAJour.exiger(x.message) }
+            catch (x: ErreurApi.HorsLigne) { erreur = "Pas de réseau : le geste n'est pas parti." }
+            catch (x: Exception) { erreur = x.message }
+        }
+    }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Surveillance d'examen")
         val choisie = salle
         if (choisie == null) {
-            Chargeur("surveillances", modele::sessionPerdue, {
+            MessageErreur(erreur)
+            Chargeur("surveillances-$version", modele::sessionPerdue, {
                 // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle. Leur échec ne bloque pas la liste.
                 val errata = runCatching { client.erratasExamen() }.getOrDefault(emptyList())
                 Lecture(SurveillanceExamens.ordonner(client.mesSurveillancesExamen()) to errata, false, System.currentTimeMillis())
@@ -78,6 +95,28 @@ fun EcranSurveillanceExamen(modele: AppModele) {
                             val nonLus = SurveillanceExamens.nbNonLus(errata, s.epreuveId)
                             if (nonLus > 0) Text(SurveillanceExamens.libelleNonLus(nonLus), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("exa-errata-badge-${s.id}"))
                             Button(onClick = { salle = s }, Modifier.heightIn(min = 48.dp).testTag("exa-ouvrir-${s.id}")) { Text("Ouvrir la salle") }
+                            if (s.echangeDemande) Text("Proposée à la reprise à vos collègues.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(
+                                onClick = { agir { modele.cles.executer(SurveillanceExamens.intentionEchange(s.id, !s.echangeDemande)) { k -> client.demanderEchange(s.id, !s.echangeDemande, k) } } },
+                                Modifier.heightIn(min = 48.dp).testTag("exa-echange-${s.id}"),
+                            ) { Text(if (s.echangeDemande) "Retirer ma proposition" else "Chercher un remplaçant") }
+                        }
+                    }
+                }
+            }
+            Chargeur("echanges-$version", modele::sessionPerdue, {
+                Lecture(client.echangesSurveillance(), false, System.currentTimeMillis())
+            }) { l, _ ->
+                if (l.isNotEmpty()) Titre("Surveillances à reprendre")
+                l.forEach { e ->
+                    Card(Modifier.fillMaxWidth().testTag("exa-reprendre-${e.surveillanceId}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(SurveillanceExamens.titreEchange(e), style = MaterialTheme.typography.titleMedium)
+                            Text(SurveillanceExamens.detailEchange(e), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(
+                                onClick = { agir { modele.cles.executer(SurveillanceExamens.intentionReprise(e.surveillanceId)) { k -> client.reprendreSurveillance(e.surveillanceId, k) } } },
+                                Modifier.heightIn(min = 48.dp).testTag("exa-je-prends-${e.surveillanceId}"),
+                            ) { Text("Je la prends") }
                         }
                     }
                 }
@@ -186,6 +225,20 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
             HorizontalDivider()
         }
     }
+
+    Titre("Interruption de l'épreuve")
+    var minutes by remember { mutableStateOf("") }
+    var motifTemps by remember { mutableStateOf("") }
+    OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes à rendre") }, modifier = Modifier.fillMaxWidth().testTag("exa-temps-minutes"))
+    OutlinedTextField(motifTemps, { motifTemps = it }, label = { Text("Motif") }, modifier = Modifier.fillMaxWidth().testTag("exa-temps-motif"))
+    val temps = SurveillanceExamens.corpsTemps(minutes, motifTemps)
+    OutlinedButton(
+        onClick = {
+            if (temps != null) agir("${temps.minutes} min rendues.") { modele.cles.executer(SurveillanceExamens.intentionTemps(s.salleEpreuveId, temps)) { k -> client.rendreTempsExamen(s.salleEpreuveId, temps, k) }; minutes = ""; motifTemps = "" }
+        },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exa-temps-envoyer"),
+        enabled = temps != null,
+    ) { Text("Rendre le temps perdu") }
 
     Titre("Signaler un incident")
     SurveillanceExamens.NATURES_INCIDENT.forEach { (code, libelle) ->

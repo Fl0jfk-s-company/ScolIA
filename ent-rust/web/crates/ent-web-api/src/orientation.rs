@@ -172,6 +172,8 @@ pub struct EntreeCarnetOri {
     pub visibilite: String,
     pub modifie_le: DateTime<Utc>,
     #[serde(default)]
+    pub version: i32,
+    #[serde(default)]
     pub commentaires: Vec<CommentaireCarnetOri>,
 }
 
@@ -403,6 +405,39 @@ impl ApiClient {
         self.ori_ordre(
             &format!("/orientation/rencontres/{id}/reponse"),
             serde_json::json!({ "accepte": accepte, "motif": motif }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/carnet/{id}/modification` (élève) ; `version` lue évite d'écraser un autre onglet.
+    pub async fn ori_carnet_modifier(
+        &self,
+        id: Uuid,
+        titre: &str,
+        contenu: Option<&str>,
+        visibilite: &str,
+        version: i32,
+    ) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/modification"),
+            serde_json::json!({ "titre": titre, "contenu": contenu, "visibilite": visibilite, "version": version }),
+        )
+        .await
+    }
+
+    pub async fn ori_carnet_supprimer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/suppression"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
+    /// `POST /orientation/carnet/{id}/commentaires` (équipe).
+    pub async fn ori_carnet_commenter(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/carnet/{id}/commentaires"),
+            serde_json::json!({ "texte": texte }),
         )
         .await
     }

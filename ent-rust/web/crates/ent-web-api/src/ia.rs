@@ -205,6 +205,23 @@ impl ApiClient {
         .await
     }
 
+    /// Prépare la carte d'une étape à partir de paramètres (identifiants, dates, codes) ; rend l'identifiant de la carte.
+    pub async fn ia_plan_preparer(
+        &self,
+        plan: uuid::Uuid,
+        rang: i32,
+        parametres: &[ParametreIaBody],
+    ) -> Result<uuid::Uuid, ApiError> {
+        let carte: MessagePrepareEtape = self
+            .appel(
+                Methode::Post,
+                &format!("/ia/plans/{plan}/etapes/{rang}/preparer"),
+                Some(serde_json::json!({ "parametres": parametres })),
+            )
+            .await?;
+        Ok(carte.brouillon_id)
+    }
+
     /// Enregistre le message d'une étape comme brouillon de messagerie et prépare sa carte ; rend l'identifiant de la carte.
     /// Si la carte est refusée, le brouillon de messagerie est retiré.
     pub async fn ia_plan_preparer_message(

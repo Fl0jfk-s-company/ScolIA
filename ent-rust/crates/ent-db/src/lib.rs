@@ -128,6 +128,7 @@ pub mod examens_ex1;
 pub mod examens_ex2;
 pub mod examens_ex3;
 pub mod examens_ex4;
+pub mod examens_ex4b;
 pub mod examens_ex5;
 pub mod examens_ex6;
 pub mod examens_ex7;
@@ -154,6 +155,7 @@ pub mod examens_placement;
 mod evaluations_bulletin;
 mod bulletin_reglages;
 pub mod evaluations_v15;
+mod evaluations_v15_suivi;
 mod enseignements;
 pub mod cours;
 /// Socle N1 (demandes et flux de travail), lot N1-0 : cœur et garde-fous.
@@ -871,6 +873,7 @@ pub mod pilotage_pi7;
 pub mod pilotage_pi10;
 pub mod pilotage_pi8;
 pub mod pilotage_pi9;
+pub mod pilotage_reactions;
 pub mod pilotage_periodes;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
@@ -931,7 +934,10 @@ mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
 mod comptabilite_fusions;
+mod comptabilite_courriel;
+pub use comptabilite_courriel::message_simule as message_courriel_simule;
 mod comptabilite_lecture;
+pub mod comptabilite_ocr;
 mod comptabilite_pieces;
 mod comptabilite_plan;
 mod comptabilite_reprise;
@@ -981,6 +987,7 @@ mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
 mod conseils_ecran;
+mod orientation_avis;
 mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
 mod orientation_fiches;
@@ -1294,6 +1301,7 @@ pub mod absences_personnels_ports;
 pub mod absences_rh;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::stage_repo;
+pub mod stages_message;
 mod stages_st1;
 mod stages_st1b;
 mod stages_abri;
@@ -1944,9 +1952,13 @@ mod tests_famille_restreinte;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_argent;
 #[cfg(all(test, feature = "labo"))]
+mod tests_f1834_securite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_passe_courriers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_ia;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_dossiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_inscriptions;
 #[cfg(all(test, feature = "labo"))]

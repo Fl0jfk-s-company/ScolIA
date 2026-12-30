@@ -256,6 +256,29 @@ impl PgEnt {
         Ok(id)
     }
 
+    /// EXA-229 : épreuve interrompue dans une salle, le temps perdu est rendu : la fin prévue de la salle recule et l'incident
+    /// en garde la trace. La gestion ou une personne affectée à la salle, de 1 à 120 minutes à la fois.
+    pub async fn examens_temps_compenser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid, minutes: i32, motif: &str) -> Result<(), EntDbError> {
+        let motif = motif.trim();
+        if !(1..=120).contains(&minutes) || motif.is_empty() || motif.chars().count() > 400 {
+            return Err(refus(RefusMetier::Invalide, "Indiquez de 1 à 120 minutes et le motif de l'interruption."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let epreuve: Uuid = sqlx::query_scalar(
+            "SELECT s.epreuve_id FROM ent_exa_salle s JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id AND e.etat = 'prevue'
+              WHERE s.etablissement_id = $1 AND s.id = $2 FOR NO KEY UPDATE OF s")
+            .bind(etab).bind(salle).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        sqlx::query("UPDATE ent_exa_salle SET fin_prevue = fin_prevue + make_interval(mins => $3) WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(salle).bind(minutes).execute(&mut *tx).await.map_err(erreur_garde)?;
+        sqlx::query("INSERT INTO ent_exa_incident (id, etablissement_id, epreuve_id, salle_epreuve_id, nature, description, signale_par) VALUES ($1, $2, $3, $4, 'alerte', $5, $6)")
+            .bind(Uuid::new_v4()).bind(etab).bind(epreuve).bind(salle).bind(format!("Interruption : {minutes} min rendues. {motif}")).bind(acteur)
+            .execute(&mut *tx).await.map_err(erreur_garde)?;
+        exa_evenement(&mut tx, etab, types::INCIDENT, epreuve, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Clôt un incident (gestion) ; une seule fois.
     pub async fn examens_incident_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;

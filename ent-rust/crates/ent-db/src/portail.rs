@@ -880,7 +880,7 @@ impl PgEnt {
         t.nombre = Some(sans_appel + tj.a_traiter);
         t.principal = Some(format!("{} aujourd'hui", pluriel(absents, "élève absent", "élèves absents")));
         t.lignes.push(LignePortail {
-            libelle: pluriel(tj.a_traiter, "justificatif à traiter", "justificatifs à traiter"),
+            libelle: pluriel(tj.a_traiter, "absence du jour à traiter", "absences du jour à traiter"),
             detail: None,
             ton: if tj.a_traiter > 0 { TonLigne::Attention } else { TonLigne::Neutre },
             lien: Some("/web/journee".into()),

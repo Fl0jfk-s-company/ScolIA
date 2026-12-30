@@ -50,7 +50,13 @@ async fn apprenant(ent: &PgEnt, etab: Uuid) -> Uuid {
     .id
 }
 
-async fn contrat(ent: &PgEnt, etab: Uuid, acteur: Uuid, source: &str, diplome: &str) -> Uuid {
+pub(crate) async fn contrat(
+    ent: &PgEnt,
+    etab: Uuid,
+    acteur: Uuid,
+    source: &str,
+    diplome: &str,
+) -> Uuid {
     let eleve = apprenant(ent, etab).await;
     let (siret, employeur) = (siret_valide(), Uuid::new_v4());
     sqlx::query("INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, siret, created_by_user_id) VALUES ($1,$2,'Atelier SARL',$3,$4)")

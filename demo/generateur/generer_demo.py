@@ -469,6 +469,13 @@ def main():
                 creer_abs(e, d, s0, s1, motif, just)
             elif R.random() < 0.012:
                 retards.append([uid("ret", e["id"], d.isoformat()), e["id"], d.isoformat(), CRENEAUX[R.choice([0, 0, 0, 4])][1], R.choice([3, 5, 8, 10, 15]), R.choice(["transport", "", "reveil", ""]), R.choice(["justifie", "non_justifie"])])
+    # L'histoire de la démo demande 14 absences non justifiées pour Tom quel que soit le jour joué : on complète sans
+    # tirage (le reste du jeu ne bouge pas), en remontant depuis la semaine précédente.
+    tom = next(e for e in eleves if "absenteisme" in e["tags"])
+    prises = {a[2] for a in absences if a[1] == tom["id"]}
+    manque = 14 - sum(1 for a in absences if a[1] == tom["id"] and a[6] == "non_justifiee")
+    for d in sorted((x for x in jours_passes if x < JOUR - timedelta(5) and x.isoformat() not in prises), reverse=True)[:max(0, manque)]:
+        creer_abs(tom, d, 0, 3, "", "non_justifiee")
     S.ecrire("19_absences", ["id", "eleve_id", "date", "debut", "fin", "motif", "statut_justification", "source"], absences, "Absences (demi-journées ou créneaux). Tom Garnier dépasse le seuil de signalement.")
     S.ecrire("20_retards", ["id", "eleve_id", "date", "heure", "minutes", "motif", "statut"], retards)
 

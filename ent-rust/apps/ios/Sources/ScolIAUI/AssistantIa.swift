@@ -52,8 +52,8 @@ struct EcranAssistantIa: View {
             case "metiers": MetiersVue(modele: modele)
             case "suite": PlansAssistantVue(modele: modele) { plan = $0; vue = "plan:\($0)" }
             case let v where v.hasPrefix("plan:"): PlanAssistantVue(modele: modele, id: String(v.dropFirst("plan:".count))) { vue = "brouillon:\($0)" }
-            case "absence": AbsenceVue(modele: modele) { vue = "brouillon:\($0)" }
             case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = plan.map { "plan:\($0)" } ?? "accueil" }
+            case "absence": AbsenceVue(modele: modele) { vue = "brouillon:\($0)" }
             default: AccueilVue(modele: modele) { vue = $0 }
             }
         }
@@ -309,8 +309,9 @@ private struct PreparerMessageVue: View {
     }
 }
 
-private struct AbsenceVue: View {
+struct AbsenceVue: View {
     let modele: AppModele
+    var etape: (String, Int)? = nil
     let ouvrirCarte: (String) -> Void
     @State private var phrase = ""
     @State private var lu: PropositionAbsenceIa?
@@ -341,7 +342,7 @@ private struct AbsenceVue: View {
             } else if p.eleves.isEmpty {
                 Text("Aucun élève reconnu. Ajoutez son prénom et son nom à la phrase.").accessibilityIdentifier("ia-absence-aucun")
             } else {
-                PropositionAbsenceVue(modele: modele, proposition: p, ouvrirCarte: ouvrirCarte)
+                PropositionAbsenceVue(modele: modele, proposition: p, etape: etape, ouvrirCarte: ouvrirCarte)
             }
         }
     }
@@ -350,6 +351,7 @@ private struct AbsenceVue: View {
 private struct PropositionAbsenceVue: View {
     let modele: AppModele
     let proposition: PropositionAbsenceIa
+    let etape: (String, Int)?
     let ouvrirCarte: (String) -> Void
     @State private var eleve: String?
     @State private var appelant: String?
@@ -388,9 +390,12 @@ private struct PropositionAbsenceVue: View {
                     envoi = true; erreur = nil
                     let intention = "ia-absence:" + corps.parametres.map { $0.uuid ?? $0.date ?? $0.code ?? "" }.joined(separator: ":")
                     Task {
-                        let (r, e) = await ecrire(modele, intention) { k in try await modele.client!.preparerBrouillonIa(corps, cle: k) }
+                        let (r, e) = await ecrire(modele, "\(intention):\(etape?.0 ?? ""):\(etape?.1 ?? 0)") { k in
+                            if let etape { return try await modele.client!.preparerEtapeAbsenceIa(etape.0, rang: etape.1, corps: corps, cle: k) }
+                            return try await modele.client!.preparerBrouillonIa(corps, cle: k).id
+                        }
                         envoi = false; erreur = e
-                        if let r { ouvrirCarte(r.id) }
+                        if let r { ouvrirCarte(r) }
                     }
                 }
             }

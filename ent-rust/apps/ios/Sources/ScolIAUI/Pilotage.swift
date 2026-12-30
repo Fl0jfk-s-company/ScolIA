@@ -18,10 +18,36 @@ struct EcranPilotage: View {
             Section { Text(Pilotage.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             Section {
                 Picker("Période", selection: $nature) { ForEach(Pilotage.natures, id: \.code) { Text($0.libelle).tag($0.code) } }
-                Picker("Profil", selection: $profil) { ForEach(Pilotage.profils, id: \.code) { Text($0.libelle).tag($0.code) } }
             }
-            Chargeur(modele: modele, cle: "pilotage-\(nature)-\(profil)-\(jour)", charger: {
-                Lecture(valeur: try await charger(), horsLigne: false, horodatage: Date())
+            Chargeur(modele: modele, cle: "pilotage-profils", charger: {
+                Lecture(valeur: try await modele.client!.profilsPilotage(), horsLigne: false, horodatage: Date())
+            }) { permis, _ in
+                ProfilVue(modele: modele, permis: permis, nature: nature, profil: $profil, jour: jour)
+            }
+        }
+        .navigationTitle("Pilotage")
+        .masqueSiCapture()
+    }
+}
+
+/// Le choix du profil (ceux que le serveur ouvre à la personne) et son tableau.
+private struct ProfilVue: View {
+    let modele: AppModele
+    let permis: [String]
+    let nature: String
+    @Binding var profil: String
+    let jour: String
+
+    var body: some View {
+        let proposes = Pilotage.profilsProposes(permis)
+        if let affiche = Pilotage.profilAffiche(profil, proposes) {
+            Section {
+                Picker("Profil", selection: Binding(get: { affiche }, set: { profil = $0 })) {
+                    ForEach(proposes, id: \.code) { Text($0.libelle).tag($0.code) }
+                }
+            }
+            Chargeur(modele: modele, cle: "pilotage-\(nature)-\(affiche)-\(jour)", charger: {
+                Lecture(valeur: try await charger(affiche), horsLigne: false, horodatage: Date())
             }) { resultat, _ in
                 if let refus = resultat.refus {
                     Text(refus)
@@ -32,18 +58,18 @@ struct EcranPilotage: View {
                     Text(Pilotage.tableauVide)
                 }
             }
+        } else {
+            Text(Pilotage.aucunProfil)
         }
-        .navigationTitle("Pilotage")
-        .masqueSiCapture()
     }
 
     private struct Resultat: Equatable { let tableau: TableauPilotage?; let refus: String? }
 
     /// Période existante du jour pour la nature choisie (lecture seule : aucune période n'est créée), puis tableau du profil.
-    private func charger() async throws -> Resultat {
+    private func charger(_ choisi: String) async throws -> Resultat {
         let client = modele.client!
         guard let periode = Pilotage.periodeDuJour(try await client.periodesPilotage(nature), nature, jour) else { return Resultat(tableau: nil, refus: Pilotage.aucunePeriode) }
-        return Resultat(tableau: try await client.tableauPilotage(profil, periode.id), refus: nil)
+        return Resultat(tableau: try await client.tableauPilotage(choisi, periode.id), refus: nil)
     }
 }
 

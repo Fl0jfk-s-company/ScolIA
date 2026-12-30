@@ -223,3 +223,45 @@ pub struct TransfertDto {
     pub nb_bulletins: u32,
     pub empreinte: String,
 }
+
+/// BUL-208 : un destinataire en ligne qui n'a pas ouvert le bulletin publié.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NonOuvertBulletinDto {
+    pub bulletin_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    /// `responsable` ou `eleve`.
+    pub qualite: String,
+    pub destinataire: String,
+    pub destinataire_user_id: Uuid,
+    /// Jours écoulés depuis la publication.
+    pub jours: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NonOuvertsBulletinsDto {
+    pub lignes: Vec<NonOuvertBulletinDto>,
+    /// Élèves à confidentialité renforcée : comptés, jamais nommés.
+    pub masques: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceBulletinsDto {
+    pub relances: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemiseBulletinBody {
+    /// `responsable` ou `eleve`.
+    pub qualite: String,
+    /// Le destinataire servi ; absent : tous ceux de cette qualité. Des parents séparés se suivent chacun à part.
+    #[serde(default)]
+    pub user_id: Option<Uuid>,
+    pub remis_le: chrono::NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AjoutDestinatairesDto {
+    pub ajoutes: u32,
+}

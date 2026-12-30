@@ -566,7 +566,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let dans_les_delais = s.limite_le.is_none_or(|l| jour <= l);
-        let voeux = liens_voeux::voeux_du_detail(&mut tx, etab, user, &s, je_gere, &noms, dans_les_delais).await?;
+        let mut voeux = liens_voeux::voeux_du_detail(&mut tx, etab, user, &s, je_gere, &noms, dans_les_delais).await?;
+        if !voeux.desaccords.is_empty() {
+            // Les responsables d'un élève protégé ne sont pas nommés à l'organisateur.
+            let ids: Vec<Uuid> = voeux.desaccords.iter().map(|d| d.eleve_id).collect();
+            let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, user, role, &ids).await?;
+            for d in voeux.desaccords.iter_mut().filter(|d| caches.contains(&d.eleve_id)) {
+                for v in &mut d.versions {
+                    v.auteur = "Un responsable".into();
+                }
+            }
+        }
         // Tant que la répartition n'est pas faite, une famille classe des vœux et ne s'inscrit pas.
         let en_voeux = voeux.par_voeux && !voeux.repartie;
         let je_peux_inscrire = s.statut != "annulee"

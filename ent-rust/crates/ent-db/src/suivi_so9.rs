@@ -9,10 +9,15 @@
 //!   d'information préoccupante.
 //!
 //! Hors du lot : l'application de la remise sur facture (socle 24, port `aide_decidee`), le billet de sortie neutre de l'appel (12),
-//! l'alerte de changement de responsable ou d'adresse (R-SOC40, hook du socle 4) : ces ports se branchent côté socles consommateurs.
+//! ces ports se branchent côté socles consommateurs.
+//!
+//! `so9_alerter_changements` (SOC-331, R-SOC40) : un déménagement ou un nouveau responsable après l'ouverture d'un dossier de
+//! protection récent prévient la cellule, sans rien bloquer au socle 4 et sans dire ce qui a changé.
 
 use crate::internat_nuit::{db, refus};
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use uuid::Uuid;
@@ -142,6 +147,75 @@ impl PgEnt {
             situations_veille: masquer(c),
             aides_demandees: masquer(d),
         })
+    }
+}
+
+/// Au-delà de cet âge, un dossier de protection n'alerte plus.
+const IP_RECENTE_MOIS: i32 = 12;
+
+impl PgEnt {
+    /// Passage du worker (SOC-331) : un avis par changement et par dossier, jamais deux fois.
+    pub async fn so9_alerter_changements(&self, etab: Uuid) -> Result<u64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let changements: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT i.id, i.eleve_id, a.id FROM ent_ip_dossier i
+               JOIN ent_eleve_lien l ON l.etablissement_id = i.etablissement_id AND l.eleve_id = i.eleve_id
+               JOIN ent_foyer_adresse a ON a.etablissement_id = i.etablissement_id AND a.foyer_id = l.foyer_id
+                AND a.nature = 'demenagement' AND a.created_at > i.ouvert_le
+              WHERE i.etablissement_id = $1 AND i.ouvert_le > now() - make_interval(months => $2)
+             UNION
+             SELECT i.id, i.eleve_id, l.id FROM ent_ip_dossier i
+               JOIN ent_eleve_lien l ON l.etablissement_id = i.etablissement_id AND l.eleve_id = i.eleve_id
+                AND l.created_at > i.ouvert_le
+              WHERE i.etablissement_id = $1 AND i.ouvert_le > now() - make_interval(months => $2)",
+        )
+        .bind(etab)
+        .bind(IP_RECENTE_MOIS)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut envoyes = 0;
+        for (dossier, eleve, changement) in changements {
+            let comptes = self
+                .pre_lecteurs(&mut tx, etab, eleve, Uuid::nil(), "protection", None)
+                .await?;
+            let avis = Avis {
+                etablissement_id: etab,
+                kind: "suivi.alerte_dossier",
+                titre: "Un dossier demande votre attention",
+                corps: "Ouvrez ScolIA et vérifiez vos dossiers en cours.",
+                eleve_id: None,
+                objet_id: dossier,
+                cle: format!("suivi:alerte:{dossier}:{changement}"),
+            };
+            envoyes += notifier_comptes(&mut tx, &avis, &comptes).await? as u64;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(envoyes)
+    }
+
+    /// Tous les établissements qui ont un dossier récent.
+    pub async fn so9_alertes_tache(&self) -> Result<u64, EntDbError> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("suivi_alertes_dossier"),
+            "SELECT DISTINCT etablissement_id FROM ent_ip_dossier WHERE ouvert_le > now() - interval '12 months'",
+        )
+        .await
+        .map_err(db)?;
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for (etab,) in etabs {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            // Une erreur chez l'un n'arrête pas les autres.
+            match self.so9_alerter_changements(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(etablissement = %etab, erreur = %e, "alertes de dossier en échec"),
+            }
+        }
+        Ok(total)
     }
 }
 

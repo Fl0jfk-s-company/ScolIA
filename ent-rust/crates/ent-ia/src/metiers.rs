@@ -153,6 +153,10 @@ metiers! {
         cible: Aucune, sensibilite: C0, droits: [AccueilAlerte], saisie: Some("Temps relevés et constats"),
         consigne: Some("Rédige un compte rendu d'exercice de sécurité (déroulement, points forts, points à corriger, actions proposées) à partir des seuls éléments fournis. Aucun nom de personne."), filtree: false },
 
+    "accueil.qui_peut_chercher" => { socle: 14, domaine: "Accueil et sûreté", libelle: "Qui peut venir chercher un élève",
+        description: "Personnes autorisées aujourd'hui et personnes à qui ne pas remettre l'élève, sans motif. La même liste que l'écran de remise.",
+        cible: Eleve, sensibilite: C2, droits: [AccueilRemise], saisie: None, consigne: None, filtree: false },
+
     // ───── Socle 15 : absences des personnels ─────
     "absences.impact_du_jour" => { socle: 15, domaine: "Absences des personnels", libelle: "Séances à couvrir aujourd'hui",
         description: "Nombre de séances à couvrir aujourd'hui et état des remplacements. Jamais la nature d'une absence.",
@@ -162,9 +166,20 @@ metiers! {
         cible: Aucune, sensibilite: C0, droits: [PersonnelsAbsencesLireOrganisation], saisie: Some("Classes, cours et horaires concernés"),
         consigne: Some("Rédige un message aux familles annonçant les cours modifiés ou non assurés, à partir des informations fournies. N'indique jamais la raison d'une absence, ne nomme aucun motif (maladie, congé, décès, grève ou autre)."), filtree: false },
 
+    "absences.mes_absences" => { socle: 15, domaine: "Absences des personnels", libelle: "Mes absences",
+        description: "Vos propres absences à venir et récentes : dates et état. Jamais la nature.",
+        cible: Aucune, sensibilite: C1, droits: [PersonnelsAbsencesDeclarer], saisie: None, consigne: None, filtree: true },
+    "absences.lire_convocation" => { socle: 15, domaine: "Absences des personnels", libelle: "Lire les dates d'une convocation",
+        description: "Repère les jours et les heures dans le texte recopié d'une convocation, pour les saisir ensuite. Sans modèle.",
+        cible: Aucune, sensibilite: C1, droits: [PersonnelsAbsencesDeclarer], saisie: Some("Texte de la convocation"), consigne: None, filtree: true },
+
     // ───── Socle 16 : messagerie ─────
     "messagerie.boite_a_traiter" => { socle: 16, domaine: "Messagerie", libelle: "Messages à traiter d'une boîte",
         description: "Fils d'une boîte dont vous êtes membre : nouveaux, urgents, à échéance. Sujets seulement.",
+        cible: Boite, sensibilite: C2, droits: [MessagerieBoiteTraiter], saisie: None, consigne: None, filtree: false },
+
+    "messagerie.tri_boite" => { socle: 16, domaine: "Messagerie", libelle: "Trier les nouveaux messages d'une boîte",
+        description: "Pour chaque nouveau fil d'une boîte dont vous êtes membre : ce que le message semble demander. Des repères seulement, rien n'est classé ni envoyé.",
         cible: Boite, sensibilite: C2, droits: [MessagerieBoiteTraiter], saisie: None, consigne: None, filtree: false },
 
     // ───── Socle 17 : annonces ─────

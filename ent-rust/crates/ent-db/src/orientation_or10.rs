@@ -155,6 +155,12 @@ impl PgEnt {
                 SELECT en.tenu_le, 'entretien', 'Entretien d''orientation', NULL FROM ent_ori_entretien en
                  WHERE en.etablissement_id = $1 AND en.eleve_id = $2 AND en.etat = 'tenu' AND en.tenu_le IS NOT NULL
                 UNION ALL
+                SELECT s.du::timestamptz, 'stage', 'Stage' || COALESCE(' chez ' || o.raison_sociale, ''), s.etat FROM ent_stage s
+                  LEFT JOIN ent_entreprise o ON o.etablissement_id = s.etablissement_id AND o.id = s.entreprise_id
+                 WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.du IS NOT NULL AND s.du <= ent_aujourdhui_etab($1, now())
+                   AND NOT EXISTS (SELECT 1 FROM ent_stage_mise_a_l_abri ab WHERE ab.etablissement_id = s.etablissement_id AND ab.stage_id = s.id AND ab.levee_le IS NULL)
+                   AND s.source <> 'reprise_rust_082' AND s.etat IN ('signe', 'en_cours', 'interrompu', 'termine', 'evalue', 'clos')
+                UNION ALL
                 SELECT r.faite_le::timestamptz, 'rencontre', 'Rencontre d''orientation', NULL FROM ent_ori_rencontre r
                  WHERE r.etablissement_id = $1 AND r.eleve_id = $2 AND r.etat = 'faite' AND r.faite_le IS NOT NULL
                 UNION ALL

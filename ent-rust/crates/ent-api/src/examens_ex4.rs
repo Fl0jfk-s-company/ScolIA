@@ -7,6 +7,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::examens_ex4::{DemandeProposition, MaSurveillance, NouvelleIndisponibilite, NouvelleSurveillance, Proposition, SurveillanceVue};
+use ent_db::examens_ex4b::{EchangeOuvert, HeuresSurveillant};
 use ent_db::EntDbError;
 use serde::Serialize;
 use uuid::Uuid;
@@ -26,6 +27,10 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/epreuves/{id}/surveillances/application", post(appliquer))
         .route("/examens/mes-surveillances", get(miennes))
         .route("/examens/indisponibilites", post(indisponibilite))
+        .route("/examens/surveillances/{id}/echange", post(echange))
+        .route("/examens/surveillances/{id}/reprise", post(reprise))
+        .route("/examens/echanges", get(echanges))
+        .route("/examens/epreuves/{id}/surveillances/bilan", get(bilan))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -72,4 +77,27 @@ async fn miennes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MaSu
 async fn indisponibilite(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleIndisponibilite>) -> Res<(StatusCode, Json<Cree>)> {
     st.ent.examens_indisponibilite_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await
         .map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Echange {
+    demander: bool,
+}
+
+async fn echange(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<Echange>) -> Res<StatusCode> {
+    st.ent.examens_echange_demander_for_actor(s.etablissement_id, s.user_id, id, e.demander).await
+        .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn reprise(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_echange_reprendre_for_actor(s.etablissement_id, s.user_id, id).await
+        .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn echanges(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EchangeOuvert>>> {
+    json(st.ent.examens_echanges_ouverts_for_actor(s.etablissement_id, s.user_id).await)
+}
+
+async fn bilan(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<HeuresSurveillant>>> {
+    json(st.ent.examens_surveillances_bilan_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
