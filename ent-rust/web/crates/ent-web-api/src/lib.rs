@@ -240,6 +240,7 @@ mod surete_registre;
 mod visio;
 mod visio_classe;
 mod visio_continuite;
+mod visio_exploitation;
 pub use casier::*;
 pub use echanges::*;
 pub use espaces::*;
@@ -251,6 +252,7 @@ pub use visio::{
 };
 pub use visio_classe::*;
 pub use visio_continuite::*;
+pub use visio_exploitation::*;
 mod caisse_guichet;
 mod ntf_envois;
 mod ntf_natures;

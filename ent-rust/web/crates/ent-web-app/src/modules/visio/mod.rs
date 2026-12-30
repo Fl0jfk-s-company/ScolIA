@@ -5,6 +5,7 @@
 
 mod continuite;
 pub mod continuite_modele;
+mod exploitation;
 pub mod media;
 pub mod modele;
 mod outils;
@@ -26,6 +27,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{a_paris, aujourdhui, date_heure_paris};
 pub use continuite::PageContinuite;
+pub use exploitation::PageExploitationVisio;
 use modele::{
     avec_qui, libelle_contexte, lire_invitation, mien_a_venir, page_contexte, page_decrocher,
     page_salle, Source, CONTEXTES,
@@ -55,6 +57,7 @@ pub fn PageVisio() -> impl IntoView {
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}
         <p><a href="/web/visio/continuite">"Continuité pédagogique"</a></p>
+        <p><a href="/web/visio/exploitation">"Mes connexions et usage de la visio"</a></p>
         {move || personnel.get().then(|| view! {
             <p><a href="/web/collegues">"Appeler des collègues : ouvrez une conversation entre collègues"</a></p>
         })}
