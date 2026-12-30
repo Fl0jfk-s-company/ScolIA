@@ -130,6 +130,78 @@ pub fn valider_refus(motif: &str) -> Result<String, String> {
     Ok(m.to_string())
 }
 
+/// Natures qu'un professeur peut déposer (EDT-180 à 183).
+pub const NATURES_DEPOT: [(&str, &str); 4] = [
+    ("salle", "Une autre salle"),
+    ("deplacement", "Déplacer ce cours"),
+    ("echange", "Échanger avec un collègue"),
+    ("rattrapage", "Une séance de rattrapage"),
+];
+
+/// Ne garde que les champs de la nature choisie, et dit ce qui manque.
+pub fn forme_depot(
+    mut d: ent_web_api::DepotDemandeApi,
+) -> Result<ent_web_api::DepotDemandeApi, String> {
+    if d.seance_id.is_nil() {
+        return Err("Choisissez le cours concerné.".to_string());
+    }
+    let creneau = matches!(d.nature.as_str(), "deplacement" | "rattrapage");
+    if !creneau {
+        (d.nouveau_jour, d.heure_debut, d.heure_fin) = (None, None, None);
+    }
+    if d.nature != "salle" {
+        d.lieu_id = None;
+    }
+    if d.nature != "echange" {
+        d.collegue_seance_id = None;
+    }
+    let manque = match d.nature.as_str() {
+        "deplacement" | "rattrapage" => match (d.nouveau_jour, d.heure_debut, d.heure_fin) {
+            (Some(_), Some(a), Some(b)) if b > a => None,
+            _ => Some("Indiquez le jour, l'heure de début et l'heure de fin."),
+        },
+        "salle" => d.lieu_id.is_none().then_some("Choisissez la salle."),
+        "echange" => d
+            .collegue_seance_id
+            .is_none()
+            .then_some("Choisissez le cours du collègue."),
+        _ => Some("Choisissez ce que vous demandez."),
+    };
+    match manque {
+        Some(m) => Err(m.to_string()),
+        None => Ok(d),
+    }
+}
+
+#[cfg(test)]
+mod depot_tests {
+    use super::*;
+
+    #[test]
+    fn la_nature_decide_des_champs() {
+        let base = ent_web_api::DepotDemandeApi {
+            nature: "salle".into(),
+            seance_id: Uuid::from_u128(1),
+            nouveau_jour: chrono::NaiveDate::from_ymd_opt(2027, 3, 1),
+            heure_debut: None,
+            heure_fin: None,
+            lieu_id: None,
+            collegue_seance_id: None,
+            raison: None,
+        };
+        assert!(forme_depot(base.clone()).is_err(), "salle non choisie");
+        let ok = forme_depot(ent_web_api::DepotDemandeApi {
+            lieu_id: Some(Uuid::from_u128(2)),
+            ..base
+        })
+        .unwrap();
+        assert_eq!(
+            ok.nouveau_jour, None,
+            "le jour n'est pas envoyé pour une salle"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,77 +303,5 @@ mod tests {
         ] {
             assert_ne!(libelle_etat(e), "État inconnu");
         }
-    }
-}
-
-/// Natures qu'un professeur peut déposer (EDT-180 à 183).
-pub const NATURES_DEPOT: [(&str, &str); 4] = [
-    ("salle", "Une autre salle"),
-    ("deplacement", "Déplacer ce cours"),
-    ("echange", "Échanger avec un collègue"),
-    ("rattrapage", "Une séance de rattrapage"),
-];
-
-/// Ne garde que les champs de la nature choisie, et dit ce qui manque.
-pub fn forme_depot(
-    mut d: ent_web_api::DepotDemandeApi,
-) -> Result<ent_web_api::DepotDemandeApi, String> {
-    if d.seance_id.is_nil() {
-        return Err("Choisissez le cours concerné.".to_string());
-    }
-    let creneau = matches!(d.nature.as_str(), "deplacement" | "rattrapage");
-    if !creneau {
-        (d.nouveau_jour, d.heure_debut, d.heure_fin) = (None, None, None);
-    }
-    if d.nature != "salle" {
-        d.lieu_id = None;
-    }
-    if d.nature != "echange" {
-        d.collegue_seance_id = None;
-    }
-    let manque = match d.nature.as_str() {
-        "deplacement" | "rattrapage" => match (d.nouveau_jour, d.heure_debut, d.heure_fin) {
-            (Some(_), Some(a), Some(b)) if b > a => None,
-            _ => Some("Indiquez le jour, l'heure de début et l'heure de fin."),
-        },
-        "salle" => d.lieu_id.is_none().then_some("Choisissez la salle."),
-        "echange" => d
-            .collegue_seance_id
-            .is_none()
-            .then_some("Choisissez le cours du collègue."),
-        _ => Some("Choisissez ce que vous demandez."),
-    };
-    match manque {
-        Some(m) => Err(m.to_string()),
-        None => Ok(d),
-    }
-}
-
-#[cfg(test)]
-mod depot_tests {
-    use super::*;
-
-    #[test]
-    fn la_nature_decide_des_champs() {
-        let base = ent_web_api::DepotDemandeApi {
-            nature: "salle".into(),
-            seance_id: Uuid::from_u128(1),
-            nouveau_jour: chrono::NaiveDate::from_ymd_opt(2027, 3, 1),
-            heure_debut: None,
-            heure_fin: None,
-            lieu_id: None,
-            collegue_seance_id: None,
-            raison: None,
-        };
-        assert!(forme_depot(base.clone()).is_err(), "salle non choisie");
-        let ok = forme_depot(ent_web_api::DepotDemandeApi {
-            lieu_id: Some(Uuid::from_u128(2)),
-            ..base
-        })
-        .unwrap();
-        assert_eq!(
-            ok.nouveau_jour, None,
-            "le jour n'est pas envoyé pour une salle"
-        );
     }
 }
