@@ -160,7 +160,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/budgets/{id}/presentation", get(presentation_budget))
         .route("/comptabilite/commande-publique", get(compteur_commande).put(regler_compteur))
         .route("/comptabilite/commande-publique/engagements", get(export_engagements))
-        .route("/comptabilite/commandes/{id}/service-fait", get(service_fait))
+        .route("/comptabilite/achats/commandes/{id}/service-fait", get(service_fait))
         .route("/comptabilite/enveloppes", get(enveloppes).post(creer_enveloppe))
         .route("/comptabilite/enveloppes/virements", post(virer_enveloppe))
         .route("/comptabilite/enveloppes/{id}/demandes", post(rattacher_demande))

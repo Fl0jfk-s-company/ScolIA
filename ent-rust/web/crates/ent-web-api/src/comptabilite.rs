@@ -494,7 +494,7 @@ impl ApiClient {
     ) -> Result<FichierBudgetDto, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/comptabilite/commandes/{id}/service-fait"),
+            &format!("/comptabilite/achats/commandes/{id}/service-fait"),
             None,
         )
         .await

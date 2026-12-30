@@ -396,7 +396,7 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         ("GET", "/comptabilite/commande-publique".into(), None),
         ("PUT", "/comptabilite/commande-publique".into(), Some(json!({ "actif": true }))),
         ("GET", "/comptabilite/commande-publique/engagements".into(), None),
-        ("GET", format!("/comptabilite/commandes/{id}/service-fait"), None),
+        ("GET", format!("/comptabilite/achats/commandes/{id}/service-fait"), None),
         // CG2 : enveloppes, scénario et document du conseil.
         ("GET", "/comptabilite/enveloppes".into(), None),
         ("POST", "/comptabilite/enveloppes".into(), Some(json!({ "exercice_id": id, "nature": "projet", "libelle": "P", "postes": [] }))),
