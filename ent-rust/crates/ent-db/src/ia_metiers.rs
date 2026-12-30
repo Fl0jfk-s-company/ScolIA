@@ -977,6 +977,22 @@ impl PgEnt {
                     "Aucune séance à proposer.",
                 )
             }
+            "visio.continuite_suivi" => {
+                let maintenant = chrono::Utc::now();
+                let mut lignes = Vec::new();
+                for a in self.continuite_activations_a(etab, role, maintenant).await? {
+                    for l in self.continuite_tableau_a(etab, acteur, role, a.id, maintenant).await? {
+                        lignes.push(format!(
+                            "{} : {} non joints sur {} (depuis le {})",
+                            l.classe,
+                            l.non_joints,
+                            l.effectif,
+                            jj(a.debut)
+                        ));
+                    }
+                }
+                vue("Continuité pédagogique, cette semaine :".into(), lignes, "Aucune continuité en cours.")
+            }
             "pilotage.enquetes" => {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;
                 let lignes = l

@@ -48,6 +48,16 @@ const RECETTES: &[Recette] = &[
         jours: 14,
         tache: "Prendre contact avec la famille au sujet des absences",
     },
+    Recette {
+        code: "travaux_non_rendus",
+        titre: "Travaux non rendus",
+        description: "Quand un élève cumule des travaux notés « non rendu » au cahier de textes, une tâche demande de faire le point avec lui.",
+        declencheur: "calendrier.jour_ouvre",
+        fait: "cdt.travaux_non_rendus_n_jours",
+        seuil: 3,
+        jours: 14,
+        tache: "Faire le point avec l'élève sur les travaux non rendus",
+    },
 ];
 
 /// Jours passés rejoués par la simulation.
@@ -92,7 +102,7 @@ pub(crate) fn phrase(r: &Regle) -> String {
 /// Les élèves présents au `jour` avec, pour chacun, les faits que la règle lit. `deja` : jour où la règle a déjà agi pour
 /// l'élève ; ce qui date de ce jour ou d'avant a déjà donné une tâche et n'est pas recompté (sinon les mêmes retards
 /// rouvriraient une tâche à chaque période tant qu'ils restent dans la fenêtre).
-async fn faits_du_jour(
+pub(crate) async fn faits_du_jour(
     conn: &mut PgConnection,
     etab: Uuid,
     regle: &Regle,
@@ -148,6 +158,13 @@ async fn faits_du_jour(
             "vs.absences_n_jours" => {
                 "SELECT eleve_id, debut, count(*) FROM ent_absence WHERE etablissement_id = $1 AND debut BETWEEN $2 AND $3
                    AND statut <> 'annulee_present' GROUP BY eleve_id, debut"
+            }
+            // Le dernier constat de chaque travail fait foi : un « non rendu » corrigé ensuite ne compte plus.
+            "cdt.travaux_non_rendus_n_jours" => {
+                "SELECT eleve_id, ent_aujourdhui_etab($1, cree_le), count(*) FROM (
+                    SELECT DISTINCT ON (travail_id, eleve_id) eleve_id, statut, cree_le FROM ent_cdt_statut
+                     WHERE etablissement_id = $1 ORDER BY travail_id, eleve_id, cree_le DESC, id DESC
+                 ) t WHERE statut = 'non_rendu' AND ent_aujourdhui_etab($1, cree_le) BETWEEN $2 AND $3 GROUP BY 1, 2"
             }
             _ => continue,
         };
