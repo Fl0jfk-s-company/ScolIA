@@ -227,6 +227,7 @@ pub mod module_sante;
 pub mod sante_accidents;
 pub mod sante_s1;
 pub mod sante_s2;
+pub mod sante_urgence;
 pub mod sante_s2b;
 pub mod sante_s2c;
 pub mod sante_s3;
@@ -278,6 +279,7 @@ pub mod bourses_b5;
 pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
+pub mod bourses_reliquat;
 pub mod competences_c2b;
 pub mod competences_c3;
 pub mod competences_c3b;
@@ -1103,6 +1105,7 @@ pub mod paiements_mandats;
 pub mod paiements_creancier;
 pub mod paiements_lots;
 pub mod paiements_pain008;
+pub mod paiements_demandes;
 pub mod paiements_plans;
 pub mod paiements_recouvrement;
 pub mod paiements_virements;
@@ -1956,6 +1959,8 @@ mod tests_famille_restreinte;
 mod tests_passe_argent;
 #[cfg(all(test, feature = "labo"))]
 mod tests_f1834_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_f1834_suite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_courriers;
 #[cfg(all(test, feature = "labo"))]

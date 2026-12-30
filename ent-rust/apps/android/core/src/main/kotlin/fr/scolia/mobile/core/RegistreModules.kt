@@ -155,6 +155,7 @@ object RegistreModules {
         AccidentEleve.DECLARATION,
         Confiscations.DECLARATION,
         FicheUrgenceEleve.DECLARATION,
+        ConsignesSante.DECLARATION,
         MesPunitions.DECLARATION,
         SignalementHarcelement.DECLARATION,
         FamillesAPrevenir.DECLARATION,

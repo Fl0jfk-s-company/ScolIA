@@ -97,6 +97,8 @@ pub fn libelle_ecart(code: &str) -> &'static str {
         "deja_presentee" => "Déjà présenté",
         "date_trop_proche" => "Échéance trop proche",
         "reporte_comptabilite" => "Retiré par la comptabilité",
+        "demande_famille" => "La famille a signalé une difficulté",
+        "retire_a_la_main" => "Famille retirée à la main",
         "prelevement_historique" => "Prélèvement historique en cours",
         _ => "Écarté",
     }

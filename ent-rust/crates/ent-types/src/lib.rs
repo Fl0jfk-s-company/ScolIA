@@ -188,6 +188,7 @@ pub mod paie_virements;
 pub mod paiements_attestation;
 pub mod paiements_banque;
 pub mod paiements_caisse;
+pub mod paiements_demandes;
 pub mod paiements_mandats;
 pub mod paiements_pilotage;
 pub mod paiements_plans;

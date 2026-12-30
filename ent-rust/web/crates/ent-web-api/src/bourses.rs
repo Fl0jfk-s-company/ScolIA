@@ -492,6 +492,21 @@ impl ApiClient {
     }
 }
 
+/// Reliquat d'une bourse en déduction supérieure à la cantine et à l'internat (lot B4).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReliquatBourse {
+    pub dossier_id: Uuid,
+    pub eleve: String,
+    pub accorde_centimes: i64,
+    pub deduit_centimes: i64,
+    pub deja_credite_centimes: i64,
+    pub reliquat_centimes: i64,
+    pub foyer_id: Option<Uuid>,
+    /// Raison d'une saisie à la main, dite par le serveur.
+    #[serde(default)]
+    pub a_la_main: Option<String>,
+}
+
 /// Une échéance de versement d'une bourse à la famille (lot B4) : un trimestre, un montant en centimes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct EcheanceBourse {
@@ -529,6 +544,28 @@ impl ApiClient {
             format!("/bourses/echeances?{}", q.join("&"))
         };
         self.appel(Methode::Get, &chemin, None).await
+    }
+
+    pub async fn bourses_reliquats(&self, annee: &str) -> Result<Vec<ReliquatBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/reliquats?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bourses_reliquat_crediter(
+        &self,
+        dossier: Uuid,
+        annee: &str,
+    ) -> Result<Vec<ReliquatBourse>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/reliquats/{dossier}/credit?annee={annee}"),
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 
     /// `GET /bourses/dossiers/{id}/echeances` (`bourses.gerer`).

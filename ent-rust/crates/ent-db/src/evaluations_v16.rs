@@ -872,7 +872,15 @@ impl PgEnt {
                 "SELECT matiere_id FROM public.eva_dispense_port
                   WHERE etablissement_id = $1 AND eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
                     AND nature IN ('dispense', 'inaptitude_totale')
-                    AND retiree_le IS NULL AND du <= $3 AND (au IS NULL OR au >= $4)",
+                    AND retiree_le IS NULL AND du <= $3 AND (au IS NULL OR au >= $4)
+                 UNION ALL
+                 SELECT m.id FROM public.ent_san_inaptitude i
+                   JOIN public.ent_matiere m ON m.etablissement_id = i.etablissement_id
+                    AND (upper(COALESCE(m.code, '')) = 'EPS' OR lower(btrim(m.libelle)) LIKE 'eps%'
+                         OR lower(btrim(m.libelle)) LIKE 'éducation physique%')
+                  WHERE i.etablissement_id = $1 AND i.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
+                    AND i.matiere = 'eps' AND i.nature = 'totale'
+                    AND i.du <= $3 AND i.au >= $4 AND (i.levee_le IS NULL OR i.levee_le > $4)",
             )
             .bind(etab)
             .bind(eleve)

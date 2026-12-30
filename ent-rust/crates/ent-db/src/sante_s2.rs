@@ -22,7 +22,7 @@
 //!   `internat`) passent par l'écran de remise du lot S2b ; ils sont refusés ici.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use ent_auth::{Action, Portee};
+use ent_auth::{Action, Portee, Role};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -144,6 +144,19 @@ pub struct FermetureVue {
     pub motif: String,
     pub declaree_le: DateTime<Utc>,
     pub rouverte_le: Option<DateTime<Utc>>,
+}
+
+/// Ce que l'établissement dit de son infirmerie (SAN-105).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, sqlx::FromRow)]
+pub struct DeclarationInfirmerie {
+    #[serde(default)]
+    pub lieu: Option<String>,
+    #[serde(default)]
+    pub horaires: Option<String>,
+    #[serde(default)]
+    pub telephone: Option<String>,
+    #[serde(default)]
+    pub astreinte: Option<String>,
 }
 
 /// État de l'infirmerie (aucune donnée de santé) : ouverte ou fermée, et pourquoi.
@@ -614,6 +627,66 @@ impl PgEnt {
             Some(j) => self.rafraichir_appels_ouverts_eleve(etab, eleve_id, j).await,
             None => Ok(()),
         }
+    }
+
+    // ── Déclaration de l'infirmerie (SAN-105) ────────────────────────────────────────────────────────────
+
+    /// Lieu, horaires et téléphone pour tous ; l'astreinte est réservée au personnel. Aucune donnée de santé.
+    pub async fn sante_infirmerie_declaration_for_actor(&self, etab: Uuid, role: &str)
+        -> Result<DeclarationInfirmerie, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut d: DeclarationInfirmerie = sqlx::query_as(
+            "SELECT lieu, horaires, telephone, astreinte FROM ent_san_declaration WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .unwrap_or_default();
+        tx.commit().await.map_err(db)?;
+        if !Role::parse(role).is_some_and(|r| r.is_staff()) {
+            d.astreinte = None;
+        }
+        Ok(d)
+    }
+
+    /// Saisie par l'infirmière du cercle ou la direction ; un champ vide efface.
+    pub async fn sante_infirmerie_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DeclarationInfirmerie)
+        -> Result<DeclarationInfirmerie, EntDbError> {
+        fn net(v: Option<String>, max: usize) -> Result<Option<String>, EntDbError> {
+            let v = v.map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+            if v.as_ref().is_some_and(|x| x.chars().count() > max) {
+                return Err(refus(RefusMetier::Invalide, "Texte trop long."));
+            }
+            Ok(v)
+        }
+        let d = DeclarationInfirmerie {
+            lieu: net(d.lieu, 200)?,
+            horaires: net(d.horaires, 300)?,
+            telephone: net(d.telephone, 40)?,
+            astreinte: net(d.astreinte, 300)?,
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !self.a_action_etablissement_conn(&mut tx, etab, acteur, role, Action::SanteCercleGerer).await? {
+            self.s2_soignant(&mut tx, etab, acteur, role).await?;
+        }
+        sqlx::query(
+            "INSERT INTO ent_san_declaration (etablissement_id, lieu, horaires, telephone, astreinte, maj_par)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (etablissement_id) DO UPDATE SET lieu = $2, horaires = $3, telephone = $4, astreinte = $5,
+                 maj_par = $6, maj_le = now()",
+        )
+        .bind(etab)
+        .bind(&d.lieu)
+        .bind(&d.horaires)
+        .bind(&d.telephone)
+        .bind(&d.astreinte)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
     }
 
     // ── Infirmerie ouverte ou fermée (CS-14, CS-63) ─────────────────────────────────────────────────────────

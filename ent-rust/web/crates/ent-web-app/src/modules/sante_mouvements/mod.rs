@@ -19,6 +19,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::modules::sante_registre::CarteInfirmerie;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -107,6 +108,7 @@ fn Etat(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     view! {
         <section class="smv-section" aria-labelledby="smv-etat">
             <h2 id="smv-etat" class="vs-section-titre">"État de l'infirmerie"</h2>
+            <CarteInfirmerie/>
             {move || match etat.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),

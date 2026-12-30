@@ -1,5 +1,5 @@
-//! Socle 20 : **port « aménagements utiles »** du socle 35 (`20_CAHIER_DE_TEXTES.md` §13.1), **en simulation** tant que le
-//! socle 35 n'existe pas. Un seul point à remplacer : `cdt_amenagements_utiles`.
+//! Socle 20 : **port « aménagements utiles »** du socle 35 (`20_CAHIER_DE_TEXTES.md` §13.1). Un seul point de lecture :
+//! `cdt_amenagements_utiles`.
 //!
 //! Le cahier ne connaît que des **faits utiles** d'un catalogue fermé (délai majoré en %, version allégée, police agrandie,
 //! document audio, lecture de consigne, usage de l'ordinateur, « ne pas copier au tableau ») : jamais un diagnostic, jamais un
@@ -51,7 +51,7 @@ struct Ligne {
 
 impl PgEnt {
     /// Faits d'aménagement utiles de ces élèves **à la date donnée** (une requête, jamais une par élève). Port du socle 35
-    /// (`accompagnement::amenagements_utiles`) : ici lu dans la table de simulation.
+    /// (`ent_amenagement`).
     pub(crate) async fn cdt_amenagements_utiles(
         &self,
         etab: Uuid,
@@ -61,10 +61,31 @@ impl PgEnt {
         if eleves.is_empty() {
             return Ok(HashMap::new());
         }
+        // Les aménagements réels (socles 2 et 35, `ent_amenagement`, portée cours) sont traduits vers les faits utiles
+        // du cahier ; le tiers-temps vaut un tiers. La table de simulation reste lue (jeux d'essai). Un seul fait par
+        // code, le plus favorable.
         let lignes: Vec<Ligne> = sqlx::query_as(
-            "SELECT eleve_id, code, valeur_pct FROM ent_cdt_amenagement_simule
-              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND du <= $3 AND (au IS NULL OR au >= $3)
-              ORDER BY eleve_id, code",
+            "SELECT eleve_id, code, max(valeur_pct) AS valeur_pct FROM (
+                SELECT a.eleve_id,
+                       CASE a.code WHEN 'tiers_temps' THEN 'temps_majore'
+                                   WHEN 'police_adaptee' THEN 'police_agrandie'
+                                   WHEN 'agrandissement_sujets' THEN 'police_agrandie'
+                                   WHEN 'ordinateur' THEN 'ordinateur'
+                                   WHEN 'lecteur' THEN 'lecture_consigne'
+                                   WHEN 'consignes_reformulees' THEN 'lecture_consigne'
+                                   WHEN 'polycopies_fournis' THEN 'pas_de_copie_tableau' END AS code,
+                       CASE a.code WHEN 'tiers_temps' THEN 33::smallint END AS valeur_pct
+                  FROM ent_amenagement a
+                 WHERE a.etablissement_id = $1 AND a.eleve_id = ANY($2) AND a.actif AND a.retire_at IS NULL
+                   AND a.portee IN ('cours', 'les_deux')
+                   AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                UNION ALL
+                SELECT eleve_id, code, valeur_pct FROM ent_cdt_amenagement_simule
+                 WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND du <= $3 AND (au IS NULL OR au >= $3)
+             ) x
+             WHERE code IS NOT NULL
+             GROUP BY eleve_id, code
+             ORDER BY eleve_id, code",
         )
         .bind(etab)
         .bind(eleves)

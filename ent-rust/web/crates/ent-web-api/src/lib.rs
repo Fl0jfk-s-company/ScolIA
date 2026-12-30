@@ -263,6 +263,7 @@ mod orientation_suite;
 mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
+mod paiements_demandes;
 mod paiements_mandats;
 mod paiements_pilotage;
 mod paiements_plans;
@@ -640,11 +641,13 @@ pub use sante_mouvements::{
     EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
 };
 pub use sante_pai::{
-    ConsignePai, ConsigneSaisie, LignePai, OppositionPai, OppositionSaisie, PaiAChef, PaiDetail,
-    ReconductionPai, ResultatSerieChef, SerieChef, SignaturePaiV2, SignatureSaisie, VersionPai,
-    VersionSaisie,
+    ConsignePai, ConsigneSaisie, LignePai, LigneReleve, LigneRentree, OppositionPai,
+    OppositionSaisie, PaiAChef, PaiDetail, ReconductionPai, ResultatSerieChef, SerieChef,
+    SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
-pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
+pub use sante_registre::{
+    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, LigneRegistre,
+};
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
 };

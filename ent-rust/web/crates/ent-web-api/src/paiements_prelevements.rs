@@ -111,6 +111,11 @@ impl ApiClient {
     }
 
     /// `POST /paiements/lots` : prépare le lot du mois (`AAAA-MM`).
+    pub async fn lot_refaire(&self, b: &PreparerLotBody) -> Result<LotDetailDto, ApiError> {
+        self.appel(Methode::Post, "/paiements/lots", Some(serde_json::json!(b)))
+            .await
+    }
+
     pub async fn lot_preparer(&self, mois: &str) -> Result<LotDetailDto, ApiError> {
         self.appel(
             Methode::Post,

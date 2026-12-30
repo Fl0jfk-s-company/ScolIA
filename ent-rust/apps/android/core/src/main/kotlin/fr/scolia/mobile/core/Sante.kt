@@ -246,3 +246,24 @@ suspend fun ApiClient.registrePai(): List<LignePai> = get("/sante/pai-v2/registr
 /** `null` : pas de PAI (le serveur répond `null`). */
 suspend fun ApiClient.paiDeLEleve(eleveId: String): PaiDeLEleve? =
     get("/sante/eleves/${ApiClient.seg(eleveId)}/pai-v2", PaiDeLEleve.serializer().nullable)
+
+/** Ce que l'établissement dit de son infirmerie (SAN-105). L'astreinte n'est rendue qu'au personnel. */
+@Serializable
+data class DeclarationInfirmerie(
+    val lieu: String? = null,
+    val horaires: String? = null,
+    val telephone: String? = null,
+    val astreinte: String? = null,
+) {
+    /** Les lignes à afficher ; vide tant que l'établissement n'a rien saisi. */
+    val lignes: List<String>
+        get() = listOfNotNull(
+            lieu?.let { "Où : $it" },
+            horaires?.let { "Horaires : $it" },
+            telephone?.let { "Téléphone : $it" },
+            astreinte?.let { "En dehors des horaires : $it" },
+        )
+}
+
+suspend fun ApiClient.declarationInfirmerie(): DeclarationInfirmerie =
+    get("/sante/infirmerie/declaration", DeclarationInfirmerie.serializer())

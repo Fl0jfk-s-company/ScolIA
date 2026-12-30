@@ -436,6 +436,11 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : ordonnances de PAI en échec");
                     }
                 }
+                // Socle 34, lot S1 (SAN-305) : plus aucun soignant en fonction.
+                if let Err(e) = self.sante_cercle_alerter(etab).await {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : alerte de cercle vide en échec");
+                }
                 // Socle 34, lot S3b (SAN-185) : PAI et ordonnances à renouveler.
                 match self.sante_pai_renouvellements_au(etab, j).await {
                     Ok(n) => b.pai_a_renouveler += n,
@@ -573,7 +578,7 @@ impl PgEnt {
 /// V3c : ce qu'un passage quotidien journalise d'une erreur. **Jamais le message** : un message d'erreur de base
 /// (clé dupliquée, ligne en cause, « DETAIL ») ou un refus métier peut citer un nom, un identifiant d'élève ou une
 /// valeur. On ne garde qu'une famille et, pour la base, le code SQLSTATE (5 caractères, sans donnée).
-fn classe_erreur(e: &EntDbError) -> String {
+pub(crate) fn classe_erreur(e: &EntDbError) -> String {
     match e {
         EntDbError::Sqlx(sqlx::Error::Database(d)) => {
             format!("base:{}", d.code().as_deref().unwrap_or("?"))

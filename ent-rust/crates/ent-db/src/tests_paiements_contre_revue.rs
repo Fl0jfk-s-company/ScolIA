@@ -400,7 +400,7 @@ async fn lot_valide(ent: &PgEnt, c: &LaboCast, an: i32) -> Uuid {
             gr,
             &PreparerLotBody {
                 mois: format!("{an}-03"),
-                serie: None,
+                serie: None, exclure_foyers: vec![],
             },
             jour,
             midi(jour),

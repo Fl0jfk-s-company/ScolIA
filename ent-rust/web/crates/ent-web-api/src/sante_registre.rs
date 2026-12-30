@@ -4,7 +4,7 @@
 //! décidés par le serveur. Les types du serveur vivent dans `ent-db` : on en lit ici la forme JSON.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -61,6 +61,19 @@ pub struct EtatFermetures {
     pub fermetures_a_venir: Vec<FermetureInfirmerie>,
 }
 
+/// Ce que l'établissement dit de son infirmerie (SAN-105).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeclarationInfirmerie {
+    #[serde(default)]
+    pub lieu: Option<String>,
+    #[serde(default)]
+    pub horaires: Option<String>,
+    #[serde(default)]
+    pub telephone: Option<String>,
+    #[serde(default)]
+    pub astreinte: Option<String>,
+}
+
 impl ApiClient {
     /// `GET /sante/registre?du=&au=` : registre des mouvements (un an au plus), corrections visibles.
     pub async fn sante_registre(
@@ -101,6 +114,22 @@ impl ApiClient {
             Some(json!({ "motif": motif, "fin_prevue": fin_prevue })),
         )
         .await
+    }
+
+    /// `GET /sante/infirmerie/declaration` : lieu, horaires, téléphone ; l'astreinte pour le personnel seulement.
+    pub async fn sante_declaration_infirmerie(&self) -> Result<DeclarationInfirmerie, ApiError> {
+        self.appel(Methode::Get, "/sante/infirmerie/declaration", None)
+            .await
+    }
+
+    /// `PUT /sante/infirmerie/declaration` : infirmière du cercle ou direction.
+    pub async fn sante_declarer_infirmerie(
+        &self,
+        d: &DeclarationInfirmerie,
+    ) -> Result<DeclarationInfirmerie, ApiError> {
+        let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/sante/infirmerie/declaration", Some(corps))
+            .await
     }
 
     /// `POST /sante/infirmerie/fermetures/{id}/reouverture` : réouverture (une seule fois).

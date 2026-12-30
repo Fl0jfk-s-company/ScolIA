@@ -153,6 +153,7 @@ public enum RegistreModules {
             AccidentEleve.declaration,
             Confiscations.declaration,
             FicheUrgenceEleve.declaration,
+            ConsignesSante.declaration,
             MesPunitions.declaration,
             SignalementHarcelement.declaration,
             FamillesAPrevenir.declaration,
