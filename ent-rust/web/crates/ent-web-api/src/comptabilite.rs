@@ -461,6 +461,45 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /comptabilite/commande-publique` : compteur par famille d'achat.
+    pub async fn cg_compteur_commande(&self) -> Result<CompteurCommandeDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/commande-publique", None)
+            .await
+    }
+
+    pub async fn cg_regler_compteur_commande(
+        &self,
+        b: &ReglerCompteurBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/commande-publique",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_export_engagements(&self) -> Result<ExportEngagementsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/comptabilite/commande-publique/engagements",
+            None,
+        )
+        .await
+    }
+
+    pub async fn cg_attestation_service_fait(
+        &self,
+        id: Uuid,
+    ) -> Result<FichierBudgetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/commandes/{id}/service-fait"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /comptabilite/enveloppes` : celles du dernier exercice ouvert.
     pub async fn cg_enveloppes(&self) -> Result<EnveloppesDto, ApiError> {
         self.appel(Methode::Get, "/comptabilite/enveloppes", None)

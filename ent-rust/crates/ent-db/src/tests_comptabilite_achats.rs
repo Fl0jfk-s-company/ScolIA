@@ -1951,3 +1951,33 @@ async fn cg2_enveloppes_disponible_virement_depassement_et_presentation() {
     let f = ent.cg_budget_presentation_a(c.etab, c.dir, DIR, b.id, t(11, 11)).await.unwrap();
     assert!(crate::droits_remise::base64_decoder(&f.contenu_base64).unwrap().starts_with(b"%PDF"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg12_compteur_commande_publique_export_et_service_fait() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_commandes(&ent, &cast).await;
+    // Sans budget voté, la demande serait un dépassement à valider par la direction.
+    budget_vote(&ent, &c, &[("606400", 10_000_000)]).await;
+    // Privé sous contrat : désactivé par défaut, activable par la case.
+    interdit(ent.cg_compteur_commande_a(c.etab, prof, PROF, t(10, 9)).await);
+    assert!(!ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 9)).await.unwrap().actif);
+    interdit(ent.cg_regler_compteur_commande_a(c.etab, prof, PROF, &ReglerCompteurBody { actif: true }).await);
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    ent.cg_regler_compteur_commande_a(c.etab, c.compta, COMPTA, &ReglerCompteurBody { actif: true }).await.unwrap();
+
+    let f = fournisseur(&ent, &c, "=Mobilier du Nord", None).await;
+    // 1 000 € HT : sous le seuil des deux devis et très loin des 60 000 € de la commande publique.
+    let d1 = demande_validee(&ent, &c, prof, f.id, "Tables", vec![ligne("Tables", 10, 10_000, "606400")], 1).await;
+    // La demande validée compte avant la commande (pré-engagement).
+    let avant = ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 12)).await.unwrap();
+    assert_eq!((avant.familles.len(), avant.familles[0].montant_ht_centimes, avant.familles[0].etat.as_str()), (1, 100_000, "ok"));
+    let cmd = ent.cg_creer_commande_a(c.etab, c.sec, SEC, &par_demandes(&[d1]), t(10, 13)).await.unwrap();
+    let apres = ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 14)).await.unwrap();
+    assert_eq!(apres.familles[0].montant_ht_centimes, 100_000);
+    assert_eq!(apres.familles[0].seuil_ht_centimes, 6_000_000);
+
+    let e = ent.cg_export_engagements_a(c.etab, c.sec, SEC).await.unwrap();
+    assert_eq!(e.nb_lignes, 1);
+    assert!(e.contenu.contains("\"'=Mobilier du Nord\"") && e.contenu.contains("1000,00;200,00;1200,00"), "{}", e.contenu);
+    invalide(ent.cg_attestation_service_fait_a(c.etab, c.sec, SEC, cmd.commande.id).await);
+}

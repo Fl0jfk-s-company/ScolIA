@@ -10,6 +10,7 @@ mod contrats;
 mod fournisseurs;
 pub(crate) mod modele;
 mod enveloppes;
+mod public;
 mod receptions;
 
 pub use achats::PageAchats;

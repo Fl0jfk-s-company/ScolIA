@@ -158,6 +158,9 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/revision/viser", post(viser_revision))
         .route("/comptabilite/budgets/{id}/variation", post(varier_budget))
         .route("/comptabilite/budgets/{id}/presentation", get(presentation_budget))
+        .route("/comptabilite/commande-publique", get(compteur_commande).put(regler_compteur))
+        .route("/comptabilite/commande-publique/engagements", get(export_engagements))
+        .route("/comptabilite/commandes/{id}/service-fait", get(service_fait))
         .route("/comptabilite/enveloppes", get(enveloppes).post(creer_enveloppe))
         .route("/comptabilite/enveloppes/virements", post(virer_enveloppe))
         .route("/comptabilite/enveloppes/{id}/demandes", post(rattacher_demande))
@@ -998,6 +1001,23 @@ async fn varier_budget(State(st): State<AppState>, s: EntSession, Path(id): Path
 
 async fn presentation_budget(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FichierBudgetDto>> {
     Ok(Json(st.ent.cg_budget_presentation_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn compteur_commande(State(st): State<AppState>, s: EntSession) -> Res<Json<CompteurCommandeDto>> {
+    Ok(Json(st.ent.cg_compteur_commande_a(s.etablissement_id, s.user_id, &s.role, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn regler_compteur(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglerCompteurBody>) -> Res<Json<()>> {
+    st.ent.cg_regler_compteur_commande_a(s.etablissement_id, s.user_id, &s.role, &b).await.map_err(map_db)?;
+    Ok(Json(()))
+}
+
+async fn export_engagements(State(st): State<AppState>, s: EntSession) -> Res<Json<ExportEngagementsDto>> {
+    Ok(Json(st.ent.cg_export_engagements_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn service_fait(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FichierBudgetDto>> {
+    Ok(Json(st.ent.cg_attestation_service_fait_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
 // ── Enveloppes (lot CG2) ────────────────────────────────────────────────────────────────────────────────────────

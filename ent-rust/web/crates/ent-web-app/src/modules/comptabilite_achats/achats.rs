@@ -12,8 +12,9 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele::*;
 use super::enveloppes::Enveloppes;
+use super::modele::*;
+use super::public::{CommandePublique, ServiceFait};
 use super::receptions::{Denrees, SuiviReceptions};
 use super::ActionMotif;
 use crate::modules::finances::modele::euros;
@@ -113,6 +114,7 @@ pub fn PageAchats() -> impl IntoView {
         {move || (moteur.get().a("achats.demander") || moteur.get().a("budget.preparer") || moteur.get().a("budget.voter")).then(|| view! { <Enveloppes/> })}
         {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
             <SuiviReceptions/>
+            <CommandePublique/>
             <Denrees/>
         })}
         <section aria-labelledby="ac-reliquats">
@@ -556,6 +558,7 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
                 }).collect_view()}
             </ul>
             <h3>"Réceptions"</h3>
+            {(!detail.receptions.is_empty()).then(|| view! { <ServiceFait commande=id ecriture=ecriture/> })}
             {if detail.receptions.is_empty() {
                 view! { <p class="texte-attenue">"Rien n'a encore été reçu."</p> }.into_any()
             } else {

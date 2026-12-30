@@ -1927,3 +1927,34 @@ pub struct FichierBudgetDto {
     pub nom: String,
     pub contenu_base64: String,
 }
+
+// --- CG12 : commande publique et pièces d'engagement -----------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilleCommandeDto {
+    pub famille: String,
+    pub montant_ht_centimes: i64,
+    pub seuil_ht_centimes: i64,
+    /// `ok`, `alerte_80` ou `depasse`.
+    pub etat: String,
+    pub nb_fournisseurs: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteurCommandeDto {
+    pub actif: bool,
+    pub familles: Vec<FamilleCommandeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerCompteurBody {
+    pub actif: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportEngagementsDto {
+    pub nom: String,
+    pub contenu: String,
+    pub nb_lignes: i64,
+}
