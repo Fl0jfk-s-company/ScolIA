@@ -67,8 +67,12 @@ impl ApiClient {
 
     /// `POST /internat/cas/{id}/compte-rendu` : transmet le compte rendu à la direction.
     pub async fn internat_cas_compte_rendu_transmettre(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel::<()>(Methode::Post, &format!("/internat/cas/{id}/compte-rendu"), None)
-            .await
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/internat/cas/{id}/compte-rendu"),
+            None,
+        )
+        .await
     }
 
     /// `GET /internat/procedure`.

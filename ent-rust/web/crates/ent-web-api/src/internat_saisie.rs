@@ -79,8 +79,12 @@ impl ApiClient {
 
     /// `POST /internat/evenements/{id}/famille` : prévient les familles des élèves concernés.
     pub async fn internat_prevenir_famille(&self, id: Uuid) -> Result<EvenementDto, ApiError> {
-        self.appel(Methode::Post, &format!("/internat/evenements/{id}/famille"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/internat/evenements/{id}/famille"),
+            None,
+        )
+        .await
     }
 
     /// `POST /internat/evenements/{id}/intervention` : demande une intervention.

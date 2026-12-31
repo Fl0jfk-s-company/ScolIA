@@ -378,9 +378,10 @@ fn Ligne(depart: Uuid, ligne: DepartLigneDto, recharger: Callback<()>) -> impl I
 /// INS-74 : transmettre le dossier scolaire (liste fermée, lien court ou papier) et garder le bordereau.
 #[component]
 fn TransmissionDossier(depart_id: Uuid, accueil: Option<String>) -> impl IntoView {
-    let documents = LocalResource::new(move || async move {
-        session::client().depart_documents(depart_id).await
-    });
+    let documents =
+        LocalResource::new(
+            move || async move { session::client().depart_documents(depart_id).await },
+        );
     let envois = LocalResource::new(move || async move {
         session::client().depart_transmissions(depart_id).await
     });

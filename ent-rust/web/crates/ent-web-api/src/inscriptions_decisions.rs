@@ -197,16 +197,23 @@ impl ApiClient {
         .await
     }
 
-    pub async fn inscription_contacts(&self) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
-        self.appel(Methode::Get, "/inscriptions/contacts", None).await
+    pub async fn inscription_contacts(
+        &self,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/contacts", None)
+            .await
     }
 
     pub async fn inscription_avis_externes(
         &self,
         dossier: uuid::Uuid,
     ) -> Result<Vec<crate::AvisExterneDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/inscriptions/dossiers/{dossier}/avis-externes"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{dossier}/avis-externes"),
+            None,
+        )
+        .await
     }
 
     pub async fn inscription_demander_avis_externe(
@@ -227,8 +234,12 @@ impl ApiClient {
         &self,
         campagne: uuid::Uuid,
     ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/inscriptions/campagnes/{campagne}/sessions-tests"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/campagnes/{campagne}/sessions-tests"),
+            None,
+        )
+        .await
     }
 
     pub async fn inscription_creer_session_test(
@@ -237,8 +248,12 @@ impl ApiClient {
         b: &crate::SessionTestBody,
     ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
         let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
-        self.appel(Methode::Post, &format!("/inscriptions/campagnes/{campagne}/sessions-tests"), Some(corps))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/sessions-tests"),
+            Some(corps),
+        )
+        .await
     }
 
     pub async fn inscription_ajouter_candidats_test(
@@ -256,9 +271,16 @@ impl ApiClient {
         .map(|_| ())
     }
 
-    pub async fn inscription_convoquer_session_test(&self, session: uuid::Uuid) -> Result<u32, ApiError> {
-        self.appel(Methode::Post, &format!("/inscriptions/sessions-tests/{session}/convocations"), None)
-            .await
+    pub async fn inscription_convoquer_session_test(
+        &self,
+        session: uuid::Uuid,
+    ) -> Result<u32, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/convocations"),
+            None,
+        )
+        .await
     }
 
     pub async fn inscription_presence_test(
@@ -289,8 +311,12 @@ impl ApiClient {
         &self,
         depart: uuid::Uuid,
     ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/departs/{depart}/transmissions"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/departs/{depart}/transmissions"),
+            None,
+        )
+        .await
     }
 
     pub async fn depart_fermer_lien(
@@ -312,8 +338,12 @@ impl ApiClient {
         b: &crate::TransmissionBody,
     ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
         let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
-        self.appel(Methode::Post, &format!("/departs/{depart}/transmissions"), Some(corps))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{depart}/transmissions"),
+            Some(corps),
+        )
+        .await
     }
 
     pub async fn inscription_publier_sur_le_site(
@@ -348,8 +378,12 @@ impl ApiClient {
         &self,
         id: Uuid,
     ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
-        self.appel(Methode::Delete, &format!("/inscriptions/contacts/{id}"), None)
-            .await
+        self.appel(
+            Methode::Delete,
+            &format!("/inscriptions/contacts/{id}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.

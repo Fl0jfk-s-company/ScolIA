@@ -13,11 +13,11 @@
 
 mod accord;
 mod avis;
-mod contrat;
 mod avis_externe;
 mod blocage;
 mod commission;
 mod contacts;
+mod contrat;
 mod decision_famille;
 mod decisions;
 mod departs;
@@ -47,7 +47,6 @@ pub use commission::PageCommissions;
 pub use contacts::PageContacts;
 pub use decisions::PagePropositions;
 pub use dossier_transmis::PageDossierTransmis;
-pub use site::PageSiteInscription;
 pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
 pub use reglages::PageReglagesInscriptions;
