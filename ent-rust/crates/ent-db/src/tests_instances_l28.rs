@@ -297,6 +297,17 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(lues.iter().all(|d| d.id != delib.id), "le conseil d'administration n'est pas l'organisme");
     assert!(matches!(ent.deliberations_organisme_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
 
+    // DEM2 : consulter la liste est tracé, la feuille à afficher ne porte que des noms.
+    let election = ent.elections_liste_for_actor(etab, dir, "direction", None).await.unwrap()[0].clone();
+    let feuille = ent.election_affichage_for_actor(etab, dir, "direction", election.id).await.unwrap();
+    assert!(feuille.starts_with("LISTE ÉLECTORALE") && !feuille.contains('@'), "{feuille}");
+    assert!(!ent.election_acces_for_actor(etab, dir, "direction", election.id).await.unwrap().is_empty());
+    assert!(matches!(ent.election_acces_for_actor(etab, cast.parent_lea.user_id, "parent", election.id).await, Err(EntDbError::Forbidden)));
+    // Aucune instance de l'année d'après : la reprise le dit plutôt que d'en inventer une.
+    assert!(ent.election_reprendre_for_actor(etab, dir, "direction", election.id).await.is_err());
+    ent.election_acces_purger_systeme(etab, jour + Duration::days(400)).await.unwrap();
+    assert!(ent.election_acces_for_actor(etab, dir, "direction", election.id).await.unwrap().is_empty());
+
     // DEM10 : urne électronique. L'interrupteur est fermé ; le mécanisme est essayé par la porte d'essai.
     let u = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir()).await.unwrap();
     ent.election_corps_calculer_for_actor(etab, dir, "direction", u.id).await.unwrap();

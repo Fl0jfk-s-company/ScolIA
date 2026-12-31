@@ -28,6 +28,9 @@ pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
     let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/elections-ca/{id}/acces", get(acces_liste))
+        .route("/elections-ca/{id}/affichage", get(affichage_liste))
+        .route("/elections-ca/{id}/reprise", post(reprendre))
         .route("/elections-ca/{id}/incidents", post(incident))
         .route("/elections-ca/{id}/report", post(reporter))
         .route("/elections-ca/{id}/rappel", post(rappeler))
@@ -577,6 +580,30 @@ async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Quer
 async fn deliberations_organisme(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_organisme_for_actor(e, u, r).await)
+}
+
+async fn acces_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::elections_listes::AccesListe>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_acces_for_actor(e, u, r, id).await)
+}
+
+async fn affichage_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let (e, u, r) = acteur!(s);
+    let texte = st.ent.election_affichage_for_actor(e, u, r, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        texte,
+    )
+        .into_response())
+}
+
+async fn reprendre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::elections_ca::ElectionVue>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_reprendre_for_actor(e, u, r, id).await)
 }
 
 /// IVD-210 : le registre des actes en tableau. Le texte d'un acte nominatif n'est jamais exporté (R-IVD22).

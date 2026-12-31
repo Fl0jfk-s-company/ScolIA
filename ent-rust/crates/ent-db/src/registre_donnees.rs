@@ -1418,6 +1418,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_election_emargement", "etablissement", Portee::Etablissement).perso(),
     t("ent_election_journal", "etablissement", Portee::Etablissement),
     t("ent_election_liste", "etablissement", Portee::Etablissement).perso(),
+    t("ent_election_liste_acces", "etablissement", Portee::Etablissement).perso(),
     t("ent_election_purge", "etablissement", Portee::Etablissement),
     t("ent_election_reclamation", "etablissement", Portee::Etablissement).perso(),
     t("ent_election_recours", "etablissement", Portee::Etablissement).perso(),

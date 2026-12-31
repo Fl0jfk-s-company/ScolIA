@@ -219,6 +219,12 @@ pub struct Deliberation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccesListe {
+    pub auteur: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelaiActe {
     pub objet_type: String,
     pub delai_jours: i64,
@@ -249,6 +255,28 @@ impl ApiClient {
 
     pub async fn election_ca(&self, id: Uuid) -> Result<ElectionDetail, ApiError> {
         self.appel(Methode::Get, &format!("/elections-ca/{id}"), None)
+            .await
+    }
+
+    /// Feuille à afficher (noms seuls), tracée par le serveur.
+    pub async fn election_affichage(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/elections-ca/{id}/affichage")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    pub async fn election_acces(&self, id: Uuid) -> Result<Vec<AccesListe>, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/acces"), None)
             .await
     }
 

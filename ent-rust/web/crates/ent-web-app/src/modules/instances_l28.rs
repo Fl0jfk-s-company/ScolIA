@@ -265,6 +265,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             {(etat == "candidatures_arretees").then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/clore") libelle="Clore le vote" reussite="Vote clos."/> })}
             {["saisie", "departage_requis"].contains(&etat.as_str()).then(|| view! { <Action ecr=ecr chemin=format!("{base}/calcul") libelle="Calculer les sièges" reussite="Sièges calculés."/> })}
             {(etat == "calculee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/proclamation") libelle="Proclamer les résultats" reussite="Résultats proclamés, mandats créés."/> })}
+            {(etat == "proclamee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/reprise") libelle="Reprendre pour l'année en cours" reussite="Élection rouverte pour l'année en cours : choisissez les classes puis calculez le corps électoral."/> })}
             {(!["proclamee", "annulee"].contains(&etat.as_str())).then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/annuler") libelle="Annuler l'élection" reussite="Élection annulée."/> })}
         </div>
         {(etat != "annulee").then(|| view! { <CorpsElectoral id=e.id etat=etat.clone() ecr=ecr urne=e.urne correspondance=e.correspondance/> })}
@@ -306,6 +307,28 @@ fn CorpsElectoral(
         }
     });
     let relire = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let afficher = Callback::new(move |_| {
+        relire.lancer(async move {
+            let octets = session::client().election_affichage(id).await?;
+            crate::noyau::telechargement::enregistrer_telechargement(
+                "liste-electorale.txt",
+                "text/plain",
+                &octets,
+            )
+            .map_err(ApiError::Invalide)?;
+            Ok("Feuille d'affichage téléchargée.".to_string())
+        });
+    });
+    let journal = LocalResource::new(move || {
+        let voir = ouvert.get();
+        async move {
+            if voir {
+                session::client().election_acces(id).await.ok()
+            } else {
+                None
+            }
+        }
+    });
     let vote = etat == "candidatures_arretees" || etat == "close";
     let retirable = etat == "ouverte";
     let _ = ecr;
@@ -313,6 +336,16 @@ fn CorpsElectoral(
         <section class="fgc-section" aria-label="Liste électorale">
             <Case id="voir-liste" libelle="Afficher la liste électorale" coche=ouvert/>
             <RetourEcriture ecriture=relire/>
+            {move || ouvert.get().then(|| view! { <Bouton variante=Variante::Secondaire en_cours=relire.en_cours on_click=afficher>"Télécharger la feuille à afficher"</Bouton> })}
+            {move || match journal.get() {
+                Some(Some(l)) => Some(view! {
+                    <details>
+                        <summary>"Qui a ouvert cette liste (douze mois)"</summary>
+                        <ul>{l.into_iter().map(|a| view! { <li>{format!("{} : {}", crate::noyau::temps::date_heure_paris(a.cree_le), a.auteur)}</li> }).collect_view()}</ul>
+                    </details>
+                }),
+                _ => None,
+            }}
             {move || match liste.get() {
                 Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Liste vide" message="Calculez le corps électoral."/> }.into_any(),
                 Some(Ok(Some(l))) => view! {
