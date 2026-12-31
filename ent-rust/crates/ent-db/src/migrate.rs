@@ -408,6 +408,9 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     // (instruction indentée dans un bloc DO).
     ("748_sortie_cloture_liste", "ent_sortie_rappel_code_v3_chk"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
     ("333_structure_calendrier", "ent_structure_journal_objet_check"),
