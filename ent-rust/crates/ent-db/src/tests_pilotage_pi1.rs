@@ -26,9 +26,9 @@ async fn catalogue_parametres_periodes_et_controle_de_demande() {
         Err(EntDbError::Forbidden)
     ));
 
-    // Catalogue amorcé : 45 indicateurs, aucun S2, seuils 5 (S0) ou 10 (S1), axes déclarés.
+    // Catalogue amorcé : 46 indicateurs, aucun S2, seuils 5 (S0) ou 10 (S1), axes déclarés.
     let cat = ent.pilotage_catalogue(etab, dir, "direction").await.unwrap();
-    assert_eq!(cat.len(), 45);
+    assert_eq!(cat.len(), 46);
     assert!(cat.iter().all(|i| i.sensibilite != "S2"));
     let eff = cat.iter().find(|i| i.code == "effectifs.au_jour").unwrap();
     assert_eq!((eff.k, eff.periode_min.as_str(), eff.axes.len()), (5, "jour", 5));
