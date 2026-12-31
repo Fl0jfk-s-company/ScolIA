@@ -182,6 +182,34 @@ async fn le_recap_hebdomadaire_part_une_fois_le_jour_du_bilan() {
     .execute(b.ent.pool_verif())
     .await
     .unwrap();
+    // Une sortie de groupe refusée par la famille n'est pas annoncée.
+    parent(&b, b.a[1], true).await;
+    let groupe = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_internat_sortie_groupe (id, etablissement_id, titre, lieu, debut, fin, statut, cree_par_user_id, decide_par_user_id, decide_le)
+         VALUES ($1,$2,'piscine','ville',$3,$4,'acceptee',$5,$5,$6)",
+    )
+    .bind(groupe)
+    .bind(b.etab)
+    .bind(paris(avril(22), 18, 0))
+    .bind(paris(avril(22), 20, 0))
+    .bind(b.cpe)
+    .bind(paris(avril(15), 9, 0))
+    .execute(b.ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_internat_sortie_groupe_participant (id, etablissement_id, sortie_groupe_id, eleve_id, etat, motif_code, reponse_qualite, reponse_user_id, reponse_le)
+         VALUES ($1,$2,$3,$4,'refuse','refus_famille','titulaire',$5,now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(b.etab)
+    .bind(groupe)
+    .bind(b.a[1])
+    .bind(b.cpe)
+    .execute(b.ent.pool_verif())
+    .await
+    .unwrap();
     // Jeudi 16 avril : avant 17 h rien, puis un seul avis même si la tâche repasse.
     let jeudi = |h| paris(avril(16), h, 0);
     assert_eq!(b.ent.internat_recap_familles_a(b.etab, jeudi(12)).await.unwrap(), 0);

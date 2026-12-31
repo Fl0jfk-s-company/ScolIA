@@ -49,7 +49,7 @@ impl PgEnt {
                       FROM ent_internat_sortie_groupe g
                       JOIN ent_internat_sortie_groupe_participant sp
                         ON sp.etablissement_id = g.etablissement_id AND sp.sortie_groupe_id = g.id, f
-                     WHERE g.etablissement_id = $1 AND g.statut = 'acceptee' AND sp.etat NOT IN ('invite', 'retire')
+                     WHERE g.etablissement_id = $1 AND g.statut = 'acceptee' AND sp.etat IN ('autorise', 'parti', 'rentre')
                        AND (g.debut AT TIME ZONE ent_internat_fuseau($1))::date BETWEEN f.du AND f.au
                   )
              SELECT eleve_id, md5(eleve_id::text || $2::text)::uuid,
