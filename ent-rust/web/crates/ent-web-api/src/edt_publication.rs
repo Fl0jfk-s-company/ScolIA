@@ -58,12 +58,8 @@ impl ApiClient {
         &self,
         commande: &serde_json::Value,
     ) -> Result<ResultatIndividuelleDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            "/edt/individuelles",
-            Some(commande.clone()),
-        )
-        .await
+        self.appel(Methode::Post, "/edt/individuelles", Some(commande.clone()))
+            .await
     }
 
     pub async fn edt_mes_annonces(&self) -> Result<Vec<AnnonceEdtDto>, ApiError> {

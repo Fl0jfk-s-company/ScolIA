@@ -8,8 +8,8 @@ use chrono::NaiveDate;
 use ent_types::absences_personnels::{
     AbsenceDto, AbsenceOrganisationDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody,
     AvisFamillesApercu, ChangerFinBody, CompteurAbsenceDto, CompteurRegleDto,
-    CompteursTableauDeBordDto, ConfidentialiteBody, DefinirCompteurBody,
-    ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto, DeclarerAbsenceBody,
+    CompteursTableauDeBordDto, ConfidentialiteBody, ConfirmerBody, DecisionBody,
+    DecisionExterneBody, DeclarationDto, DeclarerAbsenceBody, DefinirCompteurBody,
     DemandeSuppleanceDto, DemanderSuppleanceBody, DeposerPieceBody, EcheanceAbsenceDto,
     EngagementTouche, EnvoyerAvisFamillesBody, EtatRemplacementDto, GelDto, ImpactDto,
     JournalAbsenceDto, LecturePieceDto, LienPieceDto, MaintenirEngagementBody, MessageAbsenceDto,

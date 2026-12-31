@@ -1,8 +1,9 @@
 //! Construction des versions d'emploi du temps : routes `/edt/…` d'`ent-api` (lot T1).
 
 use ent_types::edt_t1::{
-    BesoinEdtDto, ConflitPlanDto, EchangePlacementBody, ReglerBesoinBody, NouveauPlacementBody, NouvelleVersionBody,
-    PlacementEdtDto, PositionPlacementDto, RapportRepriseDto, VerrousBody, VersionEdtDto,
+    BesoinEdtDto, ConflitPlanDto, EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody,
+    PlacementEdtDto, PositionPlacementDto, RapportRepriseDto, ReglerBesoinBody, VerrousBody,
+    VersionEdtDto,
 };
 use uuid::Uuid;
 

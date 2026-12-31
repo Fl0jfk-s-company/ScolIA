@@ -11,13 +11,13 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 
-use annonces::AnnoncesEdt;
 use crate::composants_metier::seances::{lien_appel, trier};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue, heure_courte};
+use annonces::AnnoncesEdt;
 use modele::{jours_ouvres, libelle_semaine, semaine_demandee, semaine_voisine};
 
 type Semaine = Vec<(NaiveDate, Vec<Creneau>)>;
