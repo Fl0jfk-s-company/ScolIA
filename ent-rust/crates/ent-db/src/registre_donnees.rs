@@ -1611,7 +1611,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_exa_resultat_officiel", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_salle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_exa_session", "evaluations_pedagogie", Portee::Etablissement),
-    t("ent_exa_sujet", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_sujet", "evaluations_pedagogie", Portee::Etablissement).fichiers(Fichiers::Reference),
     t("ent_exa_sujet_acces", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_sujet_auteur", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_sujet_impression", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
