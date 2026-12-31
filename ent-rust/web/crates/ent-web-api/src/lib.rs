@@ -767,12 +767,12 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
-    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds, StageAideDto,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds,
     DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
     PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
-    ReglageMontantsBourse,
+    ReglageMontantsBourse, StageAideDto,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
 pub use discipline_d2::TypePunitionSaisie;

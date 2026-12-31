@@ -695,7 +695,7 @@ impl ApiClient {
     pub async fn stages_note_proposer(&self, id: Uuid, note: Option<f64>) -> Result<(), ApiError> {
         self.stages_sans_retour(
             &format!("/stages/dossiers/{id}/note-proposee"),
-            json!({ "note": note }),
+            Some(json!({ "note": note })),
         )
         .await
     }
