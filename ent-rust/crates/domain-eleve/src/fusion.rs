@@ -348,6 +348,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_inc_application", &["id"], "application d'une mesure notée par un professeur en ajout seul (R-INC23) : preuve datée, reste sur la fiche concernée, le référent revoit après une fusion"),
     r("ent_inc_besoin_signale", &["id"], "besoin signalé sur un élève, texte scellé : jamais déplacé automatiquement (CINC-27, R-INC18), le référent revoit après une fusion"),
     r("ent_inc_collectif_eleve", &["id"], "appartenance d'un élève à un dispositif collectif (ULIS, UPE2A, SEGPA) : jamais déplacée automatiquement (R-INC18), le coordonnateur revoit après une fusion"),
+    r("ent_inc_delegation", &["id"], "personne de confiance désignée par un titulaire : jamais reportée automatiquement sur une autre fiche, le titulaire la redonne"),
     r("ent_inc_demande_examen", &["id"], "demande d'aménagements d'examen d'un élève : jamais déplacée automatiquement (R-INC18), le référent revoit après une fusion"),
     r("ent_inc_dossier", &["id"], "dossier d'inclusion en préparation : jamais fusionné automatiquement (CINC-27, R-INC18), le référent revoit après une fusion"),
     r("ent_inc_invite_eleve", &["id"], "élève désigné à un invité extérieur : jamais déplacé automatiquement (CINC-27, R-INC18), le référent revoit l'invitation après une fusion"),

@@ -438,6 +438,103 @@ impl ApiClient {
             .await
     }
 
+    /// PSC-132 : la famille prend la place proposée.
+    pub async fn famille_accepter_place(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/famille/periscolaire/inscriptions/{id}/accepter"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn periscolaire_accepter_place(&self, inscription: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/inscriptions/{inscription}/accepter"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn periscolaire_places_reservees(
+        &self,
+        activite: Uuid,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/activites/{activite}/places-reservees"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn periscolaire_reserver_places(
+        &self,
+        activite: Uuid,
+        nombre: i64,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            &format!("/periscolaire/activites/{activite}/places-reservees"),
+            Some(serde_json::json!({ "nombre": nombre })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn periscolaire_place_reservee(&self, inscription: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/inscriptions/{inscription}/place-reservee"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn periscolaire_delai_attente(&self) -> Result<i64, ApiError> {
+        let v: serde_json::Value = self
+            .appel(Methode::Get, "/periscolaire/reglage-attente", None)
+            .await?;
+        Ok(v["nombre"].as_i64().unwrap_or(0))
+    }
+
+    pub async fn periscolaire_regler_delai_attente(&self, nombre: i64) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            "/periscolaire/reglage-attente",
+            Some(serde_json::json!({ "nombre": nombre })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn periscolaire_etat_facturation(
+        &self,
+        du: chrono::NaiveDate,
+        au: chrono::NaiveDate,
+    ) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/etat-facturation?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn periscolaire_heures(
+        &self,
+        du: chrono::NaiveDate,
+        au: chrono::NaiveDate,
+    ) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/heures?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /famille/periscolaire/seances/{id}/absence` : « ne viendra pas » (ou retrait de l'annonce).
     pub async fn famille_absence_periscolaire(
         &self,

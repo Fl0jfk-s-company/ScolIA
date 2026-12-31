@@ -1,0 +1,95 @@
+//! Cinquième série de petits lots : commission des menus et signal au CPE, attente et argent du périscolaire,
+//! personne de confiance de l'inclusion.
+
+#![allow(dead_code)]
+
+#[path = "separation/harness.rs"]
+mod harness;
+
+use axum::http::StatusCode;
+use harness::*;
+use serde_json::json;
+
+#[test]
+fn restauration_periscolaire_et_personne_de_confiance() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let prof = m.jeton(Acteur::Prof);
+        let parent = m.jeton(Acteur::Parent);
+        let autre = m.jeton(Acteur::ParentAutreFoyer);
+        let proche = m.jeton(Acteur::ParentSansDrapeaux);
+
+        // Signal au CPE : désactivé par défaut, réglé par qui exploite la restauration.
+        let r = m.appel("GET", "/repas/signal-cpe", Some(&dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json["jours"], json!(0), "{}", r.texte);
+        assert_eq!(m.appel("POST", "/repas/signal-cpe", Some(&parent), Some(&json!({ "jours": 3 }))).await.statut, StatusCode::FORBIDDEN);
+        assert_eq!(m.appel("GET", "/repas/remarques?du=2026-01-01&au=2027-01-01", Some(&parent), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("GET", "/repas/remarques?du=2026-09-01&au=2026-10-01", Some(&dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+
+        // Périscolaire : délai de la place proposée, sommes et heures, fermés aux familles.
+        for url in ["/periscolaire/reglage-attente", "/periscolaire/etat-facturation?du=2026-09-01&au=2026-10-01", "/periscolaire/heures?du=2026-09-01&au=2026-10-01"] {
+            let r = m.appel("GET", url, Some(&dir), None).await;
+            assert!(!r.statut.is_server_error() && r.statut != StatusCode::NOT_FOUND, "{url} : {} {}", r.statut, r.texte);
+            assert_eq!(m.appel("GET", url, Some(&parent), None).await.statut, StatusCode::FORBIDDEN, "{url}");
+        }
+
+        // Personne de confiance. Sans rattachement à l'enfant, personne n'est proposable.
+        let harry = m.a.objets.eleve;
+        let liste = format!("/inclusion/delegations?eleve={harry}");
+        let mesures = format!("/inclusion/mes-mesures?eleve={harry}");
+        for jeton in [prof, autre, proche, dir] {
+            assert_eq!(m.appel("GET", &liste, Some(&jeton), None).await.statut, StatusCode::FORBIDDEN);
+        }
+        assert_eq!(m.appel("GET", &mesures, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
+
+        // L'établissement rattache à Harry un proche qui a déjà un compte (le parent de Ginny), sans autorité.
+        let fiche = m.appel("GET", &format!("/dossier/eleves/{}/fiche", m.a.objets.eleve_ginny), Some(&dir), None).await;
+        let personne = fiche.json["responsables"][0]["personne"]["id"].clone();
+        assert!(personne.is_string(), "responsable de Ginny : {}", fiche.texte);
+        let lien = json!({ "personne_id": personne, "lien": "tante", "autorite_parentale": false,
+                           "peut_voir_notes": false, "peut_voir_vs": false });
+        let r = m.appel("POST", &format!("/dossier/eleves/{harry}/responsables"), Some(&dir), Some(&lien)).await;
+        // La personne a déjà un compte : le rattachement attend son accord.
+        assert_eq!(r.statut, StatusCode::ACCEPTED, "{}", r.texte);
+        let attente = r.json["attente_id"].as_str().unwrap().to_string();
+        let oui = json!({ "accepter": true });
+        let r = m.appel("POST", &format!("/dossier/mes-liens-en-attente/{attente}/reponse"), Some(&proche), Some(&oui)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", &liste, Some(&parent), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        let qui = r.json["candidats"][0]["user_id"].clone();
+        assert!(qui.is_string(), "{}", r.texte);
+
+        // Seul un titulaire désigne ; la personne lit, sans pouvoir désigner à son tour.
+        let corps = json!({ "eleve_id": harry, "user_id": qui });
+        assert_eq!(m.appel("POST", "/inclusion/delegations", Some(&proche), Some(&corps)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", "/inclusion/delegations", Some(&parent), Some(&corps)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+        let r = m.appel("GET", "/inclusion/delegations/recues", Some(&proche), None).await;
+        assert_eq!(r.json[0]["eleve_id"], json!(harry), "{}", r.texte);
+        let r = m.appel("GET", &mesures, Some(&proche), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(m.appel("GET", &liste, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
+        assert_eq!(m.appel("GET", &mesures, Some(&autre), None).await.statut, StatusCode::FORBIDDEN);
+
+        // Réglage de l'établissement : coupé, l'accès s'arrête aussitôt ; rouvert, il revient.
+        let reglage = "/inclusion/delegations/reglage";
+        assert_eq!(m.appel("POST", reglage, Some(&parent), Some(&json!({ "active": false }))).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", reglage, Some(&dir), Some(&json!({ "active": false }))).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(m.appel("GET", &mesures, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
+        assert_eq!(m.appel("GET", "/inclusion/delegations/recues", Some(&proche), None).await.json, json!([]));
+        assert_eq!(m.appel("POST", reglage, Some(&dir), Some(&json!({ "active": true }))).await.statut, StatusCode::OK);
+        assert_eq!(m.appel("GET", &mesures, Some(&proche), None).await.statut, StatusCode::OK);
+
+        // Retrait : un autre foyer ne le peut pas (et n'apprend rien), le titulaire oui.
+        let url = format!("/inclusion/delegations/{id}/revoquer");
+        assert_eq!(m.appel("POST", &url, Some(&autre), None).await.statut, StatusCode::NOT_FOUND);
+        assert_eq!(m.appel("POST", &url, Some(&parent), None).await.statut, StatusCode::NO_CONTENT);
+        assert_eq!(m.appel("GET", &mesures, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
+    });
+}

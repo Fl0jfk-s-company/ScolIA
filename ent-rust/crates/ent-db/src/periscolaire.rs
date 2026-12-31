@@ -107,10 +107,19 @@ async fn compte_inscrits(conn: &mut PgConnection, etab: Uuid, activite: Uuid) ->
 
 pub(crate) async fn dto_activite_tx(conn: &mut PgConnection, etab: Uuid, a: LigneActivite) -> Result<ActiviteDto, EntDbError> {
     let (inscrits, attente) = compte_inscrits(conn, etab, a.id).await?;
+    // Une place proposée ou réservée n'est pas libre pour les autres.
+    let libres_de = match a.places {
+        Some(p) => Some(
+            (i64::from(p) - i64::from(crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?)
+                - crate::periscolaire_places::places_prises_tx(&mut *conn, etab, a.id).await?)
+            .max(0),
+        ),
+        None => None,
+    };
     Ok(ActiviteDto {
         id: a.id, code: a.code, libelle: a.libelle, nature: a.nature, site_id: a.site_id,
         responsable_agent_id: a.responsable_agent_id, places: a.places, inscrits, en_attente: attente,
-        places_restantes: a.places.map(|p| (i64::from(p) - inscrits).max(0)),
+        places_restantes: libres_de,
         jours: a.jours, heure_debut: a.heure_debut, heure_fin: a.heure_fin, du: a.du, au: a.au,
         tarif_centimes: a.tarif_centimes, etat: a.etat,
     })
@@ -124,18 +133,20 @@ struct LigneInscription {
     etat: String,
     rang_attente: Option<i32>,
     autorisee_le: Option<NaiveDate>,
+    propose_jusqu_au: Option<NaiveDate>,
 }
 
 impl LigneInscription {
     fn dto(&self, promue: Vec<Uuid>) -> InscriptionDto {
         InscriptionDto {
-            id: self.id, activite_id: self.activite_id, eleve_id: self.eleve_id, etat: self.etat.clone(),
+            id: self.id, activite_id: self.activite_id, eleve_id: self.eleve_id,
+            etat: if self.etat == "attente" && self.propose_jusqu_au.is_some() { "proposee".to_string() } else { self.etat.clone() },
             rang_attente: self.rang_attente, autorisee_le: self.autorisee_le, promue, eleve_libelle: String::new(),
         }
     }
 }
 
-const COLS_INSCRIPTION: &str = "id, activite_id, eleve_id, etat, rang_attente, autorisee_le";
+const COLS_INSCRIPTION: &str = "id, activite_id, eleve_id, etat, rang_attente, autorisee_le, propose_jusqu_au";
 
 async fn inscription_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneInscription, EntDbError> {
     sqlx::query_as(&format!("SELECT {COLS_INSCRIPTION} FROM ent_per_inscription WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
@@ -151,8 +162,9 @@ pub(crate) async fn placer_tx(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, 
             .bind(etab).bind(inscription).execute(&mut *conn).await.map_err(ecriture)?;
         return Ok("attente_autorisation".into());
     }
-    let (inscrits, _) = compte_inscrits(conn, etab, a.id).await?;
-    if a.places.is_none_or(|p| inscrits < i64::from(p) && !regle.attend_tirage) {
+    let prises = crate::periscolaire_places::places_prises_tx(&mut *conn, etab, a.id).await?;
+    let reservees = i64::from(crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?);
+    if a.places.is_none_or(|p| prises < i64::from(p) - reservees && !regle.attend_tirage) {
         sqlx::query("UPDATE ent_per_inscription SET etat = 'inscrit', rang_attente = NULL WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(inscription).execute(&mut *conn).await.map_err(ecriture)?;
         if let Some(m) = a.tarif_centimes.filter(|m| *m > 0 && regle.facturer) {
@@ -456,16 +468,21 @@ impl PgEnt {
         if l.etat == "retire" {
             return Err(conflit("Cette inscription est déjà retirée."));
         }
-        let occupait = l.etat == "inscrit";
+        // Une place proposée et refusée se libère comme une place occupée.
+        let occupait = l.etat == "inscrit" || l.propose_jusqu_au.is_some();
         sqlx::query(
-            "UPDATE ent_per_inscription SET etat = 'retire', rang_attente = NULL, retire_motif = $3, retire_le = now()
+            "UPDATE ent_per_inscription SET etat = 'retire', rang_attente = NULL, retire_motif = $3, retire_le = now(), propose_jusqu_au = NULL, sur_reserve = false
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab).bind(id).bind(&b.motif).execute(&mut *tx).await.map_err(ecriture)?;
         sqlx::query("UPDATE ent_per_a_facturer SET annule_le = now() WHERE etablissement_id = $1 AND inscription_id = $2 AND consomme_le IS NULL AND annule_le IS NULL")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
         let mut promues = Vec::new();
-        if occupait && a.etat == "ouverte" {
+        let delai = crate::periscolaire_places::delai_attente_tx(&mut tx, etab).await?;
+        if occupait && a.etat == "ouverte" && delai > 0 {
+            // PSC-132 : la place libérée est proposée à la famille, avec un délai, au lieu d'être attribuée d'office.
+            crate::periscolaire_places::proposer_suivante_tx(&mut tx, etab, &a, delai, actor).await?;
+        } else if occupait && a.etat == "ouverte" {
             let file: Vec<(Uuid, Uuid)> = sqlx::query_as(
                 "SELECT id, eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'attente'
                   ORDER BY rang_attente, created_at, id",

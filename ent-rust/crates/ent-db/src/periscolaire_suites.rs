@@ -88,7 +88,8 @@ impl PgEnt {
         let mut out = Vec::new();
         for (eleve, libelle) in enfants {
             let insc: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
-                "SELECT id, activite_id, etat FROM ent_per_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'",
+                "SELECT id, activite_id, CASE WHEN etat = 'attente' AND propose_jusqu_au IS NOT NULL THEN 'proposee' ELSE etat END
+                   FROM ent_per_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'",
             )
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
             for a in &dtos {
@@ -145,6 +146,18 @@ impl PgEnt {
             exiger_enfant_tx(&mut tx, etab, actor, e).await?;
         }
         self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string() }).await
+    }
+
+    /// PSC-132 : la famille prend la place proposée à son enfant.
+    pub async fn accepter_place_famille_for_actor(&self, etab: Uuid, actor: Uuid, inscription_id: Uuid) -> Result<(), EntDbError> {
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let e: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab).bind(inscription_id).fetch_optional(&mut *tx).await.map_err(db)?;
+            let (e,) = e.ok_or_else(introuvable)?;
+            exiger_enfant_tx(&mut tx, etab, actor, e).await?;
+        }
+        self.accepter_place_interne(etab, actor, inscription_id).await
     }
 
     /// Calendrier des 30 prochains jours des activités suivies par les enfants (séances prévues ou annulées).

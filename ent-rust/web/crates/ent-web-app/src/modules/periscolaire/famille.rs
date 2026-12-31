@@ -89,7 +89,7 @@ fn CarteActivite(a: ActiviteFamilleDto, ecriture: Ecriture) -> impl IntoView {
     let etat = a.inscription_etat.clone();
     let actif = matches!(
         etat.as_deref(),
-        Some("inscrit" | "attente" | "attente_autorisation")
+        Some("inscrit" | "attente" | "attente_autorisation" | "proposee")
     );
     let ton = match etat.as_deref() {
         Some("inscrit") => TonEtat::Ok,
@@ -106,6 +106,22 @@ fn CarteActivite(a: ActiviteFamilleDto, ecriture: Ecriture) -> impl IntoView {
             </div>
             <p class="texte-attenue">{phrase_horaire(&a.activite)}</p>
             <div class="per-carte__actions">
+                {(etat.as_deref() == Some("proposee")).then(|| view! {
+                    <Bouton
+                        variante=Variante::Primaire
+                        libelle_accessible=format!("Prendre la place : {titre}")
+                        en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| {
+                            let Some(id) = inscription else { return };
+                            ecriture.lancer(async move {
+                                session::client().famille_accepter_place(id).await?;
+                                Ok("La place est à votre enfant.".to_string())
+                            });
+                        })
+                    >
+                        "Prendre la place"
+                    </Bouton>
+                })}
                 {if actif {
                     view! {
                         <Bouton

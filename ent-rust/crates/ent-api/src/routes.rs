@@ -1213,6 +1213,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
+    let r = r.merge(crate::inclusion_delegation::routes());
     let r = r.merge(crate::reprise_fichiers::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
     let r = r.merge(crate::personnels::routes());

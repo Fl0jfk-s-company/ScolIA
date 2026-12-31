@@ -506,6 +506,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "periscolaire.propositions",
+        43,
+        "Places périscolaires proposées et restées sans réponse : passage à la famille suivante",
+        21600,
+        false,
+    ),
+    t(
+        "repas.signal_cpe",
+        40,
+        "Information au CPE quand un demi-pensionnaire présent ne passe plus au self (désactivée par défaut)",
+        21600,
+        false,
+    ),
+    t(
         "repas.previsions",
         40,
         "Prévisions de repas figées à J-7, J-1 et le jour même",
