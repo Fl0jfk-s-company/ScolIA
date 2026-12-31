@@ -101,3 +101,7 @@ BEGIN
     RETURN NEW;
 END
 $$;
+
+ALTER TABLE eva_moyenne_externe VALIDATE CONSTRAINT eva_moyenne_externe_statut_check;
+ALTER TABLE eva_moyenne_externe VALIDATE CONSTRAINT eva_moyenne_externe_appreciation_chk;
+ALTER TABLE eva_moyenne_externe VALIDATE CONSTRAINT eva_moyenne_externe_publication_statut_chk;
