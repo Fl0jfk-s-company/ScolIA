@@ -120,6 +120,7 @@ fn Contenu() -> impl IntoView {
                     {d.tronquee.then(|| view! { <p role="alert">"Trop de pièces ouvertes : la balance est partielle."</p> })}
                     <div class="table-defile">
                         <table>
+                            <caption>"Balance âgée des comptes"</caption>
                             <thead>
                                 <tr>
                                     <th scope="col">"Compte"</th>
