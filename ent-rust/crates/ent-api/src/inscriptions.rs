@@ -13,6 +13,7 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use ent_types::inscriptions_contrat::{ContratDto, PropositionContratBody, SignatureContratBody};
 use ent_types::inscriptions_avis_externe::{
     AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
 };
@@ -124,6 +125,14 @@ pub fn routes() -> Router<AppState> {
         .route("/departs/{id}/confirmer", post(confirmer_depart))
         .route("/departs/{id}/ecarter", post(ecarter_depart))
         .route("/departs/{id}/lignes/{code}", post(cocher_depart))
+        .route("/departs/{id}/documents", get(documents_transmissibles))
+        .route("/departs/{id}/transmissions", get(transmissions).post(transmettre_dossier))
+        .route(
+            "/departs/{id}/transmissions/{transmission}/fermer",
+            post(fermer_transmission),
+        )
+        .route("/public/transmission/consulter", post(consulter_transmission))
+        .route("/public/transmission/archive", get(archive_transmission))
         // Public : invitation reçue par e-mail.
         .route(
             "/inscriptions/invitations/accepter",
@@ -171,6 +180,13 @@ pub fn routes() -> Router<AppState> {
             "/preinscription/dossiers/{id}/mandat/signer",
             post(signer_mandat),
         )
+        // Contrat de scolarisation (I7) : proposé par le secrétariat, signé par la famille.
+        .route(
+            "/inscriptions/dossiers/{id}/contrat",
+            get(contrat).post(proposer_contrat),
+        )
+        .route("/preinscription/dossiers/{id}/contrat", get(contrat_famille))
+        .route("/preinscription/dossiers/{id}/contrat/signer", post(signer_contrat))
         // Imports.
         .route(
             "/imports/eleves",
@@ -906,6 +922,96 @@ async fn noter_presence_test(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn documents_transmissibles(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::departs_transmission::DocumentTransmissibleDto>>> {
+    let l = state
+        .ent
+        .documents_transmissibles_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn transmissions(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    let l = state
+        .ent
+        .transmissions_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn fermer_transmission(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path((id, transmission)): Path<(Uuid, Uuid)>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .fermer_transmission_for_actor(s.etablissement_id, s.user_id, &s.role, id, transmission)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn transmettre_dossier(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::departs_transmission::TransmissionBody>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    let l = state
+        .ent
+        .transmettre_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+#[derive(serde::Deserialize)]
+struct LienQuery {
+    d: Uuid,
+    t: String,
+    #[serde(default)]
+    etab: Option<Uuid>,
+}
+
+async fn consulter_transmission(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<JetonAvisExterneBody>,
+) -> Res<Json<ent_types::departs_transmission::TransmissionPubliqueDto>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    let d = state.ent.consulter_transmission(etab, b.id, &b.jeton).await.map_err(map)?;
+    Ok(Json(d))
+}
+
+async fn archive_transmission(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<LienQuery>,
+) -> Res<([(axum::http::HeaderName, &'static str); 3], Vec<u8>)> {
+    let etab = tenant.etablissement_effectif(q.etab)?;
+    let octets = state.ent.archive_transmission(etab, q.d, &q.t).await.map_err(map)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/zip"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"dossier-scolaire.zip\""),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        octets,
+    ))
+}
+
 async fn publier_sur_le_site(
     State(state): State<AppState>,
     s: EntSession,
@@ -1118,6 +1224,71 @@ async fn signer_mandat(
         state
             .ent
             .signer_mandat_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn contrat(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<ContratDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .contrat_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn proposer_contrat(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PropositionContratBody>,
+) -> Res<Json<ContratDto>> {
+    Ok(Json(
+        state
+            .ent
+            .proposer_contrat_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn contrat_famille(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<ContratDto>>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    Ok(Json(
+        state
+            .ent
+            .contrat_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn signer_contrat(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    b: Result<Json<SignatureContratBody>, JsonRejection>,
+) -> Res<Json<ContratDto>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    let Json(b) = b.map_err(|_| (StatusCode::BAD_REQUEST, "demande illisible".into()))?;
+    Ok(Json(
+        state
+            .ent
+            .signer_contrat_famille(etab, &j, id, &b)
             .await
             .map_err(map)?,
     ))

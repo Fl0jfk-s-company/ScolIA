@@ -451,6 +451,10 @@ class ApiClient(
     internal suspend fun getOctets(chemin: String): ByteArray =
         envoyerReponse("GET", chemin, null, true, null, binaire = true).octets ?: throw ErreurApi.Format("Réponse inattendue du serveur.")
 
+    /** Requête portant le jeton de démarche (`x-preinscription`) en plus de la session. */
+    internal suspend fun avecDemarche(methode: String, chemin: String, corps: String?, jetonDemarche: String, cle: String? = null): String =
+        envoyerReponse(methode, chemin, corps, true, cle, supplement = mapOf("x-preinscription" to jetonDemarche)).corps
+
     private suspend fun envoyer(
         methode: String,
         chemin: String,
@@ -466,8 +470,10 @@ class ApiClient(
         authentifie: Boolean = true,
         cle: String? = null,
         binaire: Boolean = false,
+        supplement: Map<String, String> = emptyMap(),
     ): ReponseHttp {
         val entetes = buildMap {
+            putAll(supplement)
             put("Accept", if (binaire) "application/pdf" else "application/json")
             put(EN_TETE_APPLI, appli)
             if (corps != null) put("Content-Type", "application/json")

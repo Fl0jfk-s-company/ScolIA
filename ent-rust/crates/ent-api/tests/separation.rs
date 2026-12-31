@@ -1659,6 +1659,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Inscriptions sans compte (socle 3) : page publique, demande d'information et avis externe par lien à 256 bits ; débit limité.
     ("GET", "/public/inscriptions"),
     ("POST", "/public/inscriptions/information"),
+    // Dossier transmis à l'établissement suivant, ouvert par un lien à 256 bits.
+    ("POST", "/public/transmission/consulter"),
+    ("GET", "/public/transmission/archive"),
     ("POST", "/public/avis-externe/consulter"),
     ("POST", "/public/avis-externe/repondre"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)

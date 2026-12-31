@@ -296,6 +296,9 @@ pub struct PoMaVisiteDto {
     /// La visite est passée et aucun avis n'a encore été donné.
     pub avis_attendu: bool,
     pub creneaux: Vec<PoCreneauPublicDto>,
+    /// Code à présenter à l'accueil (image SVG tracée par le serveur) ; absent si la visite est annulée.
+    #[serde(default)]
+    pub qr_svg: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

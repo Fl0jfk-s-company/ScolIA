@@ -837,9 +837,13 @@ pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
+pub use ent_types::inscriptions_contrat::{ContratDto, PropositionContratBody, SignatureContratBody};
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
+pub use ent_types::departs_transmission::{
+    DocumentTransmissibleDto, TransmissionBody, TransmissionDto as TransmissionDepartDto,
+};
 pub use ent_types::inscriptions_tests::{CandidatTestDto, SessionTestBody, SessionTestDto};
 pub use ent_types::inscriptions_avis_externe::{
     AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,

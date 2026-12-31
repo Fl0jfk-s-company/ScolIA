@@ -5,7 +5,7 @@ use ent_web_api::types_inscriptions::{
     DepartConfirmationBody, DepartDto, DepartEcartBody, DepartLigneBody, DepartLigneDto,
     DepartSaisieBody,
 };
-use ent_web_api::{ApiError, FiltreListeEleves};
+use ent_web_api::{ApiError, FiltreListeEleves, TransmissionBody};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, Taille, TonEtat,
     Variante,
@@ -18,7 +18,7 @@ use super::message_echec;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::aujourdhui;
+use crate::noyau::temps::{aujourdhui, date_heure_paris};
 
 /// Motifs de sortie proposés (le décès a son propre parcours).
 pub const MOTIFS: [(&str, &str); 9] = [
@@ -68,6 +68,7 @@ pub fn SectionDeparts() -> impl IntoView {
                             };
                             view! {
                                 <div class="pile">
+                                    <TransmissionDossier depart_id=d.id accueil=d.etablissement_accueil.clone()/>
                                     <FicheSuivie depart=d recharger=recharger/>
                                     {move || etat().map(|e| view! {
                                         <p class="texte-attenue">
@@ -371,5 +372,93 @@ fn Ligne(depart: Uuid, ligne: DepartLigneDto, recharger: Callback<()>) -> impl I
                 <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| poser("sans_objet"))>"Marquer sans objet"</Bouton>
             </details>
         </li>
+    }
+}
+
+/// INS-74 : transmettre le dossier scolaire (liste fermée, lien court ou papier) et garder le bordereau.
+#[component]
+fn TransmissionDossier(depart_id: Uuid, accueil: Option<String>) -> impl IntoView {
+    let documents = LocalResource::new(move || async move {
+        session::client().depart_documents(depart_id).await
+    });
+    let envois = LocalResource::new(move || async move {
+        session::client().depart_transmissions(depart_id).await
+    });
+    let destinataire = RwSignal::new(accueil.unwrap_or_default());
+    let email = RwSignal::new(String::new());
+    let mode = RwSignal::new("lien".to_string());
+    let choisis = RwSignal::new(Vec::<Uuid>::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        choisis.set(Vec::new());
+        envois.refetch();
+    }));
+    let transmettre = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .depart_transmettre(
+                    depart_id,
+                    &TransmissionBody {
+                        destinataire: destinataire.get_untracked(),
+                        email: Some(email.get_untracked()),
+                        mode: mode.get_untracked(),
+                        documents: choisis.get_untracked(),
+                    },
+                )
+                .await?;
+            Ok("Bordereau enregistré ; la famille est informée.".to_string())
+        });
+    };
+    view! {
+        <details class="pile">
+            <summary>"Transmettre le dossier scolaire"</summary>
+            {move || match envois.get() {
+                Some(Ok(l)) => l.into_iter().map(|t| {
+                    let suite = match (t.mode.as_str(), t.consultee_le) {
+                        ("papier", _) => "envoi papier".to_string(),
+                        (_, Some(d)) => format!("lien ouvert le {}", date_heure_paris(d)),
+                        _ => "lien pas encore ouvert".to_string(),
+                    };
+                    let id = t.id;
+                    let fermer = Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().depart_fermer_lien(depart_id, id).await?;
+                            Ok("Lien fermé : il n'ouvre plus rien.".to_string())
+                        });
+                    });
+                    view! {
+                        <p>{format!("{} : {} à {} ({suite}) : {}", date_heure_paris(t.cree_le), t.titres.len(), t.destinataire, t.titres.join(", "))}</p>
+                        {t.ouvert.then(|| view! {
+                            <Bouton variante=Variante::Discret on_click=fermer>"Fermer le lien"</Bouton>
+                        })}
+                    }
+                }).collect_view().into_any(),
+                Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
+                None => ().into_any(),
+            }}
+            {move || match documents.get() {
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun document de scolarité à transmettre dans le coffre de cet élève."</p> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|d| {
+                    let id = d.id;
+                    view! {
+                        <label class="ui-case">
+                            <input type="checkbox" prop:checked=move || choisis.get().contains(&id) on:change=move |_| choisis.update(|c| {
+                                if let Some(i) = c.iter().position(|x| *x == id) { c.remove(i); } else { c.push(id); }
+                            })/>
+                            <span>{d.titre}</span>
+                        </label>
+                    }
+                }).collect_view().into_any(),
+                Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
+                None => view! { <Squelette lignes=2 libelle="Chargement des documents…"/> }.into_any(),
+            }}
+            <ChampTexte id=format!("dt-dest-{depart_id}") libelle="Établissement destinataire" valeur=destinataire/>
+            <Selection id=format!("dt-mode-{depart_id}") libelle="Envoi" valeur=mode options=vec![
+                ("lien".to_string(), "Lien sécurisé valable 7 jours".to_string()),
+                ("papier".to_string(), "Sur papier (bordereau seul)".to_string()),
+            ]/>
+            <ChampTexte id=format!("dt-mail-{depart_id}") libelle="Adresse e-mail de l'établissement" valeur=email genre="email"/>
+            <RetourEcriture ecriture=ecriture/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(transmettre)>"Transmettre"</Bouton>
+        </details>
     }
 }

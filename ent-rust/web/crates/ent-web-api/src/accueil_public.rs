@@ -441,6 +441,14 @@ impl ClientAccueilPublic {
         .map(|_| ())
     }
 
+    pub async fn consulter_transmission(
+        &self,
+        b: &ent_types::inscriptions_avis_externe::JetonAvisExterneBody,
+    ) -> Result<ent_types::departs_transmission::TransmissionPubliqueDto, ApiError> {
+        self.appel(Methode::Post, "/public/transmission/consulter", Some(corps(b)?))
+            .await
+    }
+
     pub async fn demander_information(
         &self,
         b: &ent_types::inscriptions_contacts::DemandeInformationBody,
