@@ -18,7 +18,7 @@ pub fn ImpactCours(id: Uuid) -> impl IntoView {
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement de l'impact…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
-                Some(Ok(i)) if i.seances.is_empty() && i.conflits.is_empty() => view! {
+                Some(Ok(i)) if i.seances.is_empty() && i.conflits.is_empty() && i.non_partants.is_empty() => view! {
                     <p>"Aucune séance de classe n'est touchée."</p>
                 }.into_any(),
                 Some(Ok(i)) => view! {
@@ -27,6 +27,14 @@ pub fn ImpactCours(id: Uuid) -> impl IntoView {
                         <ul class="ui-liste" aria-label="Conflits">
                             {i.conflits.into_iter().map(|c| view! { <li class="ui-liste__ligne"><strong>{c}</strong></li> }).collect_view()}
                         </ul>
+                    })}
+                    {(!i.non_partants.is_empty()).then(|| view! {
+                        <details>
+                            <summary>{format!("{} élève(s) ne partent pas et restent à accueillir", i.non_partants.len())}</summary>
+                            <ul class="ui-liste">
+                                {i.non_partants.into_iter().map(|n| view! { <li class="ui-liste__ligne">{n}</li> }).collect_view()}
+                            </ul>
+                        </details>
                     })}
                     <ul class="ui-liste">
                         {i.seances.into_iter().map(|s| view! {

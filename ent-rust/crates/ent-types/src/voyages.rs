@@ -1013,6 +1013,9 @@ pub struct ImpactCoursDto {
     pub seances: Vec<SeanceVideeDto>,
     pub professeurs: usize,
     pub conflits: Vec<String>,
+    /// VOY-282 : élèves des classes concernées qui ne partent pas et restent à accueillir (« Nom Prénom (classe) »).
+    #[serde(default)]
+    pub non_partants: Vec<String>,
 }
 
 /// VOY-272 : une chambre du séjour et ses occupants (élèves participants et adultes encadrants).

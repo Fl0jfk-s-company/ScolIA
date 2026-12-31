@@ -84,6 +84,80 @@ async fn conflits_tx(
     Ok(l.into_iter().map(|x| x.0).collect())
 }
 
+/// VOY-282 : élèves des classes qui ont au moins un partant, affectés pendant la sortie et qui ne partent pas.
+async fn non_partants_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<String>, EntDbError> {
+    let l: Vec<(String,)> = sqlx::query_as(
+        "WITH s AS (SELECT (debut AT TIME ZONE 'Europe/Paris')::date AS du, (fin AT TIME ZONE 'Europe/Paris')::date AS au
+                      FROM ent_sortie WHERE etablissement_id = $1 AND id = $2),
+              partants AS (SELECT eleve_id FROM ent_sortie_participant
+                            WHERE etablissement_id = $1 AND sortie_id = $2 AND etat NOT IN ('desiste','retire','liste_attente')),
+              classes AS (SELECT DISTINCT af.classe_id FROM ent_affectation af
+                            JOIN partants p ON p.eleve_id = af.eleve_id, s
+                           WHERE af.etablissement_id = $1 AND af.classe_id IS NOT NULL
+                             AND af.date_debut <= s.au AND (af.date_fin IS NULL OR af.date_fin >= s.du))
+         SELECT DISTINCT e.nom || ' ' || e.prenom || ' (' || c.libelle || ')'
+           FROM ent_affectation af
+           JOIN classes k ON k.classe_id = af.classe_id
+           JOIN ent_classe c ON c.id = af.classe_id
+           JOIN ent_eleve e ON e.etablissement_id = af.etablissement_id AND e.id = af.eleve_id, s
+          WHERE af.etablissement_id = $1 AND af.date_debut <= s.au AND (af.date_fin IS NULL OR af.date_fin >= s.du)
+            AND af.eleve_id NOT IN (SELECT eleve_id FROM partants)
+          ORDER BY 1",
+    )
+    .bind(etab)
+    .bind(sortie)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter().map(|x| x.0).collect())
+}
+
+/// À J-3, la vie scolaire reçoit une fois le nombre d'élèves à accueillir (la liste est sur la fiche de la sortie).
+async fn prevenir_accueil_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    titre: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let n = non_partants_tx(&mut *conn, etab, sortie).await?.len();
+    if n == 0 {
+        return Ok(());
+    }
+    let corps = format!("{n} élève(s) ne partent pas à la sortie « {titre} » et restent à accueillir.");
+    let comptes = crate::voyages_reactions::comptes_avec(&mut *conn, etab, Action::AbsencesJustifier)
+        .await
+        .map_err(db)?;
+    for user in comptes {
+        crate::notifications::notifier_personne(
+            &mut *conn,
+            crate::notifications::EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: user,
+                kind: "voyages.non_partants",
+                titre: "Sortie : élèves à accueillir",
+                corps: &corps,
+                eleve_id: None,
+                notification_id: None,
+                source_type: "evenement",
+                source_id: sortie,
+                cle_dedup: format!("voyage_accueil:{sortie}:{user}"),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["email", "push"],
+            },
+            sortie,
+            maintenant,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Avis aux professeurs d'une sortie autorisée (et de nouveau à J-7). Rejouable : une seule fois par professeur et par
 /// moment.
 pub(crate) async fn prevenir_professeurs_tx(
@@ -107,6 +181,9 @@ pub(crate) async fn prevenir_professeurs_tx(
     let mut profs: std::collections::BTreeMap<Uuid, Vec<&SeanceVideeDto>> = Default::default();
     for (prof, s) in &seances {
         profs.entry(*prof).or_default().push(s);
+    }
+    if jours_avant <= 3 {
+        prevenir_accueil_tx(&mut *conn, etab, sortie, &titre, maintenant).await?;
     }
     let moment = if jours_avant <= 7 { "j7" } else { "autorisee" };
     let mut n = 0;
@@ -177,6 +254,7 @@ impl PgEnt {
         }
         let seances = seances_tx(&mut t, a.etablissement_id, id).await?;
         let conflits = conflits_tx(&mut t, a.etablissement_id, id).await?;
+        let non_partants = non_partants_tx(&mut t, a.etablissement_id, id).await?;
         let professeurs = seances
             .iter()
             .map(|s| s.0)
@@ -186,6 +264,7 @@ impl PgEnt {
             seances: seances.into_iter().map(|s| s.1).collect(),
             professeurs,
             conflits,
+            non_partants,
         })
     }
 }

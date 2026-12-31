@@ -202,11 +202,11 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
 
 /// Mêmes destinataires que `droits_effectifs` (F6) : les profils dont le modèle par défaut porte l'action, plus les
 /// rôles attribués (actifs ce jour) qui la portent à l'échelle de l'établissement ; toujours membres.
-async fn comptes_avec(
+pub(crate) async fn comptes_avec(
     tx: &mut PgConnection,
     etab: Uuid,
     action: Action,
-) -> Result<Vec<Uuid>, String> {
+) -> Result<Vec<Uuid>, sqlx::Error> {
     let roles: Vec<String> = roles_avec_action(action)
         .into_iter()
         .map(String::from)
@@ -227,7 +227,6 @@ async fn comptes_avec(
     .bind(action.code())
     .fetch_all(&mut *tx)
     .await
-    .map_err(|x| x.to_string())
 }
 
 async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
@@ -254,7 +253,7 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     };
     let mut destinataires: Vec<Uuid> = match m.cible {
         Cible::Porteur => porteur_user.into_iter().collect(),
-        Cible::Action(action) => comptes_avec(tx, etab, action).await?,
+        Cible::Action(action) => comptes_avec(tx, etab, action).await.map_err(|x| x.to_string())?,
     };
     // VOY-188 : un retard ou un incident de transport intéresse aussi la vie scolaire, qui reçoit les appels des familles.
     if e.type_name == "voyages.terrain"
@@ -263,7 +262,9 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             Some("retard_retour" | "incident_transport")
         )
     {
-        for u in comptes_avec(tx, etab, Action::AbsencesJustifier).await? {
+        for u in comptes_avec(tx, etab, Action::AbsencesJustifier)
+            .await
+            .map_err(|x| x.to_string())? {
             if !destinataires.contains(&u) {
                 destinataires.push(u);
             }

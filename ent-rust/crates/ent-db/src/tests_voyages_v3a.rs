@@ -312,6 +312,11 @@ async fn impact_sur_les_cours_et_avis_au_professeur_une_fois() {
             .unwrap();
     assert_eq!((impact.seances.len(), impact.professeurs), (1, 1));
     assert!(impact.seances[0].partants >= 1);
+    // VOY-282 : les camarades restés sont listés, pas les partants.
+    assert_eq!(
+        impact.non_partants.len() as i64,
+        impact.seances[0].effectif - impact.seances[0].partants
+    );
     let maintenant = chrono::Utc::now();
     for _ in 0..2 {
         x.c.ent
