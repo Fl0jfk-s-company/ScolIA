@@ -30,7 +30,7 @@ async fn seances_tx(
            FROM ent_sortie s
            JOIN ent_edt_seance es ON es.etablissement_id = s.etablissement_id
                 AND es.jour BETWEEN (s.debut AT TIME ZONE 'Europe/Paris')::date AND (s.fin AT TIME ZONE 'Europe/Paris')::date
-          WHERE s.etablissement_id = $1 AND s.id = $2 AND es.classe_id IS NOT NULL AND es.statut <> 'annulee'
+          WHERE s.etablissement_id = $1 AND s.id = $2 AND es.classe_id IS NOT NULL AND es.statut NOT IN ('annulee', 'retiree')
             AND (es.jour + es.heure_debut) < (s.fin AT TIME ZONE 'Europe/Paris')
             AND (es.jour + es.heure_fin) > (s.debut AT TIME ZONE 'Europe/Paris')
           ORDER BY es.jour, es.heure_debut, es.classe",

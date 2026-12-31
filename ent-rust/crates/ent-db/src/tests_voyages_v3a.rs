@@ -333,6 +333,15 @@ async fn impact_sur_les_cours_et_avis_au_professeur_une_fois() {
     .await
     .unwrap();
     assert_eq!(n, 1);
+    // Une séance retirée de l'emploi du temps n'est plus un cours touché.
+    sqlx::query("UPDATE ent_edt_seance SET statut = 'retiree', retiree_le = now() WHERE etablissement_id = $1 AND creneau_id = $2")
+        .bind(x.c.etab)
+        .bind(creneau)
+        .execute(pool)
+        .await
+        .unwrap();
+    let apres = x.c.ent.voyage_impact_cours(&direction, x.s.id).await.unwrap();
+    assert_eq!((apres.seances.len(), apres.professeurs), (0, 0));
 }
 
 #[tokio::test]
