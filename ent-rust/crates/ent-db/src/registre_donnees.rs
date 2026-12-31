@@ -3267,6 +3267,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("orn_campagne_destination", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (campagne, destination), figée avec la structure de la campagne"),
     t("orn_campagne_transition", "evaluations_pedagogie", Portee::Etablissement),
     // Membres de la commission d'appel : des tiers, pas l'élève.
+    t("orn_commission_consultation", "evaluations_pedagogie", Portee::Etablissement),
     t("orn_commission_membre", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("orn_confirmation", "evaluations_pedagogie", Portee::Etablissement).export().perso().hors_export(&["motif"]),
     t("orn_decision", "evaluations_pedagogie", Portee::Etablissement).export().perso(),

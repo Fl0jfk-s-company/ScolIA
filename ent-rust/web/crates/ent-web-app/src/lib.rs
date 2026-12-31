@@ -112,6 +112,8 @@ pub fn App() -> impl IntoView {
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
+                // Membre de la commission d'appel sans compte : dossier borné à la séance + 7 jours.
+                <Route path=path!("/web/commission-appel") view=modules::fiches_dialogue::PageCommissionAppel/>
                 // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
                 <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
