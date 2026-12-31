@@ -77,11 +77,6 @@ pub fn routes() -> Router<AppState> {
             post(depart_famille),
         )
         .route(
-            "/famille/periscolaire/inscriptions/{id}/retrait",
-            post(retirer_famille),
-        )
-        .route("/famille/periscolaire/calendrier", get(calendrier_famille))
-        .route(
             "/famille/periscolaire/inscriptions/{id}/accepter",
             post(accepter_famille),
         )

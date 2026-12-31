@@ -435,6 +435,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "periscolaire.propositions",
+        43,
+        "Places périscolaires proposées et restées sans réponse : passage à la famille suivante",
+        21600,
+        false,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",
@@ -506,10 +513,10 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
-        "periscolaire.propositions",
-        43,
-        "Places périscolaires proposées et restées sans réponse : passage à la famille suivante",
-        21600,
+        "repas.previsions",
+        40,
+        "Prévisions de repas figées à J-7, J-1 et le jour même",
+        900,
         false,
     ),
     t(
@@ -517,13 +524,6 @@ pub const TACHES: &[TacheDeclaree] = &[
         40,
         "Information au CPE quand un demi-pensionnaire présent ne passe plus au self (désactivée par défaut)",
         21600,
-        false,
-    ),
-    t(
-        "repas.previsions",
-        40,
-        "Prévisions de repas figées à J-7, J-1 et le jour même",
-        900,
         false,
     ),
     t(
