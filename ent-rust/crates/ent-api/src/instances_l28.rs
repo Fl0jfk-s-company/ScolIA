@@ -31,6 +31,12 @@ pub fn routes() -> Router<AppState> {
         .route("/referents-eleves", get(referents).post(designer_referent))
         .route("/referents-eleves/{id}/retrait", post(retirer_referent))
         .route("/elections-enchainement", get(enchainement))
+        .route("/instances-reglages", get(reglage).put(regler))
+        .route("/elections-ca/{id}/canal", get(canal).post(deposer_message))
+        .route("/elections-ca/{id}/canal/diffusion", post(diffuser_canal))
+        .route("/espaces-delegues", get(espaces))
+        .route("/espaces-delegues/{id}", post(ecrire_espace))
+        .route("/espaces-delegues/messages/{id}", post(decider_message))
         .route("/mes-donnees-electorales", get(mes_donnees))
         .route("/instances-alertes", get(alertes_instances))
         .route("/engagements-a-proposer", get(engagements_a_proposer))
@@ -641,6 +647,62 @@ async fn mes_donnees(State(st): State<AppState>, s: EntSession) -> Res<axum::res
         texte,
     )
         .into_response())
+}
+
+async fn reglage(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::campagne_espace::ReglageInstances>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instance_reglage_for_actor(e, u, r).await)
+}
+
+async fn regler(State(st): State<AppState>, s: EntSession, Json(b): Json<ent_db::campagne_espace::ReglageInstances>) -> Res<StatusCode> {
+    st.ent.instance_reglage_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn canal(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::campagne_espace::Canal>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_canal_for_actor(e, u, r, id).await)
+}
+
+#[derive(serde::Deserialize)]
+struct MessageCanal {
+    liste_id: Uuid,
+    texte: String,
+}
+
+async fn deposer_message(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<MessageCanal>) -> Res<StatusCode> {
+    st.ent.election_message_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.liste_id, &b.texte).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn diffuser_canal(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.election_canal_diffuser_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn espaces(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::campagne_espace::EspaceClasse>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.espaces_delegues_for_actor(e, u, r).await)
+}
+
+#[derive(serde::Deserialize)]
+struct MessageEspace {
+    texte: String,
+}
+
+async fn ecrire_espace(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<MessageEspace>) -> Res<StatusCode> {
+    st.ent.espace_delegues_ecrire_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.texte).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+#[derive(serde::Deserialize)]
+struct DecisionMessage {
+    valider: bool,
+}
+
+async fn decider_message(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionMessage>) -> Res<StatusCode> {
+    st.ent.espace_delegues_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.valider).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn acces_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::elections_listes::AccesListe>>> {

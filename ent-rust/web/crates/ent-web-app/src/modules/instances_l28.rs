@@ -283,6 +283,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
         <Reclamations d=d.clone() ecr=ecr/>
         {["liste_figee", "candidatures_arretees", "proclamee"].contains(&etat.as_str()).then(|| view! { <crate::modules::instances_dossier::MaterielScrutin d=d.clone() ecr=ecr/> })}
         <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
+        <crate::modules::campagne_espace::CanalListes election=e.id organise=true/>
         <crate::modules::instances_dem4::Conservation scrutin=e.date_scrutin/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
@@ -1244,6 +1245,7 @@ pub fn PageMesInstances() -> impl IntoView {
         <p><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></p>
         <RetourEcriture ecriture=ecr/>
         <crate::modules::instances_suite::MesScrutins/>
+        <crate::modules::campagne_espace::EspacesDelegues/>
         <crate::modules::instances_dem4::MesDonneesElectorales/>
         <crate::modules::representants::MesVotesSeance/>
         {move || match donnees.get() {
@@ -1266,6 +1268,7 @@ pub fn PageMesInstances() -> impl IntoView {
                                     <p><strong>{m.election.libelle.clone()}</strong>" "<Badge libelle=libelle_etat_election(&m.election.etat) ton=TonEtat::Info/></p>
                                     <p>{format!("Scrutin du {}", m.election.date_scrutin.format("%d/%m/%Y"))}</p>
                                     <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}</li> }).collect_view()}</ul>
+                                    <crate::modules::campagne_espace::CanalListes election=id organise=false/>
                                     {(!m.elus.is_empty()).then(|| view! { <p>"Élus : "{m.elus.iter().map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ")}</p> })}
                                     {m.ma_reclamation.clone().map(|x| view! { <p>{format!("Votre réclamation : {x}")}</p> })}
                                     {m.accord_attendu.then(|| view! {

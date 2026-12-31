@@ -246,6 +246,42 @@ pub struct EngagementPropose {
     pub libelle: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct ReglageInstances {
+    pub messages_par_liste: i16,
+    pub espace_modere: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MessageListe {
+    pub liste: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Canal {
+    pub diffuse_le: Option<chrono::DateTime<chrono::Utc>>,
+    pub messages: Vec<MessageListe>,
+    pub a_deposer: Vec<(Uuid, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MessageClasse {
+    pub id: Uuid,
+    pub auteur: String,
+    pub texte: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub en_attente: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EspaceClasse {
+    pub classe_id: Uuid,
+    pub classe: String,
+    pub peut_moderer: bool,
+    pub messages: Vec<MessageClasse>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AccesListe {
     pub auteur: String,
@@ -334,6 +370,24 @@ impl ApiClient {
                 String::from_utf8_lossy(&octets).into_owned(),
             ))
         }
+    }
+
+    pub async fn instance_reglage(&self) -> Result<ReglageInstances, ApiError> {
+        self.appel(Methode::Get, "/instances-reglages", None).await
+    }
+
+    pub async fn put_instances_reglage(&self, corps: serde_json::Value) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/instances-reglages", Some(corps))
+            .await
+    }
+
+    pub async fn election_canal(&self, id: Uuid) -> Result<Canal, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/canal"), None)
+            .await
+    }
+
+    pub async fn espaces_delegues(&self) -> Result<Vec<EspaceClasse>, ApiError> {
+        self.appel(Methode::Get, "/espaces-delegues", None).await
     }
 
     pub async fn election_acces(&self, id: Uuid) -> Result<Vec<AccesListe>, ApiError> {

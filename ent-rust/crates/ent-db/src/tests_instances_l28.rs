@@ -323,6 +323,20 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(!ent.elections_enchainement_for_actor(etab, dir, "direction").await.unwrap().is_empty());
     ent.discipline_reprendre_elus_for_actor(etab, dir, "direction").await.unwrap();
 
+    // DEM7 et DEM8 : réglages par défaut, canal réservé, espace modéré.
+    let r = ent.instance_reglage_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!((r.messages_par_liste, r.espace_modere), (1, true));
+    ent.instance_reglage_regler_for_actor(etab, dir, "direction", crate::campagne_espace::ReglageInstances { messages_par_liste: 2, espace_modere: false }).await.unwrap();
+    assert!(ent.instance_reglage_regler_for_actor(etab, dir, "direction", crate::campagne_espace::ReglageInstances { messages_par_liste: 9, espace_modere: true }).await.is_err());
+    let canal = ent.election_canal_for_actor(etab, dir, "direction", election.id).await.unwrap();
+    assert!(canal.diffuse_le.is_none() && canal.a_deposer.is_empty(), "scrutin proclamé : plus de dépôt");
+    assert!(ent.election_canal_diffuser_for_actor(etab, dir, "direction", election.id).await.is_err(), "rien à diffuser");
+    ent.espaces_delegues_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(matches!(
+        ent.espace_delegues_ecrire_for_actor(etab, cast.parent_lea.user_id, "parent", Uuid::new_v4(), "bonjour").await,
+        Err(EntDbError::Forbidden)
+    ));
+
     // Aucune instance de l'année d'après : la reprise le dit plutôt que d'en inventer une.
     assert!(ent.election_reprendre_for_actor(etab, dir, "direction", election.id).await.is_err());
     ent.election_acces_purger_systeme(etab, jour + Duration::days(400)).await.unwrap();

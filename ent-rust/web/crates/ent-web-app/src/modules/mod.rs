@@ -35,6 +35,7 @@ pub mod cahier;
 pub mod caisse_guichet;
 pub mod calendrier_annee;
 pub mod calendrier_structure;
+pub mod campagne_espace;
 pub mod campagnes;
 pub mod cdi;
 pub mod centre_notifications;

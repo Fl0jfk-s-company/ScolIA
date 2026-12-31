@@ -592,7 +592,7 @@ pub fn PageCampagneDelegues() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Campagne/> <crate::modules::instances_dem4::Enchainement/> <crate::modules::instances_dem4::Referents/> <crate::modules::instances_dem4::EngagementsAProposer/> }.into_any(),
+            Some(Ok(_)) => view! { <Campagne/> <crate::modules::instances_dem4::Enchainement/> <crate::modules::instances_dem4::Referents/> <crate::modules::instances_dem4::EngagementsAProposer/> <crate::modules::campagne_espace::EspacesDelegues/> <crate::modules::campagne_espace::ReglagesInstances/> }.into_any(),
         }}
     }
 }
