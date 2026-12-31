@@ -100,6 +100,7 @@ pub mod eleves_gestion;
 pub mod eleves_protection;
 pub mod eleves_qualite;
 pub mod enseignements_eleve;
+pub mod equipe_enfant;
 pub mod espace_elu;
 pub mod etat_service;
 pub mod evaluations;
