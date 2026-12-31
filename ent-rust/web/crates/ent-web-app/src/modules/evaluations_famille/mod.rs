@@ -213,7 +213,11 @@ fn Detail(eleve: Uuid, evaluation: Uuid) -> impl IntoView {
             if !montrer {
                 return None;
             }
-            Some(session::client().eva3f_detail_famille(eleve, evaluation).await)
+            Some(
+                session::client()
+                    .eva3f_detail_famille(eleve, evaluation)
+                    .await,
+            )
         }
     });
     view! {

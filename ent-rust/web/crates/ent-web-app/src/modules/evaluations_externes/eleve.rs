@@ -10,9 +10,9 @@
 
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v5::{
-    EnseignementExterneDto, MoyenneExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody, ResultatExterneDto,
-    RetirerExterneBody, RetirerMoyenneExterneBody, VueMoyenneExterne, ORGANISMES_EXTERNES,
-    ORIGINES_EXTERNES,
+    EnseignementExterneDto, MoyenneExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody,
+    ResultatExterneDto, RetirerExterneBody, RetirerMoyenneExterneBody, VueMoyenneExterne,
+    ORGANISMES_EXTERNES, ORIGINES_EXTERNES,
 };
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::{ApiError, MatiereCatalogue};

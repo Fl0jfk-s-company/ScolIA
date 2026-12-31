@@ -10,8 +10,9 @@ pub mod modele;
 
 use chrono::{Duration, NaiveDate};
 use ent_types::evaluations_v4b::{
-    ConflitAccompagnementDto, InscriptionDto, InscriptionProfesseurDto, PreparationDto,
-    PartagerSujetBody, RappelSujetAdapteDto, SeanceDetailDto, SeanceRattrapageDto, SujetDto, SujetPartageAeshDto,
+    ConflitAccompagnementDto, InscriptionDto, InscriptionProfesseurDto, PartagerSujetBody,
+    PreparationDto, RappelSujetAdapteDto, SeanceDetailDto, SeanceRattrapageDto, SujetDto,
+    SujetPartageAeshDto,
 };
 use ent_web_api::depot_fichier;
 use ent_web_ui::{

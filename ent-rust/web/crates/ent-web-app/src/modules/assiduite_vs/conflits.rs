@@ -72,7 +72,10 @@ fn LigneConflit(conflit: ConflitHorsLigne, ecriture: Ecriture) -> impl IntoView 
         .unwrap_or_default();
     let propose = libelle_propose(&conflit);
     // Un envoi refusé pour une saisie impossible ne s'applique pas : il se vérifie auprès du professeur et s'écarte.
-    let applicable = !matches!(conflit.raison_code.as_str(), "saisie_invalide" | "ligne_inconnue");
+    let applicable = !matches!(
+        conflit.raison_code.as_str(),
+        "saisie_invalide" | "ligne_inconnue"
+    );
     let raison = conflit.raison_libelle.clone();
     let recue = conflit.recue_le.format("%d/%m/%Y %H:%M").to_string();
     let ecarter = move |_| {
