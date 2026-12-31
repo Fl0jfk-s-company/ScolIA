@@ -1645,6 +1645,11 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien-externe/{id}/consulter"),
     ("POST", "/orientation/lien-externe/{id}/intervenant"),
     ("POST", "/orientation/lien-externe/{id}/devenir"),
+    // Cérémonie des examens, invité sans compte (R-EX30) : jeton du lien puis code reçu par e-mail ; débit limité.
+    ("POST", "/examens/lien-ceremonie/{id}/consulter"),
+    ("POST", "/examens/lien-ceremonie/{id}/code"),
+    ("POST", "/examens/lien-ceremonie/{id}/invitation"),
+    ("POST", "/examens/lien-ceremonie/{id}/reponse"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.

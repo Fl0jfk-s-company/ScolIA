@@ -13,7 +13,7 @@ Conception : `38_EXAMENS.md` ; EXA-360 à 368 et EXA-440 à 452 ; R-EX29, R-EX30
 - **Cérémonie** (EXA-440 à 442) : création, invités (idempotent, 500 au plus), états préparée → convoquée → tenue ; annulée est définitive.
 - **Accord du responsable** (EXA-443) pour un mineur ; le majeur décide seul.
 - **Opposition** (EXA-445, R-EX29) : déposée par l'élève majeur ou un titulaire du mineur, levée sans effacer l'historique. **La liste imprimable (EXA-446) exclut tout élève opposé et tout mineur sans accord** ; seul le nombre d'exclus est rendu.
-- **Aucun lien public** (R-EX30) : ni jeton ni URL ; toutes les routes exigent une session.
+- **Aucun lien public** (R-EX30) : ni jeton ni URL ; toutes les routes exigent une session. Depuis, un invité **sans compte** répond par un lien nominatif (EXA-444) : muet avant le code reçu à l'adresse de sa fiche, ni jeton ni code en base.
 - 8 routes sous `/examens/ceremonies` et `/examens/eleves/{id}/invitations`.
 
 ## Choix par défaut
