@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-31 (jeudi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **c6452f78** (PR 788 : l'essai des réglages de grilles n'échoue plus parce que la date du jour tombe en 2027 ; 12 h 14 UTC). **« ENT Rust » vert sur cette tête** (run de push de 13 h 45 UTC). La tête précédente f9c8dcaa (paquet 22, #787) avait un run manuel rouge à 9 h 21 (« tests avec labo, tranche 19/20 » du backend, plus l'agrégat), corrigé à la tête suivante. Versés depuis hier soir : paquet 22 (#787) et #788. Les PR #783, #785 et #786 sont fermées sans versement direct : les commits récents de #783 et #785 se retrouvent dans le paquet 22 (six des huit vérifiés pour #786).
+
+**Prêt mais pas encore sur ENT** : **rien**, seule la #93 (brouillon « Veille du pilote », à ne pas fusionner) reste ouverte. Aucun run en cours dans la file de versement.
+
+**En cours** (fils actifs) : combler les instances et le pilotage, la facturation et les bulletins, la sûreté, les accès et le mobile, les absences et la discipline ; rendre les bulletins réglables ; contre-relire les chantiers et les PR en attente ; préparer les journées de personas ; ce point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : exports Charlemagne (élèves et responsables, notes, absences) sous forme de ligne de titres et de lignes inventées, sans vrais noms (voir `fichiers-charlemagne-a-fournir.md`). Sans urgence. Toujours : F-09 comptes Apple et Google Play avant mars 2027.
+
+**Ce qui a coincé** : des tests qui dépendaient de la date du jour. Le passage à 2027 ce soir peut en faire apparaître d'autres ; à surveiller sur le run de demain.
+
+---
+
 ## 2026-12-30 (mercredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
