@@ -515,6 +515,44 @@ impl ApiClient {
         .map(|n| n.nombre)
     }
 
+    /// `POST /examens/sessions/{id}/calendrier-publication` (EXA-129) ; rend le nombre d'élèves annoncés.
+    pub async fn examens_calendrier_publier(&self, session: Uuid) -> Result<i64, ApiError> {
+        let r: Annonces = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/sessions/{session}/calendrier-publication"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(r.candidats)
+    }
+
+    /// `GET /examens/mes-epreuves` : les épreuves à venir des calendriers publiés.
+    pub async fn examens_mes_epreuves(&self) -> Result<Vec<EpreuveCalendrier>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-epreuves", None)
+            .await
+    }
+
+    /// `GET /examens/sessions/{id}/conflits` (EXA-132).
+    pub async fn examens_conflits(&self, session: Uuid) -> Result<Vec<ConflitExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/sessions/{session}/conflits"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/requisition` : réserver les salles et déplacer les cours.
+    pub async fn examens_requisitionner(&self, epreuve: Uuid) -> Result<Requisition, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/requisition"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
     /// `GET /examens/epreuves/{id}/seances-touchees` (EXA-126).
     pub async fn examens_seances_touchees(
         &self,
@@ -731,6 +769,44 @@ impl ApiClient {
         )
         .await
     }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct EpreuveCalendrier {
+    pub epreuve_id: Uuid,
+    pub session: String,
+    pub libelle: String,
+    pub debut: chrono::DateTime<chrono::Utc>,
+    pub duree_minutes: i16,
+    #[serde(default)]
+    pub materiel: Option<String>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    #[serde(default)]
+    pub eleve: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ConflitExamen {
+    pub epreuve_id: Uuid,
+    pub epreuve: String,
+    pub debut: chrono::DateTime<chrono::Utc>,
+    pub personne: String,
+    pub nature: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Requisition {
+    pub salles: usize,
+    pub cours_deplaces: usize,
+    pub cours_restants: usize,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Annonces {
+    candidats: i64,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]

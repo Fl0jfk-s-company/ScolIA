@@ -68,6 +68,8 @@ pub struct SessionVue {
     pub version: i32,
     pub epreuves: i64,
     pub candidats: i64,
+    /// EXA-129 : élèves, familles et personnels voient les épreuves.
+    pub calendrier_publie: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -161,19 +163,20 @@ pub struct Version {
     pub version: i32,
 }
 
-type LigneSession = (Uuid, Uuid, String, Option<String>, String, NaiveDate, NaiveDate, Option<Uuid>, String, String, i32, i64, i64);
+type LigneSession = (Uuid, Uuid, String, Option<String>, String, NaiveDate, NaiveDate, Option<Uuid>, String, String, i32, i64, i64, bool);
 
 const SELECT_SESSION: &str =
     "SELECT s.id, s.annee_id, s.nature, s.gabarit_code, s.titre, s.du, s.au, s.responsable_user_id, s.regle_notes, s.etat, s.version,
             (SELECT count(*) FROM ent_exa_epreuve e WHERE e.etablissement_id = s.etablissement_id AND e.session_id = s.id AND e.etat = 'prevue'),
             (SELECT count(*) FROM ent_exa_candidat c JOIN ent_exa_epreuve e ON e.etablissement_id = c.etablissement_id AND e.id = c.epreuve_id
-              WHERE e.etablissement_id = s.etablissement_id AND e.session_id = s.id AND c.retire_le IS NULL)
+              WHERE e.etablissement_id = s.etablissement_id AND e.session_id = s.id AND c.retire_le IS NULL),
+            s.calendrier_publie_le IS NOT NULL
        FROM ent_exa_session s";
 
 fn vue_session(l: LigneSession) -> SessionVue {
     SessionVue {
         id: l.0, annee_id: l.1, nature: l.2, gabarit_code: l.3, titre: l.4, du: l.5, au: l.6, responsable_user_id: l.7,
-        regle_notes: l.8, etat: l.9, version: l.10, epreuves: l.11, candidats: l.12,
+        regle_notes: l.8, etat: l.9, version: l.10, epreuves: l.11, candidats: l.12, calendrier_publie: l.13,
     }
 }
 
@@ -422,6 +425,10 @@ impl PgEnt {
         sqlx::query("UPDATE ent_exa_session SET etat = 'annulee', annulee_le = now(), annulee_par = $3, version = version + 1, modifie_le = now()
                       WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        // Les salles réservées pour les épreuves de la session sont rendues.
+        sqlx::query("UPDATE ent_salle_indisponibilite SET annulee_le = now(), annulee_par = $3 WHERE etablissement_id = $1 AND annulee_le IS NULL
+                      AND evenement_ref IN (SELECT id FROM ent_exa_epreuve WHERE etablissement_id = $1 AND session_id = $2)")
+            .bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
         exa_evenement(&mut tx, etab, types::SESSION_ANNULEE, id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -480,6 +487,10 @@ impl PgEnt {
         recalculer_candidats(&mut tx, etab, id).await?;
         // Heure, durée ou matériel modifiés : les candidats placés reçoivent leur convocation mise à jour.
         crate::notif_modules::convocations_epreuve(&mut tx, etab, id, None).await?;
+        // Calendrier publié : un report ou un changement de durée prévient les candidats.
+        if e.debut != m.debut || e.duree_minutes != m.duree_minutes {
+            crate::examens_ex2c::avis_report(&mut tx, etab, id).await?;
+        }
         exa_evenement(&mut tx, etab, types::EPREUVE_MAJ, id, acteur).await?;
         let l: LigneEpreuve = sqlx::query_as(&format!("{SELECT_EPREUVE} WHERE e.etablissement_id = $1 AND e.id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -502,6 +513,9 @@ impl PgEnt {
         sqlx::query("UPDATE ent_exa_candidat SET retire_le = now() WHERE etablissement_id = $1 AND epreuve_id = $2 AND retire_le IS NULL").bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
         sqlx::query("UPDATE ent_exa_epreuve SET etat = 'annulee', annulee_le = now(), annulee_motif = $3, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(m.motif.trim()).execute(&mut *tx).await.map_err(db)?;
+        // Les salles réservées pour cette épreuve sont rendues.
+        sqlx::query("UPDATE ent_salle_indisponibilite SET annulee_le = now(), annulee_par = $3 WHERE etablissement_id = $1 AND evenement_ref = $2 AND annulee_le IS NULL")
+            .bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
         exa_evenement(&mut tx, etab, types::EPREUVE_ANNULEE, id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())

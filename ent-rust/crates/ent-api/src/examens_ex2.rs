@@ -37,6 +37,10 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/epreuves/{id}/neutralisation", post(neutraliser))
         .route("/examens/epreuves/{id}/candidats/recalcul", post(recalculer))
         .route("/examens/candidats/{id}/exemption", post(exempter))
+        .route("/examens/sessions/{id}/calendrier-publication", post(calendrier_publier))
+        .route("/examens/sessions/{id}/conflits", get(conflits))
+        .route("/examens/epreuves/{id}/requisition", post(requisitionner))
+        .route("/examens/mes-epreuves", get(mes_epreuves))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -152,4 +156,24 @@ async fn neutraliser(State(st): State<AppState>, s: EntSession, Path(id): Path<U
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+/// EXA-129 : publier le calendrier ; rend le nombre d'élèves annoncés.
+async fn calendrier_publier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<NombreCandidats>> {
+    json(st.ent.examens_calendrier_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|candidats| NombreCandidats { candidats: candidats as i64 }))
+}
+
+/// EXA-129 : les épreuves à venir des calendriers publiés.
+async fn mes_epreuves(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::examens_ex2c::EpreuveCalendrier>>> {
+    json(st.ent.examens_mes_epreuves_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+/// EXA-132 : sorties, stages et exclusions qui croisent une épreuve.
+async fn conflits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::examens_ex2c::Conflit>>> {
+    json(st.ent.examens_conflits_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Réserver les salles de l'épreuve et déplacer les cours qui s'y tenaient.
+async fn requisitionner(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::examens_ex2c::Requisition>> {
+    json(st.ent.examens_salles_requisitionner_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

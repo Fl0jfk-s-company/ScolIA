@@ -31,6 +31,7 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
             " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
         </nav>
+        <CalendrierEpreuves/>
         <SujetsPublies/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des convocations…"/> }.into_any(),
@@ -66,6 +67,7 @@ pub fn PageMesSurveillances() -> impl IntoView {
             <p><a href="/web/examens/mes-copies">"Mes copies d'examen à corriger"</a></p>
             <ErrataRecus/>
             <Liste/>
+            <CalendrierEpreuves/>
         </GardeExamens>
     }
 }
@@ -224,6 +226,34 @@ fn SujetsPublies() -> impl IntoView {
                 </section>
             }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| publies.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// EXA-129 : les épreuves des calendriers publiés, avant même que la salle soit connue.
+#[component]
+fn CalendrierEpreuves() -> impl IntoView {
+    let donnees =
+        LocalResource::new(|| async { session_web::client().examens_mes_epreuves().await });
+    view! {
+        {move || match donnees.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-calendrier">
+                    <h2 id="exa-calendrier" class="vs-section-titre">"Calendrier des épreuves"</h2>
+                    <ul class="jvs-liste">{l.into_iter().map(|e| view! {
+                        <li class="jvs-ligne exa-ligne">
+                            <p><strong>{e.libelle}</strong>{e.eleve.map(|n| format!(" · {n}"))}</p>
+                            <p>{format!("{} · {}", debut_texte_utc(e.debut), duree_texte(e.duree_minutes))}</p>
+                            <p class="texte-attenue">{match e.materiel {
+                                Some(m) => format!("{} · Matériel : {m}", e.session),
+                                None => e.session,
+                            }}</p>
+                        </li>
+                    }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
     }

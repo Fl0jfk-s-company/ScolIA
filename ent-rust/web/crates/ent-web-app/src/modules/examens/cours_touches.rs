@@ -18,6 +18,23 @@ fn libelle_portee(p: &str) -> &'static str {
     }
 }
 
+fn texte_requisition(salles: usize, deplaces: usize, restants: usize) -> String {
+    let mut t = if salles == 0 {
+        "Les salles étaient déjà réservées.".to_string()
+    } else {
+        format!("{salles} salle(s) réservée(s).")
+    };
+    if deplaces > 0 {
+        t.push_str(&format!(" {deplaces} cours déplacé(s)."));
+    }
+    if restants > 0 {
+        t.push_str(&format!(
+            " {restants} cours sans salle libre : à déplacer dans l'emploi du temps."
+        ));
+    }
+    t
+}
+
 #[component]
 pub fn CoursTouches(epreuve: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
@@ -34,6 +51,12 @@ pub fn CoursTouches(epreuve: Uuid) -> impl IntoView {
         <section aria-labelledby="exa-cours">
             <h2 id="exa-cours" class="vs-section-titre">"Cours touchés"</h2>
             <RetourEcriture ecriture=ecriture/>
+            <p class="texte-attenue">"Réserver les salles de l'épreuve les rend indisponibles et déplace les cours qui s'y tenaient vers une salle libre assez grande."</p>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    let r = session_web::client().examens_requisitionner(epreuve).await?;
+                    Ok(texte_requisition(r.salles, r.cours_deplaces, r.cours_restants))
+                }))>"Réserver les salles"</Bouton>
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des cours…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
@@ -71,5 +94,19 @@ fn Liste(cours: Vec<SeanceTouchee>) -> impl IntoView {
                 </tr>
             }).collect_view()}</tbody>
         </table>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::texte_requisition;
+
+    #[test]
+    fn le_compte_rendu_dit_ce_qui_reste_a_faire() {
+        assert_eq!(
+            texte_requisition(0, 0, 0),
+            "Les salles étaient déjà réservées."
+        );
+        assert!(texte_requisition(2, 1, 3).contains("3 cours sans salle libre"));
     }
 }
