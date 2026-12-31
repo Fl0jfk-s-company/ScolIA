@@ -156,12 +156,28 @@ pub fn MesDonneesElectorales() -> impl IntoView {
 /// Échéances du tableau de tri (BO n° 24 du 16 juin 2005), à partir du jour du scrutin. Aucune destruction sans le visa du
 /// service d'archives (code du patrimoine, R212-14).
 fn echeances_conservation(scrutin: NaiveDate) -> Vec<(&'static str, NaiveDate)> {
-    let plus = |mois: u32| scrutin.checked_add_months(Months::new(mois)).unwrap_or(scrutin);
+    let plus = |mois: u32| {
+        scrutin
+            .checked_add_months(Months::new(mois))
+            .unwrap_or(scrutin)
+    };
     vec![
-        ("Bulletins : trier après 3 mois (un exemplaire gardé)", plus(3)),
-        ("Professions de foi : conservées, à verser après 1 an", plus(12)),
-        ("Listes électorales et circulaires : détruire après 2 mandats", plus(24)),
-        ("Procès-verbaux de dépouillement : trier après 2 mandats", plus(24)),
+        (
+            "Bulletins : trier après 3 mois (un exemplaire gardé)",
+            plus(3),
+        ),
+        (
+            "Professions de foi : conservées, à verser après 1 an",
+            plus(12),
+        ),
+        (
+            "Listes électorales et circulaires : détruire après 2 mandats",
+            plus(24),
+        ),
+        (
+            "Procès-verbaux de dépouillement : trier après 2 mandats",
+            plus(24),
+        ),
     ]
 }
 
