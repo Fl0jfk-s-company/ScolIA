@@ -28,6 +28,15 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// CMP-149 : le bilan tel que la famille le lira.
+    pub async fn cmpsv_apercu_famille(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<PositionnementDto>, ApiError> {
+        let chemin = format!("/competences/eleves/{eleve}/apercu-famille");
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
     /// `POST /competences/positionnements` : saisit, ou corrige par une nouvelle version (même auteur, élève, élément, jour).
     pub async fn cmpsv_positionner(
         &self,
@@ -37,6 +46,27 @@ impl ApiClient {
             Methode::Post,
             "/competences/positionnements",
             Some(corps(p)?),
+        )
+        .await
+    }
+
+    /// `POST /competences/positionnements/{id}/correction` : la direction, avec un motif écrit, même période arrêtée.
+    pub async fn cmpsv_corriger(
+        &self,
+        id: Uuid,
+        niveau: Option<&str>,
+        motif: &str,
+    ) -> Result<PositionnementDto, ApiError> {
+        let statut = if niveau.is_some() {
+            "positionne"
+        } else {
+            "non_evalue"
+        };
+        let corps = serde_json::json!({ "statut": statut, "niveau": niveau, "motif": motif });
+        self.appel(
+            Methode::Post,
+            &format!("/competences/positionnements/{id}/correction"),
+            Some(corps),
         )
         .await
     }

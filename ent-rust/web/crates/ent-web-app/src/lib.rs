@@ -96,6 +96,8 @@ pub fn App() -> impl IntoView {
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>
+                <Route path=path!("/web/avis-externe") view=modules::inscriptions::PageAvisExterne/>
+                <Route path=path!("/web/inscription") view=modules::inscriptions::PageSiteInscription/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/accord") view=modules::inscriptions::PageAccord/>
@@ -869,6 +871,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                         <Route path=path!("inscriptions/commissions") view=modules::inscriptions::PageCommissions/>
                         <Route path=path!("inscriptions/reglages") view=modules::inscriptions::PageReglagesInscriptions/>
+                        <Route path=path!("inscriptions/contacts") view=modules::inscriptions::PageContacts/>
                         <Route path=path!("inscriptions/effectifs") view=modules::inscriptions::PageEffectifsPrevisionnels/>
                         <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>

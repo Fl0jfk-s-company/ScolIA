@@ -437,8 +437,6 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("6429_inclusion_in6_examens", "ent_inc_acces_objet_check"),
     ("7560_publications_personnels", "ent_pub_critere_type_chk"),
     ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
-    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
-    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
 ];
 

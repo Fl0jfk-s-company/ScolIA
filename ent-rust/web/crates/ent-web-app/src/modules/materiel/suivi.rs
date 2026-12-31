@@ -3,8 +3,8 @@
 
 use chrono::NaiveDate;
 use ent_types::materiel_suivi::{
-    BienFicheDto, EtatLieuxSaisieDto, FicheBienDto, MouvementStockDto, SalleMaterielDto, StockDto,
-    StockSaisieDto, TraitementDto, TraitementSaisieDto,
+    BienFicheDto, DureePretDto, EtatLieuxSaisieDto, FicheBienDto, MouvementStockDto,
+    SalleMaterielDto, StockDto, StockSaisieDto, TraitementDto, TraitementSaisieDto,
 };
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
@@ -295,6 +295,53 @@ fn Fiche(b: BienFicheDto, salles: Vec<SalleMaterielDto>, ecriture: Ecriture) -> 
                 Ok("Fiche enregistrée.".to_string())
             })
         })>"Enregistrer la fiche"</Bouton>
+    }
+}
+
+/// Durée de prêt habituelle par catégorie : elle préremplit la date de retour.
+#[component]
+pub fn DureesPret() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let durees = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().materiel_durees_pret().await }
+    });
+    let categorie = RwSignal::new(super::modele::CATEGORIES[0].0.to_string());
+    let jours = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Durées de prêt habituelles"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || durees.get().and_then(|r| r.ok()).map(|l| view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|d| view! {
+                        <li class="voy-ligne"><span>{format!("{} : {} jour(s)", super::modele::libelle_categorie(&d.categorie), d.jours.unwrap_or_default())}</span></li>
+                    }).collect_view()}
+                </ul>
+            })}
+            <Selection id="mat-duree-cat" libelle="Catégorie" valeur=categorie
+                options={super::modele::CATEGORIES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+            <ChampTexte id="mat-duree-jours" libelle="Durée en jours (vide : aucune)" valeur=jours genre="number" inputmode="numeric"/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let texte = jours.get_untracked();
+                let n = match texte.trim() {
+                    "" => None,
+                    t => match t.parse::<i32>() {
+                        Ok(n) => Some(n),
+                        Err(_) => {
+                            ecriture.erreur.set(Some("Indiquez un nombre de jours.".to_string()));
+                            return;
+                        }
+                    },
+                };
+                let d = DureePretDto { categorie: categorie.get_untracked(), jours: n };
+                ecriture.lancer(async move {
+                    session::client().materiel_duree_pret_regler(&d).await?;
+                    Ok("Durée enregistrée.".to_string())
+                })
+            })>"Enregistrer"</Bouton>
+        </details>
     }
 }
 

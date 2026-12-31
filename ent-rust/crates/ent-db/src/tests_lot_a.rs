@@ -474,6 +474,12 @@ async fn simulateur_taux_scenario_fige_droits_et_version() {
     assert_eq!(n6.niveau_suivant_id, Some(cinq));
     let n5 = s.niveaux.iter().find(|n| n.niveau_id == cinq).unwrap();
     assert_eq!((n5.effectif_base, n5.origine.as_str()), (18, "defaut"));
+    // Sans historique, les élèves que la Sixième fournit ne sont pas comptés une seconde fois.
+    assert!(
+        n5.entrants_annuels <= n5.effectif_base - n6.effectif_base,
+        "{}",
+        n5.entrants_annuels
+    );
     assert_eq!(s.matieres.len(), 1);
     assert_eq!(s.matieres[0].matiere, "Mathématiques");
     let json = serde_json::to_string(&s).unwrap();

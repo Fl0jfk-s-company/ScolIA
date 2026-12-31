@@ -2,8 +2,10 @@
 //! jamais des élèves. L'aperçu et l'application lisent la même chose ; le contrôle des doublons se fait dans la
 //! transaction qui écrit, sous un verrou de la campagne (deux imports simultanés ne créent pas deux dossiers).
 //! Les formats nationaux (Affelnet, SIECLE) attendent leurs spécifications : ici, un tableur au format documenté.
+//! Si la personne le demande, la famille reçoit un message : son adresse devient celle du dossier (elle le voit après
+//! le code de vérification de la préinscription), qui passe à « à compléter ».
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use ent_auth::Action;
@@ -15,6 +17,7 @@ use uuid::Uuid;
 
 use crate::imports::{decouper_ligne, lire_date};
 use crate::inscriptions::{commit, db, invalide, suivi_tx};
+use crate::inscriptions_reactions::base_publique;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -220,6 +223,13 @@ impl PgEnt {
 
         let mut lignes = Vec::with_capacity(lus.len());
         let mut crees = 0_u32;
+        // Une démarche et un seul message par adresse : les frères et sœurs d'un même fichier se retrouvent ensemble.
+        let mut familles: HashMap<String, Uuid> = HashMap::new();
+        let etablissement = if b.appliquer && b.prevenir {
+            crate::inscriptions_accords::nom_etablissement_tx(&mut tx, etab).await?
+        } else {
+            String::new()
+        };
         for a in lus {
             let (sort, motif) = if let Some(m) = a.rejet {
                 ("rejet", Some(m.to_string()))
@@ -261,6 +271,7 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                let adresse = a.responsable.as_ref().and_then(|r| r.2.clone());
                 if let Some((nom, prenom, email, telephone)) = a.responsable.clone() {
                     let r = ResponsableFormulaireDto {
                         nom,
@@ -288,6 +299,71 @@ impl PgEnt {
                     Some(actor),
                 )
                 .await?;
+                if let Some(email) = adresse.filter(|_| b.prevenir) {
+                    let demarche = match familles.get(&email) {
+                        Some(d) => *d,
+                        None => {
+                            let d = Uuid::new_v4();
+                            sqlx::query(
+                                "INSERT INTO ent_inscription_demarche
+                                    (id, etablissement_id, deposant_email, deposant_role, canal)
+                                 VALUES ($1,$2,$3,'responsable','import')",
+                            )
+                            .bind(d)
+                            .bind(etab)
+                            .bind(&email)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            familles.insert(email.clone(), d);
+                            d
+                        }
+                    };
+                    sqlx::query(
+                        "UPDATE ent_inscription_dossier
+                            SET demarche_id = $3, deposant_email = $4, etat = 'a_completer'
+                          WHERE etablissement_id = $1 AND id = $2",
+                    )
+                    .bind(etab)
+                    .bind(id)
+                    .bind(demarche)
+                    .bind(&email)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    suivi_tx(
+                        &mut tx,
+                        etab,
+                        id,
+                        "statut",
+                        Some(("importe", "a_completer")),
+                        Some("Famille prévenue"),
+                        false,
+                        Some(actor),
+                    )
+                    .await?;
+                    sqlx::query(
+                        "INSERT INTO ent_inscription_envoi
+                            (id, etablissement_id, dossier_id, cle, kind, destinataire, sujet, corps)
+                         VALUES ($1,$2,$3,$4,'information',$5,$6,$7)
+                         ON CONFLICT (etablissement_id, cle) DO NOTHING",
+                    )
+                    .bind(Uuid::new_v4())
+                    .bind(etab)
+                    .bind(id)
+                    .bind(format!("import-affectes:{demarche}"))
+                    .bind(&email)
+                    .bind("Dossier d'inscription à compléter")
+                    .bind(format!(
+                        "Bonjour,\n\n{etablissement} a reçu l'affectation de votre enfant. Complétez son dossier \
+                         d'inscription ici, avec cette adresse e-mail :\n{}/web/preinscription\n\n\
+                         Aucun compte n'est nécessaire : un code vous est envoyé à la connexion.\n",
+                        base_publique().trim_end_matches('/')
+                    ))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                }
                 crees += 1;
                 ("cree", None)
             };
@@ -300,7 +376,11 @@ impl PgEnt {
             });
         }
         commit(tx).await?;
-        Ok(ImportAffectesDto { lignes, crees })
+        Ok(ImportAffectesDto {
+            lignes,
+            crees,
+            prevenus: u32::try_from(familles.len()).unwrap_or(u32::MAX),
+        })
     }
 }
 

@@ -85,6 +85,20 @@ data class RessourceCdi(val id: String, val titre: String, val adresse: String, 
 @Serializable
 data class InfosCdi(val reglement: String = "", val ressources: List<RessourceCdi> = emptyList())
 
+/** CDI-195 : un créneau réservable, et ma place s'il y en a une. */
+@Serializable
+data class PlaceCdi(
+    val jour: String,
+    val debut: String,
+    val fin: String,
+    val restantes: Int = 0,
+    val empechement: String? = null,
+    @SerialName("ma_venue") val maVenue: String? = null,
+)
+
+@Serializable
+data class ReserverPlaceCdiBody(val jour: String, val debut: String, val fin: String)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
 object Cdi {
     const val PREFIXE_CHEMINS = "/cdi/"
@@ -129,6 +143,16 @@ object Cdi {
         else -> d.etat
     }
 
+    fun libellePlace(p: PlaceCdi): String = "${jour(p.jour)} de ${p.debut.take(5)} à ${p.fin.take(5)}"
+
+    fun detailPlace(p: PlaceCdi): String = when {
+        p.maVenue != null -> "Réservée"
+        p.empechement != null -> p.empechement
+        else -> "${p.restantes} place${if (p.restantes > 1) "s" else ""}"
+    }
+
+    fun intentionPlace(p: PlaceCdi): String = "cdi-place:${p.jour}:${p.debut}"
+
     fun intentionDemande(code: String): String = "cdi-demande:$code"
 
     fun intentionProlongation(pretId: String): String = "cdi-prolonge:$pretId"
@@ -147,6 +171,16 @@ suspend fun ApiClient.pretsEnfantCdi(eleveId: String): PretsEnfantCdi =
 
 suspend fun ApiClient.chercherNoticesCdi(q: String): List<NoticeCdi> =
     get("/cdi/notices?q=${ApiClient.q(q)}&limite=20", ListSerializer(NoticeCdi.serializer()))
+
+suspend fun ApiClient.placesCdi(): List<PlaceCdi> = get("/cdi/moi/places", ListSerializer(PlaceCdi.serializer()))
+
+suspend fun ApiClient.reserverPlaceCdi(p: PlaceCdi, cle: String? = null) {
+    envoyerSansReponse("POST", "/cdi/moi/places", json.encodeToString(ReserverPlaceCdiBody.serializer(), ReserverPlaceCdiBody(p.jour, p.debut, p.fin)), cle)
+}
+
+suspend fun ApiClient.annulerPlaceCdi(venueId: String, cle: String? = null) {
+    envoyerSansReponse("POST", "/cdi/moi/places/${ApiClient.seg(venueId)}/annulation", "{}", cle)
+}
 
 suspend fun ApiClient.infosCdi(): InfosCdi = get("/cdi/infos", InfosCdi.serializer())
 

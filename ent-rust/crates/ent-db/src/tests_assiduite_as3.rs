@@ -758,6 +758,15 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     sqlx::query("UPDATE ent_absence SET motif_justif = 'maladie', statut = 'a_traiter' WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
     assert!(dans_l_onglet().await, "le CPE voit le motif du parent");
+    // La famille aussi : son motif est parti, on ne le lui redemande pas.
+    let fam = ent
+        .episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id)
+        .await
+        .unwrap();
+    assert!(
+        fam.iter().any(|e| e.id == ep.id && !e.a_justifier),
+        "motif déjà envoyé : {fam:?}"
+    );
     // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : on part d'une absence sans motif.
     sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();

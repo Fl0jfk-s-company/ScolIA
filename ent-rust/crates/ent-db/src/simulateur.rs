@@ -264,12 +264,18 @@ async fn depart_tx(
                     let m = taux(f.montes).min(10_000 - r);
                     (m, r, (f.entrants + couples / 2) / couples, "calculee")
                 } else {
-                    (
-                        10_000,
-                        0,
-                        if premier_du_cycle { effectif } else { 0 },
-                        "defaut",
-                    )
+                    // « Si rien ne change » garde la taille des entrées : n'entrent de l'extérieur que les élèves
+                    // que le niveau précédent ne fournit pas. Compter tout l'effectif en plus le doublerait.
+                    let fournis: Option<i64> = retenus
+                        .iter()
+                        .find(|x| suivant(x.0, x.2) == Some(n.0))
+                        .map(|x| effectifs.get(&x.0).copied().unwrap_or(0));
+                    let entrants = match fournis {
+                        None => effectif,
+                        Some(f) if premier_du_cycle => (effectif - f).max(0),
+                        Some(_) => 0,
+                    };
+                    (10_000, 0, entrants, "defaut")
                 };
             SimNiveauDto {
                 niveau_id: n.0,

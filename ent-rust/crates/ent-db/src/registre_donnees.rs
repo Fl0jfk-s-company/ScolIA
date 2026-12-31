@@ -398,6 +398,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_attestation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("cmp_attestation_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("cmp_attestation_type", "evaluations_pedagogie", Portee::Etablissement),
+    t("cmp_correspondance", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
@@ -434,6 +435,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cns_mention_type", "evaluations_pedagogie", Portee::Etablissement),
     t("cns_participant", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_pv", "evaluations_pedagogie", Portee::Etablissement).perso(),
+    t("cns_reglage_alertes", "evaluations_pedagogie", Portee::Etablissement),
     t("cns_serie", "evaluations_pedagogie", Portee::Etablissement),
     t("cns_synthese_delegues", "evaluations_pedagogie", Portee::Etablissement).perso(),
     // Socle 27, G6a : gels, échéances, conservation intermédiaire, registre des exécutions (identifiants d'objets seulement).
@@ -768,6 +770,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bilan_cycle_avis", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bilan_cycle_composante", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par ent_bilan_cycle"),
     t("ent_bilan_cycle_connaissance", "evaluations_pedagogie", Portee::Etablissement).perso(),
+    t("ent_bilan_cycle_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bilan_cycle_version", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bourse_type", "finances", Portee::Etablissement),
     // Socle 30 (assistant IA), lot CH3a (2602) : brouillons d'action (assistant, palette, règles, contrôles). Les brouillons ouverts sont
@@ -1868,6 +1871,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_accord_trace", "inscriptions", Portee::Etablissement).perso().export(),
     // F8 : un avis interne n'est jamais rendu à la personne concernée (ni famille, ni candidat majeur).
     t("ent_inscription_avis", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_inscription_avis_externe", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_campagne", "inscriptions", Portee::Etablissement),
     t("ent_inscription_campagne_niveau", "inscriptions", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par la campagne d'inscription"),
     t("ent_inscription_campagne_piece", "inscriptions", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille : datée par la campagne d'inscription"),
@@ -1883,6 +1887,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Journal des levées (motif, auteur) : interne, jamais exporté.
     t("ent_inscription_condition_levee", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_condition_param", "inscriptions", Portee::Etablissement),
+    // Prospects (I10) : saisis par le secrétariat, purgés après trois ans sans geste.
+    t("ent_inscription_contact", "inscriptions", Portee::Etablissement).perso(),
     // F8 : le motif interne ne quitte jamais le personnel ; le déport (identité d'un agent) et le procès-verbal de
     // commission (document collectif de l'établissement) ne sont pas exportés non plus.
     t("ent_inscription_decision", "inscriptions", Portee::Etablissement).perso().export()
@@ -1921,6 +1927,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_reprise_rapport", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_resolution", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_responsable", "inscriptions", Portee::Etablissement).perso().export(),
+    t("ent_inscription_session_candidat", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_inscription_session_test", "inscriptions", Portee::Etablissement),
     t("ent_inscription_suivi", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_suivi_dossier", "inscriptions", Portee::Etablissement).perso().export().hors_export(&["texte", "auteur_user_id", "decision_id", "visible_famille"])
         // Une ligne rattachée à une décision n'est exportée qu'une fois cette décision publiée : ni `statut_avant` ni
@@ -1984,6 +1992,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_nuit_non_servie", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres_vie", "vie_pratique", Portee::Etablissement),
+    t("ent_internat_permission", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_perte_droit_fait", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_preoccupation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_presence", "vie_pratique", Portee::Etablissement).perso().export(),
@@ -2076,6 +2085,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_materiel_conventions_preventif_passage", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_conventions_reglage", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_conventions_reservation", "vie_pratique", Portee::Etablissement).exc(Exception::SansHorodatage, "liaison convention et réservation"),
+    t("ent_materiel_duree_pret", "vie_pratique", Portee::Etablissement).exc(Exception::SansHorodatage, "réglage (catégorie, durée habituelle), remplacé sur place, sans donnée de personne"),
     t("ent_materiel_etat_lieux", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention_suivi", "vie_pratique", Portee::Etablissement).perso(),
@@ -2410,6 +2420,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pay_transmission_comptable", "finances", Portee::Etablissement).perso().export(),
     t("ent_per_a_facturer", "periscolaire", Portee::Etablissement).perso().export(),
     t("ent_per_activite", "periscolaire", Portee::Etablissement),
+    t("ent_per_annonce", "periscolaire", Portee::Etablissement).perso().export(),
     t("ent_per_critere", "periscolaire", Portee::Etablissement),
     t("ent_per_depart", "periscolaire", Portee::Etablissement).perso().export(),
     t("ent_per_inscription", "periscolaire", Portee::Etablissement).perso().export(),
@@ -2849,6 +2860,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_budget_version", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_campagne", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_carte_assistance", "sorties_voyages", Portee::Etablissement).fichiers(Fichiers::Objet),
+    t("ent_sortie_chambre", "sorties_voyages", Portee::Etablissement),
+    t("ent_sortie_chambre_occupant", "sorties_voyages", Portee::Etablissement).perso().export(),
     t("ent_sortie_commande", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_conservation_regle", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_controle", "assiduite", Portee::Etablissement).perso().export(),

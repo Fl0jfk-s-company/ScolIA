@@ -246,6 +246,7 @@ mod tests {
             lit_numero: lit,
             statut: "attendu".into(),
             motif_code: None,
+            permission: None,
             marque: None,
             marque_a: None,
             marque_par_user_id: None,

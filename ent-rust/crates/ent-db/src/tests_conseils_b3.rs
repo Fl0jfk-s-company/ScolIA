@@ -228,6 +228,7 @@ async fn seance_de_l_ouverture_a_la_cloture() {
         CPE,
         c.conseil,
         &EmargementDto {
+            confidentialite: false,
             user_id: prof,
             presence: "present".into(),
         },
@@ -244,6 +245,49 @@ async fn seance_de_l_ouverture_a_la_cloture() {
     .await
     .unwrap();
     assert_eq!((pres.as_str(), emarge), ("present", Some(t(10, 17, 33))));
+    // BUL-464 : la confidentialité ne se note que pour un délégué, à sa première acceptation.
+    let accepte = EmargementDto {
+        user_id: prof,
+        presence: "present".into(),
+        confidentialite: true,
+    };
+    let lue = || async {
+        sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT confidentialite_le FROM cns_participant WHERE conseil_id = $1 AND user_id = $2 LIMIT 1",
+        )
+        .bind(c.conseil)
+        .bind(prof)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    ent.emarger_a(etab, cpe, CPE, c.conseil, &accepte, t(10, 17, 33))
+        .await
+        .unwrap();
+    assert_eq!(lue().await, None);
+    let role_avant: String = sqlx::query_scalar(
+        "SELECT role FROM cns_participant WHERE conseil_id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(c.conseil)
+    .bind(prof)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let changer = |r: String| {
+        sqlx::query("UPDATE cns_participant SET role = $3 WHERE conseil_id = $1 AND user_id = $2")
+            .bind(c.conseil)
+            .bind(prof)
+            .bind(r)
+            .execute(ent.pool_verif())
+    };
+    changer("delegue_parents".into()).await.unwrap();
+    for instant in [t(10, 17, 33), t(10, 17, 34)] {
+        ent.emarger_a(etab, cpe, CPE, c.conseil, &accepte, instant)
+            .await
+            .unwrap();
+    }
+    assert_eq!(lue().await, Some(t(10, 17, 33)));
+    changer(role_avant).await.unwrap();
     invalide(
         ent.emarger_a(
             etab,
@@ -251,6 +295,7 @@ async fn seance_de_l_ouverture_a_la_cloture() {
             CPE,
             c.conseil,
             &EmargementDto {
+                confidentialite: false,
                 user_id: prof,
                 presence: "la_ou_pas".into(),
             },
@@ -265,6 +310,7 @@ async fn seance_de_l_ouverture_a_la_cloture() {
             CPE,
             c.conseil,
             &EmargementDto {
+                confidentialite: false,
                 user_id: Uuid::new_v4(),
                 presence: "absent".into()
             },

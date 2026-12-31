@@ -217,6 +217,7 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
             vec![("valider", "Valider"), ("annuler", "Annuler")]
         }
         "en_attente_validation" => vec![("annuler", "Annuler")],
+        // Un aperçu non confirmé se retire : sinon il reste à côté du message parti et peut repartir.
         "apercu" | "en_delai" => vec![("annuler", "Annuler")],
         "en_cours" => vec![("arreter", "Arrêter")],
         _ => Vec::new(),

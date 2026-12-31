@@ -141,6 +141,24 @@ pub struct AppelDto {
 }
 
 /// Ligne de la vue d'appel : la liste figée à l'ouverture et la valeur courante du pointage.
+/// `POST /internat/permissions` (INT-258) : permission particulière datée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PermissionSaisieDto {
+    pub eleve_id: Uuid,
+    pub nuit: NaiveDate,
+    pub jusqu_a: chrono::NaiveTime,
+    pub objet: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PermissionDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nuit: NaiveDate,
+    pub jusqu_a: chrono::NaiveTime,
+    pub objet: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AppelLigneDto {
     pub eleve_id: Uuid,
@@ -151,6 +169,9 @@ pub struct AppelLigneDto {
     pub lit_numero: Option<i16>,
     pub statut: String,
     pub motif_code: Option<String>,
+    /// Permission particulière de la nuit (« Salle informatique jusqu'à 22:00 »).
+    #[serde(default)]
+    pub permission: Option<String>,
     /// Marque courante (le fait le plus récent), `None` tant que l'élève n'est pas pointé.
     pub marque: Option<String>,
     pub marque_a: Option<DateTime<Utc>>,

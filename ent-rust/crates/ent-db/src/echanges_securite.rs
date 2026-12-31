@@ -53,6 +53,36 @@ impl PgEnt {
         }
     }
 
+    /// R-PS36 (PSC-241, INT-253) : une annonce de la famille depuis un appareil inconnu (compte pourvu d'une passkey,
+    /// session ouverte sans elle et sans appareil enrôlé) doit être confirmée par une connexion passkey.
+    pub async fn exiger_appareil_reconnu(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        session: Uuid,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let ok: Option<bool> = sqlx::query_scalar(
+            "SELECT s.assurance = 'passkey' OR s.appareil_id IS NOT NULL
+                    OR NOT EXISTS (SELECT 1 FROM ent_passkey_credential p WHERE p.user_id = s.user_id)
+               FROM ent_session s
+              WHERE s.id = $1 AND s.etablissement_id = $2 AND s.user_id = $3 AND s.revoked_at IS NULL",
+        )
+        .bind(session)
+        .bind(etab)
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if ok == Some(true) {
+            Ok(())
+        } else {
+            Err(EntDbError::Refus(
+                RefusMetier::Interdit,
+                "Appareil non reconnu : pour annoncer une absence ou un départ, reconnectez-vous avec votre passkey.",
+            ))
+        }
+    }
+
     /// Inscrit un export au registre et les personnes dont il porte des données. Le droit est vérifié par l'export.
     pub async fn exports_tracer_a(
         &self,

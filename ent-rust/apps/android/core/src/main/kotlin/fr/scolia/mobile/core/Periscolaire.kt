@@ -46,6 +46,8 @@ data class InscriptionActivite(
     /** `inscrit`, `attente`, `attente_autorisation`. */
     val etat: String,
     @SerialName("eleve_libelle") val eleveLibelle: String = "",
+    /** Absence ou départ annoncé par la famille (l'élève reste attendu). */
+    val annonce: String? = null,
 )
 
 @Serializable
@@ -152,6 +154,17 @@ data class SeanceFamille(
     val etat: String,
     @SerialName("seance_id") val seanceId: String = "",
     @SerialName("absent_annonce") val absentAnnonce: Boolean = false,
+    /** Départ anticipé annoncé (`HH:MM:SS`). */
+    @SerialName("depart_annonce") val departAnnonce: String? = null,
+)
+
+/** Corps de `POST /famille/periscolaire/seances/{id}/depart`. */
+@Serializable
+data class DepartAnnonceBody(
+    @SerialName("eleve_id") val eleveId: String,
+    val heure: String? = null,
+    val avec: String? = null,
+    val retirer: Boolean = false,
 )
 
 @Serializable
@@ -188,6 +201,9 @@ suspend fun ApiClient.calendrierPeriscolaire(): List<SeanceFamille> =
 
 suspend fun ApiClient.annoncerAbsencePeriscolaire(seanceId: String, corps: AbsenceFamilleBody, cle: String? = null) =
     envoyerSansReponse("POST", "/famille/periscolaire/seances/${ApiClient.seg(seanceId)}/absence", json.encodeToString(AbsenceFamilleBody.serializer(), corps), cle = cle)
+
+suspend fun ApiClient.annoncerDepartPeriscolaire(seanceId: String, corps: DepartAnnonceBody, cle: String? = null) =
+    envoyerSansReponse("POST", "/famille/periscolaire/seances/${ApiClient.seg(seanceId)}/depart", json.encodeToString(DepartAnnonceBody.serializer(), corps), cle = cle)
 
 suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, cle: String? = null): InscriptionActivite =
     post(

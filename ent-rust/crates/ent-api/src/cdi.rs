@@ -73,6 +73,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/series-classe/{id}/transfert", post(transferer_serie))
         .route("/cdi/series-classe/{id}/bilan", get(bilan_serie))
         .route("/cdi/moi/prets", get(mes_prets))
+        .route("/cdi/moi/places", get(mes_places).post(reserver_place))
+        .route("/cdi/moi/places/{id}/annulation", post(annuler_place))
         .route("/cdi/moi/demandes-pret", get(mes_demandes).post(demander_pret))
         .route("/cdi/demandes-pret", get(demandes_pret))
         .route("/cdi/demandes-pret/{id}/validation", post(valider_demande))
@@ -444,6 +446,18 @@ async fn prolonger_pret(State(st): State<AppState>, s: EntSession, Path(id): Pat
 
 async fn delier_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<serde_json::Value>> {
     json(st.ent.cdi_prets_delier_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|n| serde_json::json!({ "deliés": n })))
+}
+
+async fn mes_places(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_types::cdi_lieu::PlaceCdiDto>>> {
+    json(st.ent.cdi_places_for_actor(&crate::referentiel::acteur(&s)).await)
+}
+
+async fn reserver_place(State(st): State<AppState>, s: EntSession, Json(d): Json<ent_types::cdi_lieu::ReserverPlaceDto>) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_place_reserver_for_actor(&crate::referentiel::acteur(&s), d).await.map(|()| serde_json::json!({})))
+}
+
+async fn annuler_place(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_place_annuler_for_actor(&crate::referentiel::acteur(&s), id).await.map(|()| serde_json::json!({})))
 }
 
 async fn mes_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::cdi_reservation::MesPrets>> {

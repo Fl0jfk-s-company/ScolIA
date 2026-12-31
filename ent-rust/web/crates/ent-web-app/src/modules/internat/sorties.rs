@@ -7,6 +7,7 @@
 //! affiche ce qu'il reçoit. Aucun motif ne porte de donnée de santé (R-IT6).
 
 use chrono::NaiveDate;
+use ent_types::internat_nuit::PermissionSaisieDto;
 use ent_types::internat_sorties::{AbsenceDto, ControleDepartDto, ListeRemiseLigneDto, SortieDto};
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
@@ -22,6 +23,8 @@ use super::modele_sorties::{
     decisions_absence, decisions_sortie, libelle_statut_absence, libelle_statut_remise,
     libelle_statut_sortie, libelle_type_sortie, periode, personnes_a_proposer, ton_statut,
 };
+use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::modules::periscolaire::{libelles_eleves, nom_eleve as nom_connu};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -71,6 +74,74 @@ pub fn PageInternatSorties() -> impl IntoView {
             }}
         </section>
         <RemiseDuJour/>
+        <PermissionsNuit/>
+    }
+}
+
+/// Permissions particulières datées (INT-258) : montrées à l'appel de la nuit, l'élève reste attendu.
+#[component]
+fn PermissionsNuit() -> impl IntoView {
+    let jour = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
+    let heure = RwSignal::new("22:00".to_string());
+    let objet = RwSignal::new(String::new());
+    let eleve = RwSignal::new(None::<(Uuid, String)>);
+    let liste = LocalResource::new(move || {
+        let j = jour.get();
+        async move {
+            let Ok(j) = NaiveDate::parse_from_str(&j, "%Y-%m-%d") else {
+                return Ok((Vec::new(), Default::default()));
+            };
+            let l = session::client().internat_permissions(j).await?;
+            let noms = libelles_eleves(l.iter().map(|p| p.eleve_id).collect()).await;
+            Ok::<_, ent_web_api::ApiError>((l, noms))
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <section class="ra-section" aria-labelledby="sor-permissions">
+            <h2 id="sor-permissions" class="vs-section-titre">"Permissions particulières"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            <ChampTexte id="perm-jour" libelle="Nuit du" valeur=jour genre="date"/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des permissions…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok((l, _))) if l.is_empty() => view! { <EtatVide titre="Aucune permission" message="Aucune permission particulière cette nuit-là."/> }.into_any(),
+                Some(Ok((l, noms))) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|p| {
+                            let nom = nom_connu(&noms, p.eleve_id);
+                            let id = p.id;
+                            view! {
+                                <li class="ui-liste__ligne">
+                                    <span class="ui-liste__titre">{format!("{nom} : {} jusqu'à {}", p.objet, p.jusqu_a.format("%H:%M"))}</span>
+                                    <Bouton variante=Variante::Discret taille=Taille::Compacte libelle_accessible=format!("Annuler la permission de {nom}")
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().internat_annuler_permission(id).await?;
+                                            Ok("Permission annulée.".to_string())
+                                        }))>"Annuler"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <RechercheEleve id="perm-eleve" libelle="Élève interne" on_choisir=Callback::new(move |c| eleve.set(Some(c)))/>
+            {move || eleve.get().map(|(_, n)| view! { <p role="status">{format!("Élève choisi : {n}")}</p> })}
+            <ChampTexte id="perm-heure" libelle="Jusqu'à" valeur=heure genre="time"/>
+            <ChampTexte id="perm-objet" libelle="Permission (salle informatique, appel téléphonique…)" valeur=objet/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let (Some((id, _)), Ok(nuit), Ok(h)) = (
+                    eleve.get_untracked(),
+                    NaiveDate::parse_from_str(&jour.get_untracked(), "%Y-%m-%d"),
+                    chrono::NaiveTime::parse_from_str(&heure.get_untracked(), "%H:%M"),
+                ) else { return };
+                let corps = PermissionSaisieDto { eleve_id: id, nuit, jusqu_a: h, objet: objet.get_untracked() };
+                ecriture.lancer(async move {
+                    session::client().internat_accorder_permission(&corps).await?;
+                    Ok("Permission accordée.".to_string())
+                });
+            })>"Accorder la permission"</Bouton>
+        </section>
     }
 }
 

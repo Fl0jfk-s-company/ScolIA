@@ -252,39 +252,84 @@ impl PgEnt {
             return Err(refus("le compte de rattachement est un compte de tiers ou de provision (classe 1 ou 4)"));
         }
         // (compte de gestion, montant) : la proposition calculée, ou la saisie.
-        let (parts, libelle, piece): (Vec<(String, i64)>, String, String) = if let Some(commande) = b.commande_id {
-            if b.nature != "fnp" {
-                return Err(refus("une commande se rattache en facture non parvenue"));
-            }
-            let p: Vec<PropositionFnpDto> = propositions_fnp(&mut tx, etab, exercice, au).await?.into_iter().filter(|p| p.commande_id == commande).collect();
-            let premier = p.first().ok_or_else(|| conflit("rien à rattacher sur cette commande"))?;
-            let libelle = format!("Facture non parvenue {} — {}", premier.commande_numero, premier.fournisseur);
-            let piece = b.piece_ref.clone().unwrap_or_else(|| premier.commande_numero.clone());
-            (p.iter().map(|p| (p.compte_numero.clone(), p.montant_centimes)).collect(), libelle, piece)
-        } else {
-            let compte = b.compte_numero.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("compte de charge ou de produit à indiquer"))?;
-            let montant = b.montant_centimes.filter(|m| *m > 0 && *m <= 100_000_000_000).ok_or_else(|| refus("montant positif à indiquer"))?;
-            let montant = match (b.service_du, b.service_au) {
-                (Some(d), Some(f)) => {
-                    if !matches!(b.nature.as_str(), "cca" | "pca") {
-                        return Err(refus("la période de service ne vaut que pour les constatés d'avance"));
-                    }
-                    if f < d || d < du - chrono::Days::new(366) {
-                        return Err(refus("période de service invalide"));
-                    }
-                    let part = part_apres(montant, d, f, au);
-                    if part == 0 {
-                        return Err(refus("la période de service ne dépasse pas l'exercice : rien à constater"));
-                    }
-                    part
+        let (parts, libelle, piece): (Vec<(String, i64)>, String, String) =
+            if let Some(commande) = b.commande_id {
+                if b.nature != "fnp" {
+                    return Err(refus("une commande se rattache en facture non parvenue"));
                 }
-                (None, None) => montant,
-                _ => return Err(refus("période de service incomplète")),
+                let p: Vec<PropositionFnpDto> = propositions_fnp(&mut tx, etab, exercice, au)
+                    .await?
+                    .into_iter()
+                    .filter(|p| p.commande_id == commande)
+                    .collect();
+                let premier = p
+                    .first()
+                    .ok_or_else(|| conflit("rien à rattacher sur cette commande"))?;
+                let libelle = format!(
+                    "Facture non parvenue {} — {}",
+                    premier.commande_numero, premier.fournisseur
+                );
+                let piece = b
+                    .piece_ref
+                    .clone()
+                    .unwrap_or_else(|| premier.commande_numero.clone());
+                (
+                    p.iter()
+                        .map(|p| (p.compte_numero.clone(), p.montant_centimes))
+                        .collect(),
+                    libelle,
+                    piece,
+                )
+            } else {
+                let compte = b
+                    .compte_numero
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("compte de charge ou de produit à indiquer"))?;
+                let montant = b
+                    .montant_centimes
+                    .filter(|m| *m > 0 && *m <= 100_000_000_000)
+                    .ok_or_else(|| refus("montant positif à indiquer"))?;
+                let montant = match (b.service_du, b.service_au) {
+                    (Some(d), Some(f)) => {
+                        if !matches!(b.nature.as_str(), "cca" | "pca") {
+                            return Err(refus(
+                                "la période de service ne vaut que pour les constatés d'avance",
+                            ));
+                        }
+                        if f < d || d < du - chrono::Days::new(366) {
+                            return Err(refus("période de service invalide"));
+                        }
+                        let part = part_apres(montant, d, f, au);
+                        if part == 0 {
+                            return Err(refus(
+                            "la période de service ne dépasse pas l'exercice : rien à constater",
+                        ));
+                        }
+                        part
+                    }
+                    (None, None) => montant,
+                    _ => return Err(refus("période de service incomplète")),
+                };
+                let libelle = b
+                    .libelle
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("libellé à indiquer"))?;
+                let piece = b
+                    .piece_ref
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("pièce justificative obligatoire (R-CG13)"))?;
+                (
+                    vec![(compte.to_string(), montant)],
+                    libelle.to_string(),
+                    piece.to_string(),
+                )
             };
-            let libelle = b.libelle.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("libellé à indiquer"))?;
-            let piece = b.piece_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("pièce justificative obligatoire (R-CG13)"))?;
-            (vec![(compte.to_string(), montant)], libelle.to_string(), piece.to_string())
-        };
         let libelle: String = libelle.chars().take(160).collect();
         let total: i64 = parts.iter().map(|p| p.1).sum();
         for (compte, _) in &parts {

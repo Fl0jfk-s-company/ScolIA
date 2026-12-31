@@ -146,7 +146,31 @@ impl PgEnt {
         // Lot V9 : dossier préfecture des élèves de pays tiers, signalé à J-35 au porteur et à la direction (jamais aux familles).
         events.extend(crate::voyages_v9::rappels_prefecture(&mut t, etablissement_id, maintenant).await?);
         // Honorabilité : avis non reçu à J-3 sur une sortie déjà autorisée, signalé à la direction seule.
-        events.extend(crate::voyages_fijais::rappels_avis(&mut t, etablissement_id, maintenant).await?);
+        events.extend(
+            crate::voyages_fijais::rappels_avis(&mut t, etablissement_id, maintenant).await?,
+        );
+        // VOY-284 : les professeurs des séances vidées, à l'autorisation puis à J-7.
+        let autorisees: Vec<(Uuid, i32)> = sqlx::query_as(
+            "SELECT id, ((debut AT TIME ZONE 'Europe/Paris')::date - ($2::timestamptz AT TIME ZONE 'Europe/Paris')::date)
+               FROM ent_sortie
+              WHERE etablissement_id = $1 AND etat IN ('ouverte', 'prete')
+                AND (debut AT TIME ZONE 'Europe/Paris')::date >= ($2::timestamptz AT TIME ZONE 'Europe/Paris')::date",
+        )
+        .bind(etablissement_id)
+        .bind(maintenant)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        for (id, jours) in autorisees {
+            crate::voyages_cours::prevenir_professeurs_tx(
+                &mut t,
+                etablissement_id,
+                id,
+                jours as i64,
+                maintenant,
+            )
+            .await?;
+        }
         t.commit().await.map_err(db)?;
         let n = events.len();
         self.diffuser_apres_commit(&events);
