@@ -2,6 +2,7 @@
 //!
 //! L'autorité est `ent-db` (`examens_ex14.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache.
 
+use base64::Engine as _;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
@@ -22,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/certification-passages", get(liste).post(enregistrer))
         .route("/examens/certification-passages/{id}/annulation", post(annuler))
         .route("/examens/certification-passages/{id}/attestation", post(attestation))
+        .route("/examens/certification-passages/{id}/attestation-pdf", post(attestation_pdf).layer(axum::extract::DefaultBodyLimit::max(15 * 1024 * 1024)))
         .route("/examens/eleves/{id}/certifications", get(mes_certifications))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -61,6 +63,11 @@ async fn enregistrer(State(st): State<AppState>, s: EntSession, Json(n): Json<No
 
 async fn annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<Motif>) -> Res<StatusCode> {
     st.ent.examens_certification_passage_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, m.motif).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn attestation_pdf(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(f): Json<ent_types::cahier::FichierDepotBody>) -> Res<(StatusCode, Json<Cree>)> {
+    let pdf = base64::engine::general_purpose::STANDARD.decode(f.contenu_base64.trim()).map_err(|_| (StatusCode::BAD_REQUEST, "fichier illisible (base64 attendu)".to_string()))?;
+    st.ent.examens_certification_attestation_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, id, pdf).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
 async fn attestation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(a): Json<NouvelleAttestation>) -> Res<(StatusCode, Json<Cree>)> {

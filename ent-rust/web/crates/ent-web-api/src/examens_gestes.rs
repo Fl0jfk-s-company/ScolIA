@@ -624,6 +624,23 @@ impl ApiClient {
         .await
     }
 
+    /// Dépose le PDF de l'attestation : versé au dossier de l'élève.
+    pub async fn examens_attestation_pdf(
+        &self,
+        passage: Uuid,
+        fichier: &crate::cahier_types::FichierDepotBody,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(fichier).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/certification-passages/{passage}/attestation-pdf"),
+                Some(corps),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Attestation d'une réussite : référence du PDF et son empreinte SHA-256.
     pub async fn examens_attestation(
         &self,
