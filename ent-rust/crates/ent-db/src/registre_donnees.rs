@@ -1172,6 +1172,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
     t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "ecarte_motif", "motif_annonce", "motif_sans_accord", "cree_par", "traite_par"]),
     t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "maj_par"]),
+    t("ent_depart_transmission", "inscriptions", Portee::Etablissement).perso(),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
@@ -1868,6 +1869,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_contact", "inscriptions", Portee::Etablissement).perso(),
     // F8 : le motif interne ne quitte jamais le personnel ; le déport (identité d'un agent) et le procès-verbal de
     // commission (document collectif de l'établissement) ne sont pas exportés non plus.
+    t("ent_inscription_contrat", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_decision", "inscriptions", Portee::Etablissement).perso().export()
         .hors_export(&["motif_interne", "decide_par", "publiee_par", "commission_id", "publication_prevue_le", "origine",
                        "remplace_decision_id", "depassement_capacite", "alternative", "caduque_le", "caduque_motif"])

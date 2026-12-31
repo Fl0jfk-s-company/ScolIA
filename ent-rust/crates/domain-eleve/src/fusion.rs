@@ -201,6 +201,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_creneau_rdv", &["id"]),
     r("ent_dem_demande", &["id"], "demande du socle N1 : preuve en ajout seul (faits chaînés), identité et version gardées par la base ; la demande reste rattachée à la fiche sur laquelle elle a été déposée"),
     r("ent_depart", &["id"], "fiche de départ : état propre à la fiche (une seule en attente par élève), reste sur la fiche concernée, lisible via la fusion"),
+    r("ent_depart_transmission", &["id"], "trace d'un envoi du dossier : suit la fiche de départ, qui reste sur la fiche concernée"),
     d("ent_dis_accueil_exclusion", &["id"]),
     d("ent_dis_alerte", &["id"]),
     d("ent_dis_alternative", &["id"]),

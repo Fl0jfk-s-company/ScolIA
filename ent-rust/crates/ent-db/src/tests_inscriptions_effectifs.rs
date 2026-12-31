@@ -705,3 +705,169 @@ async fn niveau_de_reinscription_apres_le_conseil() {
         assert_eq!(lire().await.as_deref(), attendu, "{decision}");
     }
 }
+
+/// INS-74 : seuls les documents de scolarité partent ; le départ doit être confirmé ; la fiche se coche ; le lien est
+/// faux pour un mauvais jeton et expire.
+#[tokio::test]
+async fn transmission_du_dossier_scolaire() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let eleve = cast.eleve_lea_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let depart = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_depart (id, etablissement_id, eleve_id, statut, source, date_depart)
+         VALUES ($1,$2,$3,'confirme','secretariat', current_date)",
+    )
+    .bind(depart)
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let entite = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_doc_entite (id, etablissement_id, type, raison_sociale) VALUES ($1, $2, 'ensemble', 'Entité d''essai')")
+        .bind(entite)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let doc = |nature: &'static str, domaine: &'static str, sensibilite: &'static str, numero: i32| {
+        let pool = ent.pool_verif().clone();
+        let ent = &ent;
+        async move {
+            let id = uuid::Uuid::new_v4();
+            let cle = format!("{etab}/essai/{id}");
+            let objet = ent.stocker_objet(etab, &cle, Some("application/pdf"), b"%PDF-1.4 essai").await.unwrap();
+            sqlx::query(
+                "INSERT INTO ent_doc_document (id, etablissement_id, nature_code, entite_id, sujet_type, sujet_id, eleve_id,
+                        origine, sensibilite, domaine, titre, titre_neutre, etat, verification_publique, categorie_conservation,
+                        serie_code, numero_annee, numero, version_courante)
+                 VALUES ($1,$2,$3,$8,'eleve',$4,$4,'depose',$5,$6,$3,'Document au dossier','depose','aucune','dossier_scolaire',
+                        'PED', 2099, $7, 1)",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(nature)
+            .bind(eleve)
+            .bind(sensibilite)
+            .bind(domaine)
+            .bind(numero)
+            .bind(entite)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO ent_doc_version (id, etablissement_id, document_id, numero_version, cle_objet, empreinte_sha256,
+                        nb_pages, emise_par)
+                 VALUES ($1,$2,$3,1,$5,$6,1,$4)",
+            )
+            .bind(uuid::Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(eleve)
+            .bind(&objet.key)
+            .bind(&objet.sha256)
+            .execute(&pool)
+            .await
+            .unwrap();
+            id
+        }
+    };
+    let bulletin = doc("evaluations.bulletin", "scolarite", "C1", 9001).await;
+    let sante = doc("sante.certificat", "sante", "C3", 9002).await;
+    let possibles = ent.documents_transmissibles_for_actor(etab, dir, role, depart).await.unwrap();
+    assert!(possibles.iter().any(|d| d.id == bulletin));
+    assert!(!possibles.iter().any(|d| d.id == sante), "jamais la santé");
+    let mut b = ent_types::departs_transmission::TransmissionBody {
+        destinataire: "Collège voisin".into(),
+        email: Some("accueil@voisin.example".into()),
+        mode: "lien".into(),
+        documents: vec![sante],
+    };
+    assert!(ent.transmettre_dossier_for_actor(etab, dir, role, depart, &b).await.is_err());
+    b.documents = vec![bulletin];
+    assert!(matches!(
+        ent.transmettre_dossier_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), depart, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent.transmettre_dossier_for_actor(etab, dir, role, depart, &b).await.unwrap();
+    let id = l[0].id;
+    let coche: String = sqlx::query_scalar(
+        "SELECT statut FROM ent_depart_ligne WHERE depart_id = $1 AND code = 'dossier_transmis'",
+    )
+    .bind(depart)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(coche, "fait");
+    let jeton = crate::departs_transmission::jeton_transmission(id).unwrap();
+    assert!(ent.consulter_transmission(etab, id, "faux").await.is_err());
+    let vu = ent.consulter_transmission(etab, id, &jeton).await.unwrap();
+    assert_eq!(vu.titres, vec!["evaluations.bulletin".to_string()]);
+    assert!(ent.archive_transmission(etab, id, &jeton).await.unwrap().len() > 20);
+    sqlx::query("UPDATE ent_depart_transmission SET expire_le = now() - interval '1 minute' WHERE id = $1")
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.consulter_transmission(etab, id, &jeton).await.is_err());
+}
+
+/// I7 : le contrat se propose à un admis, la famille signe ce texte-là, la condition « contrat signé » est remplie,
+/// et un contrat signé ne se remplace plus.
+#[tokio::test]
+async fn contrat_propose_puis_signe() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let jeton = ent
+        .jeton_preinscription_depuis_session(etab, cast.parent_lea.user_id, Role::Parent.as_str())
+        .await
+        .unwrap()
+        .jeton;
+    let email: String = sqlx::query_scalar("SELECT lower(email) FROM ent_user WHERE id = $1")
+        .bind(cast.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let campagne = crate::tests_inscriptions::campagne_ouverte(&ent, &cast, "admission", None).await;
+    let dossier = ent
+        .deposer_preinscription(
+            etab,
+            &jeton,
+            &crate::tests_inscriptions::formulaire(campagne, "Essai", None),
+        )
+        .await
+        .unwrap()
+        .id;
+    let b = ent_types::inscriptions_contrat::PropositionContratBody::default();
+    assert!(
+        ent.proposer_contrat_for_actor(etab, dir, role, dossier, &b).await.is_err(),
+        "pas avant l'admission"
+    );
+    sqlx::query("UPDATE ent_inscription_dossier SET etat = 'admis' WHERE id = $1")
+        .bind(dossier)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let c = ent.proposer_contrat_for_actor(etab, dir, role, dossier, &b).await.unwrap();
+    assert!(c.texte.contains("Essai Lovegood"), "{}", c.texte);
+    let lu = ent.contrat_famille(etab, &jeton, dossier).await.unwrap().unwrap();
+    assert_eq!(lu.empreinte, c.empreinte, "{email}");
+    let mut s = ent_types::inscriptions_contrat::SignatureContratBody {
+        nom: "Parent Essai".into(),
+        empreinte: "0".repeat(64),
+        accepte: true,
+    };
+    assert!(ent.signer_contrat_famille(etab, &jeton, dossier, &s).await.is_err());
+    s.empreinte = c.empreinte.clone();
+    let signe = ent.signer_contrat_famille(etab, &jeton, dossier, &s).await.unwrap();
+    assert!(signe.signe_le.is_some());
+    assert!(ent.proposer_contrat_for_actor(etab, dir, role, dossier, &b).await.is_err());
+}

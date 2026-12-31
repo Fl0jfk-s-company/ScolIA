@@ -13,6 +13,7 @@
 
 mod accord;
 mod avis;
+mod contrat;
 mod avis_externe;
 mod blocage;
 mod commission;
@@ -21,6 +22,7 @@ mod site;
 mod decision_famille;
 mod decisions;
 mod departs;
+mod dossier_transmis;
 mod effectifs;
 mod famille;
 mod frais;
@@ -44,6 +46,7 @@ pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use contacts::PageContacts;
 pub use avis_externe::PageAvisExterne;
+pub use dossier_transmis::PageDossierTransmis;
 pub use site::PageSiteInscription;
 pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
@@ -669,6 +672,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
         {(dossier.nature == "admission").then(|| view! {
             <avis::PanneauAvis dossier_id=id/>
             <avis::PanneauConditions dossier_id=id recharger=recharger/>
+            <contrat::PanneauContrat dossier_id=id admis={dossier.etat == "admis"}/>
             <frais::PanneauFrais dossier_id=id/>
         })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.

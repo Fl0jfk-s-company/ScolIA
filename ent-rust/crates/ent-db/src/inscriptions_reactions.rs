@@ -250,6 +250,21 @@ pub async fn expedier_envois(
                     ),
                 )
             }),
+            (_, None) if cle.starts_with("transmission:") => cle
+                .trim_start_matches("transmission:")
+                .parse::<Uuid>()
+                .map_err(|e| e.to_string())
+                .and_then(|a| {
+                    crate::departs_transmission::jeton_transmission(a).map(|j| {
+                        corps.replace(
+                            "{LIEN}",
+                            &format!(
+                                "{}/web/dossier-transmis?d={a}&t={j}&etab={etab}",
+                                base_publique().trim_end_matches('/')
+                            ),
+                        )
+                    })
+                }),
             (_, None) if cle.starts_with("avis-externe:") => cle
                 .trim_start_matches("avis-externe:")
                 .parse::<Uuid>()

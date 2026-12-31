@@ -187,6 +187,13 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Dossier transmis : lien à 256 bits ; seau par IP (l'archive est coûteuse).
+        "/public/transmission/consulter" | "/public/transmission/archive" => r(
+            "DOSSIER_TRANSMIS",
+            Some(Quota::new(30, 900)),
+            None,
+            None,
+        ),
         // Avis externe : le lien porte 256 bits ; seau par IP et par lien.
         "/public/avis-externe/consulter" | "/public/avis-externe/repondre" => r(
             "AVIS_EXTERNE",

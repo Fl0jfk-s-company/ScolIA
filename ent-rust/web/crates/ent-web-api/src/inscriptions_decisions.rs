@@ -277,6 +277,32 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    pub async fn depart_documents(
+        &self,
+        depart: uuid::Uuid,
+    ) -> Result<Vec<crate::DocumentTransmissibleDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/departs/{depart}/documents"), None)
+            .await
+    }
+
+    pub async fn depart_transmissions(
+        &self,
+        depart: uuid::Uuid,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/departs/{depart}/transmissions"), None)
+            .await
+    }
+
+    pub async fn depart_transmettre(
+        &self,
+        depart: uuid::Uuid,
+        b: &crate::TransmissionBody,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/departs/{depart}/transmissions"), Some(corps))
+            .await
+    }
+
     pub async fn inscription_publier_sur_le_site(
         &self,
         campagne: uuid::Uuid,
