@@ -1184,6 +1184,18 @@ async fn v4b_partage_avec_l_aesh_tant_que_dure_l_accompagnement() {
         )
         .await;
     assert!(matches!(x, Err(EntDbError::SaisieInvalide(_))), "{x:?}");
+    // La liste proposée à l'écran : l'élève accompagné et son AESH seulement, pas encore de partage.
+    let possibles = ent
+        .eva_v4b_partages_possibles_for_actor(w.etab, w.prof, PROF, jour(), sujet.id)
+        .await
+        .unwrap();
+    assert!(
+        possibles.len() == 1
+            && possibles[0].eleve_id == a
+            && possibles[0].aesh_user_id == aesh
+            && possibles[0].partage_id.is_none(),
+        "{possibles:?}"
+    );
     // Avant tout partage : l'AESH ne voit rien et n'obtient aucun lien.
     assert!(ent
         .eva_v4b_sujets_aesh_for_actor(w.etab, aesh, COMPTA, jour())

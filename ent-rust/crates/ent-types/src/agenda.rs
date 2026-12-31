@@ -999,6 +999,9 @@ pub struct AttenduAccueil {
     /// Heure d'arrivée notée à l'accueil.
     #[serde(default)]
     pub arrivee: Option<NaiveTime>,
+    /// Interdiction en vigueur visant une personne attendue : la consigne, jamais le motif.
+    #[serde(default)]
+    pub alerte: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

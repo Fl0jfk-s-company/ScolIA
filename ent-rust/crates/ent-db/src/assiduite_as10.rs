@@ -354,7 +354,7 @@ impl PgEnt {
                     (SELECT a.jour FROM ent_appel a WHERE a.etablissement_id = o.etablissement_id AND a.id = o.appel_id) AS jour,
                     (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e WHERE e.etablissement_id = o.etablissement_id AND e.id = o.eleve_id) AS eleve_nom
                FROM ent_appel_operation o
-              WHERE o.etablissement_id = $1 AND o.resultat = 'conflit' AND o.tranche_decision IS NULL
+              WHERE o.etablissement_id = $1 AND o.resultat IN ('conflit', 'refusee') AND o.tranche_decision IS NULL
               ORDER BY o.recue_le, o.operation_id LIMIT 200",
         )
         .bind(etab)
@@ -399,7 +399,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
-            "SELECT appel_id, eleve_id, etat, minutes, lieu_code, resultat, tranche_decision FROM ent_appel_operation
+            "SELECT appel_id, eleve_id, etat, minutes, lieu_code, resultat, raison_code, tranche_decision FROM ent_appel_operation
               WHERE etablissement_id = $1 AND operation_id = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -409,11 +409,17 @@ impl PgEnt {
         .map_err(db)?
         .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
         let (resultat, deja): (String, Option<String>) = (r.get("resultat"), r.get("tranche_decision"));
-        if resultat != "conflit" || deja.is_some() {
+        let raison: Option<String> = r.get("raison_code");
+        if !matches!(resultat.as_str(), "conflit" | "refusee") || deja.is_some() {
             tx.commit().await?;
             return Err(EntDbError::ConflitDossier("conflit absent ou déjà tranché"));
         }
         let (appel, eleve): (Uuid, Uuid) = (r.get("appel_id"), r.get("eleve_id"));
+        // Un envoi refusé ne s'applique que s'il l'a été pour sa seule ancienneté : les autres refus s'écartent.
+        if t.decision == "appliquer" && resultat == "refusee" && raison.as_deref() != Some("trop_ancienne") {
+            tx.commit().await?;
+            return Err(EntDbError::SaisieInvalide("cet envoi refusé ne peut pas être appliqué"));
+        }
         if t.decision == "appliquer" {
             tx.commit().await?;
             self.corriger_ligne_for_actor(
@@ -437,7 +443,7 @@ impl PgEnt {
         }
         let res = sqlx::query(
             "UPDATE ent_appel_operation SET tranche_decision = $3, tranche_par = $4, tranche_le = now()
-              WHERE etablissement_id = $1 AND operation_id = $2 AND resultat = 'conflit' AND tranche_decision IS NULL",
+              WHERE etablissement_id = $1 AND operation_id = $2 AND resultat IN ('conflit', 'refusee') AND tranche_decision IS NULL",
         )
         .bind(etab)
         .bind(operation)
