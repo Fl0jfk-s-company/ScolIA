@@ -67,7 +67,6 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
 pub const TABLES_ELEVE: &[TableEleve] = &[
-    d("ent_accueil_mc_eleve", &["id"]),
     r("brs_aide_attribution", &["id"], "aide locale attribuée à un élève (socle 26, B6) : élève immuable (garde de la base), annulation motivée, jamais de suppression ; reste sur la fiche concernée, lisible via la fusion"),
     r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
     r("brs_echeance", &["id"], "échéance de versement d'une bourse (socle 26, B4) : élève immuable (garde de la base), versement définitif ; reste sur la fiche du dossier, lisible via la fusion"),
@@ -95,6 +94,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_absence_seance", &["id"]),
     d("ent_absence_signal", &["id"]),
     r("ent_accueil_alerte_pointage", &["id"], "pointage d'un élève pendant une alerte de mise en sûreté : preuve datée en ajout seul, qui reste sur la fiche concernée"),
+    d("ent_accueil_mc_eleve", &["id"]),
     r("ent_accueil_recherche", &["id"], "recherche d'un élève introuvable : preuve datée, figée à la clôture, qui reste sur la fiche concernée"),
     r("ent_accueil_remise", &["id"], "remise d'un élève à une personne : preuve datée en ajout seul (qui l'a emmené, qui l'a vérifié), qui reste sur la fiche concernée"),
     d("ent_aesh_affectation", &["id"]),
@@ -644,6 +644,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_sortie", "Sorties"),
         ("ent_eleve_opposition_sortie", "Sorties"),
         ("ent_accueil_remise", "Sorties"),
+        ("ent_accueil_mc_eleve", "Vie scolaire"),
         ("ent_accueil_recherche", "Sorties"),
         ("ent_carte_retrait", "Sorties"),
         ("ent_procuration", "Sorties"),

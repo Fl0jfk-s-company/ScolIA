@@ -26,7 +26,7 @@ fn amenagements_par_defaut_levee_et_export_du_professeur() {
         assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
 
         // Un travail publié du cours : la passe de fond tourne (SQL réel), la levée s'écrit, se lit et se retire.
-        let jour = chrono::Utc::now().date_naive() + chrono::Duration::days(6);
+        let jour = domain_eleve::horloge::jour_paris() + chrono::Duration::days(6);
         let r = m
             .appel(
                 "POST",
