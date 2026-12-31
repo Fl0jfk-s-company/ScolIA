@@ -432,6 +432,7 @@ struct EcranAppel: View {
                     }
                 }
             }
+            BoutonUrgenceClasse(modele: modele)
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")

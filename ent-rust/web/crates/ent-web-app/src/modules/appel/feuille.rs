@@ -88,7 +88,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                     echec.set(None);
                     feuille.refetch();
                 });
-                view! { <EcranFeuille feuille=f echec=echec on_fait=fait recharger=recharger/> }.into_any()
+                view! { <EcranFeuille feuille=f jour=jour echec=echec on_fait=fait recharger=recharger/> }.into_any()
             }
         }}
     }
@@ -97,6 +97,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
 #[component]
 fn EcranFeuille(
     feuille: FeuilleV2,
+    jour: NaiveDate,
     echec: RwSignal<Option<EchecEnvoi>>,
     on_fait: Callback<()>,
     recharger: Callback<()>,
@@ -137,6 +138,22 @@ fn EcranFeuille(
                 let libelles: Vec<String> = e.mesures.into_iter().map(|m| m.libelle).collect();
                 (e.eleve_id, libelles.join(", "))
             })
+            .collect()
+    })));
+
+    // VI3 : la mention « suit à distance » du jour de la feuille. Sans droit : rien.
+    let distances = LocalResource::new(move || async move {
+        session::client()
+            .visio_distances(jour, jour)
+            .await
+            .unwrap_or_default()
+    });
+    provide_context(ADistance(Signal::derive(move || {
+        distances
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| d.eleve_id)
             .collect()
     })));
 
@@ -892,6 +909,10 @@ fn message_correction(e: &ApiError) -> String {
     }
 }
 
+/// Élèves de l'établissement qui suivent à distance ce jour-là.
+#[derive(Clone, Copy)]
+struct ADistance(Signal<std::collections::HashSet<Uuid>>);
+
 /// Libellés des aménagements par élève de la feuille.
 #[derive(Clone, Copy)]
 struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
@@ -1024,6 +1045,9 @@ fn LigneEleve(
                     <Avatar nom=nom.clone()/>
                     <span class="appel-eleve__nom">{nom.clone()}</span>
                     {badge}
+                    {use_context::<ADistance>().map(|d| view! {
+                        {move || d.0.with(|s| s.contains(&id_eleve)).then(|| view! { <span class="texte-attenue">" · suit à distance"</span> })}
+                    })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
                             <details class="appel-eleve__amenagements">

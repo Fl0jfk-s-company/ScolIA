@@ -2,7 +2,8 @@
 //! cours, un appel depuis une conversation et à l'invité sans compte ; seule la [`Source`] change.
 
 use ent_web_api::{
-    ApiError, EtatSessionVisio, InvitationEnvoyeeVisio, ParticipantSalleVisio, SondageSalleVisio,
+    ApiError, EtatSessionVisio, InvitationEnvoyeeVisio, ParticipantSalleVisio,
+    PreferencesSalleVisio, SondageSalleVisio,
 };
 use ent_web_ui::{Alerte, Annonce, Bouton, Case, ChampTexte, Confirmation, Niveau, Variante};
 use leptos::prelude::*;
@@ -404,6 +405,7 @@ fn Preparation(salle: Salle) -> impl IntoView {
     on_cleanup(media::arreter_essai);
     let source = salle.source.get_value();
     let libelle = source.libelle_entree();
+    let source_invite = source.invite();
     let code = match source {
         Source::Invite { code, .. } => Some(code),
         _ => None,
@@ -423,6 +425,7 @@ fn Preparation(salle: Salle) -> impl IntoView {
             {move || erreur_materiel(&erreur.get()).filter(|_| essaye.get()).map(|m| view! {
                 <Alerte niveau=Niveau::Avertissement titre=m/>
             })}
+            {(!source_invite).then(|| view! { <Preferences salle=salle/> })}
             {code.map(|code| view! {
                 <ChampTexte id="visio-code" libelle="Code reçu avec le lien" valeur=code autocomplete="one-time-code".to_string()/>
             })}
@@ -433,6 +436,79 @@ fn Preparation(salle: Salle) -> impl IntoView {
                 {libelle}
             </Bouton>
         </section>
+    }
+}
+
+/// Mes réglages de salle, gardés d'une visio à l'autre (VIS-236).
+#[component]
+fn Preferences(salle: Salle) -> impl IntoView {
+    let cases: [(&str, &str, RwSignal<bool>); 6] = [
+        ("audio-seul", "Participer au son seul", RwSignal::new(false)),
+        (
+            "camera-coupee",
+            "Entrer avec la caméra coupée",
+            RwSignal::new(false),
+        ),
+        ("flou", "Flouter mon arrière-plan", RwSignal::new(false)),
+        ("partage", "Agrandir l'écran partagé", RwSignal::new(false)),
+        (
+            "interprete",
+            "Garder l'interprète à l'écran",
+            RwSignal::new(false),
+        ),
+        (
+            "raccourcis",
+            "Activer les raccourcis clavier",
+            RwSignal::new(false),
+        ),
+    ];
+    let retour = RwSignal::new(None::<String>);
+    let occupe = RwSignal::new(false);
+    spawn_local(async move {
+        if let Ok(p) = session::client().visio_preferences().await {
+            let valeurs = [
+                p.audio_seul,
+                p.camera_coupee,
+                p.flou_arriere_plan,
+                p.agrandir_partage,
+                p.epingler_interprete,
+                p.raccourcis_clavier,
+            ];
+            for ((_, _, s), v) in cases.iter().zip(valeurs) {
+                let _ = s.try_set(v);
+            }
+            if p.audio_seul || p.camera_coupee {
+                let _ = salle.camera.try_set(false);
+            }
+        }
+    });
+    let enregistrer = move |_| {
+        let v: Vec<bool> = cases.iter().map(|(_, _, s)| s.get_untracked()).collect();
+        let p = PreferencesSalleVisio {
+            audio_seul: v[0],
+            camera_coupee: v[1],
+            flou_arriere_plan: v[2],
+            agrandir_partage: v[3],
+            epingler_interprete: v[4],
+            raccourcis_clavier: v[5],
+        };
+        occupe.set(true);
+        spawn_local(async move {
+            let r = session::client().visio_enregistrer_preferences(p).await;
+            let _ = retour.try_set(Some(match r {
+                Ok(_) => "Préférences enregistrées.".to_string(),
+                Err(e) => message_echec(e),
+            }));
+            let _ = occupe.try_set(false);
+        });
+    };
+    view! {
+        <details>
+            <summary>"Mes préférences de visio"</summary>
+            {cases.into_iter().map(|(id, libelle, coche)| view! { <Case id=format!("visio-pref-{id}") libelle=libelle coche=coche/> }).collect_view()}
+            <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(enregistrer)>"Enregistrer mes préférences"</Bouton>
+            {move || retour.get().map(|m| view! { <p class="texte-attenue" role="status">{m}</p> })}
+        </details>
     }
 }
 

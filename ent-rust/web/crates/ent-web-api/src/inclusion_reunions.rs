@@ -22,6 +22,10 @@ pub struct ConvoqueReunion {
     pub present: Option<bool>,
     #[serde(default)]
     pub droit_perdu: bool,
+    #[serde(default)]
+    pub accuse_convocation: bool,
+    #[serde(default)]
+    pub accuse_releve: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]

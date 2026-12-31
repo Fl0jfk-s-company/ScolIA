@@ -1826,6 +1826,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inc_reprise", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_retour_eleve", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
+    t("ent_inc_reunion_accuse", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_bilan", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_compte_rendu", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_decision", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
@@ -2724,6 +2725,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_gel", "sante", Portee::Etablissement).perso().sante(),
     // Socle 34, lot S4 (6415) : inaptitudes à l'EPS.
     t("ent_san_inaptitude", "sante", Portee::Etablissement).perso().sante().export(),
+    // SAN-110 : réglage des avis aux familles (aucune donnée d'élève).
+    t("ent_san_info_famille", "sante", Portee::Etablissement),
     // Socle 34, lot S9 (7500) : trace des dossiers de liaison préparés avec accord.
     t("ent_san_liaison", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_mouvement", "sante", Portee::Etablissement).perso().sante().export(),

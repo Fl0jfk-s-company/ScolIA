@@ -321,6 +321,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         }
     }
     a.consignes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    BoutonUrgenceClasse(modele)
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {

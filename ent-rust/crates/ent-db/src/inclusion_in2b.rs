@@ -363,6 +363,7 @@ impl PgEnt {
         ajouter_etape(&mut tx, etab, dossier, "signature", acteur).await?;
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "dossier", "modifier").await?;
         evenement(&mut tx, etab, types::A_SIGNER, version, Some(eleve), acteur).await?;
+        avertir_signataires(&mut tx, etab, eleve, version).await?;
         let qui = Qui::Gestion { chef: matches!(Role::parse(role), Some(Role::Direction)) };
         let v = charger_vue(&mut tx, etab, version, acteur, qui).await?;
         tx.commit().await.map_err(db)?;
@@ -563,4 +564,25 @@ mod tests {
         assert!(codes_valides(&["tiers_temps".into(), "tiers_temps".into()]).is_err());
         assert_eq!(codes_valides(&["tiers_temps".into(), "calculatrice".into()]).unwrap(), vec!["calculatrice", "tiers_temps"]);
     }
+}
+
+/// IN5 : chaque partie dont la signature est attendue est avisée (chef, titulaires de l'autorité parentale, élève), sans nom
+/// ni nature du document sur l'écran verrouillé.
+async fn avertir_signataires(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, version: Uuid) -> Result<(), EntDbError> {
+    let comptes: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND ent_acces_ouvert(user_id, etablissement_id)
+         UNION SELECT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL
+         UNION SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "inclusion.a_signer",
+        titre: "Une signature est attendue",
+        corps: "Ouvrez ScolIA pour lire le document et le signer.",
+        eleve_id: None,
+        objet_id: version,
+        cle: format!("inclusion.a_signer:{version}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(())
 }

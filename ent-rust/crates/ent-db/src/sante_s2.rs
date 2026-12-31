@@ -28,7 +28,11 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::ntf::catalogue::PASSAGE_INFIRMERIE;
+use crate::ntf::contrat::ValeurParam;
+use crate::ntf::service::{aviser, DemandeAvis};
 use crate::ref_commun::db;
+use crate::sante_s2b::{evenement, types};
 use crate::sante_s1::{infirmier_du_cercle, introuvable, refus, texte_ligne};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -147,6 +151,31 @@ pub struct FermetureVue {
 }
 
 /// Ce que l'établissement dit de son infirmerie (SAN-105).
+/// SAN-110 : les issues qui préviennent la famille (S-181).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, sqlx::FromRow)]
+pub struct InfoFamille {
+    pub rentre: bool,
+    pub secours: bool,
+    pub retour_classe: bool,
+}
+
+impl Default for InfoFamille {
+    fn default() -> Self {
+        Self { rentre: true, secours: true, retour_classe: false }
+    }
+}
+
+impl InfoFamille {
+    /// Cette issue prévient-elle la famille ? Parti sans autorisation et jamais arrivé relèvent de la vie scolaire.
+    pub fn previent(&self, issue: &str) -> bool {
+        match issue {
+            "secours" => self.secours,
+            "retour_classe" => self.retour_classe,
+            _ => self.rentre && ISSUES_REMISE.contains(&issue),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, sqlx::FromRow)]
 pub struct DeclarationInfirmerie {
     #[serde(default)]
@@ -580,6 +609,15 @@ pub(crate) async fn terminer_situation(conn: &mut PgConnection, etab: Uuid, situ
         .map_err(db)
 }
 
+async fn info_famille(conn: &mut PgConnection, etab: Uuid) -> Result<InfoFamille, EntDbError> {
+    Ok(sqlx::query_as("SELECT rentre, secours, retour_classe FROM ent_san_info_famille WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .unwrap_or_default())
+}
+
 fn issue_s2a(issue: &str) -> Result<&'static str, EntDbError> {
     if ISSUES_REMISE.contains(&issue) {
         return Err(refus(
@@ -648,6 +686,84 @@ impl PgEnt {
             d.astreinte = None;
         }
         Ok(d)
+    }
+
+    /// SAN-110 : réglage des avis aux familles par issue ; infirmière du cercle ou direction.
+    pub async fn sante_info_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, nouveau: Option<InfoFamille>)
+        -> Result<InfoFamille, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !self.a_action_etablissement_conn(&mut tx, etab, acteur, role, Action::SanteCercleGerer).await? {
+            self.s2_soignant(&mut tx, etab, acteur, role).await?;
+        }
+        if let Some(n) = nouveau {
+            sqlx::query(
+                "INSERT INTO ent_san_info_famille (etablissement_id, rentre, secours, retour_classe, maj_par)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET rentre = $2, secours = $3, retour_classe = $4,
+                     maj_par = $5, maj_le = now()",
+            )
+            .bind(etab)
+            .bind(n.rentre)
+            .bind(n.secours)
+            .bind(n.retour_classe)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        let v = info_famille(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Avis neutre à la famille après une issue, selon le réglage ; jamais pour un passage confidentiel (R-S12). Une fois
+    /// par mouvement (même clé que l'avis envoyé à la main). L'issue est déjà enregistrée : un refus est journalisé, sans
+    /// la faire passer pour un échec.
+    pub(crate) async fn s2_informer_issue(&self, etab: Uuid, mouvement_id: Uuid, issue: &str) {
+        if let Err(err) = self.s2_informer_issue_tx(etab, mouvement_id, issue).await {
+            tracing::warn!(?err, "santé S2 : avis à la famille après l'issue");
+        }
+    }
+
+    async fn s2_informer_issue_tx(&self, etab: Uuid, mouvement_id: Uuid, issue: &str) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !info_famille(&mut tx, etab).await?.previent(issue) {
+            return Ok(());
+        }
+        let m: Option<(Uuid, NaiveDate)> = sqlx::query_as(&format!(
+            "SELECT eleve_id, (coalesce(arrivee_le, envoye_le) AT TIME ZONE {FUSEAU})::date FROM ent_san_mouvement
+              WHERE etablissement_id = $1 AND id = $2 AND NOT confidentiel AND annule_le IS NULL"
+        ))
+        .bind(etab)
+        .bind(mouvement_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some((eleve, jour)) = m else { return Ok(()) };
+        let maintenant = maintenant(&mut tx).await?;
+        aviser(
+            &mut tx,
+            DemandeAvis {
+                etablissement_id: etab,
+                nature: &PASSAGE_INFIRMERIE,
+                eleve_id: Some(eleve),
+                cle: format!("san:info:{mouvement_id}"),
+                parametres: vec![("jour", ValeurParam::Jour(jour))],
+                emetteur_brique: Some("sante"),
+                source_type: "sante_mouvement".into(),
+                source_id: Some(mouvement_id),
+                cause_event_id: None,
+                effet_le: maintenant,
+                urgence_plus: None,
+                delai_min: None,
+            },
+        )
+        .await
+        .map_err(|e| {
+            tracing::warn!(?e, "santé S2 : avis refusé par le moteur de notifications");
+            refus(RefusMetier::Invalide, "Avis refusé.")
+        })?;
+        tx.commit().await.map_err(db)
     }
 
     /// Saisie par l'infirmière du cercle ou la direction ; un champ vide efface.
@@ -904,6 +1020,9 @@ impl PgEnt {
             None
         };
         let v = mouvement(&mut tx, etab, id).await?;
+        if !a.confidentiel {
+            evenement(&mut tx, etab, types::ARRIVEE, id, a.eleve_id, acteur).await?;
+        }
         tx.commit().await.map_err(db)?;
         self.s2_rafraichir(etab, a.eleve_id, jour).await?;
         Ok(v)
@@ -989,7 +1108,11 @@ impl PgEnt {
             None => None,
         };
         let v = mouvement(&mut tx, etab, mouvement_id).await?;
+        if !v.confidentiel {
+            evenement(&mut tx, etab, types::ISSUE, mouvement_id, b.eleve_id, acteur).await?;
+        }
         tx.commit().await.map_err(db)?;
+        self.s2_informer_issue(etab, mouvement_id, issue).await;
         self.s2_rafraichir(etab, b.eleve_id, jour).await?;
         Ok(v)
     }
