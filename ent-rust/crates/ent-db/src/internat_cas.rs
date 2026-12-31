@@ -1892,79 +1892,6 @@ impl PgEnt {
     }
 }
 
-#[cfg(test)]
-mod tests_pdf {
-    use super::*;
-    use chrono::TimeZone;
-
-    fn vue(nom: &str) -> AppelVueDto {
-        let t = Utc.with_ymd_and_hms(2026, 3, 28, 20, 45, 0).unwrap();
-        AppelVueDto {
-            appel: AppelDto {
-                id: Uuid::nil(),
-                nuit: NaiveDate::from_ymd_opt(2026, 3, 28).unwrap(),
-                type_appel: "soir".into(),
-                perimetre: "internat".into(),
-                batiment_id: None,
-                zone_id: None,
-                liste_id: None,
-                etat: "valide".into(),
-                a_posteriori: false,
-                ouvert_le: t,
-                clos_le: Some(t),
-                valide_le: Some(t),
-                nb_attendus: 1,
-                nb_ecarts: Some(0),
-                complement: 0,
-            },
-            calcule_le: t,
-            lignes: vec![AppelLigneDto {
-                eleve_id: Uuid::nil(),
-                nom: Some(nom.into()),
-                prenom: Some("Léa".into()),
-                protege: false,
-                chambre_code: Some("A1".into()),
-                lit_numero: Some(1),
-                statut: "attendu".into(),
-                motif_code: None,
-                permission: None,
-                marque: Some("present".into()),
-                marque_a: Some(t),
-                marque_par_user_id: None,
-                retour_attendu: None,
-                conflit: false,
-                marques_en_conflit: vec![],
-                renvoi_infirmerie: false,
-                corrige: false,
-            }],
-            nb_pointes: 1,
-            ecarts_avec_attendu_actuel: vec![],
-        }
-    }
-
-    /// F-5 : le PDF part de `contenu_pdf_appel`. Rendu déterministe comparé : le rendu direct d'une vue est
-    /// identique, octet pour octet, au rendu de son contenu ; changer une cellule du contenu change le PDF ;
-    /// changer la vue change le contenu et donc le PDF.
-    #[test]
-    fn le_pdf_part_du_contenu_pdf_appel() {
-        let local = NaiveDate::from_ymd_opt(2026, 3, 29).unwrap().and_hms_opt(8, 15, 0).unwrap();
-        let v = vue("Durand");
-        let direct = rendre_pdf_appel(&v, 2, local);
-        assert!(direct.starts_with(b"%PDF"), "un vrai PDF");
-        let contenu = contenu_pdf_appel(&v, 2);
-        assert_eq!(direct, rendre_pdf_depuis_contenu(&contenu, v.appel.nuit, local), "le PDF = rendu du contenu");
-        assert_eq!(direct, rendre_pdf_appel(&v, 2, local), "déterministe : mêmes entrées, mêmes octets");
-        let mut modifie = contenu_pdf_appel(&v, 2);
-        modifie.lignes[0].0[2] = "Autre Nom".into();
-        assert_ne!(rendre_pdf_depuis_contenu(&modifie, v.appel.nuit, local), direct, "le contenu pilote le PDF");
-        let mut conclusion = contenu_pdf_appel(&v, 2);
-        conclusion.conclusion.push_str(" Ajout.");
-        assert_ne!(rendre_pdf_depuis_contenu(&conclusion, v.appel.nuit, local), direct);
-        assert_ne!(rendre_pdf_appel(&vue("Martin"), 2, local), direct, "la vue pilote le contenu, donc le PDF");
-        assert_ne!(rendre_pdf_appel(&v, 3, local), direct, "le nombre de corrections figure dans le contenu");
-    }
-}
-
 // ───────────────────────── Compte rendu (INT-263) ─────────────────────────
 
 impl PgEnt {
@@ -2096,5 +2023,78 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests_pdf {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn vue(nom: &str) -> AppelVueDto {
+        let t = Utc.with_ymd_and_hms(2026, 3, 28, 20, 45, 0).unwrap();
+        AppelVueDto {
+            appel: AppelDto {
+                id: Uuid::nil(),
+                nuit: NaiveDate::from_ymd_opt(2026, 3, 28).unwrap(),
+                type_appel: "soir".into(),
+                perimetre: "internat".into(),
+                batiment_id: None,
+                zone_id: None,
+                liste_id: None,
+                etat: "valide".into(),
+                a_posteriori: false,
+                ouvert_le: t,
+                clos_le: Some(t),
+                valide_le: Some(t),
+                nb_attendus: 1,
+                nb_ecarts: Some(0),
+                complement: 0,
+            },
+            calcule_le: t,
+            lignes: vec![AppelLigneDto {
+                eleve_id: Uuid::nil(),
+                nom: Some(nom.into()),
+                prenom: Some("Léa".into()),
+                protege: false,
+                chambre_code: Some("A1".into()),
+                lit_numero: Some(1),
+                statut: "attendu".into(),
+                motif_code: None,
+                permission: None,
+                marque: Some("present".into()),
+                marque_a: Some(t),
+                marque_par_user_id: None,
+                retour_attendu: None,
+                conflit: false,
+                marques_en_conflit: vec![],
+                renvoi_infirmerie: false,
+                corrige: false,
+            }],
+            nb_pointes: 1,
+            ecarts_avec_attendu_actuel: vec![],
+        }
+    }
+
+    /// F-5 : le PDF part de `contenu_pdf_appel`. Rendu déterministe comparé : le rendu direct d'une vue est
+    /// identique, octet pour octet, au rendu de son contenu ; changer une cellule du contenu change le PDF ;
+    /// changer la vue change le contenu et donc le PDF.
+    #[test]
+    fn le_pdf_part_du_contenu_pdf_appel() {
+        let local = NaiveDate::from_ymd_opt(2026, 3, 29).unwrap().and_hms_opt(8, 15, 0).unwrap();
+        let v = vue("Durand");
+        let direct = rendre_pdf_appel(&v, 2, local);
+        assert!(direct.starts_with(b"%PDF"), "un vrai PDF");
+        let contenu = contenu_pdf_appel(&v, 2);
+        assert_eq!(direct, rendre_pdf_depuis_contenu(&contenu, v.appel.nuit, local), "le PDF = rendu du contenu");
+        assert_eq!(direct, rendre_pdf_appel(&v, 2, local), "déterministe : mêmes entrées, mêmes octets");
+        let mut modifie = contenu_pdf_appel(&v, 2);
+        modifie.lignes[0].0[2] = "Autre Nom".into();
+        assert_ne!(rendre_pdf_depuis_contenu(&modifie, v.appel.nuit, local), direct, "le contenu pilote le PDF");
+        let mut conclusion = contenu_pdf_appel(&v, 2);
+        conclusion.conclusion.push_str(" Ajout.");
+        assert_ne!(rendre_pdf_depuis_contenu(&conclusion, v.appel.nuit, local), direct);
+        assert_ne!(rendre_pdf_appel(&vue("Martin"), 2, local), direct, "la vue pilote le contenu, donc le PDF");
+        assert_ne!(rendre_pdf_appel(&v, 3, local), direct, "le nombre de corrections figure dans le contenu");
     }
 }
