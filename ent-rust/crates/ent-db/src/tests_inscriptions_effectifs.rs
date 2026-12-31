@@ -809,12 +809,52 @@ async fn transmission_du_dossier_scolaire() {
     let vu = ent.consulter_transmission(etab, id, &jeton).await.unwrap();
     assert_eq!(vu.titres, vec!["evaluations.bulletin".to_string()]);
     assert!(ent.archive_transmission(etab, id, &jeton).await.unwrap().len() > 20);
+    let ferme = ent.fermer_transmission_for_actor(etab, dir, role, depart, id).await.unwrap();
+    assert!(!ferme[0].ouvert);
+    assert!(ent.consulter_transmission(etab, id, &jeton).await.is_err());
+    assert!(ent.fermer_transmission_for_actor(etab, dir, role, depart, id).await.is_err());
+    // Majeur : prévenu lui-même, pas ses parents.
+    // Projection de l'identité (comme les autres tests) : l'écriture directe est sinon refusée.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_naissance = DATE '2000-01-01' WHERE id = $1")
+        .bind(eleve)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let l = ent.transmettre_dossier_for_actor(etab, dir, role, depart, &b).await.unwrap();
+    let nouveau = l.iter().find(|t| t.ouvert).unwrap().id;
+    let prevenus: Vec<String> = sqlx::query_scalar(
+        "SELECT destinataire FROM ent_inscription_envoi WHERE etablissement_id = $1 AND cle LIKE $2",
+    )
+    .bind(etab)
+    .bind(format!("transmission-famille:{nouveau}:%"))
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let compte: String = sqlx::query_scalar(
+        "SELECT lower(u.email) FROM ent_eleve_compte c JOIN ent_user u ON u.id = c.user_id
+          WHERE c.etablissement_id = $1 AND c.eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(prevenus, vec![compte]);
     sqlx::query("UPDATE ent_depart_transmission SET expire_le = now() - interval '1 minute' WHERE id = $1")
-        .bind(id)
+        .bind(nouveau)
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.consulter_transmission(etab, id, &jeton).await.is_err());
+    assert!(ent
+        .consulter_transmission(etab, nouveau, &crate::departs_transmission::jeton_transmission(nouveau).unwrap())
+        .await
+        .is_err());
 }
 
 /// I7 : le contrat se propose à un admis, la famille signe ce texte-là, la condition « contrat signé » est remplie,

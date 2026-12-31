@@ -127,6 +127,10 @@ pub fn routes() -> Router<AppState> {
         .route("/departs/{id}/lignes/{code}", post(cocher_depart))
         .route("/departs/{id}/documents", get(documents_transmissibles))
         .route("/departs/{id}/transmissions", get(transmissions).post(transmettre_dossier))
+        .route(
+            "/departs/{id}/transmissions/{transmission}/fermer",
+            post(fermer_transmission),
+        )
         .route("/public/transmission/consulter", post(consulter_transmission))
         .route("/public/transmission/archive", get(archive_transmission))
         // Public : invitation reçue par e-mail.
@@ -942,6 +946,20 @@ async fn transmissions(
         .await
         .map_err(map)?;
     Ok(Json(l))
+}
+
+async fn fermer_transmission(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path((id, transmission)): Path<(Uuid, Uuid)>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .fermer_transmission_for_actor(s.etablissement_id, s.user_id, &s.role, id, transmission)
+            .await
+            .map_err(map)?,
+    ))
 }
 
 async fn transmettre_dossier(

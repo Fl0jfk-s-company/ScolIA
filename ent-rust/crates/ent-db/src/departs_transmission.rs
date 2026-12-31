@@ -132,16 +132,26 @@ impl PgEnt {
     ) -> Result<Vec<TransmissionDto>, EntDbError> {
         self.transmission_exiger(etab, actor, role, depart).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, String, Vec<String>, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> =
-            sqlx::query_as(
-                "SELECT id, destinataire, mode, titres, cree_le, expire_le, consultee_le FROM ent_depart_transmission
+        let l: Vec<(
+            Uuid,
+            String,
+            String,
+            Vec<String>,
+            DateTime<Utc>,
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+            bool,
+        )> = sqlx::query_as(
+            "SELECT id, destinataire, mode, titres, cree_le, expire_le, consultee_le,
+                        coalesce(mode = 'lien' AND expire_le > now(), false)
+                   FROM ent_depart_transmission
                   WHERE etablissement_id = $1 AND depart_id = $2 ORDER BY cree_le DESC, id",
-            )
-            .bind(etab)
-            .bind(depart)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        )
+        .bind(etab)
+        .bind(depart)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         commit(tx).await?;
         Ok(l.into_iter()
             .map(|l| TransmissionDto {
@@ -152,6 +162,7 @@ impl PgEnt {
                 cree_le: l.4,
                 expire_le: l.5,
                 consultee_le: l.6,
+                ouvert: l.7,
             })
             .collect())
     }
@@ -262,9 +273,20 @@ impl PgEnt {
                 ));
             }
         }
-        // Un élève majeur décide seul : ses parents ne sont pas prévenus d'office.
-        if !majeur {
-            let responsables: Vec<String> = sqlx::query_scalar(
+        // Un élève majeur est prévenu lui-même, à l'adresse de son compte ; ses parents ne le sont pas d'office.
+        let destinataires: Vec<String> = if majeur {
+            sqlx::query_scalar(
+                "SELECT lower(u.email) FROM ent_eleve_compte c
+                   JOIN ent_user u ON u.id = c.user_id
+                  WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND u.email IS NOT NULL",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            sqlx::query_scalar(
                 "SELECT DISTINCT lower(p.email) FROM ent_eleve_lien_actif l
                    JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
                   WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale AND p.email IS NOT NULL
@@ -276,23 +298,28 @@ impl PgEnt {
             .bind(eleve)
             .fetch_all(&mut *tx)
             .await
-            .map_err(db)?;
-            let liste = titres
-                .iter()
-                .map(|t| format!("- {t}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            for to in responsables {
-                envois.push((
-                    format!("transmission-famille:{id}:{}", crate::notif_modules::uuid_stable(&to)),
-                    to,
-                    "Transmission du dossier scolaire".into(),
-                    format!(
-                        "Bonjour,\n\n{etablissement} a transmis à {destinataire} les documents suivants du dossier de {prenom} :\n{liste}\n\n\
-                         Vous pouvez en demander la consultation au secrétariat.\n"
-                    ),
-                ));
-            }
+            .map_err(db)?
+        };
+        let de_qui = if majeur {
+            "de votre dossier".to_string()
+        } else {
+            format!("du dossier de {prenom}")
+        };
+        let liste = titres
+            .iter()
+            .map(|t| format!("- {t}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for to in destinataires {
+            envois.push((
+                format!("transmission-famille:{id}:{}", crate::notif_modules::uuid_stable(&to)),
+                to,
+                "Transmission du dossier scolaire".into(),
+                format!(
+                    "Bonjour,\n\n{etablissement} a transmis à {destinataire} les documents suivants {de_qui} :\n{liste}\n\n\
+                     Vous pouvez en demander la consultation au secrétariat.\n"
+                ),
+            ));
         }
         for (cle, to, sujet, corps) in envois {
             sqlx::query(
@@ -309,6 +336,45 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        commit(tx).await?;
+        self.transmissions_depart_for_actor(etab, actor, role, depart)
+            .await
+    }
+
+    /// Ferme un lien encore ouvert (mauvaise adresse, erreur de destinataire) ; un message pas encore parti est annulé.
+    pub async fn fermer_transmission_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        depart: Uuid,
+        id: Uuid,
+    ) -> Result<Vec<TransmissionDto>, EntDbError> {
+        self.transmission_exiger(etab, actor, role, depart).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_depart_transmission SET expire_le = now()
+              WHERE etablissement_id = $1 AND depart_id = $2 AND id = $3 AND mode = 'lien' AND expire_le > now()",
+        )
+        .bind(etab)
+        .bind(depart)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(conflit("ce lien est déjà fermé"));
+        }
+        sqlx::query(
+            "UPDATE ent_inscription_envoi SET statut = 'annule'
+              WHERE etablissement_id = $1 AND cle = $2 AND statut = 'a_envoyer'",
+        )
+        .bind(etab)
+        .bind(format!("transmission:{id}"))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         commit(tx).await?;
         self.transmissions_depart_for_actor(etab, actor, role, depart)
             .await

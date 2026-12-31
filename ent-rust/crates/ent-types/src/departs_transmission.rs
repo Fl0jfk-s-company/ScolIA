@@ -36,6 +36,9 @@ pub struct TransmissionDto {
     pub cree_le: DateTime<Utc>,
     pub expire_le: Option<DateTime<Utc>>,
     pub consultee_le: Option<DateTime<Utc>>,
+    /// Le lien ouvre encore : le secrétariat peut le fermer.
+    #[serde(default)]
+    pub ouvert: bool,
 }
 
 /// Ce que voit l'établissement d'accueil avant de télécharger.

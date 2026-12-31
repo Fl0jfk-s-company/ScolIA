@@ -293,6 +293,19 @@ impl ApiClient {
             .await
     }
 
+    pub async fn depart_fermer_lien(
+        &self,
+        depart: Uuid,
+        transmission: Uuid,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{depart}/transmissions/{transmission}/fermer"),
+            None,
+        )
+        .await
+    }
+
     pub async fn depart_transmettre(
         &self,
         depart: uuid::Uuid,

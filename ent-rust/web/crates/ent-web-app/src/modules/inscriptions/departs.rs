@@ -418,7 +418,19 @@ fn TransmissionDossier(depart_id: Uuid, accueil: Option<String>) -> impl IntoVie
                         (_, Some(d)) => format!("lien ouvert le {}", date_heure_paris(d)),
                         _ => "lien pas encore ouvert".to_string(),
                     };
-                    view! { <p>{format!("{} : {} à {} ({suite}) : {}", date_heure_paris(t.cree_le), t.titres.len(), t.destinataire, t.titres.join(", "))}</p> }
+                    let id = t.id;
+                    let fermer = Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().depart_fermer_lien(depart_id, id).await?;
+                            Ok("Lien fermé : il n'ouvre plus rien.".to_string())
+                        });
+                    });
+                    view! {
+                        <p>{format!("{} : {} à {} ({suite}) : {}", date_heure_paris(t.cree_le), t.titres.len(), t.destinataire, t.titres.join(", "))}</p>
+                        {t.ouvert.then(|| view! {
+                            <Bouton variante=Variante::Discret on_click=fermer>"Fermer le lien"</Bouton>
+                        })}
+                    }
                 }).collect_view().into_any(),
                 Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
                 None => ().into_any(),
