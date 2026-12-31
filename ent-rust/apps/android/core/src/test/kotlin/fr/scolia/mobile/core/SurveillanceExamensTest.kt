@@ -109,4 +109,15 @@ class SurveillanceExamensTest {
         c.accuserErratum("r2", SurveillanceExamens.intentionErratumLu("r2"))
         assertEquals("exa-erratum-lu:r2", s.recues.last().entetes["Idempotency-Key"])
     }
+
+    @Test
+    fun la_banque_de_sujets_se_lit_et_rend_un_lien() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /examens/banque-sujets" to ReponseHttp(200, """[{"sujet_id":"s1","epreuve":"Maths","matiere":null,"session":"Brevet blanc","variante":"standard"}]"""),
+            "POST /examens/banque-sujets/s1/lien" to ReponseHttp(200, """{"url":"/fichiers/x"}"""),
+        ))
+        val c = client(s)
+        assertEquals("Maths", c.banqueSujetsExamens().single().epreuve)
+        assertEquals("/fichiers/x", c.lienSujetBanque("s1", "cle").url)
+    }
 }

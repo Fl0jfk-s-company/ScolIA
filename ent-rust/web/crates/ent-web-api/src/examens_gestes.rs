@@ -99,6 +99,19 @@ pub struct SujetExamen {
     pub publie_le: Option<DateTime<Utc>>,
     #[serde(default)]
     pub gel_a_faire: bool,
+    #[serde(default)]
+    pub banque_le: Option<DateTime<Utc>>,
+}
+
+/// Un ancien sujet de la banque de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SujetBanque {
+    pub sujet_id: Uuid,
+    pub epreuve: String,
+    pub matiere: Option<String>,
+    pub session: String,
+    pub variante: String,
+    pub debut: DateTime<Utc>,
 }
 
 /// Sujet ou corrigé publié après l'épreuve, pour l'élève et ses titulaires.
@@ -355,6 +368,36 @@ impl ApiClient {
     }
 
     // ── Sujets (EX7) ──
+
+    /// Verse (ou retire) une version à la banque de sujets.
+    pub async fn examens_sujet_banque(&self, id: Uuid, verser: bool) -> Result<(), ApiError> {
+        self.appel(
+            if verser {
+                Methode::Post
+            } else {
+                Methode::Delete
+            },
+            &format!("/examens/sujets/{id}/banque"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_banque_sujets(&self) -> Result<Vec<SujetBanque>, ApiError> {
+        self.appel(Methode::Get, "/examens/banque-sujets", None)
+            .await
+    }
+
+    pub async fn examens_banque_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        Ok(self
+            .appel::<LienBanque>(
+                Methode::Post,
+                &format!("/examens/banque-sujets/{id}/lien"),
+                None,
+            )
+            .await?
+            .url)
+    }
 
     pub async fn examens_sujets(&self, epreuve: Uuid) -> Result<Vec<SujetExamen>, ApiError> {
         self.appel(
@@ -896,4 +939,9 @@ pub struct SeanceTouchee {
     pub classe: String,
     pub matiere: String,
     pub portee: String,
+}
+
+#[derive(Deserialize)]
+struct LienBanque {
+    url: String,
 }

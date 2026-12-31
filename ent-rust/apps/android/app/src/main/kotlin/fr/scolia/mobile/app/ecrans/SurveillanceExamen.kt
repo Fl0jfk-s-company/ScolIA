@@ -49,6 +49,10 @@ import fr.scolia.mobile.core.reprendreSurveillance
 import fr.scolia.mobile.core.emargerCandidat
 import fr.scolia.mobile.core.erratasExamen
 import fr.scolia.mobile.core.mesSurveillancesExamen
+import fr.scolia.mobile.core.banqueSujetsExamens
+import fr.scolia.mobile.core.lienSujetBanque
+import fr.scolia.mobile.core.NotesFrais
+import androidx.compose.ui.platform.LocalUriHandler
 import fr.scolia.mobile.core.rendreTempsExamen
 import fr.scolia.mobile.core.signalerIncidentExamen
 import fr.scolia.mobile.core.sortieCandidat
@@ -117,6 +121,25 @@ fun EcranSurveillanceExamen(modele: AppModele) {
                                 onClick = { agir { modele.cles.executer(SurveillanceExamens.intentionReprise(e.surveillanceId)) { k -> client.reprendreSurveillance(e.surveillanceId, k) } } },
                                 Modifier.heightIn(min = 48.dp).testTag("exa-je-prends-${e.surveillanceId}"),
                             ) { Text("Je la prends") }
+                        }
+                    }
+                }
+            }
+            // La banque n'est ouverte qu'aux professeurs, à la direction et à la gestion : un refus la laisse simplement absente.
+            val liens = LocalUriHandler.current
+            Chargeur("banque-sujets", modele::sessionPerdue, {
+                Lecture(runCatching { client.banqueSujetsExamens() }.getOrDefault(emptyList()), false, System.currentTimeMillis())
+            }) { l, _ ->
+                if (l.isNotEmpty()) Titre("Banque de sujets")
+                l.forEach { b ->
+                    Card(Modifier.fillMaxWidth().testTag("exa-banque-${b.sujetId}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${b.epreuve} · ${b.variante}", style = MaterialTheme.typography.titleMedium)
+                            Text(listOfNotNull(b.matiere, b.session).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(
+                                onClick = { agir { val lien = client.lienSujetBanque(b.sujetId, java.util.UUID.randomUUID().toString()); liens.openUri(NotesFrais.adresseAbsolue(client.baseUrl, lien.url)) } },
+                                Modifier.heightIn(min = 48.dp),
+                            ) { Text("Télécharger (journalisé)") }
                         }
                     }
                 }

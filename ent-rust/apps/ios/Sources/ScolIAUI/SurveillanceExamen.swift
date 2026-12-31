@@ -12,6 +12,7 @@ let ecranSurveillanceExamen = EcranDeclare(.surveillanceExamen) { EcranSurveilla
 /// codes de mesures. Aucun cache hors ligne : une coupure empêche l'action et le dit.
 struct EcranSurveillanceExamen: View {
     let modele: AppModele
+    @Environment(\.openURL) private var ouvrirSujet
     @State private var choisie: MaSurveillance?
     @State private var version = 0
     @State private var erreur: String?
@@ -74,6 +75,28 @@ struct EcranSurveillanceExamen: View {
                                     Ligne(titre: SurveillanceExamens.titreEchange(e), detail: SurveillanceExamens.detailEchange(e))
                                     Button("Je la prends") {
                                         agir { try await modele.cles.executer(SurveillanceExamens.intentionReprise(e.surveillanceId)) { k in try await modele.client!.reprendreSurveillance(e.surveillanceId, cle: k) } }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    }
+                    // La banque n'est ouverte qu'aux professeurs, à la direction et à la gestion : un refus la laisse vide.
+                    Section("Banque de sujets") {
+                        Chargeur(modele: modele, cle: "banque-sujets", charger: {
+                            direct((try? await modele.client!.banqueSujetsExamens()) ?? [])
+                        }) { sujets, _ in
+                            if sujets.isEmpty { Text("Aucun sujet à consulter.") }
+                            ForEach(sujets) { b in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Ligne(titre: "\(b.epreuve) · \(b.variante)", detail: [b.matiere, b.session].compactMap { $0 }.joined(separator: " · "))
+                                    Button("Télécharger (journalisé)") {
+                                        agir {
+                                            let lien = try await modele.client!.lienSujetBanque(b.sujetId, cle: UUID().uuidString)
+                                            if let u = URL(string: NotesFrais.adresseAbsolue(base: modele.client!.baseURL.absoluteString, url: lien.url)) {
+                                                ouvrirSujet(u)
+                                            }
+                                        }
                                     }
                                     .buttonStyle(.bordered)
                                 }

@@ -69,6 +69,7 @@ pub fn PageMesSurveillances() -> impl IntoView {
             <ErrataRecus/>
             <Liste/>
             <CalendrierEpreuves/>
+            <BanqueSujets/>
         </GardeExamens>
     }
 }
@@ -257,6 +258,45 @@ fn CalendrierEpreuves() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
+    }
+}
+
+/// EXA-180 : les anciens sujets de l'établissement, rangés par matière. Chaque téléchargement est inscrit au journal.
+#[component]
+fn BanqueSujets() -> impl IntoView {
+    let donnees =
+        LocalResource::new(|| async { session_web::client().examens_banque_sujets().await });
+    view! {
+        {move || match donnees.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-banque">
+                    <h2 id="exa-banque" class="vs-section-titre">"Banque de sujets"</h2>
+                    <ul class="jvs-liste">{l.into_iter().map(|s| view! {
+                        <li class="jvs-ligne exa-ligne">
+                            <h3 class="exa-ligne__titre">{format!("{} : {}", s.epreuve, libelle_variante(&s.variante))}</h3>
+                            <p class="texte-attenue">{format!("{} · {} · {}", s.matiere.unwrap_or_else(|| "Sans matière".into()), s.session, debut_texte_utc(s.debut))}</p>
+                            <TelechargerBanque sujet=s.sujet_id/>
+                        </li>
+                    }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn TelechargerBanque(sujet: uuid::Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                let c = session_web::client();
+                let url = c.examens_banque_lien(sujet).await?;
+                ouvrir_adresse(&c.adresse_signee(&url)).map_err(ent_web_api::ApiError::Conflit)?;
+                Ok("Téléchargement lancé et inscrit au journal.".to_string())
+            }))>"Télécharger (journalisé)"</Bouton>
     }
 }
 

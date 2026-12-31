@@ -165,4 +165,18 @@ async fn ex7_depot_du_fichier_et_telechargements_journalises() {
     assert!(ent.examens_sujet_publie_lien_for_actor(etab, cast.parent_tom.user_id, "parent", id).await.is_err(), "un autre foyer");
     let journal = ent.examens_sujets_journal_for_actor(etab, adm, "administratif", ep).await.unwrap();
     assert!(journal.iter().any(|a| a.user_id == par && a.nature == "telechargement"));
+
+    // Banque de sujets (EXA-180) : l'auteur ou la gestion verse une version validée d'une épreuve tenue.
+    assert!(conflit(ent.examens_sujet_banque_for_actor(etab, adm, "administratif", sans, true).await), "version non validée");
+    assert!(interdit(ent.examens_sujet_banque_for_actor(etab, cpe, "cpe", id, true).await));
+    assert!(ent.examens_banque_for_actor(etab, prof, "prof").await.unwrap().iter().all(|s| s.sujet_id != id), "rien avant la décision");
+    ent.examens_sujet_banque_for_actor(etab, adm, "administratif", id, true).await.unwrap();
+    assert!(ent.examens_banque_for_actor(etab, prof, "prof").await.unwrap().iter().any(|s| s.sujet_id == id && s.epreuve == "Maths"));
+    for (u, r) in [(par, "parent"), (cpe, "cpe")] {
+        assert!(interdit(ent.examens_banque_for_actor(etab, u, r).await), "{r}");
+    }
+    assert!(!ent.examens_banque_lien_for_actor(etab, prof, "prof", id).await.unwrap().is_empty());
+    assert!(ent.examens_sujets_journal_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().any(|a| a.user_id == prof && a.nature == "telechargement"));
+    ent.examens_sujet_banque_for_actor(etab, adm, "administratif", id, false).await.unwrap();
+    assert!(ent.examens_banque_lien_for_actor(etab, prof, "prof", id).await.is_err(), "retiré de la banque");
 }

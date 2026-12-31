@@ -92,6 +92,19 @@ data class ErratumExamen(
     val lu: Boolean = false,
 )
 
+/** Ancien sujet de la banque de l'établissement (personnel seulement ; chaque téléchargement est journalisé). */
+@Serializable
+data class SujetBanque(
+    @SerialName("sujet_id") val sujetId: String,
+    val epreuve: String = "",
+    val matiere: String? = null,
+    val session: String = "",
+    val variante: String = "",
+)
+
+@Serializable
+data class LienSujet(val url: String)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object SurveillanceExamens {
     const val DESCRIPTION_MAX = 600
@@ -204,6 +217,12 @@ object SurveillanceExamens {
 }
 
 // ---------- Appels ----------
+
+suspend fun ApiClient.banqueSujetsExamens(): List<SujetBanque> =
+    get("/examens/banque-sujets", ListSerializer(SujetBanque.serializer()))
+
+suspend fun ApiClient.lienSujetBanque(sujetId: String, cle: String): LienSujet =
+    post("/examens/banque-sujets/${ApiClient.seg(sujetId)}/lien", "{}", LienSujet.serializer(), cle = cle)
 
 suspend fun ApiClient.mesSurveillancesExamen(): List<MaSurveillance> =
     get("/examens/mes-surveillances", ListSerializer(MaSurveillance.serializer()))

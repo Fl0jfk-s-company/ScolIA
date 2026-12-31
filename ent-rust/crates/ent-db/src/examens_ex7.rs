@@ -61,6 +61,8 @@ pub struct SujetVue {
     pub gele_le: Option<DateTime<Utc>>,
     /// Publié aux élèves et aux titulaires (après l'épreuve).
     pub publie_le: Option<DateTime<Utc>>,
+    /// Versé à la banque de sujets de l'établissement.
+    pub banque_le: Option<DateTime<Utc>>,
     /// Version non gelée alors que le délai de gel réglé par l'établissement est atteint (épreuve à venir).
     pub gel_a_faire: bool,
 }
@@ -77,6 +79,20 @@ pub struct SujetPublie {
     pub empreinte: String,
     pub publie_le: DateTime<Utc>,
 }
+
+/// Un ancien sujet de la banque de l'établissement (EXA-180).
+#[derive(Debug, Clone, Serialize)]
+pub struct SujetBanque {
+    pub sujet_id: Uuid,
+    pub epreuve: String,
+    pub matiere: Option<String>,
+    pub session: String,
+    pub variante: String,
+    pub debut: DateTime<Utc>,
+}
+
+/// Durée de consultation d'un sujet dans la banque (§17).
+const BANQUE_ANNEES: i32 = 5;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OuvertureSujet {
@@ -106,6 +122,16 @@ pub struct LigneLot {
 pub struct Compromission {
     /// Une variante de secours validée ou gelée peut remplacer le sujet.
     pub secours_disponible: bool,
+}
+
+/// L'épreuve est tenue : prévue (non annulée) et la dernière salle (à défaut la durée) est passée.
+async fn exa_epreuve_finie(conn: &mut PgConnection, etab: Uuid, epreuve: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT ep.etat = 'prevue' AND now() >= COALESCE(
+                (SELECT max(s.fin_prevue) FROM ent_exa_salle s WHERE s.etablissement_id = ep.etablissement_id AND s.epreuve_id = ep.id),
+                ep.debut + make_interval(mins => ep.duree_minutes::int))
+           FROM ent_exa_epreuve ep WHERE ep.etablissement_id = $1 AND ep.id = $2")
+        .bind(etab).bind(epreuve).fetch_one(conn).await.map_err(db)
 }
 
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
@@ -313,15 +339,15 @@ impl PgEnt {
     pub async fn examens_sujets_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<SujetVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exa_sujet_acces(&mut tx, etab, acteur, role, epreuve).await?;
-        let l: Vec<(Uuid, String, i32, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY variante, version LIMIT 500")
+        let l: Vec<(Uuid, String, i32, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le, banque_le FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY variante, version LIMIT 500")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         let a_geler: bool = sqlx::query_scalar(
             "SELECT COALESCE((SELECT now() >= debut - make_interval(days => COALESCE((SELECT gel_sujet_jours FROM ent_exa_regle WHERE etablissement_id = $1), 2)::int)
                         AND now() < debut FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2), false)")
             .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le)| SujetVue { gel_a_faire: a_geler && (etat == "depose" || etat == "valide"), id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le }).collect())
+        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le, banque_le)| SujetVue { gel_a_faire: a_geler && (etat == "depose" || etat == "valide"), id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le, banque_le }).collect())
     }
 
     /// EXA-179 : publie (ou retire) un sujet ou un corrigé aux élèves. Au choix de l'auteur ou de la gestion, **après la fin
@@ -336,12 +362,7 @@ impl PgEnt {
             if etat != "valide" && etat != "gele" {
                 return Err(refus(RefusMetier::Conflit, "Seule une version validée ou gelée se publie."));
             }
-            let finie: bool = sqlx::query_scalar(
-                "SELECT ep.etat = 'prevue' AND now() >= COALESCE(
-                        (SELECT max(s.fin_prevue) FROM ent_exa_salle s WHERE s.etablissement_id = ep.etablissement_id AND s.epreuve_id = ep.id),
-                        ep.debut + make_interval(mins => ep.duree_minutes::int))
-                   FROM ent_exa_epreuve ep WHERE ep.etablissement_id = $1 AND ep.id = $2")
-                .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+            let finie = exa_epreuve_finie(&mut tx, etab, epreuve).await?;
             if !finie {
                 return Err(refus(RefusMetier::Conflit, "La publication attend la fin de l'épreuve."));
             }
@@ -351,6 +372,64 @@ impl PgEnt {
             .bind(etab).bind(id).bind(publier).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Verse (ou retire) une version à la banque de sujets : décision de l'auteur ou de la gestion, épreuve tenue seulement.
+    pub async fn examens_sujet_banque_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, verser: bool) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(Uuid, String)> = sqlx::query_as("SELECT epreuve_id, etat FROM ent_exa_sujet WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let (epreuve, etat) = r.ok_or(EntDbError::Forbidden)?;
+        self.exa_sujet_acces(&mut tx, etab, acteur, role, epreuve).await?;
+        if verser {
+            if etat != "valide" && etat != "gele" {
+                return Err(refus(RefusMetier::Conflit, "Seule une version validée ou gelée entre dans la banque."));
+            }
+            if !exa_epreuve_finie(&mut tx, etab, epreuve).await? {
+                return Err(refus(RefusMetier::Conflit, "La banque attend la fin de l'épreuve."));
+            }
+        }
+        sqlx::query("UPDATE ent_exa_sujet SET banque_par = CASE WHEN $3 THEN $4 END, banque_le = CASE WHEN $3 THEN COALESCE(banque_le, now()) END
+                      WHERE etablissement_id = $1 AND id = $2 AND etat <> 'compromis'")
+            .bind(etab).bind(id).bind(verser).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// La banque, pour les professeurs, la direction et la gestion des examens ; jamais les familles ni les élèves.
+    pub async fn examens_banque_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SujetBanque>, EntDbError> {
+        match ent_auth::Role::parse(role) {
+            Some(ent_auth::Role::Prof | ent_auth::Role::Direction) => {}
+            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve) | None => return Err(EntDbError::Forbidden),
+            Some(_) => self.exa_gestion(etab, acteur, role).await?,
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, Option<String>, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT s.id, ep.libelle, m.libelle, se.titre, s.variante, ep.debut
+               FROM ent_exa_sujet s
+               JOIN ent_exa_epreuve ep ON ep.etablissement_id = s.etablissement_id AND ep.id = s.epreuve_id
+               JOIN ent_exa_session se ON se.etablissement_id = ep.etablissement_id AND se.id = ep.session_id
+               LEFT JOIN ent_matiere m ON m.etablissement_id = ep.etablissement_id AND m.id = ep.matiere_id
+              WHERE s.etablissement_id = $1 AND s.banque_le IS NOT NULL AND s.etat <> 'compromis'
+                AND ep.debut >= now() - make_interval(years => $2)
+              ORDER BY m.libelle NULLS LAST, ep.debut DESC, s.variante, s.id LIMIT 500")
+            .bind(etab).bind(BANQUE_ANNEES).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(sujet_id, epreuve, matiere, session, variante, debut)| SujetBanque { sujet_id, epreuve, matiere, session, variante, debut }).collect())
+    }
+
+    /// Lien court vers un sujet de la banque ; le téléchargement est journalisé.
+    pub async fn examens_banque_lien_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<String, EntDbError> {
+        if !self.examens_banque_for_actor(etab, acteur, role).await?.iter().any(|s| s.sujet_id == id) {
+            return Err(introuvable());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let cle: String = sqlx::query_scalar("SELECT fichier_ref FROM ent_exa_sujet WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        sqlx::query("INSERT INTO ent_exa_sujet_acces (id, etablissement_id, sujet_id, user_id, nature) VALUES ($1, $2, $3, $4, 'telechargement')")
+            .bind(Uuid::new_v4()).bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.exa_sujet_signer(etab, acteur, id, &cle)
     }
 
     /// Les sujets et corrigés publiés des épreuves de l'élève connecté ou des enfants du titulaire.

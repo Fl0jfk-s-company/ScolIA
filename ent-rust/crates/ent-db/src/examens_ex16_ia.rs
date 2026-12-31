@@ -5,7 +5,6 @@
 //! - **Mesures dans ma salle** : pour le surveillant affecté, numéro de table, mesure à appliquer et heure de fin de la salle.
 //!   Jamais le motif, ni le nom (R-EX14, R-EX27).
 
-use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::ref_commun::db;
@@ -29,17 +28,17 @@ fn probleme_en_clair(code: &str) -> &str {
     }
 }
 
-fn quand(d: DateTime<Utc>) -> String {
-    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d))).format("%d/%m à %H h %M").to_string()
-}
+/// Jour et heure à l'heure de l'établissement (outre-mer compris).
+const FORMAT_QUAND: &str = r#"'DD/MM à HH24 "h" MI'"#;
 
 impl PgEnt {
     /// Liste des problèmes des épreuves à venir, à reformuler par l'assistant (gestion des examens seulement).
     pub(crate) async fn examens_ia_controle(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(String, u32), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let epreuves: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, libelle, debut FROM ent_exa_epreuve WHERE etablissement_id = $1 AND etat = 'prevue' AND debut >= now() ORDER BY debut, id LIMIT $2")
+        let epreuves: Vec<(Uuid, String, String)> = sqlx::query_as(&format!(
+            "SELECT id, libelle, to_char(debut AT TIME ZONE ent_internat_fuseau($1), {FORMAT_QUAND}) FROM ent_exa_epreuve
+              WHERE etablissement_id = $1 AND etat = 'prevue' AND debut >= now() ORDER BY debut, id LIMIT $2"))
             .bind(etab).bind(EPREUVES_MAX).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         if epreuves.is_empty() {
@@ -57,7 +56,7 @@ impl PgEnt {
             } else {
                 comptes.iter().map(|(code, n)| format!("{} ({n})", probleme_en_clair(code))).collect::<Vec<_>>().join(", ")
             };
-            lignes.push(format!("{libelle}, {} : {detail}.", quand(*debut)));
+            lignes.push(format!("{libelle}, {debut} : {detail}."));
         }
         let n = u32::try_from(lignes.len()).unwrap_or(u32::MAX);
         Ok((format!("Contrôle des plans des épreuves à venir.\n- {}", lignes.join("\n- ")), n))
@@ -86,7 +85,11 @@ impl PgEnt {
             } else {
                 mesures.iter().map(|(t, m)| format!("table {t} : {m}")).collect::<Vec<_>>().join(" ; ")
             };
-            lignes.push(format!("{}, salle {}, {} (fin de salle {}) : {detail}.", s.libelle_epreuve, s.salle, quand(s.debut), quand(s.fin)));
+            let (debut, fin): (String, String) = sqlx::query_as(&format!(
+                "SELECT to_char($2::timestamptz AT TIME ZONE ent_internat_fuseau($1), {FORMAT_QUAND}),
+                        to_char($3::timestamptz AT TIME ZONE ent_internat_fuseau($1), {FORMAT_QUAND})"))
+                .bind(etab).bind(s.debut).bind(s.fin).fetch_one(&mut *tx).await.map_err(db)?;
+            lignes.push(format!("{}, salle {}, {debut} (fin de salle {fin}) : {detail}.", s.libelle_epreuve, s.salle));
         }
         tx.commit().await.map_err(db)?;
         let n = u32::try_from(lignes.len()).unwrap_or(u32::MAX);

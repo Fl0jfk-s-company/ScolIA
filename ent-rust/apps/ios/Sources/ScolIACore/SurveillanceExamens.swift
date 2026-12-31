@@ -7,6 +7,20 @@ import Foundation
 // Erratum reçu en salle (EXA-422) : `ent-db/src/examens_errata.rs`, `GET /examens/mes-errata`, `POST /examens/errata/{id}/lu`. La gestion
 // publie une correction du sujet ; le surveillant la lit dans sa salle et accuse réception (un seul accusé, rejouable sans effet).
 
+/// Ancien sujet de la banque de l'établissement (personnel seulement ; chaque téléchargement est journalisé).
+public struct SujetBanque: Decodable, Equatable, Identifiable, Sendable {
+    public let sujetId: String
+    public let epreuve: String
+    public let matiere: String?
+    public let session: String
+    public let variante: String
+    public var id: String { sujetId }
+}
+
+public struct LienSujet: Decodable, Equatable, Sendable {
+    public let url: String
+}
+
 public struct MaSurveillance: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let salleEpreuveId: String
@@ -270,6 +284,12 @@ public enum SurveillanceExamens {
 }
 
 public extension ApiClient {
+    func banqueSujetsExamens() async throws -> [SujetBanque] { try await get("/examens/banque-sujets") }
+
+    func lienSujetBanque(_ sujetId: String, cle: String) async throws -> LienSujet {
+        try await post("/examens/banque-sujets/\(ApiClient.seg(sujetId))/lien", [:], cle: cle)
+    }
+
     func mesSurveillancesExamen() async throws -> [MaSurveillance] { try await get("/examens/mes-surveillances") }
     func appelSalleExamen(_ salleEpreuveId: String) async throws -> [LigneAppelExamen] { try await get("/examens/salles/\(seg(salleEpreuveId))/appel") }
 

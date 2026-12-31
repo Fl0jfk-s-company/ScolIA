@@ -7,7 +7,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetPublie, SujetVue};
+use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetBanque, SujetPublie, SujetVue};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -30,6 +30,9 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/sujets/{id}/ouverture", post(ouvrir))
         .route("/examens/sujets/{id}/impression", post(imprimer))
         .route("/examens/sujets/{id}/publication", post(publier).delete(depublier))
+        .route("/examens/sujets/{id}/banque", post(verser).delete(retirer_banque))
+        .route("/examens/banque-sujets", get(banque))
+        .route("/examens/banque-sujets/{id}/lien", post(lien_banque))
         .route("/examens/mes-sujets-publies", get(mes_sujets_publies))
         .route("/examens/mes-sujets-publies/{id}/lien", post(lien_publie))
         .route(
@@ -119,6 +122,18 @@ async fn depublier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     st.ent.examens_sujet_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, false).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
+async fn verser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_banque_for_actor(s.etablissement_id, s.user_id, &s.role, id, true).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_banque(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_banque_for_actor(s.etablissement_id, s.user_id, &s.role, id, false).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn banque(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SujetBanque>>> {
+    json(st.ent.examens_banque_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
 async fn mes_sujets_publies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SujetPublie>>> {
     json(st.ent.examens_mes_sujets_publies_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
@@ -154,6 +169,11 @@ async fn deposer_fichier(State(st): State<AppState>, s: EntSession, Path(id): Pa
 /// Lien court journalisé (gestion et auteurs).
 async fn lien(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
     json(st.ent.examens_sujet_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|url| Lien { url }))
+}
+
+/// Lien court journalisé vers un sujet de la banque.
+async fn lien_banque(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
+    json(st.ent.examens_banque_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|url| Lien { url }))
 }
 
 /// Lien court journalisé vers un sujet ou un corrigé publié.

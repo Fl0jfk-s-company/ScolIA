@@ -132,6 +132,7 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
     let etat = s.etat.clone();
     let compromis = etat == "compromis";
     let publie = s.publie_le.is_some();
+    let au_banque = s.banque_le.is_some();
     let publiable = matches!(etat.as_str(), "valide" | "gele");
     view! {
         <li class="jvs-ligne exa-ligne">
@@ -140,6 +141,7 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
             {s.gel_a_faire.then(|| view! { <Badge libelle="À geler" ton=TonEtat::Avertissement/> })}
             <p class="texte-attenue">{format!("Déposé le {}", date_heure_paris(s.depose_le))}</p>
             {s.publie_le.map(|d| view! { <p>{format!("Publié aux élèves le {}", date_heure_paris(d))}</p> })}
+            {s.banque_le.map(|d| view! { <p>{format!("Dans la banque de sujets depuis le {}", date_heure_paris(d))}</p> })}
             <div class="exa-actions">
                 {publiable.then(|| view! {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
@@ -147,6 +149,13 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
                             session_web::client().examens_sujet_publication(id, !publie).await?;
                             Ok(if publie { "Publication retirée." } else { "Publié aux élèves et à leurs responsables." }.to_string())
                         }))>{if publie { "Retirer la publication" } else { "Publier aux élèves (après l'épreuve)" }}</Bouton>
+                })}
+                {(publiable || au_banque).then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session_web::client().examens_sujet_banque(id, !au_banque).await?;
+                            Ok(if au_banque { "Retiré de la banque de sujets." } else { "Versé à la banque de sujets : les professeurs le voient cinq ans." }.to_string())
+                        }))>{if au_banque { "Retirer de la banque" } else { "Verser à la banque de sujets (après l'épreuve)" }}</Bouton>
                 })}
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                     on_click=Callback::new(move |_| ecriture.lancer(async move {
