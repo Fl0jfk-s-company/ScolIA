@@ -42,6 +42,8 @@ pub fn PageConflitsHorsLigne() -> impl IntoView {
             sous_titre="Un geste fait sans réseau n'écrase jamais ce qui a changé entre-temps : décidez ici.".to_string()
         />
         <p><a href=navigation::ASSIDUITE>"← Assiduité"</a></p>
+        <RefusAcces/>
+        <AppareilsRevoques/>
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -53,6 +55,50 @@ pub fn PageConflitsHorsLigne() -> impl IntoView {
                 </ul>
             }.into_any(),
         }}
+    }
+}
+
+/// AS0 : des refus d'accès répétés (un appel d'un autre groupe, une suite d'essais) se vérifient avec la personne.
+#[component]
+fn RefusAcces() -> impl IntoView {
+    let liste =
+        LocalResource::new(|| async { crate::noyau::session::client().refus_acces_appels().await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="classe-section" aria-label="Accès refusés répétés">
+                <h2 class="vs-section-titre">"Accès à des appels refusés à plusieurs reprises"</h2>
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|r| view! {
+                        <li class="jvs-ligne">{format!("{} : {} refus sur {} appel(s), le {}", r.personne, r.refus, r.appels, r.jour.format("%d/%m/%Y"))}</li>
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
+/// AS10 : les gestes d'un téléphone perdu ou révoqué se relisent avec la personne.
+#[component]
+fn AppareilsRevoques() -> impl IntoView {
+    let liste = LocalResource::new(|| async {
+        crate::noyau::session::client()
+            .appels_operations_revoquees()
+            .await
+    });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="classe-section" aria-label="Téléphones révoqués">
+                <h2 class="vs-section-titre">"Envois d'un téléphone révoqué depuis"</h2>
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|o| view! {
+                        <li class="jvs-ligne">{format!(
+                            "{} : {} « {} » ({}) depuis « {} », reçu le {}",
+                            o.personne, o.eleve_nom, o.etat, o.resultat, o.appareil, o.recue_le.format("%d/%m/%Y %H:%M")
+                        )}</li>
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
     }
 }
 
@@ -72,7 +118,10 @@ fn LigneConflit(conflit: ConflitHorsLigne, ecriture: Ecriture) -> impl IntoView 
         .unwrap_or_default();
     let propose = libelle_propose(&conflit);
     // Un envoi refusé pour une saisie impossible ne s'applique pas : il se vérifie auprès du professeur et s'écarte.
-    let applicable = !matches!(conflit.raison_code.as_str(), "saisie_invalide" | "ligne_inconnue");
+    let applicable = !matches!(
+        conflit.raison_code.as_str(),
+        "saisie_invalide" | "ligne_inconnue"
+    );
     let raison = conflit.raison_libelle.clone();
     let recue = conflit.recue_le.format("%d/%m/%Y %H:%M").to_string();
     let ecarter = move |_| {

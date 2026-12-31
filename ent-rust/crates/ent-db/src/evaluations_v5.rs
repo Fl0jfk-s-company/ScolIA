@@ -18,7 +18,8 @@ use ent_auth::Action;
 use ent_types::evaluations_v5::{
     CompterExterneBody, DeclarerEnseignementExterneBody, DeclarerResultatExterneBody,
     EnseignementExterneDto, EnseignementSuiviDto, EvaluationParcoursDto, MoyenneExterneDto,
-    ParcoursPeriodeDto, PublierMoyenneExterneBody, ResultatExterneDto, ResultatExterneFamilleDto,
+    AppreciationExterneFamilleDto, MoyenneStatutDto, ParcoursPeriodeDto, PoserMoyenneStatutBody,
+    PublierMoyenneExterneBody, ResultatExterneDto, ResultatExterneFamilleDto,
     RetirerExterneBody, RetirerMoyenneExterneBody, SaisirMoyenneExterneBody, SegmentClasseDto,
     MENTION_AUTRE_ORGANISME, ORGANISMES_EXTERNES, ORIGINES_EXTERNES,
 };
@@ -793,6 +794,136 @@ impl PgEnt {
             .collect())
     }
 
+    /// EVA-170 et EVA-171 : le professeur du cours dit « en attente » ; « non significative » est réservé à la direction.
+    pub async fn eva_v5_poser_moyenne_statut_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        eleve: Uuid,
+        body: &PoserMoyenneStatutBody,
+    ) -> Result<(), EntDbError> {
+        let a_la_direction = self
+            .eva_v5_droit_decision_cours(etab, acteur, role, body.cours_id, jour)
+            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
+        let statut = body.statut.as_deref().filter(|x| !x.is_empty());
+        if !matches!(statut, None | Some("en_attente" | "non_significative")) {
+            return Err(refus("statut inconnu : en_attente ou non_significative"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let suit: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM ent_periode p
+                  WHERE p.etablissement_id = $1 AND p.id = $2 AND EXISTS (
+                        SELECT 1 FROM ent_public_cours_jour(
+                            $1, greatest(p.date_debut, least(p.date_fin, $3)), $4, NULL, $5)))",
+        )
+        .bind(etab)
+        .bind(body.periode_id)
+        .bind(jour)
+        .bind(body.cours_id)
+        .bind(eleve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !suit {
+            return Err(refus("cet élève ne suit pas ce cours dans cette période"));
+        }
+        let actuel: Option<String> = sqlx::query_scalar(
+            "SELECT statut FROM eva_moyenne_statut
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND periode_id = $3 AND cours_id = $4 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(body.periode_id)
+        .bind(body.cours_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !a_la_direction
+            && (statut == Some("non_significative") || actuel.as_deref() == Some("non_significative"))
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        match statut {
+            None => {
+                sqlx::query(
+                    "DELETE FROM eva_moyenne_statut
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND periode_id = $3 AND cours_id = $4",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .bind(body.periode_id)
+                .bind(body.cours_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            }
+            Some(statut) => {
+                sqlx::query(
+                    "INSERT INTO eva_moyenne_statut (id, etablissement_id, eleve_id, cours_id, periode_id, statut, par)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     ON CONFLICT (etablissement_id, eleve_id, periode_id, (coalesce(cours_id, matiere_id)))
+                     DO UPDATE SET statut = EXCLUDED.statut, par = EXCLUDED.par, cree_le = now()",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(eleve)
+                .bind(body.cours_id)
+                .bind(body.periode_id)
+                .bind(statut)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// V16 : les appréciations sans moyenne, publiées, d'un organisme extérieur.
+    pub async fn eva_v5_appreciations_externes_famille_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<AppreciationExterneFamilleDto>, EntDbError> {
+        if !self.actor_can_read_notes(etab, acteur, role, eleve).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT mt.libelle, p.libelle, m.appreciation_transcrite
+               FROM eva_moyenne_externe m
+               JOIN eva_enseignement_externe ens ON ens.id = m.enseignement_externe_id AND ens.etablissement_id = m.etablissement_id
+               JOIN ent_matiere mt ON mt.id = ens.matiere_id AND mt.etablissement_id = ens.etablissement_id
+               JOIN ent_periode p ON p.id = m.periode_id AND p.etablissement_id = m.etablissement_id
+              WHERE m.etablissement_id = $1 AND ens.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
+                AND m.statut = 'appreciation' AND m.publiee_le IS NOT NULL
+              ORDER BY p.date_debut, mt.libelle",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(matiere_libelle, periode_libelle, appreciation)| AppreciationExterneFamilleDto {
+                matiere_libelle,
+                periode_libelle,
+                appreciation,
+                mention: MENTION_AUTRE_ORGANISME.to_string(),
+            })
+            .collect())
+    }
+
     /// Résultats externes vus par la **famille** ou l'élève : publiés, comptés, non retirés ; ni auteur ni motif.
     pub async fn eva_v5_externes_famille_for_actor(
         &self,
@@ -1023,16 +1154,21 @@ impl PgEnt {
                     "une moyenne porte une valeur comprise dans le barème",
                 ))
             }
-            ("en_attente" | "dispense", None) => {}
-            ("en_attente" | "dispense", Some(_)) => {
+            ("en_attente" | "dispense" | "appreciation", None) => {}
+            ("en_attente" | "dispense" | "appreciation", Some(_)) => {
                 return Err(refus("ce statut ne porte aucune valeur"))
             }
-            _ => return Err(refus("statut inconnu : moyenne, en_attente ou dispense")),
+            _ => return Err(refus(
+                "statut inconnu : moyenne, en_attente, dispense ou appreciation",
+            )),
         }
         let appreciation = match body.appreciation_transcrite.as_deref() {
             Some(a) if !a.trim().is_empty() => Some(texte_borne(a, 600)?),
             _ => None,
         };
+        if body.statut == "appreciation" && appreciation.is_none() {
+            return Err(refus("écrivez l'appréciation rendue par l'organisme"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // F3 : la période visée est une période de l'année et de la périodisation de l'élève (celle d'une de ses classes),
         // et touche les dates de l'enseignement suivi ailleurs.
@@ -1217,7 +1353,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE eva_moyenne_externe SET publiee_le = now(), publiee_par = $3
-              WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL AND statut = 'moyenne'
+              WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL AND statut IN ('moyenne', 'appreciation')
                 -- Compare-et-écrit : on ne publie que la version (compteur) que la direction a vue.
                 AND version = $4",
         )
@@ -1614,6 +1750,17 @@ impl PgEnt {
                 .filter(|x| droit.matiere_ok(&enseigne, x.matiere_id))
                 .map(|x| masquer_externe(x, droit.corriger))
                 .collect();
+        let statuts: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT cours_id, statut FROM eva_moyenne_statut
+              WHERE etablissement_id = $1 AND periode_id = $2 AND cours_id IS NOT NULL
+                AND eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $3))",
+        )
+        .bind(etab)
+        .bind(periode_id)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(ParcoursPeriodeDto {
             eleve_id: eleve,
@@ -1626,6 +1773,10 @@ impl PgEnt {
             enseignements,
             evaluations,
             resultats_externes: externes,
+            statuts: statuts
+                .into_iter()
+                .map(|(cours_id, statut)| MoyenneStatutDto { cours_id, statut })
+                .collect(),
         })
     }
 }

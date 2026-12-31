@@ -30,7 +30,42 @@ struct DecisionCorps<'a> {
     motif: Option<&'a str>,
 }
 
+/// Refus d'accès répétés à des appels (AS0).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct RefusRepetes {
+    pub jour: chrono::NaiveDate,
+    pub personne: String,
+    pub refus: i64,
+    pub appels: i64,
+}
+
+/// Geste d'appel envoyé par un téléphone révoqué depuis.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct OperationRevoquee {
+    pub eleve_nom: String,
+    pub personne: String,
+    pub appareil: String,
+    pub motif: String,
+    pub etat: String,
+    pub resultat: String,
+    pub recue_le: chrono::DateTime<chrono::Utc>,
+}
+
 impl ApiClient {
+    pub async fn appels_operations_revoquees(&self) -> Result<Vec<OperationRevoquee>, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/assiduite/appareils-revoques/operations",
+            None,
+        )
+        .await
+    }
+
+    pub async fn refus_acces_appels(&self) -> Result<Vec<RefusRepetes>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/refus-acces", None)
+            .await
+    }
+
     /// `GET /assiduite/conflits-hors-ligne` : conflits non tranchés.
     pub async fn conflits_hors_ligne(&self) -> Result<Vec<ConflitHorsLigne>, ApiError> {
         self.appel(Methode::Get, "/assiduite/conflits-hors-ligne", None)

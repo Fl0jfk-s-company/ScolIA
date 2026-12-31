@@ -44,6 +44,13 @@ async fn as10_lot_idempotent_conflits_et_decision() {
         let res = ent.appel_lot_hors_ligne_for_actor(etab, appel, u, r, lot(vec![op(a.eleve_id, "absent", Some(a.version))])).await;
         assert!(matches!(res, Err(EntDbError::Forbidden)), "{r}");
     }
+    // AS0 : cinq refus dans la journée font une alerte, lue par la vie scolaire seulement.
+    for _ in 0..5 {
+        assert!(ent.appel_v2_lu(etab, appel, cast.profs[1].user_id, "prof").await.is_err());
+    }
+    let alertes = ent.appel_refus_repetes_for_actor(etab, cpe, "cpe").await.unwrap();
+    assert!(alertes.iter().any(|x| x.refus >= 5 && x.appels >= 1), "{alertes:?}");
+    assert!(matches!(ent.appel_refus_repetes_for_actor(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot(vec![])).await, Err(EntDbError::SaisieInvalide(_))));
 
     // Un lot : deux gestes propres + un état inconnu (refusé). Appliqués une fois, historisés au canal hors ligne.

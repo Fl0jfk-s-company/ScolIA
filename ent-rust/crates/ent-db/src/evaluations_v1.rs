@@ -1732,6 +1732,29 @@ pub(crate) async fn moyennes_tx_avec(
         });
     }
 
+    // EVA-170, EVA-171 : une moyenne « en attente » ou « non significative » ne se calcule pas et ne pèse pas.
+    let statuts: BTreeMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT COALESCE(s.matiere_id, co.matiere_id, co.id), s.statut FROM eva_moyenne_statut s
+           LEFT JOIN ent_cours co ON co.id = s.cours_id AND co.etablissement_id = s.etablissement_id
+          WHERE s.etablissement_id = $1 AND s.periode_id = $3 AND s.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(periode_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
+    for matiere in statuts.keys() {
+        par_matiere.entry(*matiere).or_default();
+    }
+    if !statuts.is_empty() {
+        avertissements.push(
+            "Des moyennes en attente ou non significatives n'entrent pas dans la moyenne générale.".to_string(),
+        );
+    }
+
     // Coefficients de sous-matière de l'année.
     let coefs_sm: Vec<CoefSousMatiere> = sqlx::query(
         "SELECT matiere_id, (coef * 1000)::bigint AS coef_m FROM eva_coefficient_sous_matiere
@@ -1774,6 +1797,23 @@ pub(crate) async fn moyennes_tx_avec(
     let mut matieres = Vec::new();
     let mut pour_generale = Vec::new();
     for (matiere_id, entrees) in &par_matiere {
+        if let Some(statut) = statuts.get(matiere_id) {
+            matieres.push(MatiereCalculee {
+                matiere_id: *matiere_id,
+                moyenne: MoyenneCalculee::indisponible(
+                    domain_eleve::evaluation_moteur::Formule::NotesRamenees,
+                    if statut == "en_attente" {
+                        "moyenne en attente"
+                    } else {
+                        "moyenne non significative"
+                    },
+                ),
+                coef_m: 0,
+                hors_moyenne_generale: true,
+                sans_matiere: sans_matiere.contains(matiere_id),
+            });
+            continue;
+        }
         // F12 : un débordement ou un réglage incohérent n'échoue que CETTE matière (dite « indisponible »), pas
         // toute la moyenne de l'élève ; la moyenne générale s'établit sur les autres matières, avec un
         // avertissement qui nomme ce qui manque.

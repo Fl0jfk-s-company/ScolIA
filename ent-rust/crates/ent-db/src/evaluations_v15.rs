@@ -1765,6 +1765,30 @@ impl PgEnt {
             ]));
         }
         d.tableau(&t);
+        // EVA-254, seconde moitié : les procès-verbaux VALIDÉS des conseils de la classe dans l'année.
+        let pv: Vec<(NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT c.debut::date, p.texte_synthese, p.interventions_delegues
+               FROM cns_conseil c JOIN cns_pv p ON p.etablissement_id = c.etablissement_id AND p.conseil_id = c.id
+              WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND p.etat = 'valide'
+                AND c.debut::date >= $3 AND c.debut::date <= $4
+              ORDER BY c.debut",
+        )
+        .bind(etab)
+        .bind(body.classe_id)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (le, synthese, interventions) in &pv {
+            d.paragraphe(&format!("Procès-verbal du conseil de classe du {}", le.format("%d/%m/%Y")));
+            if let Some(x) = synthese {
+                d.paragraphe(x);
+            }
+            if let Some(x) = interventions {
+                d.paragraphe(&format!("Interventions des délégués : {x}"));
+            }
+        }
         let pdf = d.octets();
         let id = Uuid::new_v4();
         let key = ObjectStore::key_for(etab, "bulletins-registres", id, "pdf");

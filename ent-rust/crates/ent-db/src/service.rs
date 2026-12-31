@@ -7793,7 +7793,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Contrôle d'accès à un appel **existant** (ouverture, lecture, pointage, validation) :
     /// supervision, délégué de la séance (AS-105), intervenant du créneau ou, pour une activité sans
     /// créneau (permanence, étude…), l'auteur de l'appel.
+    /// Droit sur un appel ; un refus est noté pour l'alerte de la vie scolaire (AS0). La note ne change jamais la
+    /// réponse : si elle échoue, le refus reste un refus.
     pub(crate) async fn autoriser_acces_appel(
+        &self,
+        appel: &Appel,
+        acteur_user_id: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        let decision = self.decider_acces_appel(appel, acteur_user_id, role).await;
+        if matches!(decision, Err(EntDbError::Forbidden)) {
+            if let Ok(mut tx) = TenantTx::begin(&self.pool, appel.etablissement_id).await {
+                let note = sqlx::query(
+                    "INSERT INTO ent_appel_refus (id, etablissement_id, user_id, appel_id) VALUES ($1, $2, $3, $4)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(appel.etablissement_id)
+                .bind(acteur_user_id)
+                .bind(appel.id)
+                .execute(&mut *tx)
+                .await;
+                if note.is_ok() {
+                    let _ = tx.commit().await;
+                }
+            }
+        }
+        decision
+    }
+
+    async fn decider_acces_appel(
         &self,
         appel: &Appel,
         acteur_user_id: Uuid,
