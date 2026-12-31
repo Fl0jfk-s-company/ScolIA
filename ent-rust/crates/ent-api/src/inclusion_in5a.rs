@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/inclusion/reunions/{id}/comptes-rendus", get(comptes_rendus).post(compte_rendu))
         .route("/inclusion/reunions/{id}/diffusion", post(diffuser))
         .route("/inclusion/mes-convocations", get(mes_convocations))
+        .route("/inclusion/mes-convocations/{id}/accuse", post(accuser_convocation))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -107,6 +108,20 @@ async fn diffuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 #[derive(Deserialize)]
 struct LangueQuery {
     langue: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AccuseBody {
+    /// `convocation` ou `releve`.
+    objet: String,
+}
+
+async fn accuser_convocation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AccuseBody>) -> Res<StatusCode> {
+    st.ent
+        .inclusion_convocation_accuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.objet)
+        .await
+        .map_err(crate::routes::map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn mes_convocations(State(st): State<AppState>, s: EntSession, Query(q): Query<LangueQuery>) -> Res<Json<Vec<MaConvocation>>> {

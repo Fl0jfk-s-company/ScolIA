@@ -392,6 +392,19 @@ impl ApiClient {
         .await
     }
 
+    /// Contrôle saisi après coup : jour et heure réels du passage, avec le motif de la saisie différée.
+    pub async fn controle_apres_coup(
+        &self,
+        b: &ControleApresCoupDto,
+    ) -> Result<ControlePortailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/vs/sorties/controle-apres-coup",
+            Some(json!(b)),
+        )
+        .await
+    }
+
     pub async fn controles_sortie(
         &self,
         jour: NaiveDate,

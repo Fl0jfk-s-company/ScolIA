@@ -91,6 +91,43 @@ impl ApiClient {
         .await
     }
 
+    pub async fn cdt_amenagements_leves(&self, travail: Uuid) -> Result<Vec<Uuid>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cahier/c7/travaux/{travail}/amenagements/levee"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdt_amenagements_lever(
+        &self,
+        travail: Uuid,
+        eleve: Uuid,
+        leve: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c7/travaux/{travail}/amenagements/levee"),
+            corps(&serde_json::json!({ "eleve_id": eleve, "leve": leve }))?,
+        )
+        .await
+    }
+
+    pub async fn cdt_amenagements_auto(&self) -> Result<bool, ApiError> {
+        self.appel(Methode::Get, "/cahier/c7/amenagements-auto", None)
+            .await
+    }
+
+    pub async fn cdt_amenagements_auto_regler(&self, actif: bool) -> Result<bool, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/cahier/c7/amenagements-auto",
+            corps(&serde_json::json!({ "actif": actif }))?,
+        )
+        .await
+    }
+
     /// `GET /cahier/c7/aesh/eleves`.
     pub async fn cdt_aesh_eleves(&self) -> Result<Vec<EleveAccompagneDto>, ApiError> {
         self.appel(Methode::Get, "/cahier/c7/aesh/eleves", None)

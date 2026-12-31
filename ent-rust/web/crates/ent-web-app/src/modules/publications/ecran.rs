@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use ent_types::publications_an8::{EcranBody, MarqueEcranBody};
-use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, Squelette, Taille, Variante};
+use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, Squelette, Taille, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_location;
@@ -48,6 +48,7 @@ pub fn PageEcrans() -> impl IntoView {
                     <ul class="jvs-liste">
                         {l.into_iter().map(|e| {
                             let id = e.id;
+                            let horaires = RwSignal::new(e.horaires.clone());
                             view! {
                                 <li class="jvs-ligne">
                                     <span>{format!(
@@ -56,6 +57,22 @@ pub fn PageEcrans() -> impl IntoView {
                                         if e.revoque { " · révoqué" } else { "" }
                                     )}</span>
                                     {(!e.revoque).then(|| view! {
+                                        <ZoneTexte id=format!("ecr-horaires-{id}") libelle="Horaires d'ouverture affichés" valeur=horaires/>
+                                        <Bouton
+                                            variante=Variante::Secondaire
+                                            taille=Taille::Compacte
+                                            en_cours=ecriture.en_cours
+                                            libelle_accessible=format!("Enregistrer les horaires de {}", e.libelle)
+                                            on_click=Callback::new(move |_| {
+                                                let h = horaires.get_untracked();
+                                                ecriture.lancer(async move {
+                                                    session::client().horaires_ecran(id, &h).await?;
+                                                    Ok("Horaires enregistrés.".to_string())
+                                                })
+                                            })
+                                        >
+                                            "Enregistrer les horaires"
+                                        </Bouton>
                                         <Bouton
                                             variante=Variante::Secondaire
                                             taille=Taille::Compacte
@@ -177,6 +194,12 @@ pub fn PageEcranHall() -> impl IntoView {
                         <section>
                             <h2>"Au menu aujourd'hui"</h2>
                             <p>{f.menus.join(" · ")}</p>
+                        </section>
+                    })}
+                    {(!f.horaires.is_empty()).then(|| view! {
+                        <section>
+                            <h2>"Horaires d'ouverture"</h2>
+                            <p style="white-space: pre-line">{f.horaires.clone()}</p>
                         </section>
                     })}
                     {f.publications.into_iter().map(|a| view! {

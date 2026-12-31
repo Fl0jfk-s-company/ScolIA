@@ -173,6 +173,10 @@ pub struct MaConvocationDto {
     /// Présent seulement une fois la réunion diffusée.
     #[serde(default)]
     pub releve: Option<Vec<DecisionReunionDto>>,
+    #[serde(default)]
+    pub accuse_convocation: bool,
+    #[serde(default)]
+    pub accuse_releve: bool,
     /// Texte générique validé de la convocation dans la langue demandée, famille et élève seulement.
     #[serde(default)]
     pub modele_traduit: Option<ModeleTraduitDto>,

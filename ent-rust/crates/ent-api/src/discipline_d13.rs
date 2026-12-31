@@ -5,9 +5,10 @@
 //! direction). **Aucun contrôle de rôle codé en dur ici.** Les codes sont lus par les listes fermées de `ent-discipline` : un code inconnu est un 422. Une sanction
 //! enregistrée n'émet aucune pièce et n'envoie aucun courrier.
 
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::routing::post;
+use axum::extract::{Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::discipline_d13::{EnregistrerSanction, SanctionEnregistree};
@@ -26,6 +27,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // Sanction prononcée hors ScolIA (DIS-274)
         .route("/discipline/sanctions-enregistrees", post(enregistrer))
+        // À reporter dans Charlemagne pendant l'année de doublon (DIS-281)
+        .route("/discipline/report-saisie/csv", get(report_csv))
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -38,6 +41,29 @@ fn lire_opt<T>(champ: &str, code: Option<&str>, parse: fn(&str) -> Option<T>) ->
 
 fn cree<T: Serialize>(r: Result<T, EntDbError>) -> Res<(StatusCode, Json<T>)> {
     r.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct PeriodeReport {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+async fn report_csv(State(s): State<AppState>, se: EntSession, Query(p): Query<PeriodeReport>) -> Res<Response> {
+    let csv = s
+        .ent
+        .discipline_report_csv_for_actor(se.etablissement_id, se.user_id, &se.role, p.du, p.au)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"a-reporter.csv\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    )
+        .into_response())
 }
 
 /// Contenu d'une sanction prononcée hors ScolIA.

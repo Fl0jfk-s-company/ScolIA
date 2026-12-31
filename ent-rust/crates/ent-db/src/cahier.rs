@@ -2773,6 +2773,35 @@ impl PgEnt {
             .collect())
     }
 
+    /// Lot C1 : la direction classe une ligne de la quarantaine après l'avoir traitée (l'ancien objet reste en base).
+    pub async fn cahier_reprise_classer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
+        if !self
+            .droits_effectifs(a.etablissement_id, a.user_id, a.role)
+            .await?
+            .iter()
+            .any(|d| d.action == Action::CahierViser && d.portee == Portee::Etablissement)
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
+        let n = sqlx::query(
+            "UPDATE ent_cdt_quarantaine SET traitee_le = now(), traitee_par_user_id = $3
+              WHERE etablissement_id = $1 AND id = $2 AND traitee_le IS NULL",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(a.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(domain_eleve::DomainError::NotFound.into());
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Lot C1 : état de la reprise de l'ancien cahier vers le modèle du socle 20 (compteurs avant / après et
     /// quarantaine). Lecture seule, réservée à la direction (`cahier.viser` à portée d'établissement).
     pub async fn cahier_reprise_etat(&self, a: &Acteur<'_>) -> Result<RepriseEtatDto, EntDbError> {

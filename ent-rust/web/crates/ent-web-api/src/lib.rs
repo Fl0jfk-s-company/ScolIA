@@ -709,7 +709,7 @@ pub use sante_pai::{
     SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
 pub use sante_registre::{
-    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, LigneRegistre,
+    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, InfoFamille, LigneRegistre,
 };
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
