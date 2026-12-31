@@ -6,10 +6,10 @@
 - **13 D8** : suivi éducatif lisible par l'élève si le réglage `discipline.eleve_voit_suivi` est coché (défaut : non) ; entretien de suivi inscrit à l'agenda, équipe conviée (DIS-234).
 - **14 (accueil, sorties), premier envoi** : alerte du soir sur les visiteurs non sortis (ACS-212, réglage `accueil.alerte_soir_heure`, 18:00) ; élève sorti à midi et pas revenu (ACS-154, réglage `sorties.retour_midi_heure`, 14:00).
 - **14 AS3** : sortie anticipée calculée depuis l'emploi du temps (autorisation de la famille, restriction, délai `sorties.delai_anticipee_minutes`, 60), « peut sortir à » pour la famille, l'élève et la loge, famille prévenue une fois. **13 D8** : pastille « suivi éducatif » sur la fiche élève.
-- **14 AS6** (migration 8660) : visiteur rattaché à une personne connue, homonyme d'une personne refusée à trancher, registre des livraisons (destinataire prévenu, effacement 6 mois après retrait).
-- **14 AS7** (migration 8661) : élève désigné dans un fait (lu par la direction et le CPE, jamais la famille) ; un signal de danger traité entre dans la main courante.
+- **14 AS6** (migration 8690) : visiteur rattaché à une personne connue, homonyme d'une personne refusée à trancher, registre des livraisons (destinataire prévenu, effacement 6 mois après retrait).
+- **14 AS7** (migration 8691) : élève désigné dans un fait (lu par la direction et le CPE, jamais la famille) ; un signal de danger traité entre dans la main courante.
 - **14 AS8** : la direction est prévenue quand une recherche reste ouverte (réglage `accueil.recherche_escalade_minutes`, 15), photo de l'élève sur l'écran de recherche, liens vers une préoccupation ou un incident après clôture.
-- **14 AS9** (migration 8662) : plans en PDF ou image, versions datées avec accusés de lecture, message aux familles après confirmation, consignes lisibles sans réseau sur mobile (hors rubrique « évacuation »).
+- **14 AS9** (migration 8692) : plans en PDF ou image, versions datées avec accusés de lecture, message aux familles après confirmation, consignes lisibles sans réseau sur mobile (hors rubrique « évacuation »).
 
 ## Reste
 
