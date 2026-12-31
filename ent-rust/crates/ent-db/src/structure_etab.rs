@@ -947,6 +947,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
         booleen("discipline.eleve_voit_punitions", "Discipline : l'élève voit ses propres punitions et retenues (motif écrit pour la famille, jamais le motif interne, le donneur, les faits ni les autres élèves) ; décoché, elles ne sont lisibles que par les représentants légaux", false, 13),
+        booleen("discipline.eleve_voit_suivi", "Discipline : l'élève voit son suivi éducatif (entrées et engagements rédigés pour la famille) ; décoché, seuls les représentants légaux les lisent", false, 13),
         entier("echanges.seuil_volume_pct", "Imports : part des élèves (en %) au-delà de laquelle un fichier qui les change ou les fait disparaître est bloqué", 5, 50, 20, 9),
         entier("echanges.effectif_min_garde_fou", "Imports : nombre d'élèves à partir duquel ce blocage s'applique", 5, 500, 20, 9),
         entier("echanges.alerte_attente_jours", "Imports : jours d'attente d'un fichier déposé avant alerte au tableau de bord", 1, 90, 7, 9),

@@ -46,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/suivis/entrees/{id}/retrait", post(retirer_entree))
         .route("/discipline/suivis/entrees/{id}/signature", post(signer))
         .route("/discipline/suivis/{id}/cloture", post(clore))
+        .route("/discipline/suivis/{id}/entretien", post(entretien))
         .route("/discipline/eleves/{id}/suivi-pastille", get(pastille))
         .route("/discipline/famille/eleves/{id}/suivis", get(famille))
         // Mesures éducatives (DIS-237)
@@ -232,6 +233,27 @@ struct BilanEntree {
 async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<BilanEntree>)
     -> Res<Json<SuiviVue>> {
     json(st.ent.discipline_clore_suivi_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.bilan).await)
+}
+
+#[derive(Deserialize)]
+struct EntretienEntree {
+    jour: chrono::NaiveDate,
+    debut: chrono::NaiveTime,
+    fin: chrono::NaiveTime,
+    lieu: Option<String>,
+}
+
+async fn entretien(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<EntretienEntree>,
+) -> Res<Json<serde_json::Value>> {
+    st.ent
+        .discipline_suivi_planifier_entretien_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.jour, e.debut, e.fin, e.lieu.as_deref())
+        .await
+        .map(|id| Json(serde_json::json!({ "evenement_id": id })))
+        .map_err(map_db)
 }
 
 async fn pastille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PastilleSuivi>> {
