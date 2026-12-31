@@ -4,6 +4,7 @@
 use super::*;
 use crate::elections_ca::{DeposerListe, OuvrirElection, SaisirElection, VoixListe};
 use crate::instances_dem0::CreerInstance;
+use crate::actes_appliques::Rattacher;
 use crate::seances_instances::{AjouterPoint, CreerSeance, Presence, Voter};
 use crate::tests_evaluations::labo;
 use chrono::{Duration, NaiveDate, NaiveTime};
@@ -296,6 +297,38 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(lues.iter().any(|d| d.id == acte.id), "décision de l'organisme lue par la facturation et la comptabilité");
     assert!(lues.iter().all(|d| d.id != delib.id), "le conseil d'administration n'est pas l'organisme");
     assert!(matches!(ent.deliberations_organisme_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+    // DEM6 (IVD-209) : une grille appliquée sans délibération liée est signalée ; la référence d'une décision prise hors
+    // de l'ENT, ou la case de suivi décochée, lève l'alerte. Une délibération liée non exécutoire bloque (R-IVD20).
+    let grille = Uuid::new_v4();
+    for sql in [
+        "INSERT INTO ent_fin_grille_version (id, etablissement_id, annee_scolaire, numero, libelle, cree_par) VALUES ($1, $2, '2041-2042', 1, 'Grille DEM6', $3)",
+        "UPDATE ent_fin_grille_version SET statut = 'proposee', propose_le = now(), propose_par = $3 WHERE id = $1 AND etablissement_id = $2",
+        "UPDATE ent_fin_grille_version SET statut = 'votee', vote_le = '2041-08-01', vote_reference = 'CA', vote_par = $3 WHERE id = $1 AND etablissement_id = $2",
+        "UPDATE ent_fin_grille_version SET statut = 'en_vigueur', en_vigueur_du = '2041-09-01', en_vigueur_par = $3 WHERE id = $1 AND etablissement_id = $2",
+    ] {
+        // Second regard : le vote ne s'enregistre pas par l'auteur de la grille.
+        let par = if sql.contains("'votee'") { cpe } else { dir };
+        sqlx::query(sql).bind(grille).bind(etab).bind(par).execute(ent.pool_verif()).await.unwrap();
+    }
+    let vus = ent.actes_appliques_for_actor(etab, dir, "direction").await.unwrap();
+    let alerte = vus.alertes.iter().find(|a| a.objet_id == grille).expect("grille signalée");
+    assert_eq!((alerte.objet_type.as_str(), alerte.motif.as_str()), ("tarif", "sans_deliberation"));
+    assert!(vus.surveillances.iter().all(|s| s.surveiller), "tout est suivi par défaut");
+    assert!(ent.actes_appliques_for_actor(etab, cast.parent_lea.user_id, "parent").await.is_err());
+    ent.actes_surveillance_regler_for_actor(etab, dir, "direction", "tarif", false).await.unwrap();
+    assert!(!ent.actes_appliques_for_actor(etab, dir, "direction").await.unwrap().alertes.iter().any(|a| a.objet_id == grille));
+    ent.actes_surveillance_regler_for_actor(etab, dir, "direction", "tarif", true).await.unwrap();
+    let rattacher = |id: Option<Uuid>, r: Option<&str>| Rattacher { objet_type: "tarif".into(), objet_id: grille, deliberation_id: id, reference_externe: r.map(str::to_string) };
+    assert!(ent.acte_rattacher_for_actor(etab, dir, "direction", rattacher(None, None)).await.is_err(), "rien à rattacher");
+    assert!(ent.acte_rattacher_for_actor(etab, dir, "direction", rattacher(Some(delib.id), None)).await.is_err(), "la délibération d'un voyage ne vaut pas pour un tarif");
+    ent.acte_rattacher_for_actor(etab, dir, "direction", rattacher(None, Some("CA du 1er juillet, n° 12"))).await.unwrap();
+    assert!(!ent.actes_appliques_for_actor(etab, dir, "direction").await.unwrap().alertes.iter().any(|a| a.objet_id == grille));
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let voyage = Uuid::from_u128(46);
+    assert!(crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "sortie", voyage, jour).await.is_err(), "pas encore exécutoire");
+    assert!(crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "sortie", voyage, jour + Duration::days(15)).await.is_ok());
+    assert!(crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "sortie", Uuid::new_v4(), jour).await.is_ok(), "rien de lié, rien de bloqué");
+    drop(tx);
 
     // DEM2 : consulter la liste est tracé, la feuille à afficher ne porte que des noms.
     let election = ent.elections_liste_for_actor(etab, dir, "direction", None).await.unwrap()[0].clone();
