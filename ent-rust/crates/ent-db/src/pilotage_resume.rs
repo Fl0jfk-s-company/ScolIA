@@ -4,7 +4,7 @@
 //! Les valeurs d'établissement passent par la porte unique `pilotage_valeur` (secret statistique). « Ma classe » ne rend
 //! que des moyennes par élève, et rien en dessous de cinq élèves.
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{Datelike, NaiveDate, Timelike, Weekday};
 use ent_auth::Action;
 use uuid::Uuid;
 
@@ -52,6 +52,19 @@ pub struct MaClassePilotage {
 fn moyenne(valeurs: &[f64]) -> Option<f64> {
     (valeurs.len() >= EFFECTIF_MIN).then(|| (valeurs.iter().sum::<f64>() / valeurs.len() as f64 * 100.0).round() / 100.0)
 }
+
+/// La moyenne du niveau, seulement si le reste du niveau (hors classe) est vide ou compte au moins cinq élèves :
+/// sinon la soustraction « niveau moins classe » dévoilerait ceux qui restent.
+fn moyenne_niveau(niveau: &[f64], dans_la_classe: usize) -> Option<f64> {
+    let reste = niveau.len().saturating_sub(dans_la_classe);
+    if reste > 0 && reste < EFFECTIF_MIN {
+        return None;
+    }
+    moyenne(niveau)
+}
+
+/// Heure de l'établissement à partir de laquelle le résumé du lundi part.
+const HEURE_ENVOI: u32 = 7;
 
 impl PgEnt {
     /// La valeur d'ensemble d'un indicateur sur la période choisie et les précédentes de même nature, de la plus ancienne
@@ -175,7 +188,7 @@ impl PgEnt {
             let ligne = |libelle: &str, f: &dyn Fn(Uuid) -> i64| LigneComparee {
                 libelle: libelle.into(),
                 classe: moyenne(&par_eleve(true, f)),
-                niveau: moyenne(&par_eleve(false, f)),
+                niveau: moyenne_niveau(&par_eleve(false, f), par_eleve(true, f).len()),
             };
             let assiduite = vec![
                 ligne("Demi-journées d'absence par élève", &absences),
@@ -192,7 +205,7 @@ impl PgEnt {
                     moyenne(&de(true)).map(|c| LigneComparee {
                         libelle: noms.iter().find(|n| n.0 == *m).map_or_else(|| "Autre enseignement".into(), |n| n.1.clone()),
                         classe: Some(c),
-                        niveau: moyenne(&de(false)),
+                        niveau: moyenne_niveau(&de(false), de(true).len()),
                     })
                 })
                 .collect();
@@ -245,33 +258,45 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    /// Envoie le résumé de la semaine aux abonnés d'un établissement, le lundi. Une fois par personne et par semaine.
-    /// Les droits sont ceux de la personne au moment de l'envoi.
-    pub async fn pilotage_resume_envoyer_a(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
-        if jour.weekday() != Weekday::Mon {
+    /// Envoie le résumé de la semaine aux abonnés d'un établissement, le lundi à partir de sept heures (heure de
+    /// l'établissement). Une fois par personne et par semaine, aux droits du moment. Un échec sur un abonné n'arrête pas
+    /// les autres.
+    pub async fn pilotage_resume_envoyer_a(&self, etab: Uuid, jour: NaiveDate, heure: u32) -> Result<usize, EntDbError> {
+        if jour.weekday() != Weekday::Mon || heure < HEURE_ENVOI {
             return Ok(0);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let abonnes: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT a.user_id, m.role FROM pil_abonnement_resume a \
-               JOIN LATERAL (SELECT role FROM ent_membership WHERE etablissement_id = a.etablissement_id AND user_id = a.user_id \
-                     AND etat = 'ouvert' ORDER BY role LIMIT 1) m ON true \
-              WHERE a.etablissement_id = $1 AND a.actif",
+        let abonnes: Vec<(Uuid, Vec<String>)> = sqlx::query_as(
+            "SELECT a.user_id, array_agg(DISTINCT m.role ORDER BY m.role) FROM pil_abonnement_resume a \
+               JOIN ent_membership m ON m.etablissement_id = a.etablissement_id AND m.user_id = a.user_id AND m.etat = 'ouvert' \
+              WHERE a.etablissement_id = $1 AND a.actif GROUP BY a.user_id",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let semaine = jour.iso_week();
         let mut envoyes = 0;
-        for (user, role) in abonnes {
-            let corps = match self.pilotage_resume_texte(etab, user, &role).await {
+        for (user, roles) in abonnes {
+            match self.pilotage_resume_envoyer_un(etab, jour, user, &roles).await {
+                Ok(true) => envoyes += 1,
+                Ok(false) => {}
+                Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "résumé de pilotage non envoyé à un abonné"),
+            }
+        }
+        Ok(envoyes)
+    }
+
+    /// Envoie à une personne, avec le premier de ses rôles qui ouvre le pilotage.
+    async fn pilotage_resume_envoyer_un(&self, etab: Uuid, jour: NaiveDate, user: Uuid, roles: &[String]) -> Result<bool, EntDbError> {
+        for role in roles {
+            let corps = match self.pilotage_resume_texte(etab, user, role).await {
                 Ok(Some(t)) => t,
-                // Droit retiré ou rien à dire : pas de message.
+                // Ce rôle n'ouvre pas le pilotage, ou n'a rien à dire : essayer le suivant.
                 Ok(None) | Err(EntDbError::Forbidden) => continue,
                 Err(e) => return Err(e),
             };
+            let semaine = jour.iso_week();
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let avis = Avis {
                 etablissement_id: etab,
@@ -284,9 +309,9 @@ impl PgEnt {
             };
             notifier_comptes(&mut tx, &avis, &[user]).await?;
             tx.commit().await.map_err(db)?;
-            envoyes += 1;
+            return Ok(true);
         }
-        Ok(envoyes)
+        Ok(false)
     }
 
     /// Les chiffres d'ensemble du tableau de la personne pour le dernier mois calculé, ou rien.
@@ -321,12 +346,27 @@ impl PgEnt {
             .await
             .map_err(db)?
         {
-            let jour = self.aujourdhui_etablissement(etab).await?;
-            match self.pilotage_resume_envoyer_a(etab, jour).await {
+            let maintenant = self.maintenant_etablissement(etab).await?;
+            match self.pilotage_resume_envoyer_a(etab, maintenant.date(), maintenant.hour()).await {
                 Ok(n) => total += n,
                 Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "résumé de pilotage non envoyé pour un établissement"),
             }
         }
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_niveau_se_tait_quand_la_soustraction_devoilerait_le_reste() {
+        let cinq = [1.0; 5];
+        assert!(moyenne_niveau(&cinq, 5).is_some(), "le niveau est la classe");
+        assert!(moyenne_niveau(&[1.0; 6], 5).is_none(), "un seul autre élève");
+        assert!(moyenne_niveau(&[1.0; 9], 5).is_none(), "quatre autres");
+        assert!(moyenne_niveau(&[1.0; 10], 5).is_some(), "cinq autres");
+        assert!(moyenne_niveau(&[1.0; 4], 0).is_none(), "niveau trop petit");
     }
 }

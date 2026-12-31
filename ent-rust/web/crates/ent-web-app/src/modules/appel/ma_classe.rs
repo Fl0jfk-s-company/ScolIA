@@ -33,12 +33,29 @@ pub fn MaClasse() -> impl IntoView {
     let liste =
         LocalResource::new(|| async { session::client().ma_classe().await.unwrap_or_default() });
     // Comme le rappel des absences : un échec ou une liste vide ne montrent rien.
-    let comparaison = LocalResource::new(|| async {
-        session::client().pil_ma_classe().await.unwrap_or_default()
+    // La comparaison parcourt tout le niveau : elle ne se calcule qu'à l'ouverture du volet.
+    let ouvert = RwSignal::new(false);
+    let comparaison = LocalResource::new(move || {
+        let voulu = ouvert.get();
+        async move {
+            if voulu {
+                Some(session::client().pil_ma_classe().await.unwrap_or_default())
+            } else {
+                None
+            }
+        }
     });
     view! {
         {move || liste.get().filter(|l| !l.is_empty()).map(liste_vue)}
-        {move || comparaison.get().map(|l| l.into_iter().map(comparaison_vue).collect_view())}
+        {move || liste.get().is_some_and(|l| !l.is_empty()).then(|| view! {
+            <details class="ra-section" prop:open=move || ouvert.get_untracked() on:toggle=move |_| ouvert.set(true)>
+                <summary>"Ma classe face au niveau"</summary>
+                {move || match comparaison.get().flatten() {
+                    Some(l) => l.into_iter().map(comparaison_vue).collect_view().into_any(),
+                    None => view! { <p>"Calcul en cours…"</p> }.into_any(),
+                }}
+            </details>
+        })}
     }
 }
 
@@ -55,8 +72,8 @@ fn comparaison_vue(c: MaClassePilotageDto) -> impl IntoView {
         .unwrap_or_default();
     let lignes = c.assiduite.into_iter().chain(c.resultats);
     view! {
-        <details class="ra-section">
-            <summary>{format!("{} face au niveau", c.classe)}</summary>
+        <section>
+            <h3>{c.classe.clone()}</h3>
             <p>{format!("{} élèves dans la classe, {} dans le niveau.{periode} Un tiret signale un effectif trop petit.", c.effectif, c.effectif_niveau)}</p>
             <table class="fgc-tableau">
                 <caption class="ui-sr">"Moyennes par élève, classe et niveau"</caption>
@@ -65,7 +82,7 @@ fn comparaison_vue(c: MaClassePilotageDto) -> impl IntoView {
                     {lignes.map(|l| view! { <tr><th scope="row">{l.libelle}</th><td>{chiffre(l.classe)}</td><td>{chiffre(l.niveau)}</td></tr> }).collect_view()}
                 </tbody>
             </table>
-        </details>
+        </section>
     }
 }
 

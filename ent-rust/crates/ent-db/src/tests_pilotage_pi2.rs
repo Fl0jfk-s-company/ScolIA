@@ -312,10 +312,11 @@ async fn tableau_par_profil_epingles_et_journal() {
     ent.pilotage_ecrire_calcul(etab, "effectifs.au_jour", mois, "nuit", &[cel(125)]).await.unwrap();
     ent.pilotage_resume_abonner(etab, dir, "direction", true).await.unwrap();
     assert!(ent.pilotage_resume_abonne(etab, dir, "direction").await.unwrap());
-    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi + Duration::days(1)).await.unwrap(), 0, "pas un lundi");
-    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi).await.unwrap(), 1);
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi + Duration::days(1), 9).await.unwrap(), 0, "pas un lundi");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 2).await.unwrap(), 0, "pas la nuit");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 1);
     ent.pilotage_resume_abonner(etab, dir, "direction", false).await.unwrap();
-    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi).await.unwrap(), 0, "désabonné");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 0, "désabonné");
 }
 
 fn fin_de_mois(jour: NaiveDate) -> NaiveDate {

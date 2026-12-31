@@ -1095,7 +1095,9 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     assert_eq!(c.classe_id, classe);
     assert!(c.effectif >= 1 && c.effectif_niveau >= c.effectif);
     assert_eq!(c.assiduite.len(), 3);
-    assert!(c.assiduite.iter().all(|l| l.classe.is_some() == (c.effectif >= 5) && l.niveau.is_some() == (c.effectif_niveau >= 5)));
+    let reste = c.effectif_niveau - c.effectif;
+    let niveau_dit = c.effectif_niveau >= 5 && (reste == 0 || reste >= 5);
+    assert!(c.assiduite.iter().all(|l| l.classe.is_some() == (c.effectif >= 5) && l.niveau.is_some() == niveau_dit), "reste du niveau : {reste}");
     assert!(ent.pilotage_ma_classe_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap().is_empty(), "pas professeur principal");
     assert!(interdit(ent.pilotage_ma_classe_for_actor(etab, cast.parent_lea.user_id, "parent").await));
 }
