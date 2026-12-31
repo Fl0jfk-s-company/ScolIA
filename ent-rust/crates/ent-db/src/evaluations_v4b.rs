@@ -1372,8 +1372,6 @@ impl PgEnt {
 
     // ───────────────────────── Partage avec l'AESH (EVA-267) ─────────────────────────
 
-    /// Partage un sujet avec l'AESH d'un élève, avant l'évaluation (annoncée). Pour un sujet adapté, l'élève en est
-    /// destinataire. Donnée d'accompagnement : module santé exigé.
     /// Qui accompagne les élèves concernés par ce sujet, aujourd'hui et le jour de l'évaluation (EVA-267).
     pub async fn eva_v4b_partages_possibles_for_actor(
         &self,
@@ -1451,6 +1449,8 @@ impl PgEnt {
         Ok(possibles)
     }
 
+    /// Partage un sujet avec l'AESH d'un élève, avant l'évaluation (annoncée). Pour un sujet adapté, l'élève en est
+    /// destinataire. Donnée d'accompagnement : module santé exigé.
     pub async fn eva_v4b_partager_sujet_for_actor(
         &self,
         etab: Uuid,
