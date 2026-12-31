@@ -76,7 +76,7 @@ mod collegues;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
-mod competences;
+pub mod competences;
 mod competences_c2b;
 pub mod competences_c3c;
 pub mod competences_c5;
@@ -837,6 +837,14 @@ pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
+pub use ent_types::inscriptions_tests::{CandidatTestDto, SessionTestBody, SessionTestDto};
+pub use ent_types::inscriptions_avis_externe::{
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
+};
+pub use ent_types::inscriptions_contacts::{
+    CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
+    ETAPES_CONTACT, ORIGINES_CONTACT,
+};
 pub use ent_types::inscriptions_import::{
     ImportAffectesBody, ImportAffectesDto, LigneImportAffectesDto, COLONNES_AFFECTES,
 };

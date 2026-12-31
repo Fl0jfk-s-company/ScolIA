@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use ent_types::finances_comptes::{
-    CompteEnfantDto, CompteIncompletDto, MandatChoixDto, TrancheImposeeBody, TrancheImposeeDto,
+    CompteEnfantDto, CompteIncompletDto, MandatChoixDto, OrdreFratrie, TrancheImposeeBody, TrancheImposeeDto,
 };
 use uuid::Uuid;
 
@@ -290,6 +290,54 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v.unwrap_or(false))
+    }
+
+    /// Quel enfant a le rang 1 (`facturation.lire`).
+    pub async fn ordre_fratrie_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<OrdreFratrie, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let v: Option<String> =
+            sqlx::query_scalar("SELECT fratrie_ordre FROM ent_fin_parametres WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(OrdreFratrie::depuis_code(v.as_deref().unwrap_or_default()))
+    }
+
+    /// Change le rang 1 (`facturation.parametrer`) ; n'agit que sur les calculs à venir.
+    pub async fn regler_ordre_fratrie_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        ordre: OrdreFratrie,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationParametrer)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_fin_parametres (etablissement_id, fratrie_ordre) VALUES ($1, $2)
+             ON CONFLICT (etablissement_id) DO UPDATE SET fratrie_ordre = $2",
+        )
+        .bind(etab)
+        .bind(ordre.code())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "fratrie.ordre", "parametres").detail(ordre.code()),
+        )
+        .await?;
+        tx.commit().await.map_err(db)
     }
 
     /// Change la règle (`facturation.parametrer`) ; n'agit que sur les calculs à venir.

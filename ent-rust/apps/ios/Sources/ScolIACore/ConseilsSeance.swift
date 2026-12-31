@@ -26,6 +26,7 @@ public struct ParticipantConseil: Decodable, Equatable, Sendable {
     public let nom: String
     public let role: String
     public let presence: String
+    public let confidentialiteAcceptee: Bool?
 }
 
 public struct EleveSeanceConseil: Decodable, Equatable, Identifiable, Sendable {
@@ -76,7 +77,12 @@ public struct AvisConseilBody: Encodable, Equatable, Sendable {
 public struct EmargementConseilBody: Encodable, Equatable, Sendable {
     public let userId: String
     public let presence: String
-    public init(userId: String, presence: String) { self.userId = userId; self.presence = presence }
+    public let confidentialite: Bool
+    public init(userId: String, presence: String, confidentialite: Bool = false) {
+        self.userId = userId
+        self.presence = presence
+        self.confidentialite = confidentialite
+    }
 }
 
 /// Arrêt de l'examen d'un élève. L'avis d'examen et la proposition saisis sur le web sont renvoyés tels quels.

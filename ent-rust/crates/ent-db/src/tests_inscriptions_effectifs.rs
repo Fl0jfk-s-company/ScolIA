@@ -358,6 +358,7 @@ async fn import_des_eleves_affectes() {
         contenu: "nom;prenom;date_naissance;resp1_nom;resp1_email\nTableur;Zoé;01/03/2014;Tableur;parent.tableur@exemple.fr\n"
             .into(),
         appliquer: false,
+        prevenir: false,
     };
     let apercu = ent
         .importer_affectes_for_actor(etab, dir, role, camp, &corps)
@@ -375,6 +376,27 @@ async fn import_des_eleves_affectes() {
         .await
         .unwrap();
     assert_eq!((encore.crees, encore.lignes[0].sort.as_str()), (0, "deja_present"));
+    corps.contenu = "nom;prenom;date_naissance;resp1_nom;resp1_email\n\
+        Fratrie;Ana;02/04/2014;Fratrie;parent.fratrie@exemple.fr\n\
+        Fratrie;Léo;05/06/2015;Fratrie;parent.fratrie@exemple.fr\n"
+        .into();
+    corps.prevenir = true;
+    let prevenues = ent
+        .importer_affectes_for_actor(etab, dir, role, camp, &corps)
+        .await
+        .unwrap();
+    assert_eq!((prevenues.crees, prevenues.prevenus), (2, 1), "une famille, un message");
+    let (dossiers, messages): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ent_inscription_dossier
+                  WHERE etablissement_id = $1 AND deposant_email = $2 AND etat = 'a_completer'),
+                (SELECT count(*) FROM ent_inscription_envoi WHERE etablissement_id = $1 AND destinataire = $2)",
+    )
+    .bind(etab)
+    .bind("parent.fratrie@exemple.fr")
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((dossiers, messages), (2, 1));
     let eleves: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Tableur'")
         .bind(etab)
         .fetch_one(ent.pool_verif())
@@ -386,4 +408,300 @@ async fn import_des_eleves_affectes() {
             .await,
         Err(EntDbError::Forbidden)
     ));
+}
+
+/// I10 : un contact se saisit, passe à « dossier » quand un dossier porte sa famille, s'efface ; jamais pour un parent.
+#[tokio::test]
+async fn contacts_et_entonnoir() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let corps = ent_types::inscriptions_contacts::ContactInscriptionBody {
+        nom: "Prospect".into(),
+        email: Some("Contact.I10@exemple.fr".into()),
+        origine: "porte_ouverte".into(),
+        ..Default::default()
+    };
+    assert!(ent
+        .enregistrer_contact_inscription_for_actor(etab, dir, role, None, &Default::default())
+        .await
+        .is_err());
+    let l = ent
+        .enregistrer_contact_inscription_for_actor(etab, dir, role, None, &corps)
+        .await
+        .unwrap();
+    let c = l.iter().find(|c| c.nom == "Prospect").unwrap();
+    assert_eq!((c.etape.as_str(), c.email.as_deref()), ("nouveau", Some("contact.i10@exemple.fr")));
+    assert!(matches!(
+        ent.contacts_inscription_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str())
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let reste = ent
+        .supprimer_contact_inscription_for_actor(etab, dir, role, c.id)
+        .await
+        .unwrap();
+    assert!(reste.iter().all(|x| x.nom != "Prospect"));
+    ent.clore_reinscriptions_echues_tache().await.unwrap();
+}
+
+/// Page publique : seules les campagnes montrées apparaissent ; une demande par adresse et par jour ; le piège ignoré.
+#[tokio::test]
+async fn page_publique_et_demande_d_information() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Vitrine','2068-2069','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let montree = |l: Vec<ent_types::inscriptions_contacts::CampagnePubliqueDto>| l.iter().any(|c| c.libelle == "Vitrine");
+    assert!(!montree(ent.inscriptions_publiques(etab).await.unwrap()));
+    assert!(matches!(
+        ent.publier_campagne_sur_le_site_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, true)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.publier_campagne_sur_le_site_for_actor(etab, dir, role, camp, true)
+        .await
+        .unwrap();
+    assert!(montree(ent.inscriptions_publiques(etab).await.unwrap()));
+    let mut b = ent_types::inscriptions_contacts::DemandeInformationBody {
+        nom: "Site".into(),
+        email: "Site.Public@exemple.fr".into(),
+        ..Default::default()
+    };
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    b.email = "robot@exemple.fr".into();
+    b.site_web = "http://spam".into();
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_inscription_contact WHERE etablissement_id = $1 AND email IN ('site.public@exemple.fr','robot@exemple.fr')",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+/// INS-54 : le tiers répond une fois par son lien ; la famille n'a jamais l'avis.
+#[tokio::test]
+async fn avis_externe_par_lien_unique() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Avis','2069-2070','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, etat, statut, eleve_nom, eleve_prenom, niveau_demande, deposant_email)
+         VALUES ($1,$2,$3,'admission','en_instruction','en_instruction','Violon','Ana','6EME','famille.avis@exemple.fr')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let b = ent_types::inscriptions_avis_externe::DemandeAvisExterneBody {
+        organisme: "Conservatoire".into(),
+        email: "prof@conservatoire.example".into(),
+        question: "Niveau instrumental ?".into(),
+    };
+    assert!(matches!(
+        ent.demander_avis_externe_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), dossier, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent
+        .demander_avis_externe_for_actor(etab, dir, role, dossier, &b)
+        .await
+        .unwrap();
+    let id = l[0].id;
+    let messages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_inscription_envoi WHERE etablissement_id = $1 AND dossier_id = $2",
+    )
+    .bind(etab)
+    .bind(dossier)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(messages, 2, "le tiers et la famille");
+    let jeton = crate::inscriptions_avis_externe::jeton_avis_externe(id).unwrap();
+    assert!(ent.consulter_avis_externe(etab, id, "faux").await.is_err());
+    let vu = ent.consulter_avis_externe(etab, id, &jeton).await.unwrap();
+    assert_eq!((vu.eleve_prenom.as_str(), vu.niveau_vise.as_deref()), ("Ana", Some("6EME")));
+    let r = ent_types::inscriptions_avis_externe::ReponseAvisExterneBody {
+        id,
+        jeton: jeton.clone(),
+        sens: "favorable".into(),
+        texte: "Très bon niveau.".into(),
+    };
+    ent.repondre_avis_externe(etab, &r).await.unwrap();
+    assert!(ent.repondre_avis_externe(etab, &r).await.is_err(), "lien à usage unique");
+    assert!(ent.consulter_avis_externe(etab, id, &jeton).await.is_err());
+    let apres = ent
+        .avis_externes_for_actor(etab, dir, role, dossier)
+        .await
+        .unwrap();
+    assert_eq!(apres[0].sens.as_deref(), Some("favorable"));
+}
+
+/// INS-53 : session, candidats, une seule convocation, présence ; refusé aux familles.
+#[tokio::test]
+async fn session_de_tests_d_admission() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Tests','2070-2071','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, etat, statut, eleve_nom, eleve_prenom, deposant_email)
+         VALUES ($1,$2,$3,'admission','en_instruction','en_instruction','Test','Lou','famille.test@exemple.fr')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let b = ent_types::inscriptions_tests::SessionTestBody {
+        libelle: "Maths".into(),
+        debut: chrono::Utc::now() + chrono::Duration::days(10),
+        lieu: "Salle 12".into(),
+        surveillants: None,
+        consignes: None,
+        dossiers: vec![dossier],
+    };
+    assert!(matches!(
+        ent.creer_session_test_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent.creer_session_test_for_actor(etab, dir, role, camp, &b).await.unwrap();
+    let session = l[0].id;
+    assert_eq!(l[0].candidats.len(), 1);
+    assert_eq!(ent.convoquer_session_test_for_actor(etab, dir, role, session).await.unwrap(), 1);
+    assert_eq!(ent.convoquer_session_test_for_actor(etab, dir, role, session).await.unwrap(), 0);
+    ent.noter_presence_test_for_actor(etab, dir, role, session, dossier, Some("present"))
+        .await
+        .unwrap();
+    let apres = ent.sessions_tests_for_actor(etab, dir, role, camp).await.unwrap();
+    assert_eq!(apres[0].candidats[0].presence.as_deref(), Some("present"));
+    assert!(apres[0].candidats[0].convoque_le.is_some());
+}
+
+/// INS-09 : la décision de passage pose le niveau de la réinscription ; les autres décisions n'y touchent pas.
+#[tokio::test]
+async fn niveau_de_reinscription_apres_le_conseil() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let eleve = cast.eleve_lea_id;
+    let niveau = |code: &'static str, ordre: i16| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO ent_niveau (id, etablissement_id, code, libelle, ordre) VALUES ($1,$2,$3,$3,$4)
+                 ON CONFLICT (etablissement_id, code) DO UPDATE SET ordre = $4",
+            )
+            .bind(uuid::Uuid::new_v4())
+            .bind(etab)
+            .bind(code)
+            .bind(ordre)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    niveau("T-N1", 900).await;
+    niveau("T-N2", 901).await;
+    let n = sqlx::query(
+        "UPDATE ent_eleve_inscription SET niveau_id = (SELECT id FROM ent_niveau WHERE etablissement_id = $1 AND code = 'T-N1')
+          WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert!(n > 0, "le labo inscrit Léa");
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'reinscription','Passage','2071-2072','brouillon')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, statut, eleve_id, eleve_nom, eleve_prenom)
+         VALUES ($1,$2,$3,'reinscription','brouillon',$4,'Passage','Lea')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let lire = || {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT niveau_demande FROM ent_inscription_dossier WHERE id = $1")
+                .bind(dossier)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    for (decision, attendu) in [("aucune", None), ("passage", Some("T-N2")), ("redoublement", Some("T-N1"))] {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool_verif(), etab).await.unwrap();
+        crate::inscriptions_reactions::niveau_apres_conseil_tx(&mut tx, etab, eleve, decision)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(lire().await.as_deref(), attendu, "{decision}");
+    }
 }

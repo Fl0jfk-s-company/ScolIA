@@ -575,6 +575,142 @@ impl PgEnt {
         })
     }
 
+    /// Séries des années qui ne sont plus courantes (BUL-114).
+    pub(crate) async fn cns_series_passees(&self, etab: Uuid) -> Result<Vec<(Uuid, String)>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_as(
+            "SELECT s.id, s.libelle || ' (' || a.libelle || ')' FROM cns_serie s \
+               JOIN ent_annee_scolaire a ON a.etablissement_id = s.etablissement_id AND a.id = s.annee_id \
+              WHERE s.etablissement_id = $1 AND NOT a.courante ORDER BY a.date_debut DESC, s.libelle LIMIT 100",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
+    }
+
+    /// BUL-114 : reprend les conseils d'une série passée sur les classes de même code, au même jour de la semaine et à
+    /// la même heure locale (52 semaines par année d'écart). Tout ou rien, avec les refus ordinaires de la planification.
+    pub async fn copier_serie_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &CopieSerieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(SerieDto, Vec<String>), EntDbError> {
+        self.exiger_conseils(etab, actor, role, Action::ConseilsPlanifier)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let fuseau = structure::fuseau(&mut tx, etab).await?;
+        type Ligne = (String, Option<Uuid>, DateTime<Utc>, Option<DateTime<Utc>>, Option<Uuid>, Option<Uuid>);
+        let lignes: Vec<Ligne> = sqlx::query_as(
+            "WITH ecart AS ( \
+                 SELECT 364 * GREATEST(1, round((cur.date_debut - src.date_debut) / 365.25)::int) AS jours, cur.id AS annee \
+                   FROM cns_serie s \
+                   JOIN ent_annee_scolaire src ON src.etablissement_id = s.etablissement_id AND src.id = s.annee_id \
+                   JOIN ent_periode p ON p.etablissement_id = s.etablissement_id AND p.id = $3 \
+                   JOIN ent_annee_scolaire cur ON cur.etablissement_id = p.etablissement_id AND cur.id = p.annee_id \
+                  WHERE s.etablissement_id = $1 AND s.id = $2) \
+             SELECT anc.code, neuve.id, \
+                    ((c.debut AT TIME ZONE $4) + make_interval(days => ecart.jours)) AT TIME ZONE $4, \
+                    ((c.fin AT TIME ZONE $4) + make_interval(days => ecart.jours)) AT TIME ZONE $4, \
+                    salle.id, s2.niveau_id \
+               FROM cns_conseil c CROSS JOIN ecart \
+               JOIN cns_serie s2 ON s2.etablissement_id = c.etablissement_id AND s2.id = c.serie_id \
+               JOIN ent_classe anc ON anc.etablissement_id = c.etablissement_id AND anc.id = c.classe_id \
+               LEFT JOIN ent_classe neuve ON neuve.etablissement_id = c.etablissement_id AND neuve.annee_id = ecart.annee \
+                    AND neuve.code = anc.code AND neuve.archivee_le IS NULL \
+               LEFT JOIN ent_salle salle ON salle.etablissement_id = c.etablissement_id AND salle.id = c.salle_id AND salle.actif \
+              WHERE c.etablissement_id = $1 AND c.serie_id = $2 AND c.etat <> 'annule' \
+              ORDER BY c.debut, anc.code",
+        )
+        .bind(etab)
+        .bind(b.source_serie_id)
+        .bind(b.periode_id)
+        .bind(&fuseau)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        if lignes.is_empty() {
+            return Err(refus("la série à reprendre n'a aucun conseil"));
+        }
+        let niveau_id = lignes[0].5;
+        let mut absentes = Vec::new();
+        let mut classes = Vec::new();
+        for (code, classe, debut, fin, salle_id, _) in lignes {
+            match classe {
+                Some(classe_id) => classes.push(ClasseDeSerieDto { classe_id, debut, fin, salle_id }),
+                None => absentes.push(code),
+            }
+        }
+        if classes.is_empty() {
+            return Err(refus("aucune classe de cette série n'existe cette année"));
+        }
+        let saisie = SerieSaisieDto {
+            periode_id: b.periode_id,
+            niveau_id,
+            libelle: b.libelle.clone(),
+            president_user_id: b.president_user_id,
+            classes,
+        };
+        Ok((self.creer_serie_a(etab, actor, role, &saisie, maintenant).await?, absentes))
+    }
+
+    /// `conseils.rappel_preparation` (J-3) : professeurs principaux et professeurs. Un passage manqué se rattrape
+    /// jusqu'à la veille ; la clé porte la date, un report relance le rappel.
+    pub async fn conseils_rappels_preparation(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let fuseau = structure::fuseau(&mut tx, etab).await?;
+        let conseils: Vec<(Uuid, String, DateTime<Utc>, NaiveDateTime)> = sqlx::query_as(
+            "SELECT c.id, cl.code, c.debut, c.debut AT TIME ZONE $2 FROM cns_conseil c \
+               JOIN ent_classe cl ON cl.etablissement_id = c.etablissement_id AND cl.id = c.classe_id \
+              WHERE c.etablissement_id = $1 AND c.etat IN ('planifie', 'prepare') \
+                AND (c.debut AT TIME ZONE $2)::date - ($3 AT TIME ZONE $2)::date BETWEEN 1 AND 3",
+        )
+        .bind(etab)
+        .bind(&fuseau)
+        .bind(maintenant)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for (id, classe, debut, local) in conseils {
+            let comptes: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM cns_participant WHERE etablissement_id = $1 AND conseil_id = $2 \
+                    AND user_id IS NOT NULL AND role IN ('pp', 'professeur')",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if comptes.is_empty() {
+                continue;
+            }
+            let titre = format!("Préparer le conseil de classe {classe}");
+            let corps = format!("Le conseil se tient le {} : avis et notes au président à saisir.", local.format("%d/%m/%Y à %Hh%M"));
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "conseils.rappel_preparation",
+                titre: &titre,
+                corps: &corps,
+                eleve_id: None,
+                objet_id: id,
+                cle: format!("conseils.rappel_preparation:{id}:{}", debut.timestamp()),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+            n += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
     /// Reporte un conseil (CB-06) : nouvelle date, motif obligatoire. Un conseil `prepare` retombe à `planifie`
     /// (le dossier prêt n'est plus valable). Un conseil tenu, clos ou annulé ne se reporte pas.
     pub async fn reporter_conseil_a(

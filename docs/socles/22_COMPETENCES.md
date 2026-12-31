@@ -558,7 +558,7 @@ Acteurs : **PRF** professeur, **PP**, **CDD** coordonnateur de discipline, **CDP
 | CMP-105 | Importer un référentiel depuis un tableur | CDD | aperçu, rapport de rejets, échappement des cellules | `competences.referentiel_importe` |
 | CMP-106 | Charger un référentiel de diplôme (lycée professionnel), avec aide IA à la structure | CDD, DIR | session d'examen ; §12.2 | idem |
 | CMP-107 | Reprendre le référentiel de l'an passé en un geste (nouvelle version) | CDD, DIR | les éléments retirés restent retirés | `competences.referentiel_publie` |
-| CMP-108 | Partir d'un référentiel modèle fourni par ScolIA (par discipline, cycle 3 et 4) [H : à rédiger sur les programmes en vigueur, jamais de mémoire] | CDD | modèle = version de départ modifiable | idem |
+| CMP-108 | Partir d'un référentiel modèle fourni par ScolIA (par discipline, cycle 3 et 4) [H : à rédiger sur les programmes en vigueur, jamais de mémoire] | CDD | modèle = version de départ modifiable. Fait en V1 (30 décembre 2026) : dix modèles en titres officiels sourcés (`modeles_fournis.rs`), repris dans la saisie collée ; les textes non lisibles en entier sont laissés de côté | idem |
 | CMP-109 | Retirer un élément (plus proposé, historique gardé) | CDD ★ | jamais de suppression (CC-15) | `competences.element_retire` |
 | CMP-110 | Marquer un élément « adapté » (dispositif) | CDP | jamais imprimé « adapté » à un tiers | — |
 | CMP-111 | Choisir, par niveau et pour l'année : avec notes / sans notes / les deux (6ᵉ–4ᵉ) | DIR · `competences.parametrer` | 3ᵉ : notes obligatoires [V R-C04] ; figé au premier arrêt (R-C4) | `competences.parametres_figes` |

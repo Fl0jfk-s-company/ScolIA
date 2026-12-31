@@ -8,6 +8,31 @@ use uuid::Uuid;
 use crate::finances::db;
 use crate::service::{EntDbError, PgEnt};
 
+/// Note qui émet la pièce, au moment où elle est émise.
+pub(crate) async fn figer_emetteur_tx(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    facture: Uuid,
+) -> Result<(), EntDbError> {
+    let nom = crate::voyages_prestataires_repo::nom_etablissement(conn, etab).await?;
+    let (coordonnees, pied) = crate::documents_habillage::coordonnees_emetteur_tx(conn, etab).await?;
+    sqlx::query(
+        "INSERT INTO ent_fin_emetteur_piece (facture_id, etablissement_id, nom, coordonnees, mentions_pied, siren)
+         VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT siren FROM ent_fin_entite_facturation WHERE etablissement_id = $2),
+                 (SELECT siren FROM ent_cg_entite WHERE etablissement_id = $2)))
+         ON CONFLICT (facture_id) DO NOTHING",
+    )
+    .bind(facture)
+    .bind(etab)
+    .bind(nom)
+    .bind(coordonnees.join("\n"))
+    .bind(pied)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 impl PgEnt {
     /// PDF d'une pièce émise. L'appelant a déjà vérifié le droit de lire la facture.
     pub async fn pdf_facture_original(
@@ -39,7 +64,25 @@ impl PgEnt {
         // La situation de paiement n'entre pas dans le document : il ne dépend que de ce qui a été émis.
         let mut emise = facture.clone();
         emise.statut = FactureStatut::Emise;
-        let habillage = self.habillage_finances(etab).await?;
+        let mut habillage = self.habillage_finances(etab).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let emetteur: Option<(String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT nom, coordonnees, mentions_pied, siren FROM ent_fin_emetteur_piece
+              WHERE etablissement_id = $1 AND facture_id = $2",
+        )
+        .bind(etab)
+        .bind(facture.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // L'allure (logo, couleur) suit les réglages du jour ; qui émet, celui de l'émission.
+        if let Some((nom, coordonnees, pied, siren)) = emetteur {
+            habillage.etablissement = nom;
+            habillage.coordonnees = coordonnees.lines().map(str::to_string).collect();
+            habillage.mentions_pied = pied;
+            mentions.siren = siren;
+        }
         let contenu = domain_eleve::render_facture_pdf(&habillage, &emise, lignes, 0, &mentions);
         if garde.is_some() {
             return Ok(contenu);

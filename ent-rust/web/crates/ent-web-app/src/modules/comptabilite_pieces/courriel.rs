@@ -216,7 +216,7 @@ fn Simulation(ecriture: Ecriture) -> impl IntoView {
                 <label for="pie-sim-fichier">"Pièce jointe, ou message complet (.eml)"</label>
                 <input id="pie-sim-fichier" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.xml,.eml,message/rfc822" node_ref=champ on:change=choisir/>
                 {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-                <Bouton en_cours=ecriture.en_cours>"Faire arriver le message"</Bouton>
+                <Bouton soumettre=true en_cours=ecriture.en_cours>"Faire arriver le message"</Bouton>
             </form>
         </details>
     }

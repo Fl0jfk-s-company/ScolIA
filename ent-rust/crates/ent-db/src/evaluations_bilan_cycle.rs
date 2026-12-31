@@ -155,6 +155,18 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let niveaux: Vec<(Uuid, String, Option<i16>)> = sqlx::query_as(
+            "SELECT b.eleve_id, x.composante, x.niveau FROM ent_bilan_cycle b
+               JOIN ent_bilan_cycle_composante x ON x.etablissement_id = b.etablissement_id AND x.bilan_id = b.id
+              WHERE b.etablissement_id = $1 AND b.annee_id = $2 AND b.cycle = $3 AND b.eleve_id = ANY($4)",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(c)
+        .bind(eleves.iter().map(|e| e.0).collect::<Vec<_>>())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let lignes = eleves
             .into_iter()
@@ -168,6 +180,7 @@ impl PgEnt {
                     renseignees: r.map_or(0, |r| r.get("renseignees")),
                     avis: r.map_or(0, |r| r.get("avis")),
                     connaissances: r.map_or(0, |r| r.get("connaissances")),
+                    niveaux: niveaux.iter().filter(|n| n.0 == eleve_id).map(|n| (n.1.clone(), n.2)).collect(),
                 }
             })
             .collect();
@@ -190,7 +203,7 @@ impl PgEnt {
     pub async fn c4_dossier_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<BilanDossierDto, EntDbError> {
         Self::exiger_staff(role)?;
         let (classe, cycle) = self.c4_cycle_eleve(etab, eleve).await?;
-        let evalue = self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await?;
+        let evalue = self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await? || self.c4_coordonne(etab, actor, eleve).await?;
         let suit = self.c4_suit_la_classe(etab, actor, role, classe).await?;
         if !evalue && !suit {
             return Err(EntDbError::Forbidden);
@@ -262,7 +275,67 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // CMP-164 : proposition par la même méthode que les synthèses, sur la dernière année du cycle.
+        let points: Vec<(String, Uuid, NaiveDate, i16)> = sqlx::query_as(
+            "SELECT r.code, p.element_id, p.date_positionnement, n.equivalent_maitrise
+               FROM cmp_positionnement p
+               JOIN cmp_element e ON e.etablissement_id = p.etablissement_id AND e.id = p.element_id
+               JOIN ref_cmp_composante r ON r.id = e.composante_id
+               JOIN ref_cmp_echelle_niveau n ON n.id = p.niveau_id
+               JOIN ent_annee_scolaire y ON y.etablissement_id = p.etablissement_id AND y.id = $3
+                    AND p.date_positionnement BETWEEN y.date_debut AND y.date_fin
+              WHERE p.etablissement_id = $1 AND p.eleve_id = $2 AND p.statut = 'positionne' AND p.annule_le IS NULL
+                AND n.equivalent_maitrise IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let demandes: Vec<(String, String, NaiveDate, bool)> = sqlx::query_as(
+            "SELECT d.composante, coalesce(u.display_name, 'Membre de l''équipe'), d.echeance, d.repondue_le IS NOT NULL
+               FROM ent_bilan_cycle_demande d LEFT JOIN ent_user u ON u.id = d.destinataire_user_id
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 ORDER BY d.echeance, d.composante",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let collegues: Vec<(Uuid, String)> = if suit {
+            sqlx::query_as(
+                "SELECT DISTINCT u.id, u.display_name FROM ent_service_enseignement s
+                   JOIN ent_user u ON u.id = s.prof_user_id
+                   LEFT JOIN ent_groupe g ON g.id = s.groupe_id AND g.etablissement_id = s.etablissement_id
+                  WHERE s.etablissement_id = $1 AND s.annee_id = $3 AND s.etat <> 'annule' AND u.id <> $4
+                    AND (s.classe_id = $2 OR g.classe_id = $2 OR EXISTS (SELECT 1 FROM ent_groupe_classe gc
+                          WHERE gc.etablissement_id = s.etablissement_id AND gc.groupe_id = s.groupe_id AND gc.classe_id = $2))
+                  ORDER BY u.display_name",
+            )
+            .bind(etab)
+            .bind(classe)
+            .bind(annee)
+            .bind(actor)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            Vec::new()
+        };
         tx.commit().await.map_err(db)?;
+        let propositions = COMPOSANTES_SOCLE
+            .iter()
+            .filter_map(|(composante, _)| {
+                let p: Vec<_> = points
+                    .iter()
+                    .filter(|x| composante_referentiel(&x.0) == *composante)
+                    .map(|x| crate::competences_c3::PointCalcul { element: x.1, date: x.2, equivalent: x.3 })
+                    .collect();
+                let prop = crate::competences_c3::proposer(&p, "plus_recent", 2);
+                prop.rang.map(|niveau| BilanPropositionDto { composante: (*composante).to_string(), niveau, explication: prop.explication })
+            })
+            .collect();
         let bilan = match id {
             Some(id) => Some(self.eva_bilan(etab, id).await?),
             None => None,
@@ -286,13 +359,19 @@ impl PgEnt {
             peut_saisir: evalue && statut == "brouillon",
             peut_arreter: suit && statut == "brouillon",
             peut_viser: direction(role) && self.a_action_etablissement(etab, actor, role, Action::BulletinsPublier).await?,
+            propositions,
+            demandes: demandes
+                .into_iter()
+                .map(|(composante, destinataire, echeance, repondue)| BilanDemandeDto { composante, destinataire, echeance, repondue })
+                .collect(),
+            collegues,
         })
     }
 
     /// Avis d'un membre de l'équipe sur une composante (interne, jamais publié). Texte et niveau vides : avis retiré.
     pub async fn c4_avis_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid, b: &AvisBilanBody) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
-        if !self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await? {
+        if !self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await? && !self.c4_coordonne(etab, actor, eleve).await? {
             return Err(EntDbError::Forbidden);
         }
         self.exiger_eleve_visible(etab, actor, role, eleve).await?;
@@ -355,6 +434,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        sqlx::query(
+            "UPDATE ent_bilan_cycle_demande SET repondue_le = now(), modifie_le = now()
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND composante = $3 AND destinataire_user_id = $4 AND repondue_le IS NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(&b.composante)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -383,6 +473,203 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// R-C24 : le coordonnateur du dispositif de l'élève est co-rédacteur de droit.
+    async fn c4_coordonne(&self, etab: Uuid, actor: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r = crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, actor, eleve).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// CMP-248 : le professeur principal ou la direction demande un appui à un collègue de la classe. Redemander
+    /// repousse l'échéance et rouvre la demande.
+    pub async fn c4_demander_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid, b: &DemandeAppuiBody) -> Result<(), EntDbError> {
+        Self::exiger_staff(role)?;
+        let (classe, _) = self.c4_cycle_eleve(etab, eleve).await?;
+        if !self.c4_suit_la_classe(etab, actor, role, classe).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+        if !composante_connue(&b.composante) {
+            return Err(invalide("composante du socle inconnue"));
+        }
+        if b.echeance < self.aujourdhui_etablissement(etab).await? {
+            return Err(invalide("l'échéance est passée"));
+        }
+        let collegue = self.c4_dossier_for_actor(etab, actor, role, eleve).await?.collegues.iter().any(|c| c.0 == b.user_id);
+        if !collegue {
+            return Err(invalide("cette personne n'enseigne pas à la classe"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO ent_bilan_cycle_demande (etablissement_id, eleve_id, composante, destinataire_user_id, demandeur_user_id, echeance)
+             VALUES ($1,$2,$3,$4,$5,$6)
+             ON CONFLICT (etablissement_id, eleve_id, composante, destinataire_user_id)
+             DO UPDATE SET echeance = EXCLUDED.echeance, repondue_le = NULL, demandeur_user_id = EXCLUDED.demandeur_user_id, modifie_le = now()
+             RETURNING id",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(&b.composante)
+        .bind(b.user_id)
+        .bind(actor)
+        .bind(b.echeance)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let corps = format!("Un avis vous est demandé pour un bilan de fin de cycle, avant le {}.", b.echeance.format("%d/%m/%Y"));
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "competences.appui_demande",
+            titre: "Appui demandé sur un bilan",
+            corps: &corps,
+            eleve_id: Some(eleve),
+            objet_id: id,
+            cle: format!("competences.appui_demande:{id}:{}", b.echeance),
+        };
+        crate::notif_modules::notifier_comptes(&mut tx, &avis, &[b.user_id]).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// CMP-254 : vise d'un coup les bilans arrêtés de la classe qui n'appellent pas de regard un par un (aucune
+    /// composante non évaluable, aucune réouverture, aucune demande d'appui en attente) ; rend les exclus.
+    pub async fn c4_viser_classe_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, classe: Uuid) -> Result<VisaLotDto, EntDbError> {
+        self.c4_exiger_chef(etab, actor, role).await?;
+        let tableau = self.c4_classe_for_actor(etab, actor, role, classe).await?;
+        let mut out = VisaLotDto { vises: 0, exclus: Vec::new() };
+        for l in tableau.lignes.iter().filter(|l| l.statut == "valide") {
+            let Some(id) = l.bilan_id else { continue };
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (corrige, attend): (bool, bool) = sqlx::query_as(
+                "SELECT b.version_no > 1,
+                        EXISTS (SELECT 1 FROM ent_bilan_cycle_demande d WHERE d.etablissement_id = b.etablissement_id
+                                   AND d.eleve_id = b.eleve_id AND d.repondue_le IS NULL)
+                   FROM ent_bilan_cycle b WHERE b.etablissement_id = $1 AND b.id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            let motif = if l.niveaux.iter().any(|n| n.1.is_none()) {
+                Some("composante non évaluable")
+            } else if corrige {
+                Some("bilan rectifié après réouverture")
+            } else if attend {
+                Some("appui demandé sans réponse")
+            } else {
+                None
+            };
+            match motif {
+                Some(m) => out.exclus.push((l.nom.clone(), m.to_string())),
+                None => {
+                    self.c4_viser_for_actor(etab, actor, role, id).await?;
+                    out.vises += 1;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// CMP-174 : rappel aux responsables qui n'ont pas pris connaissance, 15 puis 30 jours après le visa.
+    pub async fn c4_relances_automatiques(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let annee = self.eva_annee_courante(etab).await?;
+        let derniere = self.c4_derniere_periode(etab, annee).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let dus: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+            "SELECT b.eleve_id, b.id, $3 - b.vise_le::date >= 30 FROM ent_bilan_cycle b
+              WHERE b.etablissement_id = $1 AND b.annee_id = $2 AND b.statut = 'vise' AND $3 - b.vise_le::date BETWEEN 15 AND 45
+                AND NOT EXISTS (SELECT 1 FROM ent_bilan_cycle_connaissance c WHERE c.etablissement_id = b.etablissement_id
+                                   AND c.bilan_id = b.id AND c.version_no = b.version_no)",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut visibles = Vec::new();
+        for (eleve, bilan, second) in dus {
+            // Même condition que la lecture par la famille : le bulletin de la dernière période est publié.
+            let publiees = self.periodes_publiees_famille(etab, eleve).await?;
+            if derniere.is_some_and(|p| publiees.contains(&p)) {
+                visibles.push((eleve, bilan, second));
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut n = 0;
+        for (eleve, bilan, second) in visibles {
+            let rang = if second { "j30" } else { "j15" };
+            let comptes: Vec<Uuid> = crate::campagnes::responsables_de(&mut tx, etab, &[eleve]).await?.iter().map(|r| r.user_id).collect();
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "bilan_cycle",
+                titre: "Un bilan attend votre lecture",
+                corps: "Un bilan de fin de cycle de votre enfant attend votre prise de connaissance.",
+                eleve_id: Some(eleve),
+                objet_id: bilan,
+                cle: format!("bilan_cycle:{bilan}:{rang}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+            n += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
+    /// CMP-177 : le bilan de fin de cycle en document, avec les droits de lecture du bilan lui-même.
+    pub async fn c4_document_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+        let b = self
+            .bilans_cycle_eleve_for_actor(etab, actor, role, eleve)
+            .await?
+            .into_iter()
+            .find(|b| b.id == id && b.statut != "brouillon")
+            .ok_or_else(introuvable)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nom: String = sqlx::query_scalar("SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let etablissement = self.eva_nom_etablissement(etab).await?;
+        let libelle = |code: &str| COMPOSANTES_SOCLE.iter().find(|c| c.0 == code).map_or_else(|| code.to_string(), |c| c.1.to_string());
+        let niveau = |n: i16| match n {
+            1 => "Maîtrise insuffisante",
+            2 => "Maîtrise fragile",
+            3 => "Maîtrise satisfaisante",
+            _ => "Très bonne maîtrise",
+        };
+        let mut champs = vec![("Élève".to_string(), nom), ("Cycle".to_string(), b.cycle.to_string())];
+        champs.extend(b.composantes.iter().map(|c| (libelle(&c.composante), niveau(c.niveau).to_string())));
+        champs.extend(b.non_evaluables.iter().map(|c| (libelle(c), "Non évaluable".to_string())));
+        let mut blocs = vec![ent_pdf::Bloc::Champs(champs)];
+        if !b.synthese.trim().is_empty() {
+            blocs.push(ent_pdf::Bloc::Paragraphe(b.synthese.clone()));
+        }
+        let mention = match (b.statut.as_str(), b.vise_le) {
+            ("vise", Some(le)) => format!("Visé par le chef d'établissement le {}.", le.format("%d/%m/%Y")),
+            _ => "Arrêté en conseil, visa du chef d'établissement en attente.".to_string(),
+        };
+        blocs.push(ent_pdf::Bloc::Paragraphe(mention));
+        if b.version > 1 {
+            blocs.push(ent_pdf::Bloc::Paragraphe(format!("Version rectifiée n° {}.", b.version)));
+        }
+        let habillage = ent_pdf::Habillage::simple(&etablissement);
+        let contenu = ent_pdf::Contenu {
+            gabarit: ent_pdf::Gabarit::Attestation,
+            titre: "Bilan de fin de cycle".to_string(),
+            blocs,
+            ..ent_pdf::Contenu::default()
+        };
+        let meta = ent_pdf::Meta { titre: "Bilan de fin de cycle".to_string(), auteur: etablissement, creation: None };
+        Ok((format!("bilan-cycle-{}.pdf", b.cycle), ent_pdf::rendre_document(meta, &habillage, &contenu)))
     }
 
     /// Visa du chef d'établissement : seul un bilan arrêté se vise ; il est ensuite figé.

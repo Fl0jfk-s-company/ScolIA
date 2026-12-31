@@ -42,6 +42,8 @@ fn Ligne(p: PurgeInternatDto, ecriture: Ecriture) -> impl IntoView {
     let libelle = match p.categorie.as_str() {
         "presences" => "Présences et départs des activités",
         "transports" => "Abonnements de car terminés",
+        "cantine_passages" => "Passages au self",
+        "cantine_consignes" => "Consultations des consignes alimentaires",
         _ => "Covoiturage",
     };
     let detail = match (p.duree_mois, p.jusqu_au) {

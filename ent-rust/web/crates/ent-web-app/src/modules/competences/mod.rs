@@ -15,11 +15,13 @@
 //! toujours échappé, jamais de HTML ; aucune réponse n'est gardée (le serveur répond `no-store`).
 
 pub mod modele;
+pub mod modeles_fournis;
 
 use ent_types::competences::{
     ElementDto, NouvelElementDto, ReferentielDto, ReferentielNationalDto, VersionDetailDto,
 };
 use ent_types::referentiel_admin::{AnneeStatutDto, NiveauDto};
+use ent_web_api::competences::CorrespondanceDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
@@ -605,6 +607,9 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
         </section>
         {move || cible_adaptation.get().map(|e| view! { <AdapterUnElement ordinaire=e cible=cible_adaptation ecriture=ecriture/> })}
         {move || cible_modification.get().map(|e| view! { <ModifierUnElement element=e cible=cible_modification ecriture=ecriture/> })}
+        {(d.version.numero > 1).then_some(move || moteur.get().a(GERER).then(|| view! {
+            <Correspondances version_id=version_id ecriture=ecriture/>
+        }))}
         {est_brouillon.then_some(move || moteur.get().a(GERER).then(|| {
             let elements = elements_pour_formulaire.clone();
             let existants = elements.clone();
@@ -861,6 +866,79 @@ fn AjouterElement(
     }
 }
 
+/// CMP-114 : quel élément de la version précédente devient quel élément de celle-ci. Rien n'est retenu sans validation.
+#[component]
+fn Correspondances(version_id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let donnees = LocalResource::new(move || {
+        let lire = ouvert.get();
+        async move {
+            if lire {
+                Some(session::client().cmp_correspondance(version_id).await)
+            } else {
+                None
+            }
+        }
+    });
+    view! {
+        <section class="cmp-section" aria-labelledby="cmp-corr">
+            <h2 id="cmp-corr" class="vs-section-titre">"Correspondance avec la version précédente"</h2>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Comparer les deux versions"</Bouton>
+            {move || match donnees.get().flatten() {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+                Some(Ok(c)) => view! { <TableCorrespondances version_id=version_id c=c ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn TableCorrespondances(
+    version_id: Uuid,
+    c: CorrespondanceDto,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let mut options = vec![(String::new(), "Aucun équivalent".to_string())];
+    options.extend(
+        c.nouveaux
+            .iter()
+            .map(|n| (n.id.to_string(), format!("{} : {}", n.code, n.libelle))),
+    );
+    let choix: Vec<(Uuid, String, RwSignal<String>)> = c
+        .lignes
+        .into_iter()
+        .map(|l| {
+            let initial = l.retenu.or(l.propose).map(|i| i.to_string());
+            (
+                l.ancien.id,
+                format!("{} : {}", l.ancien.code, l.ancien.libelle),
+                RwSignal::new(initial.unwrap_or_default()),
+            )
+        })
+        .collect();
+    let valeurs = StoredValue::new(choix.clone());
+    let enregistrer = Callback::new(move |_| {
+        let paires: Vec<(Uuid, Uuid)> = valeurs.with_value(|v| {
+            v.iter()
+                .filter_map(|(a, _, s)| Uuid::parse_str(&s.get_untracked()).ok().map(|n| (*a, n)))
+                .collect()
+        });
+        ecriture.lancer(async move {
+            let n = session::client()
+                .cmp_poser_correspondance(version_id, &paires)
+                .await?;
+            Ok(format!("{n} correspondance(s) enregistrée(s)."))
+        });
+    });
+    view! {
+        {choix.into_iter().map(|(a, libelle, valeur)| view! {
+            <Selection id=format!("cmp-corr-{a}") libelle=libelle valeur=valeur options=options.clone()/>
+        }).collect_view()}
+        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Valider la correspondance"</Bouton>
+    }
+}
+
 /// Saisie d'un référentiel entier (un diplôme, par exemple) en collant les lignes d'un tableur.
 #[component]
 fn ImporterElements(
@@ -871,6 +949,28 @@ fn ImporterElements(
     let elements = StoredValue::new(elements);
     let texte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let modele_choisi = RwSignal::new(String::new());
+    let options_modeles: Vec<(String, String)> =
+        std::iter::once((String::new(), "Aucun".to_string()))
+            .chain(
+                modeles_fournis::MODELES
+                    .iter()
+                    .map(|m| (m.cle.to_string(), m.titre.to_string())),
+            )
+            .collect();
+    let choix = move || {
+        let cle = modele_choisi.get();
+        modeles_fournis::MODELES.iter().find(|m| m.cle == cle)
+    };
+    let remplir = Callback::new(move |_| {
+        if let Some(m) = modeles_fournis::MODELES
+            .iter()
+            .find(|m| m.cle == modele_choisi.get_untracked())
+        {
+            erreur.set(None);
+            texte.set(m.lignes());
+        }
+    });
     let importer = Callback::new(move |_| {
         let lignes =
             match elements.with_value(|ex| modele::lignes_import(&texte.get_untracked(), ex)) {
@@ -914,6 +1014,12 @@ fn ImporterElements(
         <section class="cmp-section" aria-labelledby="cmp-import">
             <h2 id="cmp-import" class="vs-section-titre">"Coller plusieurs éléments"</h2>
             <p class="texte-attenue">"Une ligne par élément : nature (bloc, competence, item) ; code ; libellé ; code du parent ; composante du socle (pour un item)."</p>
+            <Selection id="cmp-import-modele" libelle="Partir d'un modèle fourni" valeur=modele_choisi options=options_modeles
+                aide="Les lignes sont placées ci-dessous pour être relues et modifiées avant l'ajout."/>
+            {move || choix().map(|m| view! { <p class="texte-attenue">{m.source}</p> })}
+            <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || choix().is_none()) on_click=remplir>
+                "Reprendre ce modèle"
+            </Bouton>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
             <ZoneTexte id="cmp-import-lignes" libelle="Lignes" valeur=texte/>
             <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=importer>

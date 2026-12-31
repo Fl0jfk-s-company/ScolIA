@@ -55,15 +55,37 @@ public struct CompteFamille: Decodable, Equatable, Sendable {
     public let echeances: [EcheanceFamille]?
     public let mandats: [MandatFamille]?
     public let soldesComptabilite: [SoldeComptabilite]?
-    public init(foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = [], soldesComptabilite: [SoldeComptabilite]? = []) {
+    public let foyerId: String?
+    public init(foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = [], soldesComptabilite: [SoldeComptabilite]? = [], foyerId: String? = nil) {
         self.foyer = foyer; self.soldeCentimes = soldeCentimes; self.creditCentimes = creditCentimes
         self.factures = factures; self.echeances = echeances; self.mandats = mandats
         self.soldesComptabilite = soldesComptabilite
+        self.foyerId = foyerId
     }
 }
 
 public struct EspaceFinancesFamille: Decodable, Equatable, Sendable {
     public let comptes: [CompteFamille]?
+    public let releves: [ReleveSimplifie]?
+}
+
+/// FAC-252 : combien payer, comment et qui appeler, en mots simples.
+public struct ReleveSimplifie: Decodable, Equatable, Sendable {
+    public let foyerId: String
+    public let duCentimes: Int64?
+    public let commentPayer: String?
+    public let contact: String?
+    public init(foyerId: String, duCentimes: Int64? = 0, commentPayer: String? = "", contact: String? = "") {
+        self.foyerId = foyerId; self.duCentimes = duCentimes; self.commentPayer = commentPayer; self.contact = contact
+    }
+
+    /// Les lignes à afficher sous le solde ; rien à dire sur le paiement quand rien n'est dû.
+    public var lignes: [String] {
+        var l: [String] = []
+        if (duCentimes ?? 0) > 0, let c = commentPayer, !c.isEmpty { l.append(c) }
+        if let c = contact, !c.isEmpty { l.append("Une question ? \(c)") }
+        return l
+    }
 }
 
 /// Logique d'écran pure (testée hors iOS). Le serveur décide de tout ; l'appli affiche.

@@ -30,6 +30,12 @@ pub struct PreControle {
     pub peut_completer: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TexteTravaille {
+    pub matiere_id: Uuid,
+    pub texte: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ElementsTravailles {
     pub classe_id: Uuid,
@@ -65,6 +71,17 @@ impl ApiClient {
         Ok(r.get("personnes")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(0) as u32)
+    }
+
+    /// Éléments travaillés d'une classe (CMP-144 : reprise d'un autre groupe).
+    pub async fn cmp_elements_de_classe(
+        &self,
+        classe: Uuid,
+        periode: Uuid,
+    ) -> Result<Vec<TexteTravaille>, ApiError> {
+        let chemin =
+            format!("/competences/classes/{classe}/elements-travailles?periode_id={periode}");
+        self.appel(Methode::Get, &chemin, None).await
     }
 
     pub async fn cmp_elements_travailles(&self, e: &ElementsTravailles) -> Result<(), ApiError> {

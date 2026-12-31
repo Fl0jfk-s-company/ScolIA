@@ -38,6 +38,60 @@ pub struct MentionsFacture {
     pub original: bool,
     /// Débiteur qui n'est pas une famille (organisme, entreprise) : mentions obligatoires entre professionnels.
     pub professionnel: Option<ClientProfessionnel>,
+    /// SIREN du vendeur : entité de facturation, sinon entité comptable.
+    pub siren: Option<String>,
+    /// Numéro de la facture qu'un avoir corrige.
+    pub facture_origine: Option<String>,
+    /// Période des prestations facturées (première et dernière date portées par les lignes).
+    pub periode: Option<(NaiveDate, NaiveDate)>,
+    /// Totaux toutes taxes des lignes par régime de TVA des articles ; les lignes d'un article non qualifié n'y sont pas.
+    pub tva: Vec<TotalTva>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TotalTva {
+    pub regime: String,
+    pub taux_bps: Option<i32>,
+    pub total_centimes: i64,
+}
+
+/// Mention de TVA d'une pièce : le motif d'exonération ou la taxe comprise dans les prix (CGI ann. II art. 242 nonies A).
+/// `total_piece` sert à n'écrire le montant d'une part que lorsque la pièce mêle plusieurs régimes.
+pub fn mentions_tva(tva: &[TotalTva], total_piece: i64) -> Vec<String> {
+    tva.iter()
+        .filter_map(|t| {
+            let seul = t.total_centimes == total_piece;
+            match (t.regime.as_str(), t.taux_bps) {
+                ("exonere_261_4_4", _) if seul => Some(
+                    "TVA non applicable : exonération de l'article 261-4-4° a du Code général des impôts.".to_string(),
+                ),
+                ("exonere_261_4_4", _) => Some(format!(
+                    "Exonéré de TVA (article 261-4-4° a du Code général des impôts) : {}",
+                    euros_centimes(t.total_centimes)
+                )),
+                ("hors_champ", _) if seul => Some("Somme hors du champ de la TVA.".to_string()),
+                ("hors_champ", _) => Some(format!(
+                    "Hors du champ de la TVA : {}",
+                    euros_centimes(t.total_centimes)
+                )),
+                ("taxable", Some(bps)) if bps > 0 => {
+                    let ttc = i128::from(t.total_centimes);
+                    let diviseur = 10_000 + i128::from(bps);
+                    let ht = ((ttc.abs() * 10_000 + diviseur / 2) / diviseur * ttc.signum()) as i64;
+                    let taux = match bps % 100 {
+                        0 => format!("{}", bps / 100),
+                        r => format!("{},{r:02}", bps / 100),
+                    };
+                    Some(format!(
+                        "TVA à {taux} % : {} sur {} hors taxes",
+                        euros_centimes(t.total_centimes - ht),
+                        euros_centimes(ht)
+                    ))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// Ce que la facture d'un organisme doit porter (F11).
@@ -75,11 +129,20 @@ pub fn render_facture_pdf(
     );
     d.titre(piece);
     d.paragraphe(&format!("Numéro : {}", facture.numero));
+    if let Some(o) = &mentions.facture_origine {
+        d.paragraphe(&format!("Avoir sur la facture : {o}"));
+    }
     if let Some(e) = facture.emise_at {
         d.paragraphe(&format!(
             "Date d'émission : {}",
             jour(crate::repas_r0::heure_paris(e).date())
         ));
+    }
+    if let Some(s) = &mentions.siren {
+        d.paragraphe(&format!("SIREN de l'émetteur : {s}"));
+    }
+    if let Some((debut, fin)) = mentions.periode {
+        d.paragraphe(&format!("Prestations du {} au {}", jour(debut), jour(fin)));
     }
     if !mentions.destinataire.is_empty() {
         d.paragraphe(&format!("Destinataire : {}", mentions.destinataire));
@@ -127,6 +190,9 @@ pub fn render_facture_pdf(
     d.tableau(&t);
     d.espace(6.0);
     d.ligne_droite("Total", &euros_centimes(facture.total_centimes), true);
+    for m in mentions_tva(&mentions.tva, facture.total_centimes) {
+        d.paragraphe(&m);
+    }
     if !mentions.avoir {
         let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
         if !mentions.original {
@@ -217,6 +283,24 @@ mod tests {
     use crate::facturation::MoyenPaiement;
     use chrono::Utc;
     use uuid::Uuid;
+
+    fn tva(regime: &str, taux_bps: Option<i32>, total_centimes: i64) -> TotalTva {
+        TotalTva { regime: regime.into(), taux_bps, total_centimes }
+    }
+
+    #[test]
+    fn mentions_de_tva_selon_les_regimes() {
+        let seule = mentions_tva(&[tva("exonere_261_4_4", None, 5000)], 5000);
+        assert_eq!(seule.len(), 1);
+        assert!(seule[0].starts_with("TVA non applicable"), "{}", seule[0]);
+        let melange = mentions_tva(&[tva("exonere_261_4_4", None, 5000), tva("taxable", Some(2000), 1200)], 6200);
+        assert!(melange[0].ends_with("50,00 EUR"), "{}", melange[0]);
+        assert_eq!(melange[1], "TVA à 20 % : 2,00 EUR sur 10,00 EUR hors taxes");
+        // Un avoir : mêmes mentions, montants négatifs.
+        let avoir = mentions_tva(&[tva("taxable", Some(550), -10550)], -10550);
+        assert_eq!(avoir[0], "TVA à 5,50 % : -5,50 EUR sur -100,00 EUR hors taxes");
+        assert!(mentions_tva(&[], 100).is_empty());
+    }
 
     #[test]
     fn facture_pdf_commence_par_header() {

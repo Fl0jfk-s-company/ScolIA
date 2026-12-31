@@ -62,6 +62,8 @@ impl PgEnt {
                 }
             }
         }
+        // Même passage quotidien : les contacts sans geste depuis trois ans sont effacés (I10).
+        self.purger_contacts_echus_tache().await?;
         Ok(total)
     }
 

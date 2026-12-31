@@ -118,6 +118,19 @@ private struct FicheConseilSeance: View {
                         ForEach(ConseilsSeance.presences, id: \.code) { Text($0.libelle).tag($0.code) }
                     }
                     .disabled(envoi)
+                    // BUL-464 : le rappel de confidentialité des délégués est noté une fois.
+                    if p.role.hasPrefix("delegue_") {
+                        if p.confidentialiteAcceptee == true {
+                            Text("Confidentialité acceptée").font(.footnote)
+                        } else {
+                            Button("Confidentialité rappelée et acceptée") {
+                                geste("conseil-confidentialite:\(id):\(p.userId)") {
+                                    try await client.emargerConseil(id, EmargementConseilBody(userId: p.userId, presence: p.presence, confidentialite: true), cle: $0)
+                                }
+                            }
+                            .disabled(envoi || !ConseilsSeance.presences.contains { $0.code == p.presence })
+                        }
+                    }
                 }
             }
         }

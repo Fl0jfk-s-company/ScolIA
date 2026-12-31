@@ -521,7 +521,12 @@ async fn regle_fratrie(State(st): State<AppState>, s: EntSession) -> Res<Json<Re
         .regle_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
         .await
         .map_err(map_db)?;
-    Ok(Json(RegleFratrieDto { par_foyer_de_vie }))
+    let ordre = st
+        .ent
+        .ordre_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RegleFratrieDto { par_foyer_de_vie, ordre: Some(ordre) }))
 }
 
 async fn regler_fratrie(
@@ -533,5 +538,11 @@ async fn regler_fratrie(
         .regler_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, b.par_foyer_de_vie)
         .await
         .map_err(map_db)?;
+    if let Some(ordre) = b.ordre {
+        st.ent
+            .regler_ordre_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, ordre)
+            .await
+            .map_err(map_db)?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

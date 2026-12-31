@@ -59,6 +59,9 @@ fun EcranFactures(modele: AppModele) {
             espace.comptes.forEach { c ->
                 Titre(c.foyer)
                 Text(FacturesFamille.solde(c), Modifier.testTag("factures-solde"))
+                espace.releves.firstOrNull { it.foyerId == c.foyerId }?.lignes()?.forEach {
+                    Text(it, Modifier.testTag("factures-comment-payer"))
+                }
                 c.soldesComptabilite.forEach { s -> Text(FacturesFamille.soldeComptabilite(s), Modifier.testTag("factures-solde-comptabilite")) }
                 FacturesFamille.prochaines(c).forEach { e ->
                     Ligne(
