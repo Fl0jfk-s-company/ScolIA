@@ -23,6 +23,7 @@ pub fn ReglagesSalles(
     let erreur = RwSignal::new(None::<String>);
     let charger = move || {
         let Ok(id) = Uuid::parse_str(&salle.get_untracked()) else {
+            ecriture.manque("Choisissez une salle.");
             return;
         };
         spawn_local(async move {

@@ -684,11 +684,13 @@ impl PgEnt {
         let (mut faits, mut echecs) = (0, 0);
         for (code, periode) in file {
             // Couple impossible (déposé par une version antérieure) : retiré comme « rien à compter », sans échec.
-            let possible = nature_calculable(&code, &self.pilotage_periode_lire(etab, periode).await?.nature);
-            let resultat = if possible {
-                self.pilotage_calculer_interne(etab, &code, periode, "evenement").await
-            } else {
-                Ok(None)
+            // Une période illisible ne compte que comme l'échec de sa ligne : la file continue.
+            let resultat = match self.pilotage_periode_lire(etab, periode).await {
+                Ok(p) if nature_calculable(&code, &p.nature) => {
+                    self.pilotage_calculer_interne(etab, &code, periode, "evenement").await
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(e),
             };
             match resultat {
                 Ok(Some(_)) => faits += 1,

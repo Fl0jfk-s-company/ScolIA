@@ -401,6 +401,7 @@ fn PanneauReponse(
         let Some(id) = impact_id() else { return };
         let agents: Vec<Uuid> = volontaires.get_untracked().into_iter().collect();
         if agents.is_empty() {
+            ecriture.manque("Choisissez au moins un agent.");
             return;
         }
         ouvert.set(false);

@@ -139,6 +139,7 @@ fn PremiersSecours(ecriture: Ecriture) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let envoyer = Callback::new(move |_| {
         let Some((eleve, _)) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let mesures: Vec<String> = liste

@@ -515,6 +515,7 @@ fn DialogueRequalifier(
         ev.prevent_default();
         let code = nature.get_untracked();
         if code.is_empty() {
+            ecriture.manque("Indiquez un code.");
             return;
         }
         let n = note.get_untracked();

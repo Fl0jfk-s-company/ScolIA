@@ -116,6 +116,7 @@ fn Reglages(r: ReglagesDemandesDto, ecriture: Ecriture) -> impl IntoView {
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                 let libelle = nouveau.get_untracked();
                 if libelle.trim().is_empty() {
+                    ecriture.manque("Indiquez un libellé.");
                     return;
                 }
                 ecriture.lancer(async move {

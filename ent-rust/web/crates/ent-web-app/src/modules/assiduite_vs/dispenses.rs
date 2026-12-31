@@ -238,6 +238,7 @@ fn FormulairePose(ecriture: Ecriture) -> impl IntoView {
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Some((id, _)) = eleve.get_untracked() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let choisie = cibles

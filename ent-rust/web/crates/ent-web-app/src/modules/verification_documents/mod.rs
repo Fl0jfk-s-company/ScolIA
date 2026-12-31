@@ -87,6 +87,7 @@ pub fn PageVerifierDocument() -> impl IntoView {
     let verifier = move || {
         let c = code.get_untracked().trim().to_string();
         if c.is_empty() {
+            ecriture.manque("Saisissez le code du document.");
             return;
         }
         ecriture.lancer(async move {

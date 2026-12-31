@@ -172,6 +172,7 @@ fn ReprendreConversations(partant: Uuid, familles: i64, ecriture: Ecriture) -> i
     let successeur = RwSignal::new(String::new());
     let confier = Callback::new(move |_| {
         let Ok(vers) = Uuid::parse_str(&successeur.get_untracked()) else {
+            ecriture.manque("Choisissez la personne qui prend la suite.");
             return;
         };
         ecriture.lancer(async move {

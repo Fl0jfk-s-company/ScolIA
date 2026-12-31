@@ -222,6 +222,7 @@ fn Offre(
     };
     let candidater = move |_| {
         let Ok(eleve_id) = Uuid::parse_str(&eleve.get_untracked()) else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let b = CandidaterBody {

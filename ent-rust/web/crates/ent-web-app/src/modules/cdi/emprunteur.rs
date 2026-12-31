@@ -128,6 +128,20 @@ pub fn PageCdiFamille() -> impl IntoView {
 }
 
 #[component]
+fn DemandeTitres(enfant: Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            ecriture.lancer(async move {
+                session::client().cdi_demander_titres(enfant).await
+                    .map(|()| "Demande envoyée au documentaliste, qui vous répondra par la messagerie.".to_string())
+            });
+        })>"Demander les titres au documentaliste"</Bouton>
+    }
+}
+
+#[component]
 fn EnfantCdi(e: Enfant) -> impl IntoView {
     let id: Uuid = e.id;
     let nom = format!("{} {}", e.prenom, e.nom);
@@ -142,7 +156,10 @@ fn EnfantCdi(e: Enfant) -> impl IntoView {
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
                 Some(Err(ApiError::Conflit(_))) => view! { <span class="texte-attenue">{CDI_FERME}</span> }.into_any(),
                 Some(Err(err)) => view! { <ErreurChargement erreur=err on_reessayer=Callback::new(move |_| prets.refetch())/> }.into_any(),
-                Some(Ok(p)) => view! { <span>{phrase_famille(&p)}</span> }.into_any(),
+                Some(Ok(p)) => view! {
+                    <span>{phrase_famille(&p)}</span>
+                    {(p.en_cours > 0).then(|| view! { <DemandeTitres enfant=id/> })}
+                }.into_any(),
             }}
             {move || match retards.get() {
                 Some(Ok(l)) if !l.is_empty() => view! { <p>{format!("En retard depuis plus de trois semaines : {}", l.join(", "))}</p> }.into_any(),

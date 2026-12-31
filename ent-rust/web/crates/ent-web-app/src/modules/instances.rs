@@ -527,6 +527,7 @@ fn GestionMandats(sieges: Vec<SiegeAGerer>, ecriture: Ecriture) -> impl IntoView
     };
     let clore = move |_| {
         let Some((_, Some(m))) = courant() else {
+            ecriture.manque("Choisissez d'abord l'élément concerné.");
             return;
         };
         let d = match date_saisie(&du.get_untracked()) {

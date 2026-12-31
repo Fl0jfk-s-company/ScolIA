@@ -74,6 +74,7 @@ fn Mesures(id: Uuid, actuelles: Option<String>, saisie: bool, ecriture: Ecriture
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                         let t = texte.get_untracked();
                         if t.trim().is_empty() {
+                            ecriture.manque("Écrivez votre message.");
                             return;
                         }
                         ecriture.lancer(async move {

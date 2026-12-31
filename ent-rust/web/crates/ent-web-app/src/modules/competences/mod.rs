@@ -1109,6 +1109,7 @@ fn ReglerNiveau(
             Uuid::parse_str(&annee.get_untracked()),
             Uuid::parse_str(&niveau.get_untracked()),
         ) else {
+            ecriture.manque("Choisissez l'année et le niveau.");
             return;
         };
         let (code, nom) = code_niveau.get_untracked().unwrap_or_default();

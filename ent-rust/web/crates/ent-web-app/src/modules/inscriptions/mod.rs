@@ -697,12 +697,12 @@ fn PiecesReinscription(dossier: Uuid, recharger: Callback<()>) -> impl IntoView 
         LocalResource::new(
             move || async move { session::client().pieces_reinscription(dossier).await },
         );
-    let retour = RwSignal::new(None::<(bool, String)>);
+    // Le succès passe par les notifications : la carte est redessinée juste après le dépôt.
+    let notifications = use_notifications();
+    let retour = RwSignal::new(None::<String>);
     let envoi = RwSignal::new(false);
     view! {
-        {move || retour.get().map(|(ok, m)| view! {
-            <Alerte niveau=if ok { Niveau::Succes } else { Niveau::Erreur } titre=m/>
-        })}
+        {move || retour.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || match pieces.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des pièces demandées…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pieces.refetch())/> }.into_any(),
@@ -729,11 +729,12 @@ fn PiecesReinscription(dossier: Uuid, recharger: Callback<()>) -> impl IntoView 
                                             envoi.set(false);
                                             match r {
                                                 Ok(_) => {
-                                                    retour.set(Some((true, "Fichier reçu : il sera vérifié par l'établissement.".into())));
+                                                    retour.set(None);
+                                                    notifications.succes("Fichier reçu : il sera vérifié par l'établissement.".to_string());
                                                     pieces.refetch();
                                                     recharger.run(());
                                                 }
-                                                Err(e) => retour.set(Some((false, message_echec(e)))),
+                                                Err(e) => retour.set(Some(message_echec(e))),
                                             }
                                         }))/>
                                 })}

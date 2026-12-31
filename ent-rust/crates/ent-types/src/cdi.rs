@@ -372,6 +372,17 @@ pub struct MesPretsDto {
     pub reservations: Vec<ReservationDto>,
 }
 
+/// Un élève parti ou sur le départ qui a encore des documents (CDI-242).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepartPretDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub date_sortie: chrono::NaiveDate,
+    pub en_cours: i64,
+}
+
 /// Vue d'une famille : des nombres et une échéance, aucun titre (R-CDI3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PretsEnfantDto {

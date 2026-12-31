@@ -211,6 +211,7 @@ fn Mouvements(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     };
     let exporter = move |_: ()| {
         let Some((d, a)) = periode.get_untracked() else {
+            ecriture.manque("Choisissez la période.");
             return;
         };
         ecriture.lancer(async move {

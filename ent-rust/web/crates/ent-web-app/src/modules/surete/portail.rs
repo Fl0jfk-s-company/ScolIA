@@ -257,6 +257,7 @@ fn Carte() -> impl IntoView {
         ev.prevent_default();
         let n = numero.get_untracked();
         if n.trim().is_empty() {
+            ecriture.manque("Indiquez le nom.");
             return;
         }
         let c = creneau.get_untracked();

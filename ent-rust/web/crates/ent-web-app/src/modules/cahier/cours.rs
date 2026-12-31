@@ -361,6 +361,7 @@ fn ActionsEntree(
     let destination = RwSignal::new(String::new());
     let copier = Callback::new(move |_| {
         let Ok(seance_id) = Uuid::parse_str(destination.get_untracked().trim()) else {
+            ecriture.manque("Choisissez la séance de destination.");
             return;
         };
         let cours_id = entree.cours_id;

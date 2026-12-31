@@ -83,6 +83,7 @@ pub fn Pilotage() -> impl IntoView {
     let regler = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(j) = jours.get_untracked().trim().parse::<i64>() else {
+            ecr.manque("Indiquez un nombre de jours.");
             return;
         };
         ecr.lancer(async move {
@@ -153,6 +154,7 @@ pub fn RattachementClasses(unite: Uuid, refs: ReferencesPostbac) -> impl IntoVie
             referentiel.get_untracked().parse::<Uuid>(),
             niveau.get_untracked().parse::<i16>(),
         ) else {
+            ecr.manque("Choisissez l'année, la classe, le référentiel et le niveau.");
             return;
         };
         ecr.lancer(async move {

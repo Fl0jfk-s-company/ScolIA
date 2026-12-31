@@ -96,6 +96,7 @@ fn Choix(lots: Vec<LotImportResumeDto>) -> impl IntoView {
     let choisi = move || Uuid::parse_str(&lot.get_untracked()).ok();
     let comparer = move || {
         let (Some(a), Ok(b)) = (choisi(), Uuid::parse_str(&autre.get_untracked())) else {
+            ecriture.manque("Choisissez les deux éléments à échanger.");
             return;
         };
         comparaison.set(None);
@@ -106,6 +107,7 @@ fn Choix(lots: Vec<LotImportResumeDto>) -> impl IntoView {
     };
     let chercher = move || {
         let Some(a) = choisi() else {
+            ecriture.manque("Choisissez d'abord un élément.");
             return;
         };
         disparus.set(None);
@@ -197,6 +199,7 @@ fn Bloc(lot: RwSignal<String>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
     let decider = move |reprendre: bool| {
         let Ok(l) = Uuid::parse_str(&lot.get_untracked()) else {
+            ecriture.manque("Choisissez un lot.");
             return;
         };
         let b = DeciderBlocBody {
@@ -252,6 +255,7 @@ fn Exports() -> impl IntoView {
             Uuid::parse_str(eleve.get_untracked().trim()),
             destination.get_untracked(),
         ) else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         ecriture.lancer(async move {

@@ -437,6 +437,7 @@ fn Urgence(d: DossierEnAttenteDto, ecriture: Ecriture) -> impl IntoView {
     };
     let accorder = move |_| {
         let Ok(m) = centimes(&montant.get_untracked()) else {
+            ecriture.manque("Indiquez un montant en euros.");
             return;
         };
         let n = nature.get_untracked();

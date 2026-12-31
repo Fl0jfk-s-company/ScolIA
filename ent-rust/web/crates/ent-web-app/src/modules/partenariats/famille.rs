@@ -181,6 +181,7 @@ fn Formulaire(
     let email = RwSignal::new(String::new());
     let envoyer = Callback::new(move |_| {
         let Ok(eleve_id) = enfant.get_untracked().parse::<Uuid>() else {
+            notifications.info("Choisissez votre enfant.");
             return;
         };
         let b = PartInscrireBody {
