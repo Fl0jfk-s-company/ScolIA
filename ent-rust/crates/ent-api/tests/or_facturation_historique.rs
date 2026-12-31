@@ -60,6 +60,10 @@ impl Normaliseur {
         if b.len() == 12 && (b[0] == b'F' || b[0] == b'A') && chiffres(1, 5) && b[5] == b'-' && chiffres(6, 12) {
             return "<numero>".into();
         }
+        // Q-F2026-000006-01 : quittance ; l'année de la facture suit le jour de l'essai, le reste est comparé.
+        if b.len() > 8 && s.starts_with("Q-F") && chiffres(3, 7) && b[7] == b'-' {
+            return format!("Q-F<annee>{}", &s[7..]);
+        }
         if s.starts_with("BRO-") {
             return "<provisoire>".into();
         }
