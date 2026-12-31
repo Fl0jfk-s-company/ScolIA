@@ -90,6 +90,24 @@ async fn concordance_compare_et_explique() {
     let lots = ent.pilotage_concordance_lots(etab, dir, "direction").await.unwrap();
     let l = lots.iter().find(|l| l.id == lot).unwrap();
     assert_eq!((l.total, l.identiques, l.a_expliquer), (2, 0, 1));
+
+    // Chiffres de l'an dernier repris de l'ancien logiciel : comparaison marquée, droits et petits nombres tenus.
+    let repris = "effectifs.au_jour;Établissement;400";
+    assert!(matches!(ent.pilotage_externe_importer(etab, prof, "prof", "charlemagne", periode, repris).await, Err(EntDbError::Forbidden)));
+    assert!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, "effectifs.au_jour;Établissement;3").await.is_err(), "petit nombre");
+    assert!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", Uuid::new_v4(), repris).await.is_err(), "période inconnue");
+    ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, "effectifs.au_jour;Établissement;300").await.unwrap();
+    assert_eq!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, repris).await.unwrap(), 1);
+    let c = ent.pilotage_comparaison_n1(etab, dir, "direction", "effectifs.au_jour", periode).await.unwrap();
+    assert!(c.periode_precedente.is_none() && c.mention.is_none());
+    assert!(!c.actuelle.is_empty() && c.externe.iter().any(|x| x.modalite_id.is_none() && x.valeur == 400.0), "la seconde reprise remplace : {c:?}");
+    assert_eq!(ent.pilotage_externe_retirer(etab, dir, "direction", "effectifs.au_jour", periode).await.unwrap(), 1);
+    // Pendant le doublon, les finances sont en simulation tant que la direction n'a pas basculé la facturation.
+    assert!(ent.pilotage_mention_simulation_de(etab, "finances.recouvrement").await.unwrap().is_some());
+    assert!(ent.pilotage_mention_simulation_de(etab, "effectifs.au_jour").await.unwrap().is_none());
+    sqlx::query("INSERT INTO ent_cg_regime_fonction (id, etablissement_id, fonction, regime, motif, decide_par_user_id, decide_le) VALUES ($1,$2,'facturation_familles','reel','Bascule faite (essai).',$3,now())")
+        .bind(Uuid::new_v4()).bind(etab).bind(dir).execute(ent.pool_verif()).await.unwrap();
+    assert!(ent.pilotage_mention_simulation_de(etab, "finances.recouvrement").await.unwrap().is_none());
 }
 
 #[tokio::test]

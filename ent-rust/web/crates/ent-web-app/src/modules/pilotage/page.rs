@@ -3,7 +3,7 @@
 use ent_types::pilotage::{IndicateurDto, OuvrirPeriodeBody, RecalculerBody};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
-    Selection, Squelette, Variante,
+    Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -249,6 +249,11 @@ fn Valeurs(
     discret: RwSignal<bool>,
     version: RwSignal<u32>,
 ) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let peut_retirer = moteur
+        .get_untracked()
+        .a_etablissement("pilotage.concordance");
+    let code_externe = StoredValue::new(code.clone());
     let c2 = code.clone();
     let comparaison = LocalResource::new(move || {
         let c = c2.clone();
@@ -282,8 +287,12 @@ fn Valeurs(
                 Some(Ok(c)) => {
                     let lignes = lignes_comparaison(&c, &unite);
                     let diffusion: Vec<String> = c.actuelle.iter().filter(|v| v.diffusion != "publiable").map(|v| libelle_diffusion(&v.diffusion).to_string()).collect();
-                    let a_precedente = c.periode_precedente_id.is_some();
+                    let a_precedente = c.periode_precedente_id.is_some() || !c.externe.is_empty();
+                    let mention = c.mention.clone();
+                    let repris = !c.externe.is_empty() && peut_retirer;
+                    let code_rep = code_externe.get_value();
                     view! {
+                        {mention.map(|m| view! { <p><Badge libelle=m ton=TonEtat::Avertissement/></p> })}
                         <table class="pil-tableau">
                             <caption class="ui-sr">"Valeurs de l'indicateur et comparaison à l'an dernier"</caption>
                             <thead><tr>
@@ -305,6 +314,15 @@ fn Valeurs(
                                 }).collect_view()}
                             </tbody>
                         </table>
+                        {repris.then(|| view! {
+                            <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                let c = code_rep.clone();
+                                ecriture.lancer(async move {
+                                    session::client().pil_externe_retirer(&c, periode).await?;
+                                    Ok("Chiffres repris retirés.".to_string())
+                                });
+                            })>"Retirer les chiffres repris de l'ancien logiciel"</Bouton></p>
+                        })}
                         {(!a_precedente).then(|| view! { <p>"La période équivalente de l'an dernier n'a pas été calculée : aucune comparaison n'est affichée."</p> })}
                         {(!diffusion.is_empty()).then(|| view! {
                             <Alerte niveau=Niveau::Info titre="Certaines cellules sont masquées">
@@ -436,6 +454,7 @@ fn TableauDeBord(
                             let code = u.code.clone();
                             view! { <li class=format!("pil-tuile pil-tuile--{}", u.largeur)>
                                 <h3>{u.libelle}</h3>
+                                {u.mention.clone().map(|m| view! { <p class="champ-aide">{m}</p> })}
                                 <p class="pil-tuile__valeur">{move || if discret.get() { "•••".to_string() } else { valeur.clone() }}</p>
                                 <Fiche code=u.code.clone()/>
                                 {move || page.filter(|a| entrees_avec_moteur(droits.get(), &moteur.get()).iter().any(|e| e.href == *a))

@@ -3326,6 +3326,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_tableau_modele", "etablissement", Portee::Etablissement),
     t("pil_tableau_modele_tuile", "etablissement", Portee::Etablissement),
     t("pil_valeur", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    t("pil_valeur_externe", "identite_acces", Portee::Etablissement).perso(),
     t("pil_vigie", "etablissement", Portee::Etablissement),
     t("pil_vigie_declenchement", "identite_acces", Portee::Etablissement).perso(),
     // Socle 28, lot MS1a : tables de la plateforme (aucune donnée de la vie scolaire, jamais lues par un utilisateur

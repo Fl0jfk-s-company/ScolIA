@@ -84,7 +84,9 @@ struct EcranSurveillanceExamen: View {
                     // La banque n'est ouverte qu'aux professeurs, à la direction et à la gestion : un refus la laisse vide.
                     Section("Banque de sujets") {
                         Chargeur(modele: modele, cle: "banque-sujets", charger: {
-                            direct((try? await modele.client!.banqueSujetsExamens()) ?? [])
+                            // Seul un refus de droit donne une liste vide : une coupure reste signalée.
+                            do { return direct(try await modele.client!.banqueSujetsExamens()) }
+                            catch ErreurApi.interdit { return direct([SujetBanque]()) }
                         }) { sujets, _ in
                             if sujets.isEmpty { Text("Aucun sujet à consulter.") }
                             ForEach(sujets) { b in

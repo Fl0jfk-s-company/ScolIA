@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use domain_eleve::pilotage::Diffusion;
 use ent_db::pilotage_pi3::ValeurDiffusee;
 use ent_types::pilotage::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -65,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/campagnes/{id}", get(lignes_campagne).put(saisir_ligne))
         .route("/pilotage/campagnes/{id}/etape", post(etape_campagne))
         .route("/pilotage/concordance", get(concordance_lots).post(concordance_importer))
+        .route("/pilotage/externe", post(externe_importer).delete(externe_retirer))
         .route("/pilotage/concordance/{id}", get(concordance_ecarts))
         .route("/pilotage/concordance/ecarts/{id}", put(concordance_expliquer))
         .route("/pilotage/alertes", get(alertes))
@@ -264,6 +265,27 @@ async fn valeurs(
     }))
 }
 
+#[derive(Debug, Deserialize)]
+struct RetraitExterne {
+    code: String,
+    periode_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+struct NombreRepris {
+    cellules: u64,
+}
+
+async fn externe_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ConcordanceImportBody>) -> Res<Json<NombreRepris>> {
+    let n = st.ent.pilotage_externe_importer(s.etablissement_id, s.user_id, &s.role, &b.source, b.periode_id, &b.texte).await.map_err(map_db)?;
+    Ok(Json(NombreRepris { cellules: n as u64 }))
+}
+
+async fn externe_retirer(State(st): State<AppState>, s: EntSession, Query(f): Query<RetraitExterne>) -> Res<Json<NombreRepris>> {
+    let n = st.ent.pilotage_externe_retirer(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id).await.map_err(map_db)?;
+    Ok(Json(NombreRepris { cellules: n }))
+}
+
 async fn comparaison(
     State(st): State<AppState>,
     s: EntSession,
@@ -287,6 +309,8 @@ async fn comparaison(
         actuelle: c.actuelle.into_iter().map(|x| en_dto(x, &l)).collect(),
         periode_precedente_id: c.periode_precedente,
         precedente: c.precedente.into_iter().map(|x| en_dto(x, &l)).collect(),
+        externe: c.externe.into_iter().map(|e| ValeurExterneDto { modalite_id: e.modalite_id, cellule: e.cellule, valeur: e.valeur, source: e.source }).collect(),
+        mention: c.mention,
     }))
 }
 
@@ -356,23 +380,23 @@ async fn tableau(
         .filter_map(|x| x.valeurs.as_deref())
         .collect();
     let l = libelles(&st, &s, &tout).await?;
+    let mut tuiles = Vec::with_capacity(t.tuiles.len());
+    for x in t.tuiles {
+        let mention = st.ent.pilotage_mention_simulation_de(s.etablissement_id, &x.code).await.map_err(map_db)?;
+        tuiles.push(TuileDto {
+            code: x.code,
+            libelle: x.libelle,
+            largeur: x.largeur,
+            epinglee: x.epinglee,
+            mention,
+            valeurs: x.valeurs.map(|v| v.into_iter().map(|y| en_dto(y, &l)).collect()),
+        });
+    }
     Ok(Json(TableauDto {
         profil: t.profil,
         modele_etablissement: t.modele_etablissement,
         periode_id: f.periode_id,
-        tuiles: t
-            .tuiles
-            .into_iter()
-            .map(|x| TuileDto {
-                code: x.code,
-                libelle: x.libelle,
-                largeur: x.largeur,
-                epinglee: x.epinglee,
-                valeurs: x
-                    .valeurs
-                    .map(|v| v.into_iter().map(|y| en_dto(y, &l)).collect()),
-            })
-            .collect(),
+        tuiles,
     }))
 }
 

@@ -81,6 +81,53 @@ impl PgEnt {
         }
     }
 
+    /// Reprend les chiffres de l'an dernier de l'ancien logiciel pour une période : mêmes colonnes que la concordance, une
+    /// nouvelle reprise remplace la précédente cellule par cellule. Un effectif de 1 à 4 est refusé (petit nombre).
+    pub async fn pilotage_externe_importer(&self, etab: Uuid, acteur: Uuid, role: &str, source: &str, periode: Uuid, texte: &str) -> Result<usize, EntDbError> {
+        self.pi10_exiger(etab, acteur, role).await?;
+        if !matches!(source, "charlemagne" | "siecle_bee" | "autre") {
+            return Err(refus("source inconnue"));
+        }
+        let lignes = lire_lignes(texte).map_err(refus)?;
+        let catalogue = self.pilotage_catalogue(etab, acteur, role).await?;
+        for (code, _, valeur) in &lignes {
+            let Some(i) = catalogue.iter().find(|i| i.code == *code) else {
+                return Err(refus("un indicateur n'est pas au catalogue"));
+            };
+            if *valeur < 0.0 || (i.unite == "effectif" && *valeur > 0.0 && *valeur < 5.0) {
+                return Err(refus("une valeur est négative, ou un effectif est inférieur à 5 : il ne se reprend pas"));
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pil_periode WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab).bind(periode).fetch_one(&mut *tx).await.map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
+        for (code, cellule, valeur) in &lignes {
+            sqlx::query(
+                "INSERT INTO pil_valeur_externe (id, etablissement_id, indicateur_code, periode_id, cellule, valeur, source, importe_par_user_id) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) \
+                 ON CONFLICT (etablissement_id, indicateur_code, periode_id, lower(cellule)) \
+                 DO UPDATE SET valeur = EXCLUDED.valeur, source = EXCLUDED.source, importe_le = now(), importe_par_user_id = EXCLUDED.importe_par_user_id",
+            )
+            .bind(Uuid::new_v4()).bind(etab).bind(code).bind(periode).bind(cellule).bind(valeur).bind(source).bind(acteur)
+            .execute(&mut *tx).await.map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(lignes.len())
+    }
+
+    /// Retire les chiffres repris d'un indicateur pour une période (saisie fautive) ; rend le nombre retiré.
+    pub async fn pilotage_externe_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<u64, EntDbError> {
+        self.pi10_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("DELETE FROM pil_valeur_externe WHERE etablissement_id = $1 AND indicateur_code = $2 AND periode_id = $3")
+            .bind(etab).bind(code).bind(periode).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
     pub async fn pilotage_concordance_importer(
         &self,
         etab: Uuid,

@@ -120,6 +120,19 @@ pub struct ComparaisonDto {
     /// `null` : la période équivalente de l'an dernier n'a pas été calculée (jamais un zéro inventé).
     pub periode_precedente_id: Option<Uuid>,
     pub precedente: Vec<ValeurDto>,
+    #[serde(default)]
+    pub externe: Vec<ValeurExterneDto>,
+    #[serde(default)]
+    pub mention: Option<String>,
+}
+
+/// Chiffre de l'an dernier repris de l'ancien logiciel (« source externe »).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ValeurExterneDto {
+    pub modalite_id: Option<Uuid>,
+    pub cellule: String,
+    pub valeur: f64,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -128,6 +141,8 @@ pub struct TuileDto {
     pub libelle: String,
     pub largeur: i16,
     pub epinglee: bool,
+    #[serde(default)]
+    pub mention: Option<String>,
     /// `null` : indisponible (masqué, absent ou pas encore calculé), jamais un zéro.
     pub valeurs: Option<Vec<ValeurDto>>,
 }

@@ -368,6 +368,23 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /pilotage/externe` : reprend les chiffres de l'an dernier.
+    pub async fn pil_externe_importer(&self, b: &ImporterConcordanceBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/pilotage/externe", Some(corps(b)?))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn pil_externe_retirer(&self, code: &str, periode: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Delete,
+            &format!("/pilotage/externe?code={code}&periode_id={periode}"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `GET /pilotage/concordance/{lot}`.
     pub async fn pil_concordance_ecarts(
         &self,
