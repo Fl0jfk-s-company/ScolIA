@@ -39,6 +39,9 @@ pub struct MesureLue {
     /// `decision` ou `pap_pps` (mesures appliquées à une épreuve).
     #[serde(default)]
     pub source: String,
+    /// Signalée comme non utilisée par le candidat (mesures appliquées).
+    #[serde(default)]
+    pub non_utilisee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -231,6 +234,44 @@ impl ApiClient {
             Methode::Post,
             &format!("/examens/amenagements/decisions/{id}/recours"),
             Some(serde_json::json!({ "depose_le": depose_le, "issue": issue })),
+        )
+        .await
+    }
+
+    /// Reprend les mesures d'une décision en vigueur avec de nouvelles dates ; l'ancienne devient caduque.
+    pub async fn examens_decision_reconduire(
+        &self,
+        id: Uuid,
+        decide_le: NaiveDate,
+        valable_jusqu_au: Option<NaiveDate>,
+        session_libelle: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.appel::<Cree>(
+            Methode::Post,
+            &format!("/examens/amenagements/decisions/{id}/reconduction"),
+            Some(serde_json::json!({
+                "decide_le": decide_le,
+                "valable_jusqu_au": valable_jusqu_au,
+                "session_libelle": session_libelle,
+            })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn examens_mesure_non_utilisee(
+        &self,
+        epreuve: Uuid,
+        candidat: Uuid,
+        code: &str,
+        non_utilisee: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/mesures/non-utilisation"),
+            Some(serde_json::json!({
+                "candidat_id": candidat, "code": code, "non_utilisee": non_utilisee,
+            })),
         )
         .await
     }
