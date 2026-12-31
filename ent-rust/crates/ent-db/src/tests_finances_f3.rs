@@ -3597,7 +3597,8 @@ async fn f3s_alerte_second_regard_et_ordre_des_controles() {
     // faible a : jamais d'adresse e-mail en repli, jamais de date de rentrée en dur ; l'alerte ne va qu'à ceux qui
     // règlent ou votent (le secrétariat, qui lit seulement, ne la reçoit pas)
     assert!(
-        !alerte.contains('@') && !alerte.contains("2027"),
+        // La date réelle de la désactivation est retirée avant le contrôle : depuis le 1er janvier 2027, elle porte ce millésime.
+        !alerte.contains('@') && !alerte.replace(&attendu, "").contains("2027"),
         "{alerte}"
     );
     sqlx::query("UPDATE ent_user SET display_name = NULL WHERE id = $1")
