@@ -242,6 +242,33 @@ async fn m5_quarantaine_puis_pdf_desarme_servi() {
 }
 
 #[tokio::test]
+async fn m5_export_plainte_joint_les_fichiers_sains() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let d = role(Role::Direction);
+    let (fil, msg) = fil_de_lily(&ent, &cast, "Plainte").await;
+    deposer(&ent, etab, msg, dir, Role::Direction, "certificat.pdf", "application/pdf", PDF_OPEN_ACTION)
+        .await
+        .unwrap();
+    assert_eq!(lever_quarantaine(&ent, etab).await.saines, 1);
+    deposer(&ent, etab, msg, dir, Role::Direction, "attente.pdf", "application/pdf", PDF_REEL)
+        .await
+        .unwrap();
+    ent.geler_fil_for_actor(etab, dir, d, fil, "procedure").await.unwrap();
+    let zip = ent
+        .exporter_fil_plainte_for_actor(etab, dir, d, fil, "Dépôt de plainte du foyer", "PV 2026-12")
+        .await
+        .unwrap();
+    assert!(zip.starts_with(b"PK"));
+    // Archive sans compression : l'original sain y figure octet pour octet, la pièce en quarantaine n'y est que nommée.
+    assert!(contient(&zip, PDF_OPEN_ACTION), "l'original sain est joint");
+    assert!(!contient(&zip, PDF_REEL), "une pièce non analysée ne sort pas");
+    assert!(contient(&zip, b"pieces_non_jointes.txt"));
+}
+
+#[tokio::test]
 async fn m5_photo_sans_gps_png_sans_texte() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
