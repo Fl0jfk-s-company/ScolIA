@@ -4,7 +4,7 @@
 //! (avoir proposé au payeur sortant, reste dû au payeur entrant : brouillons à émettre ensuite, jamais émis ici).
 //! La somme des parts, la pièce exigée, les comptes liés à l'élève et les droits sont décidés par le serveur.
 
-use ent_web_api::finances_comptes_types::{CompteDto, PayeursDto};
+use ent_web_api::finances_comptes_types::{CompteDto, DesignationEnAttenteDto, PayeursDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -16,8 +16,9 @@ use uuid::Uuid;
 
 use super::modele::{
     euros, grouper, libelle_categorie, libelle_origine, libelle_sens, libelle_statut_consequence,
-    phrase_designation, phrase_mois, pourcentage, valider_designation, valider_refus, Brouillon,
-    GroupeConsequences, LigneBrouillon, CATEGORIES, NATURES_PIECE,
+    phrase_designation, phrase_mois, pourcentage, valider_designation, valider_piece,
+    valider_refus, valider_transfert, Brouillon, GroupeConsequences, LigneBrouillon, CATEGORIES,
+    NATURES_PIECE,
 };
 use super::qui_paie::{ComptesIncomplets, QuiPaie, RegleFratrie};
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
@@ -92,7 +93,11 @@ fn Contenu() -> impl IntoView {
                 {move || {
                     let m = moteur.get();
                     (m.a_etablissement("facturation.engagements") || m.peut_gerer_facturation())
-                        .then(|| view! { <Designation eleve=id ecriture=ecriture/> })
+                        .then(|| view! {
+                            <Designation eleve=id ecriture=ecriture/>
+                            <EnAttente eleve=id ecriture=ecriture version=version/>
+                            <TransfertMajeur eleve=id ecriture=ecriture/>
+                        })
                 }}
                 <Consequences eleve=id ecriture=ecriture version=version/>
             }
@@ -297,6 +302,137 @@ fn FormulaireDesignation(
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Proposer la répartition"</Bouton>
             </div>
         </form>
+    }
+}
+
+// ── Répartitions en attente et élève majeur ────────────────────────────────────────────────────
+
+#[component]
+fn EnAttente(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let ressource = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            session::client()
+                .finances_designations_en_attente(eleve)
+                .await
+        }
+    });
+    view! {
+        {move || match ressource.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="fgc-section" aria-labelledby="fgp-attente">
+                    <h2 id="fgp-attente" class="vs-section-titre">"Répartitions en attente"</h2>
+                    {l.into_iter().map(|d| view! { <JoindrePiece d=d ecriture=ecriture/> }).collect_view()}
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ressource.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn JoindrePiece(d: DesignationEnAttenteDto, ecriture: Ecriture) -> impl IntoView {
+    let groupe = d.groupe_id;
+    let nature = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let options: Vec<(String, String)> = std::iter::once((String::new(), "—".to_string()))
+        .chain(
+            NATURES_PIECE
+                .iter()
+                .map(|(c, l)| ((*c).to_string(), (*l).to_string())),
+        )
+        .collect();
+    let titre = format!(
+        "{} à partir du {}",
+        libelle_categorie(&d.categorie),
+        d.date_effet.format("%d/%m/%Y")
+    );
+    let parts = d
+        .parts
+        .iter()
+        .map(|p| format!("{} : {}", p.libelle, pourcentage(p.part_bps)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let attente = format!("Acceptations attendues : {}", d.acceptations_attendues);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match valider_piece(&nature.get_untracked(), &reference.get_untracked()) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(piece) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    let r = session::client()
+                        .finances_joindre_piece_designation(groupe, &piece)
+                        .await?;
+                    Ok(phrase_designation(&r.statut, r.consequences_proposees))
+                });
+            }
+        }
+    };
+    view! {
+        <article class="fgc-groupe" aria-label=titre.clone()>
+            <h3 class="fgc-titre">{titre.clone()}</h3>
+            <p>{parts}</p>
+            <p class="texte-attenue">{attente}</p>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id=format!("fgc-nature-{groupe}") libelle="Pièce de répartition" valeur=nature options=options/>
+                <ChampTexte id=format!("fgc-ref-{groupe}") libelle="Référence de la pièce" valeur=reference/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Joindre la pièce"</Bouton>
+                </div>
+            </form>
+        </article>
+    }
+}
+
+#[component]
+fn TransfertMajeur(eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let categorie = RwSignal::new("toutes".to_string());
+    let date_effet = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let options: Vec<(String, String)> = CATEGORIES
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match valider_transfert(
+            &categorie.get_untracked(),
+            &date_effet.get_untracked(),
+            &motif.get_untracked(),
+        ) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(saisie) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    let r = session::client()
+                        .finances_transferer_payeur_majeur(eleve, &saisie)
+                        .await?;
+                    Ok(phrase_designation(&r.statut, r.consequences_proposees))
+                });
+            }
+        }
+    };
+    view! {
+        <section class="fgc-section" aria-labelledby="fgp-majeur">
+            <h2 id="fgp-majeur" class="vs-section-titre">"Transférer le paiement à l'élève majeur"</h2>
+            <p class="texte-attenue">
+                "À sa demande. L'élève doit accepter depuis son espace ; ce qui est antérieur à la date d'effet reste aux parents."
+            </p>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id="fgm-categorie" libelle="Ce qui passe à l'élève" valeur=categorie options=options/>
+                <ChampTexte id="fgm-date" libelle="Date d'effet" valeur=date_effet genre="date" requis=true/>
+                <ChampTexte id="fgm-motif" libelle="Motif (facultatif)" valeur=motif/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Proposer le transfert"</Bouton>
+                </div>
+            </form>
+        </section>
     }
 }
 

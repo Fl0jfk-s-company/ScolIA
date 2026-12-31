@@ -498,8 +498,12 @@ async fn acceptation_de_tous_les_payeurs_rend_la_repartition_opposable() {
         date_effet: d(2030, 10, 1), piece: None, motif: None,
     }).await.unwrap();
     assert_eq!(prop.statut, "en_attente");
+    let attente = ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap();
+    assert_eq!((attente.len(), attente[0].parts.len(), attente[0].acceptations_attendues), (1, 2, 2));
+    assert!(ent.designations_en_attente_for_actor(etab, c.parent_tom.user_id, "parent", el).await.is_err());
     let a1 = ent.repondre_designation_for_actor(etab, c.parent_lea.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a1.statut, "en_attente", "un seul des deux a accepté");
+    assert_eq!(ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap()[0].acceptations_attendues, 1);
     let a2 = ent.repondre_designation_for_actor(etab, c.parent_tom.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a2.statut, "effective");
     let mut tx = ent.pool_verif().begin().await.unwrap();

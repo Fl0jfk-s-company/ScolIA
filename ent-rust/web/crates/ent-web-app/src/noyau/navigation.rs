@@ -2393,6 +2393,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    // FAC-253 : l'élève majeur devenu payeur retrouve ses factures (le serveur ne montre que les siennes).
+    if droits.mes_absences {
+        v.push(entree(
+            "Factures (élève majeur)",
+            MES_FACTURES,
+            NomIcone::Annonce,
+        ));
+    }
     // S2-9 : comptabilité selon le moteur de droits (rôles paramétrés compris).
     if moteur.peut_lire_facturation() {
         v.push(entree("Comptabilité", COMPTABILITE, NomIcone::Salle));
@@ -3322,6 +3330,8 @@ mod tests {
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
+                // FAC-253 : l'élève majeur devenu payeur.
+                MES_FACTURES,
                 ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,

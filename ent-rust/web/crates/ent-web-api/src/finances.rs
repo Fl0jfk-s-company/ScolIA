@@ -296,6 +296,16 @@ impl ApiClient {
         .await
     }
 
+    /// Propose à la famille de se faire aider (avis sans montant).
+    pub async fn orienter_vers_aide(&self, foyer: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/foyers/{foyer}/orientation-sociale"),
+            None,
+        )
+        .await
+    }
+
     pub async fn periodes_comptables(&self) -> Result<PeriodesComptablesDto, ApiError> {
         self.appel(Methode::Get, "/finances/periodes", None).await
     }

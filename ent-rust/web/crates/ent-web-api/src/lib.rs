@@ -872,8 +872,8 @@ pub use ent_types::vie_scolaire::{
 };
 pub use evenements_invitations::adresse_export_invites;
 pub use finances_comptes::{
-    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece,
-    SaisiePriseEnCharge,
+    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePayeurMajeur,
+    SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
 pub use instances::{

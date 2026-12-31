@@ -40,6 +40,26 @@ pub struct HausseGrille {
     pub apercu: bool,
 }
 
+/// Tranche de quotient familial saisie ; `qf_max_centimes` absent : sans plafond.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NouvelleTranche {
+    pub code: String,
+    pub libelle: String,
+    pub qf_min_centimes: i64,
+    pub qf_max_centimes: Option<i64>,
+}
+
+/// Scénario : une version de base, une hausse éventuelle sur tous les articles, des effectifs prévus
+/// (vides : les effectifs actuels).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NouvelleSimulation {
+    pub annee: String,
+    pub libelle: String,
+    pub base: Uuid,
+    pub hausse: Option<(ModeHausse, i64, Arrondi)>,
+    pub effectifs: Vec<(String, String, i32)>,
+}
+
 impl ApiClient {
     /// `GET /finances/grilles/reglages`.
     pub async fn reglages_grilles(&self) -> Result<ReglagesGrillesDto, ApiError> {
@@ -51,6 +71,157 @@ impl ApiClient {
     pub async fn catalogue_articles(&self) -> Result<Vec<ArticleQualifieDto>, ApiError> {
         self.appel(Methode::Get, "/finances/catalogue/articles", None)
             .await
+    }
+
+    /// Remplace les tranches de quotient d'un brouillon (liste vide : plus de tranches).
+    pub async fn definir_tranches(
+        &self,
+        id: Uuid,
+        tranches: &[NouvelleTranche],
+    ) -> Result<Vec<TrancheQfDto>, ApiError> {
+        let corps: Vec<_> = tranches
+            .iter()
+            .map(|t| json!({ "code": t.code, "libelle": t.libelle, "qf_min_centimes": t.qf_min_centimes, "qf_max_centimes": t.qf_max_centimes }))
+            .collect();
+        self.appel(
+            Methode::Put,
+            &format!("/finances/grilles/{id}/tranches"),
+            Some(json!({ "tranches": corps })),
+        )
+        .await
+    }
+
+    pub async fn modeles_articles(&self) -> Result<Vec<ModeleArticleDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/catalogue/modeles", None)
+            .await
+    }
+
+    /// Crée un article de l'établissement à partir d'un modèle ; les champs absents reprennent le modèle.
+    pub async fn creer_article_depuis_modele(
+        &self,
+        modele: &str,
+        code: Option<&str>,
+        libelle: Option<&str>,
+        compte: Option<&str>,
+    ) -> Result<ArticleQualifieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/catalogue/articles",
+            Some(json!({ "modele_code": modele, "code": code, "libelle": libelle, "compte_produit": compte })),
+        )
+        .await
+    }
+
+    /// Qualifie un article existant avec la proposition affichée.
+    pub async fn qualifier_article(
+        &self,
+        id: Uuid,
+        p: &PropositionQualificationDto,
+    ) -> Result<ArticleQualifieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/catalogue/articles/{id}/qualifier"),
+            Some(json!({
+                "nature_legale": p.nature_legale, "regime_tva": p.regime_tva, "unite": p.unite, "mode": p.mode,
+                "soumis_reductions": p.soumis_reductions, "soumis_remise_ordre": p.soumis_remise_ordre,
+            })),
+        )
+        .await
+    }
+
+    pub async fn familles_types(&self) -> Result<Vec<FamilleTypeDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/familles-types", None)
+            .await
+    }
+
+    /// `enfants` : paires (niveau, régime).
+    pub async fn creer_famille_type(
+        &self,
+        libelle: &str,
+        tranche: Option<&str>,
+        enfants: &[(String, String)],
+    ) -> Result<FamilleTypeDto, ApiError> {
+        let enfants: Vec<_> = enfants
+            .iter()
+            .map(|(n, r)| json!({ "niveau": n, "regime": r }))
+            .collect();
+        self.appel(
+            Methode::Post,
+            "/finances/familles-types",
+            Some(json!({ "libelle": libelle, "tranche_code": tranche, "enfants": enfants })),
+        )
+        .await
+    }
+
+    pub async fn desactiver_famille_type(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/familles-types/{id}/desactiver"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn simulations(&self) -> Result<Vec<SimulationResumeDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/simulations", None)
+            .await
+    }
+
+    pub async fn creer_simulation(
+        &self,
+        s: &NouvelleSimulation,
+    ) -> Result<ResultatSimulationDto, ApiError> {
+        let effectifs: Vec<_> = s
+            .effectifs
+            .iter()
+            .map(|(n, r, e)| json!({ "niveau": n, "regime": r, "effectif": e }))
+            .collect();
+        let regles = match s.hausse {
+            Some((mode, valeur, arrondi)) => vec![
+                json!({ "article_id": null, "mode": mode, "valeur": valeur, "arrondi": arrondi }),
+            ],
+            None => Vec::new(),
+        };
+        self.appel(
+            Methode::Post,
+            "/finances/simulations",
+            Some(json!({
+                "annee_scolaire": s.annee, "libelle": s.libelle, "base_version_id": s.base,
+                "regles": regles, "effectifs": effectifs,
+            })),
+        )
+        .await
+    }
+
+    pub async fn calculer_simulation(&self, id: Uuid) -> Result<ResultatSimulationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/finances/simulations/{id}/calculer"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn comparer_simulations(
+        &self,
+        a: Uuid,
+        b: Uuid,
+    ) -> Result<ComparaisonSimulationsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/simulations/comparaison?a={a}&b={b}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn supprimer_simulation(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Delete,
+            &format!("/finances/simulations/{id}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /finances/grilles?annee=`.

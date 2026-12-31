@@ -123,6 +123,8 @@ pub fn routes() -> Router<AppState> {
         )
         // Relances (FIN-13) et export comptable (FIN-16).
         .route("/finances/relances", get(relances))
+        .route("/finances/relances/courriers.pdf", get(courriers_relance))
+        .route("/finances/foyers/{id}/orientation-sociale", post(orientation_sociale))
         .route("/finances/relances/proposer", post(proposer_relances))
         .route("/finances/relances/{id}/confirmer", post(confirmer_relance))
         .route("/finances/relances/{id}/annuler", post(annuler_relance))
@@ -784,6 +786,37 @@ async fn refuser_remise(
 ) -> Res<StatusCode> {
     st.ent
         .refuser_remise_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct CourriersQuery {
+    palier: Option<i16>,
+    depuis: Option<chrono::NaiveDate>,
+}
+
+async fn courriers_relance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<CourriersQuery>,
+) -> Res<Response> {
+    let octets = st
+        .ent
+        .courriers_relance_pdf_for_actor(s.etablissement_id, s.user_id, &s.role, q.palier.unwrap_or(2).clamp(1, 4), q.depuis)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, "courriers-relance.pdf", "application/pdf")
+}
+
+async fn orientation_sociale(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(foyer): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .orienter_vers_aide_for_actor(s.etablissement_id, s.user_id, &s.role, foyer)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

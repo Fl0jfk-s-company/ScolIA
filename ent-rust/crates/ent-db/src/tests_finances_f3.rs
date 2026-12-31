@@ -9069,3 +9069,39 @@ async fn f7_releve_et_avis_trois_jours_avant() {
     assert_eq!(avis.len(), personnes.len(), "un avis par payeur");
     assert!(avis[0].1.contains(&crate::finances::euros(montant)));
 }
+
+#[tokio::test]
+async fn p6_courriers_papier_et_orientation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Courrier", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 2, None).await.is_err(), "aucune relance envoyée");
+    assert!(ent.orienter_vers_aide_for_actor(etab, u, r, Uuid::new_v4()).await.is_err(), "foyer inconnu");
+    ent.orienter_vers_aide_for_actor(etab, u, r, foyer).await.unwrap();
+    ent.orienter_vers_aide_for_actor(etab, u, r, foyer).await.unwrap();
+    let (avis, personnes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT destinataire_user_id) FROM ent_notification
+          WHERE kind = 'fin.orientation_sociale' AND etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, personnes, "un seul avis par mois et par payeur");
+    assert!(ent.orienter_vers_aide_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), foyer).await.is_err());
+}

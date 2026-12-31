@@ -192,6 +192,12 @@ fn Relances() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <ChampTexte id="pause-fin" libelle="Mettre un foyer en pause jusqu'au" genre="date" valeur=jusqu_au/>
         <ChampTexte id="pause-motif" libelle="Motif de la pause" valeur=motif/>
+        <p>
+            "Courriers papier à imprimer (30 derniers jours, triés par code postal) : "
+            <a href="/web/api/finances/relances/courriers.pdf?palier=2">"relances et mises en demeure"</a>
+            " · "
+            <a href="/web/api/finances/relances/courriers.pdf?palier=3">"mises en demeure seules"</a>
+        </p>
         {move || match relances.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des relances…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
@@ -207,7 +213,7 @@ fn Relances() -> impl IntoView {
                     </div>
                     <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Relances proposées"</caption>
                         <thead><tr><th scope="col">"Ne pas envoyer"</th><th scope="col">"Foyer"</th><th scope="col">"Facture"</th>
-                            <th scope="col">"Palier"</th><th scope="col">"Dû"</th><th scope="col">"Retard"</th><th scope="col">"Pause"</th></tr></thead>
+                            <th scope="col">"Palier"</th><th scope="col">"Dû"</th><th scope="col">"Retard"</th><th scope="col">"Pause"</th><th scope="col">"Aide"</th></tr></thead>
                         <tbody>
                             {l.into_iter().map(|r| {
                                 let id = r.id;
@@ -231,6 +237,12 @@ fn Relances() -> impl IntoView {
                                                 Ok("Foyer mis en pause.".to_string())
                                             });
                                         })>"Mettre en pause"</Bouton></td>
+                                        <td><Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().orienter_vers_aide(foyer).await?;
+                                                Ok("La famille a reçu une proposition d'aide, sans montant.".to_string())
+                                            });
+                                        })>"Proposer une aide"</Bouton></td>
                                     </tr>
                                 }
                             }).collect_view()}
