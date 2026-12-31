@@ -424,8 +424,12 @@ impl ClientAccueilPublic {
         &self,
         b: &ent_types::inscriptions_avis_externe::JetonAvisExterneBody,
     ) -> Result<ent_types::inscriptions_avis_externe::AvisExternePublicDto, ApiError> {
-        self.appel(Methode::Post, "/public/avis-externe/consulter", Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            "/public/avis-externe/consulter",
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn repondre_avis_externe(

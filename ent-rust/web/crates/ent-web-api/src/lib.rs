@@ -834,23 +834,24 @@ pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
-pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
-pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
-pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
-pub use ent_types::inscriptions_tests::{CandidatTestDto, SessionTestBody, SessionTestDto};
 pub use ent_types::inscriptions_avis_externe::{
-    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody,
+    ReponseAvisExterneBody,
 };
 pub use ent_types::inscriptions_contacts::{
     CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
     ETAPES_CONTACT, ORIGINES_CONTACT,
 };
+pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
+pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
+pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
 pub use ent_types::inscriptions_import::{
     ImportAffectesBody, ImportAffectesDto, LigneImportAffectesDto, COLONNES_AFFECTES,
 };
 pub use ent_types::inscriptions_justification::{JustificationDto, SectionJustification};
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
+pub use ent_types::inscriptions_tests::{CandidatTestDto, SessionTestBody, SessionTestDto};
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::plan_classe as plan_classe_types;
