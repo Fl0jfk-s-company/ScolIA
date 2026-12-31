@@ -52,6 +52,8 @@ public enum Reinscription {
     }
 
     public static func peutConfirmer(_ d: DossierReinscription) -> Bool { d.actions.contains(actionConfirmer) }
+    /// Déjà confirmée : le geste restant ne change que le régime.
+    public static func libelleConfirmer(_ d: DossierReinscription) -> String { d.statut == "deposee" ? "Changer le régime" : "Confirmer la réinscription" }
 
     public static func peutAnnoncerDepart(_ d: DossierReinscription) -> Bool { d.actions.contains(actionDepart) }
 
