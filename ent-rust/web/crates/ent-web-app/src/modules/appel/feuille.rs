@@ -156,6 +156,9 @@ fn EcranFeuille(
             .map(|d| d.eleve_id)
             .collect()
     })));
+    provide_context(APrevenirEleves(
+        crate::modules::notifications::vie_scolaire::eleves_a_prevenir(),
+    ));
 
     let recherche = RwSignal::new(String::new());
     let filtre = RwSignal::new(None::<Choix>);
@@ -918,6 +921,9 @@ struct ADistance(Signal<std::collections::HashSet<Uuid>>);
 #[derive(Clone, Copy)]
 struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
 
+#[derive(Clone, Copy)]
+struct APrevenirEleves(Signal<std::collections::HashSet<Uuid>>);
+
 #[component]
 fn LigneEleve(
     index: usize,
@@ -1048,6 +1054,9 @@ fn LigneEleve(
                     {badge}
                     {use_context::<ADistance>().map(|d| view! {
                         {move || d.0.with(|s| s.contains(&id_eleve)).then(|| view! { <span class="texte-attenue">" · suit à distance"</span> })}
+                    })}
+                    {use_context::<APrevenirEleves>().map(|a| view! {
+                        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir eleves=a.0 eleve_id=id_eleve/>
                     })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {

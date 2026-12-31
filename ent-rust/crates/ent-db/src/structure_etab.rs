@@ -978,6 +978,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("inscriptions.purge_non_aboutis_jours", "Jours avant destruction des pièces d'un dossier d'inscription non abouti", 60, 730, 180, 3),
         entier("dossier.echange_garde_jours_max", "Durée maximale (jours) d'un échange ponctuel de résidence", 1, 62, 14, 2),
         entier("personnels.invitation_jours", "Durée de validité (jours) du lien d'invitation d'un personnel envoyé par courriel", 1, 30, 7, 6),
+        booleen("personnels.equipe_familles", "Les familles et les élèves voient l'équipe de l'élève (enseignants et responsables)", true, 6),
         entier("rendezvous.annulation_famille_heures", "Heures avant un rendez-vous en deçà desquelles une famille ne peut plus l'annuler en ligne", 0, 72, 2, 19),
         entier("rendezvous.rappel_heures", "Rappel envoyé avant un rendez-vous, en heures (0 : aucun rappel)", 0, 72, 24, 19),
         entier("rendezvous.choix_heures", "Heures avant un créneau proposé en deçà desquelles il ne peut plus être choisi", 0, 72, 1, 19),
