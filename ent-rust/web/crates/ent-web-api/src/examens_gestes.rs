@@ -585,12 +585,29 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /examens/epreuves/{id}/requisition` : réserver les salles et déplacer les cours.
-    pub async fn examens_requisitionner(&self, epreuve: Uuid) -> Result<Requisition, ApiError> {
+    /// `GET /examens/epreuves/{id}/requisition` : les cours qui seraient déplacés ; rien n'est écrit.
+    pub async fn examens_requisition_apercu(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<CoursADeplacer>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/requisition"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/requisition` : réserver les salles et, si demandé, déplacer les cours.
+    pub async fn examens_requisitionner(
+        &self,
+        epreuve: Uuid,
+        deplacer: bool,
+    ) -> Result<Requisition, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/examens/epreuves/{epreuve}/requisition"),
-            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "deplacer": deplacer })),
         )
         .await
     }
@@ -848,7 +865,21 @@ pub struct ConflitExamen {
 pub struct Requisition {
     pub salles: usize,
     pub cours_deplaces: usize,
-    pub cours_restants: usize,
+    pub cours_sans_salle: usize,
+    pub cours_refuses: usize,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct CoursADeplacer {
+    pub seance_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure_debut: chrono::NaiveTime,
+    pub heure_fin: chrono::NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub salle_actuelle: String,
+    #[serde(default)]
+    pub salle_proposee: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]

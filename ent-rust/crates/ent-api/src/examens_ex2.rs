@@ -39,7 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/candidats/{id}/exemption", post(exempter))
         .route("/examens/sessions/{id}/calendrier-publication", post(calendrier_publier))
         .route("/examens/sessions/{id}/conflits", get(conflits))
-        .route("/examens/epreuves/{id}/requisition", post(requisitionner))
+        .route("/examens/epreuves/{id}/requisition", get(requisition_apercu).post(requisitionner))
         .route("/examens/mes-epreuves", get(mes_epreuves))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -173,7 +173,22 @@ async fn conflits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
     json(st.ent.examens_conflits_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-/// Réserver les salles de l'épreuve et déplacer les cours qui s'y tenaient.
-async fn requisitionner(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::examens_ex2c::Requisition>> {
-    json(st.ent.examens_salles_requisitionner_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+/// Ce que ferait la réservation des salles : rien n'est écrit.
+async fn requisition_apercu(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::examens_ex2c::CoursADeplacer>>> {
+    json(st.ent.examens_requisition_apercu_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Requisitionner {
+    #[serde(default = "oui")]
+    deplacer: bool,
+}
+
+fn oui() -> bool {
+    true
+}
+
+/// Réserver les salles de l'épreuve et, sauf demande contraire, déplacer les cours qui s'y tenaient.
+async fn requisitionner(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<Requisitionner>) -> Res<Json<ent_db::examens_ex2c::Requisition>> {
+    json(st.ent.examens_salles_requisitionner_for_actor(s.etablissement_id, s.user_id, &s.role, id, r.deplacer).await)
 }

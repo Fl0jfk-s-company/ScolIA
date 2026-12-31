@@ -1,7 +1,7 @@
 //! Socle 38 : salles réquisitionnées, calendrier publié, conflits, éprouvés contre PostgreSQL (feature `labo`).
 
 use super::tests_sante_s3::{interdit, labo};
-use crate::examens_ex2::{CiblePublic, NouvelleEpreuve, NouvelleSession, Version};
+use crate::examens_ex2::{CiblePublic, ModifEpreuve, NouvelleEpreuve, NouvelleSession, Version};
 use crate::examens_ex3::NouvelleSalle;
 use crate::service::EntDbError;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -48,7 +48,7 @@ async fn ex2c_calendrier_publie_conflits_et_salles() {
     assert!(conflits.iter().any(|c| c.epreuve_id == ep && c.nature == "stage"), "{conflits:?}");
 
     // Salles : sans salle, refus ; avec une salle, elle devient indisponible une seule fois, et l'annulation la rend.
-    assert!(matches!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep).await, Err(EntDbError::Refus(..))));
+    assert!(matches!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep, true).await, Err(EntDbError::Refus(..))));
     let salle = Uuid::new_v4();
     let site = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_site (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, 'Site examen')")
@@ -56,14 +56,26 @@ async fn ex2c_calendrier_publie_conflits_et_salles() {
     sqlx::query("INSERT INTO ent_salle (id, etablissement_id, code, libelle, capacite, actif, site_id, created_by_user_id) VALUES ($1, $2, $3, 'Salle examen', 40, true, $4, $5)")
         .bind(salle).bind(etab).bind(format!("EX{}", &salle.simple().to_string()[..6])).bind(site).bind(dir).execute(pool).await.unwrap();
     ent.examens_salle_ajouter_for_actor(etab, dir, "direction", ep, NouvelleSalle { salle_id: salle, capacite_utile: Some(20), a_part: false, responsable_user_id: None }).await.unwrap();
-    let r = ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep).await.unwrap();
-    assert_eq!((r.salles, r.cours_restants), (1, 0), "{r:?}");
-    assert_eq!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep).await.unwrap().salles, 0, "rejouable");
+    assert!(ent.examens_requisition_apercu_for_actor(etab, dir, "direction", ep).await.unwrap().is_empty());
+    let r = ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep, true).await.unwrap();
+    assert_eq!((r.salles, r.cours_sans_salle, r.cours_refuses), (1, 0, 0), "{r:?}");
+    assert_eq!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep, false).await.unwrap().salles, 0, "rejouable");
     let vivantes = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_salle_indisponibilite WHERE etablissement_id = $1 AND evenement_ref = $2 AND annulee_le IS NULL")
             .bind(etab).bind(ep).fetch_one(pool).await.unwrap()
     };
     assert_eq!(vivantes().await, 1);
+    // Retirer la salle rend sa réservation aussitôt.
+    let salle_epreuve = ent.examens_salles_for_actor(etab, dir, "direction", ep).await.unwrap()[0].id;
+    ent.examens_salle_retirer_for_actor(etab, dir, "direction", salle_epreuve).await.unwrap();
+    assert_eq!(vivantes().await, 0);
+    ent.examens_salle_ajouter_for_actor(etab, dir, "direction", ep, NouvelleSalle { salle_id: salle, capacite_utile: Some(20), a_part: false, responsable_user_id: None }).await.unwrap();
+    assert_eq!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep, false).await.unwrap().salles, 1);
+    // Déplacer l'épreuve déplace la fin de salle et rend l'ancienne réservation.
+    let vue = ent.examens_session_for_actor(etab, dir, "direction", sid).await.unwrap().epreuves.into_iter().find(|e| e.id == ep).unwrap();
+    ent.examens_epreuve_modifier_for_actor(etab, dir, "direction", ep, ModifEpreuve { version: vue.version, matiere_id: None, libelle: vue.libelle, nature: vue.nature, debut: debut + Duration::hours(3), duree_minutes: 120, materiel: None, anonymat: false }).await.unwrap();
+    assert_eq!(vivantes().await, 0);
+    assert_eq!(ent.examens_salles_requisitionner_for_actor(etab, dir, "direction", ep, false).await.unwrap().salles, 1);
     ent.examens_epreuve_annuler_for_actor(etab, dir, "direction", ep, crate::examens_ex2::Motif { motif: "Reportée".into() }).await.unwrap();
     assert_eq!(vivantes().await, 0);
 }

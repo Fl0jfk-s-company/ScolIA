@@ -24,7 +24,7 @@ Partie d'`origin/ENT` après EX1 (PR 277), le 2026-12-04. Conception : `38_EXAME
 
 Migration 8763 (`calendrier_publie_le` sur la session).
 
-- **Salles réquisitionnées** : « Réserver les salles » sur une épreuve les rend indisponibles (socle 5, motif « examen ») et déplace les cours qui s'y tenaient vers la plus petite salle libre assez grande ; le reste est compté, à traiter dans l'emploi du temps. Rejouable ; l'annulation de l'épreuve ou de la session rend les salles.
+- **Salles réquisitionnées** : « Réserver les salles » sur une épreuve les rend indisponibles (socle 5, motif « examen ») et montre d'abord les cours qui s'y tiennent et la salle proposée à chacun ; après confirmation, les déplace (case « déplacer aussi les cours », cochée par défaut). Retirer une salle ou changer l'horaire lève sa réservation aussitôt. Rejouable ; l'annulation de l'épreuve ou de la session rend les salles.
 - **Calendrier publié** (EXA-129) : geste unique sur une session planifiée ; élèves et titulaires voient les épreuves de l'élève (web, Android, iOS), les personnels toutes les épreuves (web) ; un report ou un changement de durée prévient les candidats.
 - **Charge** (EXA-131) : les épreuves publiées comptent comme évaluations dans la charge de l'élève.
 - **Conflits** (EXA-132) : sorties, stages, exclusions de l'établissement et mesures conservatoires des candidats ; sorties des surveillants. Signalés, jamais résolus seuls.

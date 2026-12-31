@@ -606,9 +606,9 @@ pub use examens_conformite::{
     RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
-    AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
-    MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetExamen, SujetPublie,
+    AccesSujet, ComptageCopies, CopieExamen, CoursADeplacer, DecisionAmenagement, IncidentExamen,
+    LotImpression, MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision,
+    OuvertureSujet, PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetExamen, SujetPublie,
 };
 pub use examens_inscriptions::{
     AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,

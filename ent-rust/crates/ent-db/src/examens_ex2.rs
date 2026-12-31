@@ -483,6 +483,12 @@ impl PgEnt {
             .bind(etab).bind(id).bind(m.matiere_id).bind(m.libelle.trim()).bind(&m.nature).bind(m.debut).bind(m.duree_minutes)
             .bind(m.materiel.as_deref().map(str::trim).filter(|x| !x.is_empty())).bind(m.anonymat)
             .execute(&mut *tx).await.map_err(fk_ou_db)?;
+        // Les salles suivent l'épreuve : même marge après le début, jamais avant la fin ; leurs anciennes réservations tombent.
+        if e.debut != m.debut || e.duree_minutes != m.duree_minutes {
+            sqlx::query("UPDATE ent_exa_salle SET fin_prevue = GREATEST($3 + (fin_prevue - $4), $3 + make_interval(mins => $5::int)) WHERE etablissement_id = $1 AND epreuve_id = $2")
+                .bind(etab).bind(id).bind(m.debut).bind(e.debut).bind(m.duree_minutes).execute(&mut *tx).await.map_err(db)?;
+            crate::examens_ex2c::lever_reservations_perimees(&mut tx, etab, id, acteur).await?;
+        }
         // R-EX4 : les candidats se calculent à la date de l'épreuve ; une date reportée les recalcule.
         recalculer_candidats(&mut tx, etab, id).await?;
         // Heure, durée ou matériel modifiés : les candidats placés reçoivent leur convocation mise à jour.

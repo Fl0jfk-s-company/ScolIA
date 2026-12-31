@@ -7,7 +7,7 @@
 //!   épreuves ; ensuite un report prévient les seuls candidats touchés.
 //! - **Conflits** (EXA-132) : sortie, stage ou exclusion d'un candidat, sortie d'un surveillant. Signalés, jamais résolus seuls.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -23,8 +23,26 @@ pub struct Requisition {
     /// Salles nouvellement rendues indisponibles (0 si c'était déjà fait).
     pub salles: usize,
     pub cours_deplaces: usize,
-    /// Cours sans salle libre assez grande, ou refusés par l'emploi du temps : à traiter à la main.
-    pub cours_restants: usize,
+    /// Cours sans salle libre assez grande : à traiter à la main.
+    pub cours_sans_salle: usize,
+    /// Déplacements refusés par l'emploi du temps (droit, contrainte) : à traiter à la main.
+    pub cours_refuses: usize,
+}
+
+/// Un cours qui se tient dans une salle de l'épreuve, et la salle qui lui est proposée.
+#[derive(Debug, Clone, Serialize)]
+pub struct CoursADeplacer {
+    pub seance_id: Uuid,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub salle_actuelle: String,
+    /// Vide : aucune salle libre assez grande, à déplacer à la main.
+    pub salle_proposee: Option<String>,
+    #[serde(skip)]
+    pub salle_proposee_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -54,6 +72,19 @@ pub struct Conflit {
 
 fn refus(m: &'static str) -> EntDbError {
     EntDbError::Refus(RefusMetier::Conflit, m.into())
+}
+
+/// Lève les réservations de salles qui ne correspondent plus à l'épreuve (salle retirée, horaire changé).
+pub(crate) async fn lever_reservations_perimees(conn: &mut sqlx::PgConnection, etab: Uuid, epreuve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+    sqlx::query(
+        "UPDATE ent_salle_indisponibilite i SET annulee_le = now(), annulee_par = $3
+          WHERE i.etablissement_id = $1 AND i.evenement_ref = $2 AND i.annulee_le IS NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_exa_salle s JOIN ent_exa_epreuve e
+                    ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id
+                  WHERE s.etablissement_id = $1 AND s.epreuve_id = $2 AND s.salle_id = i.salle_id
+                    AND i.du = e.debut AND i.au = s.fin_prevue)")
+        .bind(etab).bind(epreuve).bind(acteur).execute(conn).await.map_err(db)?;
+    Ok(())
 }
 
 /// Prévient les candidats d'une épreuve (et leurs titulaires) que le calendrier publié la concernant a changé.
@@ -248,21 +279,19 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Réserve les salles d'une épreuve puis déplace les cours qui s'y tenaient. Rejouable.
-    pub async fn examens_salles_requisitionner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Requisition, EntDbError> {
+    /// Ce que ferait la réservation : les cours à déplacer et la salle proposée pour chacun. Rien n'est écrit.
+    pub async fn examens_requisition_apercu_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<CoursADeplacer>, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        self.examens_plan_deplacements(etab, epreuve).await
+    }
+
+    /// Réserve les salles d'une épreuve puis, si demandé, déplace les cours qui s'y tenaient. Rejouable.
+    pub async fn examens_salles_requisitionner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, deplacer: bool) -> Result<Requisition, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libelle: String = sqlx::query_scalar("SELECT libelle FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2 AND etat = 'prevue'")
             .bind(etab).bind(epreuve).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        // Les réservations devenues fausses (épreuve reportée, salle retirée) sont levées.
-        sqlx::query(
-            "UPDATE ent_salle_indisponibilite i SET annulee_le = now(), annulee_par = $3
-              WHERE i.etablissement_id = $1 AND i.evenement_ref = $2 AND i.annulee_le IS NULL
-                AND NOT EXISTS (SELECT 1 FROM ent_exa_salle s JOIN ent_exa_epreuve e
-                        ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id
-                      WHERE s.etablissement_id = $1 AND s.epreuve_id = $2 AND s.salle_id = i.salle_id
-                        AND i.du = e.debut AND i.au = s.fin_prevue)")
-            .bind(etab).bind(epreuve).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        lever_reservations_perimees(&mut tx, etab, epreuve, acteur).await?;
         let a_reserver: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
             "SELECT s.salle_id, e.debut, s.fin_prevue FROM ent_exa_salle s
                JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id
@@ -287,14 +316,15 @@ impl PgEnt {
         for ((du, au), salles) in lots {
             self.structure_indisponibilite_lot(&a, salles, du, au, "examen", Some(&motif), Some(epreuve)).await?;
         }
-        let (mut deplaces, mut restants) = (0, 0);
-        for seance in self.examens_cours_en_salle_requisitionnee(etab, epreuve).await? {
-            let Some(salle) = self.examens_salle_libre(etab, seance).await? else {
-                restants += 1;
+        let (mut deplaces, mut sans_salle, mut refuses) = (0, 0, 0);
+        let plan = if deplacer { self.examens_plan_deplacements(etab, epreuve).await? } else { Vec::new() };
+        for cours in plan {
+            let Some(salle) = cours.salle_proposee_id else {
+                sans_salle += 1;
                 continue;
             };
             let cmd = CmdModifierSeance {
-                seance_id: Some(seance),
+                seance_id: Some(cours.seance_id),
                 changement: ChangementSeance::ChangementLieu { lieu_id: salle },
                 motif_public_code: "examen".into(),
                 motif_public: None,
@@ -307,14 +337,41 @@ impl PgEnt {
             };
             match self.edt_modifier_seance(&a, &cmd).await {
                 Ok(m) if m.applique => deplaces += 1,
-                Ok(_) => restants += 1,
+                Ok(_) => refuses += 1,
                 Err(e) => {
-                    tracing::warn!(%etab, seance = %seance, erreur = %e, "déplacement d'un cours pour un examen");
-                    restants += 1;
+                    tracing::warn!(%etab, seance = %cours.seance_id, erreur = %e, "déplacement d'un cours pour un examen");
+                    refuses += 1;
                 }
             }
         }
-        Ok(Requisition { salles: nouvelles, cours_deplaces: deplaces, cours_restants: restants })
+        Ok(Requisition { salles: nouvelles, cours_deplaces: deplaces, cours_sans_salle: sans_salle, cours_refuses: refuses })
+    }
+
+    /// Les cours à déplacer et une salle proposée à chacun, sans proposer deux fois la même salle au même moment.
+    async fn examens_plan_deplacements(&self, etab: Uuid, epreuve: Uuid) -> Result<Vec<CoursADeplacer>, EntDbError> {
+        let mut plan: Vec<CoursADeplacer> = Vec::new();
+        for seance in self.examens_cours_en_salle_requisitionnee(etab, epreuve).await? {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (jour, de, a, classe, matiere, salle): (NaiveDate, NaiveTime, NaiveTime, String, String, String) = sqlx::query_as(
+                "SELECT se.jour, se.heure_debut, se.heure_fin, se.classe, se.matiere_libelle,
+                        COALESCE((SELECT string_agg(r.libelle, ', ' ORDER BY r.libelle) FROM ent_edt_seance_lieu l
+                                    JOIN ent_salle r ON r.etablissement_id = l.etablissement_id AND r.id = l.lieu_id
+                                   WHERE l.etablissement_id = $1 AND l.seance_id = se.id), '')
+                   FROM ent_edt_seance se WHERE se.etablissement_id = $1 AND se.id = $2")
+                .bind(etab).bind(seance).fetch_one(&mut *tx).await.map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            let prises: Vec<Uuid> = plan.iter()
+                .filter(|c| c.jour == jour && c.heure_debut < a && c.heure_fin > de)
+                .filter_map(|c| c.salle_proposee_id)
+                .collect();
+            let libre = self.examens_salle_libre(etab, seance, &prises).await?;
+            plan.push(CoursADeplacer {
+                seance_id: seance, jour, heure_debut: de, heure_fin: a, classe, matiere, salle_actuelle: salle,
+                salle_proposee: libre.as_ref().map(|l| l.1.clone()), salle_proposee_id: libre.map(|l| l.0),
+            });
+        }
+        plan.sort_by(|x, y| (x.jour, x.heure_debut, &x.classe).cmp(&(y.jour, y.heure_debut, &y.classe)));
+        Ok(plan)
     }
 
     /// Cours prévus, pas entièrement composés de candidats, dans une salle de l'épreuve pendant son créneau.
@@ -347,9 +404,9 @@ impl PgEnt {
     }
 
     /// La plus petite salle active qui contient la classe, sans cours ni indisponibilité à ce créneau, hors examen.
-    async fn examens_salle_libre(&self, etab: Uuid, seance: Uuid) -> Result<Option<Uuid>, EntDbError> {
+    async fn examens_salle_libre(&self, etab: Uuid, seance: Uuid, prises: &[Uuid]) -> Result<Option<(Uuid, String)>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_scalar(
+        let v = sqlx::query_as(
             "WITH se AS (
                 SELECT se.jour, se.heure_debut, se.heure_fin, se.classe, cr.groupe_id,
                        (se.jour + se.heure_debut) AT TIME ZONE fz.f AS du, (se.jour + se.heure_fin) AT TIME ZONE fz.f AS au
@@ -363,8 +420,8 @@ impl PgEnt {
                      AND a.date_debut <= se.jour AND (a.date_fin IS NULL OR a.date_fin >= se.jour)
                      AND (a.groupe_id = se.groupe_id OR (se.groupe_id IS NULL AND a.classe_id IN
                           (SELECT id FROM ent_classe WHERE etablissement_id = $1 AND code = se.classe))))
-             SELECT r.id FROM ent_salle r, se, effectif
-              WHERE r.etablissement_id = $1 AND r.actif AND r.capacite >= effectif.n
+             SELECT r.id, r.libelle FROM ent_salle r, se, effectif
+              WHERE r.etablissement_id = $1 AND r.actif AND r.capacite >= effectif.n AND NOT (r.id = ANY($3))
                 AND NOT EXISTS (SELECT 1 FROM ent_salle_indisponibilite i WHERE i.etablissement_id = $1
                         AND i.salle_id = r.id AND i.annulee_le IS NULL AND i.du < se.au AND i.au > se.du)
                 AND NOT EXISTS (SELECT 1 FROM ent_edt_seance_lieu l
@@ -375,7 +432,7 @@ impl PgEnt {
                         JOIN ent_exa_epreuve e ON e.etablissement_id = x.etablissement_id AND e.id = x.epreuve_id AND e.etat = 'prevue'
                        WHERE x.etablissement_id = $1 AND x.salle_id = r.id AND e.debut < se.au AND x.fin_prevue > se.du)
               ORDER BY r.capacite, r.code LIMIT 1")
-            .bind(etab).bind(seance).fetch_optional(&mut *tx).await.map_err(db)?;
+            .bind(etab).bind(seance).bind(prises).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
