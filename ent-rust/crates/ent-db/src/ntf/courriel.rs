@@ -107,9 +107,9 @@ pub fn composer_simple(titre: &str, corps: &str, desabonnement: Option<&str>) ->
     html.push_str("</main>\n");
     let mut entetes = Vec::new();
     if let Some(u) = desabonnement {
-        texte.push_str(&format!("\n\nNe plus recevoir ce type d'avis par e-mail : {u}\n"));
+        texte.push_str(&format!("\n\nNe plus recevoir ces avis par e-mail : {u}\n"));
         html.push_str(&format!(
-            "<footer><p><a href=\"{}\">Ne plus recevoir ce type d'avis</a></p></footer>\n",
+            "<footer><p><a href=\"{}\">Ne plus recevoir ces avis par e-mail</a></p></footer>\n",
             echapper_html(u)
         ));
         entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
