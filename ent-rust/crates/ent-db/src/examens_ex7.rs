@@ -17,6 +17,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use ent_object::presign::{Disposition, LinkSpec};
+use ent_object::upload::{TypeFichier, UsageFichier};
+use ent_object::ObjectStore;
+use sha2::{Digest, Sha256};
+
 use crate::examens_ex1::exa_evenement;
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
@@ -31,6 +36,8 @@ pub mod types {
     pub const SUJET_COMPROMIS: &str = "examens.sujet_compromis";
 }
 
+/// Préfixe des objets déposés par ce lot.
+const ESPACE_SUJETS: &str = "examens_sujet";
 const VARIANTES: [&str; 6] = ["standard", "agrandi", "police_adaptee", "braille", "secours", "corrige"];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -61,6 +68,7 @@ pub struct SujetVue {
 /// Un sujet ou un corrigé publié, pour l'élève candidat ou ses titulaires.
 #[derive(Debug, Clone, Serialize)]
 pub struct SujetPublie {
+    pub sujet_id: Uuid,
     pub eleve_id: Uuid,
     pub epreuve_id: Uuid,
     pub libelle: String,
@@ -156,6 +164,10 @@ impl PgEnt {
 
     /// Dépose une nouvelle version d'une variante (EXA-170). Après un gel, la nouvelle version doit être validée à nouveau.
     pub async fn examens_sujet_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, n: NouveauSujet) -> Result<Uuid, EntDbError> {
+        self.exa_sujet_inserer(etab, acteur, role, epreuve, Uuid::new_v4(), n).await
+    }
+
+    async fn exa_sujet_inserer(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, id: Uuid, n: NouveauSujet) -> Result<Uuid, EntDbError> {
         if !VARIANTES.contains(&n.variante.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Variante de sujet inconnue."));
         }
@@ -168,12 +180,82 @@ impl PgEnt {
         ok.ok_or_else(introuvable)?;
         let version: i32 = sqlx::query_scalar("SELECT COALESCE(max(version), 0) + 1 FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 AND variante = $3")
             .bind(etab).bind(epreuve).bind(&n.variante).fetch_one(&mut *tx).await.map_err(db)?;
-        let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_sujet (id, etablissement_id, epreuve_id, variante, version, fichier_ref, empreinte, depose_par) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
             .bind(id).bind(etab).bind(epreuve).bind(&n.variante).bind(version).bind(n.fichier_ref.trim()).bind(&n.empreinte).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         exa_evenement(&mut tx, etab, types::SUJET_DEPOSE, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Dépose le fichier lui-même (PDF contrôlé) comme nouvelle version d'une variante. L'objet porte l'identifiant de
+    /// la version : un lien ne peut désigner que le fichier déposé ici.
+    pub async fn examens_sujet_deposer_fichier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, variante: &str, nom: &str, octets: &[u8]) -> Result<Uuid, EntDbError> {
+        // Droits avant tout : rien n'est écrit dans le magasin pour un tiers.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.exa_sujet_acces(&mut tx, etab, acteur, role, epreuve).await?;
+        tx.commit().await.map_err(db)?;
+        if !VARIANTES.contains(&variante) {
+            return Err(refus(RefusMetier::Invalide, "Variante de sujet inconnue."));
+        }
+        let pdf = self
+            .politique_fichiers()
+            .valider(UsageFichier::Document, nom.trim(), None, octets)
+            .is_ok_and(|v| v.type_fichier == TypeFichier::Pdf);
+        if !pdf {
+            return Err(refus(RefusMetier::Invalide, "Un sujet se dépose en PDF, non vide et dans la taille permise."));
+        }
+        let id = Uuid::new_v4();
+        let cle = ObjectStore::key_for(etab, ESPACE_SUJETS, id, "pdf");
+        let empreinte: String = Sha256::digest(octets).iter().map(|b| format!("{b:02x}")).collect();
+        let info = self.objet_put(&cle, octets).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf")).await?;
+        tx.commit().await.map_err(db)?;
+        let r = self
+            .exa_sujet_inserer(etab, acteur, role, epreuve, id, NouveauSujet { variante: variante.to_string(), fichier_ref: cle.clone(), empreinte })
+            .await;
+        if r.is_err() {
+            self.objet_supprimer(&cle).await?;
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            crate::objets::marquer_objet_supprime(&mut *tx, etab, &cle).await?;
+            tx.commit().await.map_err(db)?;
+        }
+        r
+    }
+
+    /// Lien court de téléchargement pour la gestion et les auteurs ; le téléchargement est journalisé.
+    pub async fn examens_sujet_lien_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<String, EntDbError> {
+        let o = self.examens_sujet_ouvrir_for_actor(etab, acteur, role, id, true).await?;
+        self.exa_sujet_signer(etab, acteur, id, &o.fichier_ref)
+    }
+
+    /// Lien court vers un sujet ou un corrigé **publié** à l'élève candidat ou à ses titulaires ; journalisé.
+    pub async fn examens_sujet_publie_lien_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<String, EntDbError> {
+        let publie = self.examens_mes_sujets_publies_for_actor(etab, acteur, role).await?;
+        let s = publie.into_iter().find(|s| s.sujet_id == id).ok_or_else(introuvable)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("INSERT INTO ent_exa_sujet_acces (id, etablissement_id, sujet_id, user_id, nature) VALUES ($1, $2, $3, $4, 'telechargement')")
+            .bind(Uuid::new_v4()).bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.exa_sujet_signer(etab, acteur, id, &s.fichier_ref)
+    }
+
+    fn exa_sujet_signer(&self, etab: Uuid, acteur: Uuid, id: Uuid, cle: &str) -> Result<String, EntDbError> {
+        if cle != ObjectStore::key_for(etab, ESPACE_SUJETS, id, "pdf") {
+            return Err(refus(RefusMetier::Conflit, "Cette version n'a pas de fichier déposé dans ScolIA."));
+        }
+        let spec = LinkSpec {
+            key: cle.to_string(),
+            user_id: acteur,
+            etablissement_id: etab,
+            disposition: Disposition::Attachment,
+            filename: "sujet.pdf".into(),
+            mime: "application/pdf".into(),
+        };
+        self.presigner()
+            .issue(&spec, ent_object::presign::now_unix())
+            .map(|l| l.url)
+            .map_err(|_| refus(RefusMetier::Conflit, "Le téléchargement est indisponible."))
     }
 
     /// Valide un sujet déposé (gestion : coordonnateur ou direction).
@@ -280,8 +362,8 @@ impl PgEnt {
                 .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
             _ => return Err(EntDbError::Forbidden),
         };
-        let l: Vec<(Uuid, Uuid, String, String, String, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT c.eleve_id, ep.id, ep.libelle, s.variante, s.fichier_ref, s.empreinte, s.publie_le
+        let l: Vec<(Uuid, Uuid, Uuid, String, String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT s.id, c.eleve_id, ep.id, ep.libelle, s.variante, s.fichier_ref, s.empreinte, s.publie_le
                FROM ent_exa_candidat c
                JOIN ent_exa_epreuve ep ON ep.etablissement_id = c.etablissement_id AND ep.id = c.epreuve_id AND ep.etat = 'prevue'
                JOIN ent_exa_sujet s ON s.etablissement_id = ep.etablissement_id AND s.epreuve_id = ep.id AND s.publie_le IS NOT NULL AND s.etat <> 'compromis'
@@ -289,7 +371,7 @@ impl PgEnt {
               ORDER BY ep.debut DESC, s.variante, s.version DESC LIMIT 200")
             .bind(etab).bind(&eleves).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le)| SujetPublie { eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le }).collect())
+        Ok(l.into_iter().map(|(sujet_id, eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le)| SujetPublie { sujet_id, eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le }).collect())
     }
 
     /// Ouvre ou télécharge un sujet : rend la référence du fichier et **journalise** l'accès (R-EX14). Jamais le contenu.

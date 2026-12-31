@@ -104,6 +104,7 @@ pub struct SujetExamen {
 /// Sujet ou corrigé publié après l'épreuve, pour l'élève et ses titulaires.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SujetPublie {
+    pub sujet_id: Uuid,
     pub eleve_id: Uuid,
     pub libelle: String,
     pub variante: String,
@@ -408,6 +409,47 @@ impl ApiClient {
         )
         .await
         .map(|c| c.secours_disponible)
+    }
+
+    /// `POST /examens/epreuves/{id}/sujets/fichier` : dépose le fichier (PDF) d'une version.
+    pub async fn examens_sujet_deposer_fichier(
+        &self,
+        epreuve: Uuid,
+        variante: &str,
+        nom: &str,
+        contenu_base64: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<Cree>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/sujets/fichier"),
+            Some(serde_json::json!({ "variante": variante, "nom": nom, "contenu_base64": contenu_base64 })),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// `POST /examens/sujets/{id}/lien` : lien court, téléchargement journalisé.
+    pub async fn examens_sujet_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        let l: LienSujet = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/sujets/{id}/lien"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(l.url)
+    }
+
+    /// `POST /examens/mes-sujets-publies/{id}/lien` : sujet ou corrigé publié.
+    pub async fn examens_sujet_publie_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        let l: LienSujet = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/mes-sujets-publies/{id}/lien"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(l.url)
     }
 
     /// Chaque ouverture est journalisée par le serveur.
@@ -769,6 +811,11 @@ impl ApiClient {
         )
         .await
     }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct LienSujet {
+    url: String,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]

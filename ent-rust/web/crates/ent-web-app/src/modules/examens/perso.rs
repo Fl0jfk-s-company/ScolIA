@@ -10,6 +10,7 @@ use super::commun::GardeExamens;
 use super::modele::{date_courte, debut_texte_utc, duree_texte, heure_texte_utc};
 use super::organisation_modele::{libelle_role, trier_convocations, trier_mes_surveillances};
 use super::sujets_copies::libelle_variante;
+use crate::modules::cahier::fichiers::ouvrir_adresse;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session as session_web;
@@ -219,7 +220,7 @@ fn SujetsPublies() -> impl IntoView {
                         {l.into_iter().map(|s| view! {
                             <li class="jvs-ligne exa-ligne">
                                 <h3 class="exa-ligne__titre">{format!("{} : {}", s.libelle, libelle_variante(&s.variante))}</h3>
-                                <p class="texte-attenue">{format!("Fichier : {} (empreinte {})", s.fichier_ref, s.empreinte)}</p>
+                                <Telecharger sujet=s.sujet_id/>
                             </li>
                         }).collect_view()}
                     </ul>
@@ -256,5 +257,20 @@ fn CalendrierEpreuves() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
+    }
+}
+
+#[component]
+fn Telecharger(sujet: uuid::Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                let c = session_web::client();
+                let url = c.examens_sujet_publie_lien(sujet).await?;
+                ouvrir_adresse(&c.adresse_signee(&url)).map_err(ent_web_api::ApiError::Conflit)?;
+                Ok("Téléchargement lancé.".to_string())
+            }))>"Télécharger"</Bouton>
     }
 }
