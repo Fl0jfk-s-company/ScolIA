@@ -389,3 +389,111 @@ async fn alerte_du_soir_une_fois_par_jour_et_seulement_apres_l_heure() {
     assert!(ent.accueil_alertes(etab, a(19)).await.expect("soir") > 0);
     assert_eq!(ent.accueil_alertes(etab, a(20)).await.expect("encore"), 0);
 }
+
+/// AS6 (suite) : rattachement unique, homonyme à vérifier, livraison prévenue puis retirée.
+#[tokio::test]
+async fn as6_suite_rattachement_rapprochement_livraison() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, acc, prof, dir) = (
+        cast.etablissement_id,
+        cast.administratif.user_id,
+        cast.prof.user_id,
+        cast.direction.user_id,
+    );
+    ent.refuser_acces_a(
+        etab,
+        dir,
+        DIR,
+        &AccesRefuseSaisieDto {
+            nom: "Refuse".into(),
+            prenom: "Alix".into(),
+            consigne: "Appeler la direction".into(),
+            motif: "Essai".into(),
+            fin: None,
+        },
+        t(8, 0),
+    )
+    .await
+    .unwrap();
+    let v = ent
+        .enregistrer_visite_a(etab, acc, ACC, &saisie("Refuse", Some(prof)), t(9, 0))
+        .await
+        .unwrap();
+    assert!(v.acces_refuse.is_some());
+    ent.rattacher_visiteur_a(etab, acc, ACC, v.id, prof).await.unwrap();
+    assert!(ent.rattacher_visiteur_a(etab, acc, ACC, v.id, dir).await.is_err());
+    assert!(ent.personnes_connues_a(etab, acc, ACC, "ab").await.is_err());
+
+    let r = ent.rapprochements_a_verifier_a(etab, acc, ACC).await.unwrap();
+    let x = r.iter().find(|x| x.visiteur.starts_with("Refuse")).expect("à vérifier");
+    ent.decider_rapprochement_a(etab, acc, ACC, x.id, false, t(9, 5)).await.unwrap();
+    assert!(ent.decider_rapprochement_a(etab, acc, ACC, x.id, true, t(9, 6)).await.is_err());
+
+    let livraison = LivraisonSaisieDto {
+        transporteur: "Poste".into(),
+        description: "Un carton".into(),
+        destinataire_user_id: Some(prof),
+        service: None,
+    };
+    assert!(ent
+        .recevoir_livraison_a(etab, acc, ACC, &LivraisonSaisieDto { destinataire_user_id: None, ..livraison.clone() }, t(10, 0))
+        .await
+        .is_err());
+    let id = ent.recevoir_livraison_a(etab, acc, ACC, &livraison, t(10, 0)).await.unwrap();
+    ent.retirer_livraison_a(etab, acc, ACC, id, "Alix", t(11, 0)).await.unwrap();
+    assert!(ent.retirer_livraison_a(etab, acc, ACC, id, "Alix", t(11, 5)).await.is_err());
+    let l = ent.livraisons_a(etab, acc, ACC, t(12, 0)).await.unwrap();
+    assert!(l.iter().any(|x| x.id == id && x.retiree_le.is_some()));
+}
+
+/// AS7 (suite) : désigner un élève, lu par la direction seulement ; un signal de danger traité entre dans la main courante.
+#[tokio::test]
+async fn as7_eleve_designe_et_signal_traite_dans_la_main_courante() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, acc, dir) = (
+        cast.etablissement_id,
+        cast.administratif.user_id,
+        cast.direction.user_id,
+    );
+    let e = cast.eleves[0].id;
+    let maintenant = t(10, 0);
+    let f = ent
+        .noter_main_courante_a(
+            etab,
+            acc,
+            ACC,
+            &McSaisieDto {
+                categorie: "incident".into(),
+                texte: "Fait à désigner".into(),
+                personnes: vec!["eleve".into()],
+                transmis_a: None,
+                survenu_a: None,
+            },
+            maintenant,
+        )
+        .await
+        .unwrap();
+    ent.designer_eleve_main_courante_a(etab, acc, ACC, f.id, e, maintenant).await.unwrap();
+    ent.designer_eleve_main_courante_a(etab, acc, ACC, f.id, e, maintenant).await.unwrap();
+    let l = ent.faits_accueil_eleve_a(etab, dir, DIR, e, maintenant).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert!(ent.faits_accueil_eleve_a(etab, acc, ACC, e, maintenant).await.is_err());
+
+    let danger = ent
+        .signaler_danger_a(etab, acc, ACC, &DangerSaisieDto { kind: "intrusion".into(), lieu: "Portail".into() }, maintenant)
+        .await
+        .unwrap();
+    assert!(ent.traiter_danger_a(etab, dir, DIR, danger, maintenant).await.unwrap());
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_accueil_mc_entree WHERE etablissement_id = $1 AND texte LIKE 'Signal de danger traité%'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(n >= 1);
+}

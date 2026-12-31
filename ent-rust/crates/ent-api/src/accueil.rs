@@ -31,6 +31,12 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/accueil/remises", get(remises).post(remettre))
         .route("/accueil/visites/{id}/depart", post(depart))
+        .route("/accueil/personnes", get(personnes_connues))
+        .route("/accueil/visites/{id}/rattacher", post(rattacher))
+        .route("/accueil/rapprochements", get(rapprochements))
+        .route("/accueil/rapprochements/{id}/decider", post(decider_rapprochement))
+        .route("/accueil/livraisons", get(livraisons).post(recevoir_livraison))
+        .route("/accueil/livraisons/{id}/retrait", post(retirer_livraison))
         .route("/accueil/acces-refuses", get(refuses).post(refuser_acces))
         .route("/accueil/acces-refuses/{id}/lever", post(lever_refus))
         .route("/accueil/acces-temporaires", get(temporaires).post(creer_temporaire))
@@ -57,6 +63,8 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/main-courante/{id}/qualification", post(mc_qualifier))
         .route("/accueil/main-courante/{id}/faits-etablissement", get(mc_recapitulatif))
         .route("/accueil/main-courante/{id}/correction", post(mc_corriger))
+        .route("/accueil/main-courante/{id}/eleves", post(mc_designer))
+        .route("/eleves/{id}/faits-accueil", get(faits_eleve))
         .route("/accueil/main-courante/{id}/suite", post(mc_suivre))
 }
 
@@ -665,4 +673,113 @@ async fn mc_regler(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn personnes_connues(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<RechercheQ>,
+) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .personnes_connues_a(se.etablissement_id, se.user_id, &se.role, &q.q)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+#[derive(Deserialize)]
+struct RechercheQ {
+    q: String,
+}
+
+async fn rattacher(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RattachementDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .rattacher_visiteur_a(se.etablissement_id, se.user_id, &se.role, id, b.user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn rapprochements(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .rapprochements_a_verifier_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+async fn decider_rapprochement(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecisionRapprochementDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .decider_rapprochement_a(se.etablissement_id, se.user_id, &se.role, id, b.meme_personne, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn livraisons(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .livraisons_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+async fn recevoir_livraison(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<LivraisonSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .recevoir_livraison_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_livraison(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RetraitLivraisonDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .retirer_livraison_a(se.etablissement_id, se.user_id, &se.role, id, &b.nom, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mc_designer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DesignerEleveDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .designer_eleve_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, b.eleve_id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn faits_eleve(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .faits_accueil_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
 }

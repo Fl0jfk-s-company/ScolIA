@@ -37,6 +37,72 @@ pub struct RegleSortieRegime {
 }
 
 impl ApiClient {
+    pub async fn personnes_connues(&self, q: &str) -> Result<Vec<PersonneConnueDto>, ApiError> {
+        let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+        self.appel(Methode::Get, &format!("/accueil/personnes?q={q}"), None)
+            .await
+    }
+
+    pub async fn rattacher_visiteur(&self, visite: Uuid, user: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/visites/{visite}/rattacher"),
+            Some(json!({ "user_id": user })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn rapprochements(&self) -> Result<Vec<RapprochementDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/rapprochements", None)
+            .await
+    }
+
+    pub async fn decider_rapprochement(&self, id: Uuid, meme: bool) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/rapprochements/{id}/decider"),
+            Some(json!({ "meme_personne": meme })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn livraisons(&self) -> Result<Vec<LivraisonDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/livraisons", None).await
+    }
+
+    pub async fn recevoir_livraison(&self, b: &LivraisonSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/livraisons", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn retirer_livraison(&self, id: Uuid, nom: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/livraisons/{id}/retrait"),
+            Some(json!({ "nom": nom })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn designer_eleve_main_courante(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/eleves"),
+            Some(json!({ "eleve_id": eleve })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn faits_accueil_eleve(&self, eleve: Uuid) -> Result<Vec<McEntreeDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/eleves/{eleve}/faits-accueil"), None)
+            .await
+    }
+
     pub async fn acces_refuses(&self) -> Result<Vec<AccesRefuseDto>, ApiError> {
         self.appel(Methode::Get, "/accueil/acces-refuses", None)
             .await

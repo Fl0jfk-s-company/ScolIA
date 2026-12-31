@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::eleve::ChoixEleve;
 use super::modele::{corps_fait, libelle, CATEGORIES_MC, DESTINATAIRES_MC, PERSONNES_MC};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -248,7 +249,32 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             {qualif.map(|q| view! { <p><strong>{format!("Qualification : {q}")}</strong></p> })}
             {corriger}
             <Qualifier id=id/>
+            <Designer id=id/>
         </li>
+    }
+}
+
+/// Dire quel élève le fait concerne : la direction et le CPE le retrouvent sur sa fiche.
+#[component]
+fn Designer(id: Uuid) -> impl IntoView {
+    let choisi = RwSignal::new(None::<(Uuid, String)>);
+    let ouvert = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let designer = move |_| {
+        let Some((eleve, nom)) = choisi.get_untracked() else { return };
+        ecriture.lancer(async move {
+            session::client().designer_eleve_main_courante(id, eleve).await?;
+            choisi.try_set(None);
+            Ok(format!("{nom} désigné dans ce fait."))
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|v| *v = !*v))>"Élève concerné"</Bouton>
+        <Show when=move || ouvert.get()>
+            <RetourEcriture ecriture=ecriture/>
+            <ChoixEleve id="mc-eleve" choisi=choisi/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(designer)>"Désigner cet élève"</Bouton>
+        </Show>
     }
 }
 

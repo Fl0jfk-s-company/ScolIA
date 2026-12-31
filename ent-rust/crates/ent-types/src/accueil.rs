@@ -606,3 +606,64 @@ pub struct AppelantDto {
     #[serde(default)]
     pub verifie_le: Option<DateTime<Utc>>,
 }
+
+/// Personne connue de l'établissement (personnel ou responsable), proposée pour rattacher un visiteur.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneConnueDto {
+    pub user_id: Uuid,
+    pub nom: String,
+    pub qualite: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RattachementDto {
+    pub user_id: Uuid,
+}
+
+/// Visiteur qui porte le nom d'une personne refusée, pas encore vérifié.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RapprochementDto {
+    pub id: Uuid,
+    pub visiteur: String,
+    pub consigne: String,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DecisionRapprochementDto {
+    pub meme_personne: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LivraisonDto {
+    pub id: Uuid,
+    pub transporteur: String,
+    pub description: String,
+    pub destinataire: String,
+    pub recue_le: DateTime<Utc>,
+    #[serde(default)]
+    pub retiree_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub retrait_nom: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LivraisonSaisieDto {
+    pub transporteur: String,
+    pub description: String,
+    #[serde(default)]
+    pub destinataire_user_id: Option<Uuid>,
+    #[serde(default)]
+    pub service: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RetraitLivraisonDto {
+    #[serde(default)]
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DesignerEleveDto {
+    pub eleve_id: Uuid,
+}

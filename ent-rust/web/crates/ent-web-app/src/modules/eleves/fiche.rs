@@ -229,6 +229,7 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
             </div>
         </header>
         <PastilleSuiviEducatif id=id/>
+        <FaitsAccueil id=id/>
         <Segmente nom="fiche-onglet" legende="Sections de la fiche" options=options valeur=valeur/>
         {move || match onglet.get() {
             Onglet::Synthese => view! { <SectionSynthese id=id synthese=synthese/> }.into_any(),
@@ -241,6 +242,36 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
 
 /// « Suivi éducatif en cours » et son référent (socle 13, D8), sans contenu. Rien pour qui n'observe pas la discipline
 /// (le serveur refuse) ou sans suivi ouvert.
+/// Faits de la main courante qui désignent l'élève : direction et CPE, jamais la famille.
+#[component]
+fn FaitsAccueil(id: Uuid) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let voit = Memo::new(move |_| moteur.get().a("accueil.main_courante.suivre"));
+    let faits = LocalResource::new(move || {
+        let v = voit.get();
+        async move {
+            match v {
+                true => session::client().faits_accueil_eleve(id).await.unwrap_or_default(),
+                false => Vec::new(),
+            }
+        }
+    });
+    view! {
+        {move || faits.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <details>
+                <summary>{format!("Faits notés à l'accueil ({})", l.len())}</summary>
+                <ul>{l.into_iter().map(|f| view! {
+                    <li>{format!(
+                        "{} · {}",
+                        f.survenu_le.with_timezone(&chrono::Local).format("%d/%m/%Y"),
+                        f.texte.unwrap_or_else(|| "(texte effacé)".to_string())
+                    )}</li>
+                }).collect_view()}</ul>
+            </details>
+        })}
+    }
+}
+
 #[component]
 fn PastilleSuiviEducatif(id: Uuid) -> impl IntoView {
     let droits = use_droits_moteur();
