@@ -667,3 +667,37 @@ pub struct RetraitLivraisonDto {
 pub struct DesignerEleveDto {
     pub eleve_id: Uuid,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PpmsFichierDto {
+    pub id: Uuid,
+    pub element_id: Uuid,
+    pub nom: String,
+    pub mime: String,
+    pub taille: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PpmsFichierSaisieDto {
+    pub nom: String,
+    pub mime_type: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PpmsVersionDto {
+    pub id: Uuid,
+    pub numero: i32,
+    pub note: String,
+    pub publiee_le: DateTime<Utc>,
+    pub lue: bool,
+    /// (personnels ayant lu, personnels de l'établissement), pour les gestionnaires.
+    #[serde(default)]
+    pub suivi: Option<(i64, i64)>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PpmsPublicationDto {
+    #[serde(default)]
+    pub note: String,
+}

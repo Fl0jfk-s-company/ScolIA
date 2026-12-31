@@ -54,6 +54,12 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/alerte/{id}/decisions", get(decisions).post(noter_decision))
         .route("/accueil/alerte/reglage", get(reglage_alerte).put(regler_alerte))
         .route("/accueil/ppms", get(ppms).post(creer_ppms))
+        .route("/accueil/ppms/fichiers", get(ppms_fichiers))
+        .route("/accueil/ppms/fichiers/{id}", get(ppms_fichier).delete(ppms_retirer_fichier))
+        .route("/accueil/ppms/{id}/fichiers", post(ppms_joindre).layer(axum::extract::DefaultBodyLimit::max(15 * 1024 * 1024)))
+        .route("/accueil/ppms/{id}/avertir-familles", post(ppms_avertir))
+        .route("/accueil/ppms/version", get(ppms_version).post(ppms_publier))
+        .route("/accueil/ppms/version/{id}/lu", post(ppms_lu))
         .route("/accueil/ppms/{id}", axum::routing::put(modifier_ppms).delete(supprimer_ppms))
         .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
@@ -782,4 +788,88 @@ async fn faits_eleve(State(s): State<AppState>, se: EntSession, Path(id): Path<U
         .await
         .map_err(map_db)?;
     Ok(sans_cache(v))
+}
+
+async fn ppms_fichiers(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .ppms_fichiers_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+async fn ppms_fichier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let (nom, mime, octets) = s
+        .ent
+        .ppms_fichier_contenu_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    crate::routes::attachment_response_dyn(octets, &nom, &mime)
+}
+
+async fn ppms_joindre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PpmsFichierSaisieDto>,
+) -> Res<StatusCode> {
+    use base64::Engine;
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".into()))?;
+    s.ent
+        .ppms_joindre_a(se.etablissement_id, se.user_id, &se.role, id, &b.nom, &b.mime_type, octets, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn ppms_retirer_fichier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent
+        .ppms_retirer_fichier_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ppms_version(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .ppms_version_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+async fn ppms_publier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<PpmsPublicationDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .ppms_publier_version_a(se.etablissement_id, se.user_id, &se.role, &b.note, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn ppms_lu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent
+        .ppms_accuser_lecture_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ppms_avertir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent
+        .ppms_avertir_familles_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

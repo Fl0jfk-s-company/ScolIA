@@ -88,7 +88,11 @@ impl ApiClient {
         .map(|_| ())
     }
 
-    pub async fn designer_eleve_main_courante(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+    pub async fn designer_eleve_main_courante(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(
             Methode::Post,
             &format!("/accueil/main-courante/{id}/eleves"),
@@ -99,8 +103,12 @@ impl ApiClient {
     }
 
     pub async fn faits_accueil_eleve(&self, eleve: Uuid) -> Result<Vec<McEntreeDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/eleves/{eleve}/faits-accueil"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/faits-accueil"),
+            None,
+        )
+        .await
     }
 
     pub async fn acces_refuses(&self) -> Result<Vec<AccesRefuseDto>, ApiError> {
@@ -744,6 +752,70 @@ impl ApiClient {
         self.appel::<serde_json::Value>(Methode::Put, &format!("/accueil/ppms/{id}"), corps(b)?)
             .await
             .map(|_| ())
+    }
+
+    pub async fn ppms_fichiers(&self) -> Result<Vec<PpmsFichierDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms/fichiers", None)
+            .await
+    }
+
+    pub async fn joindre_fichier_ppms(
+        &self,
+        element: Uuid,
+        b: &PpmsFichierSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/{element}/fichiers"),
+            corps(b)?,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn retirer_fichier_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Delete,
+            &format!("/accueil/ppms/fichiers/{id}"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn version_ppms(&self) -> Result<Option<PpmsVersionDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms/version", None)
+            .await
+    }
+
+    pub async fn publier_ppms(&self, note: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/accueil/ppms/version",
+            Some(json!({ "note": note })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn accuser_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/version/{id}/lu"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn avertir_familles_ppms(&self, element: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/{element}/avertir-familles"),
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn supprimer_ppms(&self, id: Uuid) -> Result<(), ApiError> {

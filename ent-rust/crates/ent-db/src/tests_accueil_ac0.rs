@@ -519,3 +519,45 @@ async fn as8_escalade_une_fois() {
     assert!(ent.accueil_escalader_recherches(etab, debut + Duration::minutes(20)).await.unwrap() >= 1);
     assert_eq!(ent.accueil_escalader_recherches(etab, debut + Duration::minutes(30)).await.unwrap(), 0);
 }
+
+/// AS9 : version publiée puis lue ; message de communication aux familles ; droits.
+#[tokio::test]
+async fn as9_version_lue_et_avis_familles() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    // Un professeur lit les consignes sans pouvoir les publier.
+    const PROF: &str = "prof";
+    let (etab, acc, dir) = (
+        cast.etablissement_id,
+        cast.prof.user_id,
+        cast.direction.user_id,
+    );
+    assert!(ent.ppms_publier_version_a(etab, acc, PROF, "x", t(8, 0)).await.is_err());
+    let n = ent.ppms_publier_version_a(etab, dir, DIR, "Nouveau point de rassemblement", t(8, 0)).await.unwrap();
+    let v = ent.ppms_version_a(etab, acc, PROF).await.unwrap().unwrap();
+    assert_eq!((v.numero, v.lue, v.suivi), (n, false, None));
+    ent.ppms_accuser_lecture_a(etab, acc, PROF, v.id, t(9, 0)).await.unwrap();
+    ent.ppms_accuser_lecture_a(etab, acc, PROF, v.id, t(9, 1)).await.unwrap();
+    assert!(ent.ppms_version_a(etab, acc, PROF).await.unwrap().unwrap().lue);
+    assert_eq!(ent.ppms_version_a(etab, dir, DIR).await.unwrap().unwrap().suivi.map(|s| s.0), Some(1));
+    let id = ent
+        .ppms_enregistrer_a(
+            etab,
+            dir,
+            DIR,
+            None,
+            &PpmsSaisieDto {
+                rubrique: "communication".into(),
+                nature: None,
+                titre: "Exercice jeudi".into(),
+                contenu: "Ne venez pas à l'école pendant l'exercice.".into(),
+                ordre: 0,
+            },
+            t(9, 2),
+        )
+        .await
+        .unwrap();
+    assert!(ent.ppms_avertir_familles_a(etab, acc, PROF, id).await.is_err());
+    assert!(ent.ppms_avertir_familles_a(etab, dir, DIR, id).await.unwrap() >= 1);
+}

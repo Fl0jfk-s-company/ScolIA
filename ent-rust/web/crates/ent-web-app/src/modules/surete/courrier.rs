@@ -11,14 +11,25 @@ use crate::noyau::session;
 
 /// Recherche d'une personne connue (trois lettres), puis choix dans la liste.
 #[component]
-fn ChoixPersonne(id: String, choisir: Callback<PersonneConnueDto>, #[prop(optional)] personnel: bool) -> impl IntoView {
+fn ChoixPersonne(
+    id: String,
+    choisir: Callback<PersonneConnueDto>,
+    #[prop(optional)] personnel: bool,
+) -> impl IntoView {
     let q = RwSignal::new(String::new());
     let trouves = RwSignal::new(None::<Vec<PersonneConnueDto>>);
     let chercher = move |_| {
         let texte = q.get_untracked();
         leptos::task::spawn_local(async move {
-            let l = session::client().personnes_connues(&texte).await.unwrap_or_default();
-            trouves.try_set(Some(l.into_iter().filter(|p| !personnel || p.qualite == "Personnel").collect()));
+            let l = session::client()
+                .personnes_connues(&texte)
+                .await
+                .unwrap_or_default();
+            trouves.try_set(Some(
+                l.into_iter()
+                    .filter(|p| !personnel || p.qualite == "Personnel")
+                    .collect(),
+            ));
         });
     };
     view! {
@@ -42,7 +53,9 @@ fn ChoixPersonne(id: String, choisir: Callback<PersonneConnueDto>, #[prop(option
 pub fn Rattacher(visite: Uuid, ecriture: Ecriture) -> impl IntoView {
     let choisir = Callback::new(move |p: PersonneConnueDto| {
         ecriture.lancer(async move {
-            session::client().rattacher_visiteur(visite, p.user_id).await?;
+            session::client()
+                .rattacher_visiteur(visite, p.user_id)
+                .await?;
             Ok(format!("Visiteur rattaché à {}.", p.nom))
         });
     });

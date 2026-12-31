@@ -22,14 +22,20 @@ fn heure(v: serde_json::Value, defaut: (u32, u32)) -> NaiveTime {
 
 impl PgEnt {
     /// Passe des alertes de l'accueil à l'heure locale `local` de l'établissement. Renvoie le nombre d'envois planifiés.
-    pub async fn accueil_alertes(&self, etab: Uuid, local: NaiveDateTime) -> Result<usize, EntDbError> {
+    pub async fn accueil_alertes(
+        &self,
+        etab: Uuid,
+        local: NaiveDateTime,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let soir = heure(
-            crate::structure_etab::structure::parametre(&mut tx, etab, "accueil.alerte_soir_heure").await?,
+            crate::structure_etab::structure::parametre(&mut tx, etab, "accueil.alerte_soir_heure")
+                .await?,
             (18, 0),
         );
         let retour = heure(
-            crate::structure_etab::structure::parametre(&mut tx, etab, "sorties.retour_midi_heure").await?,
+            crate::structure_etab::structure::parametre(&mut tx, etab, "sorties.retour_midi_heure")
+                .await?,
             (14, 0),
         );
         let jour = local.date();
@@ -46,8 +52,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if presents > 0 {
-                let comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::AccueilVisiteurs).await?;
-                let corps = format!("{presents} visiteur(s) arrivé(s) aujourd'hui sans départ enregistré.");
+                let comptes = self
+                    .porteurs_du_droit_conn(&mut tx, etab, Action::AccueilVisiteurs)
+                    .await?;
+                let corps =
+                    format!("{presents} visiteur(s) arrivé(s) aujourd'hui sans départ enregistré.");
                 envois += notifier_comptes(
                     &mut tx,
                     &Avis {
@@ -76,7 +85,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !sorties.is_empty() {
-                let comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::SortiesGerer).await?;
+                let comptes = self
+                    .porteurs_du_droit_conn(&mut tx, etab, Action::SortiesGerer)
+                    .await?;
                 for (id, eleve) in sorties {
                     envois += notifier_comptes(
                         &mut tx,
@@ -102,10 +113,18 @@ impl PgEnt {
 
 impl PgEnt {
     /// AS8 (ACS-238) : une recherche d'élève encore ouverte après le délai réglé prévient la direction, une fois.
-    pub async fn accueil_escalader_recherches(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn accueil_escalader_recherches(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let minutes: i64 =
-            crate::structure_etab::structure::entier(&mut tx, etab, "accueil.recherche_escalade_minutes").await?;
+        let minutes: i64 = crate::structure_etab::structure::entier(
+            &mut tx,
+            etab,
+            "accueil.recherche_escalade_minutes",
+        )
+        .await?;
         if minutes == 0 {
             return Ok(0);
         }
@@ -126,7 +145,9 @@ impl PgEnt {
         if ouvertes.is_empty() {
             return Ok(0);
         }
-        let comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::AccueilSecuriteValider).await?;
+        let comptes = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::AccueilSecuriteValider)
+            .await?;
         for (id, auteur) in &ouvertes {
             sqlx::query(
                 "INSERT INTO ent_accueil_recherche_etape (id, etablissement_id, recherche_id, code, note, fait_par, fait_le)

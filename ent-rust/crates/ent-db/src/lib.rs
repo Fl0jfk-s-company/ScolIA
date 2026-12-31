@@ -1098,6 +1098,7 @@ mod accueil_as6;
 mod accueil_as6_suite;
 pub mod accueil_as10;
 mod accueil_as9;
+mod accueil_as9_suite;
 mod sorties_suivi;
 mod accueil_ac5;
 mod remise_gestes;

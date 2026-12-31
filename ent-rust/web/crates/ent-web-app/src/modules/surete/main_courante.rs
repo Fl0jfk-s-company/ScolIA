@@ -261,9 +261,13 @@ fn Designer(id: Uuid) -> impl IntoView {
     let ouvert = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let designer = move |_| {
-        let Some((eleve, nom)) = choisi.get_untracked() else { return };
+        let Some((eleve, nom)) = choisi.get_untracked() else {
+            return;
+        };
         ecriture.lancer(async move {
-            session::client().designer_eleve_main_courante(id, eleve).await?;
+            session::client()
+                .designer_eleve_main_courante(id, eleve)
+                .await?;
             choisi.try_set(None);
             Ok(format!("{nom} désigné dans ce fait."))
         });

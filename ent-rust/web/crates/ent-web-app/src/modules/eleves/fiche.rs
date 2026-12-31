@@ -251,7 +251,10 @@ fn FaitsAccueil(id: Uuid) -> impl IntoView {
         let v = voit.get();
         async move {
             match v {
-                true => session::client().faits_accueil_eleve(id).await.unwrap_or_default(),
+                true => session::client()
+                    .faits_accueil_eleve(id)
+                    .await
+                    .unwrap_or_default(),
                 false => Vec::new(),
             }
         }

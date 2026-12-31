@@ -19,12 +19,18 @@ impl PgEnt {
         role: &str,
         q: &str,
     ) -> Result<Vec<PersonneConnueDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let q = q.trim();
         if q.chars().count() < 3 {
             return Err(refus("trois lettres au moins"));
         }
-        let motif = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let motif = format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, bool)> = sqlx::query_as(
             "SELECT u.id, u.display_name, bool_and(m.role = 'parent') FROM ent_membership m
@@ -42,7 +48,12 @@ impl PgEnt {
             .map(|(user_id, nom, parent)| PersonneConnueDto {
                 user_id,
                 nom,
-                qualite: if parent { "Responsable d'élève" } else { "Personnel" }.to_string(),
+                qualite: if parent {
+                    "Responsable d'élève"
+                } else {
+                    "Personnel"
+                }
+                .to_string(),
             })
             .collect())
     }
@@ -55,7 +66,8 @@ impl PgEnt {
         visite: Uuid,
         user: Uuid,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_accueil_visite SET visiteur_user_id = $3
@@ -71,7 +83,9 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit("visite introuvable, déjà rattachée, ou personne inconnue de l'établissement"));
+            return Err(conflit(
+                "visite introuvable, déjà rattachée, ou personne inconnue de l'établissement",
+            ));
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -84,7 +98,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<RapprochementDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT r.id, coalesce(v.nom, ''), coalesce(v.prenom, ''), a.consigne, r.cree_le
@@ -117,7 +132,8 @@ impl PgEnt {
         meme_personne: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_accueil_rapprochement SET statut = $3, decide_par = $4, decide_le = $5
@@ -125,7 +141,11 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(id)
-        .bind(if meme_personne { "meme_personne" } else { "homonyme" })
+        .bind(if meme_personne {
+            "meme_personne"
+        } else {
+            "homonyme"
+        })
         .bind(actor)
         .bind(maintenant)
         .execute(&mut *tx)
@@ -136,7 +156,9 @@ impl PgEnt {
             return Err(conflit("rapprochement introuvable ou déjà tranché"));
         }
         if meme_personne {
-            let comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::AccueilSecuriteValider).await?;
+            let comptes = self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::AccueilSecuriteValider)
+                .await?;
             crate::accueil_as10::remettre(
                 &mut tx,
                 etab,
@@ -162,9 +184,19 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<LivraisonDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type L = (Uuid, String, String, Option<String>, Option<String>, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>);
+        type L = (
+            Uuid,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            DateTime<Utc>,
+            Option<DateTime<Utc>>,
+            Option<String>,
+        );
         let l: Vec<L> = sqlx::query_as(
             "SELECT l.id, l.transporteur, l.description, u.display_name, l.service, l.recue_le, l.retiree_le, l.retrait_nom
                FROM ent_accueil_livraison l LEFT JOIN ent_user u ON u.id = l.destinataire_user_id
@@ -178,15 +210,26 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, transporteur, description, destinataire, service, recue_le, retiree_le, retrait_nom)| LivraisonDto {
-                id,
-                transporteur,
-                description,
-                destinataire: destinataire.or(service).unwrap_or_default(),
-                recue_le,
-                retiree_le,
-                retrait_nom,
-            })
+            .map(
+                |(
+                    id,
+                    transporteur,
+                    description,
+                    destinataire,
+                    service,
+                    recue_le,
+                    retiree_le,
+                    retrait_nom,
+                )| LivraisonDto {
+                    id,
+                    transporteur,
+                    description,
+                    destinataire: destinataire.or(service).unwrap_or_default(),
+                    recue_le,
+                    retiree_le,
+                    retrait_nom,
+                },
+            )
             .collect())
     }
 
@@ -199,10 +242,15 @@ impl PgEnt {
         b: &LivraisonSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let transporteur = b.transporteur.trim();
         let description = b.description.trim();
-        let service = b.service.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let service = b
+            .service
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if transporteur.is_empty() || transporteur.chars().count() > 80 {
             return Err(refus("transporteur : 1 à 80 caractères"));
         }
@@ -227,7 +275,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if personnel.is_none() {
-                return Err(refus("le destinataire n'est pas du personnel de l'établissement"));
+                return Err(refus(
+                    "le destinataire n'est pas du personnel de l'établissement",
+                ));
             }
         }
         let id = Uuid::new_v4();
@@ -276,7 +326,8 @@ impl PgEnt {
         nom: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs).await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilVisiteurs)
+            .await?;
         let nom = Some(nom.trim()).filter(|n| !n.is_empty());
         if nom.is_some_and(|n| n.chars().count() > 80) {
             return Err(refus("nom : 80 caractères au plus"));
