@@ -859,6 +859,19 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Conseil clos.".into())
         });
     });
+    let telecharger = Callback::new(move |_| {
+        leptos::task::spawn_local(async move {
+            let r = match session::client().conseil_pv_pdf(id).await {
+                Ok(o) => crate::noyau::telechargement::enregistrer_telechargement(
+                    "proces-verbal.pdf",
+                    "application/pdf",
+                    &o,
+                ),
+                Err(e) => Err(crate::noyau::ecriture::message_echec(e)),
+            };
+            ecriture.erreur.set(r.err());
+        });
+    });
     let a_clore = preside && valide && s_valide && d.fiche.conseil.etat == "tenu";
     view! {
         <h2>"Procès-verbal"</h2>
@@ -868,6 +881,7 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 <Badge libelle="Validé" ton=TonEtat::Ok/>
                 <p>{synthese.get_untracked()}</p>
                 <p>{interventions.get_untracked()}</p>
+                <Bouton variante=Variante::Secondaire on_click=telecharger>"Télécharger le procès-verbal (PDF)"</Bouton>
             }.into_any()
         } else {
             view! {

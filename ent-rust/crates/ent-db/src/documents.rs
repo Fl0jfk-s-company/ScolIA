@@ -437,7 +437,20 @@ pub const ATTESTATION_ASSIDUITE: NatureDecl = NatureDecl {
     ..CERTIFICAT_SCOLARITE
 };
 
+/// Procès-verbal du conseil de classe (socle 23, BUL-150) : versé une fois validé, lisible par la direction et les
+/// membres présents. Sans vérification publique : il nomme des élèves.
+pub const CONSEIL_PV: NatureDecl = NatureDecl {
+    code: "conseils.proces_verbal",
+    libelle: "Procès-verbal du conseil de classe",
+    famille: FamilleTrame::Liste,
+    serie: Serie::Ped,
+    conservation: "conseil_proces_verbal",
+    actions_emission: &[],
+    ..ACCORD_FAMILLE
+};
+
 pub const NATURES: &[NatureDecl] = &[
+    CONSEIL_PV,
     ACCORD_FAMILLE,
     ATTESTATION_STAGE,
     CERTIFICAT_SCOLARITE,

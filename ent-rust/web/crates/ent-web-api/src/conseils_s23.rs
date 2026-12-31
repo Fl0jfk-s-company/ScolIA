@@ -301,6 +301,23 @@ impl ApiClient {
         .await
     }
 
+    /// Le procès-verbal validé, en PDF.
+    pub async fn conseil_pv_pdf(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/conseils/{id}/pv/document")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
     pub async fn conseil_synthese(&self, id: Uuid) -> Result<SyntheseDelegueDto, ApiError> {
         self.appel(
             Methode::Get,
