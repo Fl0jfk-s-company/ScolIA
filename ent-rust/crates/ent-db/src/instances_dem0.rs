@@ -630,6 +630,44 @@ impl PgEnt {
         self.instances_composition(etab, instance_id, date).await
     }
 
+    /// IVD-113 : la même composition en PDF à imprimer ou à joindre à une convocation, sans coordonnées.
+    pub async fn instance_composition_pdf_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, instance_id: Uuid, date: NaiveDate) -> Result<Vec<u8>, EntDbError> {
+        use crate::voyages_pdf::{rendre, Bloc};
+        let c = self.instance_composition_for_actor(etab, acteur, role, instance_id, date).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nom: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let fr = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
+        let mut blocs = vec![
+            Bloc::Titre(format!("Composition : {}", c.instance.libelle)),
+            Bloc::Paragraphe(format!("Au {}", fr(date))),
+        ];
+        let mut college: Option<Option<String>> = None;
+        for l in &c.lignes {
+            if college.as_ref() != Some(&l.siege.college_code) {
+                college = Some(l.siege.college_code.clone());
+                blocs.push(Bloc::Espace);
+                blocs.push(Bloc::SousTitre(l.siege.college_code.clone().map_or_else(|| "Autres sièges".into(), |c| format!("Collège {c}"))));
+            }
+            let suppleant = if l.siege.qualite == "suppleant" { "suppléant" } else { "titulaire" };
+            let voix = if l.siege.voix == "deliberative" { "voix délibérative" } else { "voix consultative" };
+            blocs.push(Bloc::Ligne {
+                gauche: format!("{}. {}", l.siege.rang, l.personne_nom.as_deref().unwrap_or("Siège vacant")),
+                droite: format!("{suppleant}, {voix}{}", l.du.map(|d| format!(", depuis le {}", fr(d))).unwrap_or_default()),
+                gras: false,
+            });
+        }
+        blocs.push(Bloc::Espace);
+        blocs.push(Bloc::Paragraphe(format!(
+            "Membres en exercice avec voix délibérative : {}. Sièges de titulaires vacants : {}.",
+            c.en_exercice_deliberatif, c.vacants
+        )));
+        Ok(rendre(&nom.unwrap_or_default(), &blocs))
+    }
+
     /// IVD-111 : mes mandats (en cours à la date), pour l'élu connecté.
     pub async fn mes_mandats_for_actor(&self, etab: Uuid, acteur: Uuid, date: NaiveDate) -> Result<Vec<MandatVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

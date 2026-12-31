@@ -312,6 +312,7 @@ fn Composition(c: CompositionApi, ecriture: Ecriture) -> impl IntoView {
         c.instance.id,
         c.date
     );
+    let pdf = export.replace("/composition/export?", "/composition/pdf?");
     let sieges: Vec<SiegeAGerer> = c
         .lignes
         .iter()
@@ -343,7 +344,7 @@ fn Composition(c: CompositionApi, ecriture: Ecriture) -> impl IntoView {
                     <li>{e.college_code.clone().unwrap_or_else(|| "Sans collège".to_string())}" : "{texte_college(e.sieges, e.pourvus, e.vacants)}</li>
                 }).collect_view()}
             </ul>
-            <p><a href=export rel="external" download="composition.csv">"Exporter la composition (CSV)"</a></p>
+            <p><a href=export rel="external" download="composition.csv">"Exporter la composition (CSV)"</a>" · "<a href=pdf rel="external" download="composition.pdf">"Composition à imprimer (PDF)"</a></p>
             <table class="fgc-tableau">
                 <caption>"Sièges et occupants"</caption>
                 <thead><tr><th scope="col">"Siège"</th><th scope="col">"Occupant"</th><th scope="col">"Fondement"</th><th scope="col">"Mandat"</th></tr></thead>
