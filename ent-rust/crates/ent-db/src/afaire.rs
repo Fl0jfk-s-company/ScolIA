@@ -321,6 +321,23 @@ pub const NATURES: &[NatureDeclaree] = &[
         public_famille: true,
         ..BASE
     },
+    // Pièce demandée à la famille (socle 31) : la tâche suit la demande ouverte, pas la pièce en cours de contrôle.
+    NatureDeclaree {
+        code: "doc.deposer",
+        socle: 31,
+        objet_type: "demande_piece",
+        gabarit: "Pièce à déposer — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "titulaires de l'autorité parentale, l'élève majeur, ou la personne à qui la pièce est demandée",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Déposer", lien: "/web/documents/pieces" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
     NatureDeclaree {
         code: "rdv.reserver",
         socle: 19,

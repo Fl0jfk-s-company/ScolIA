@@ -723,6 +723,9 @@ impl PgEnt {
                 "vs.justifier_absence" => ("absence à justifier", "absences à justifier", "/web/a-faire"),
                 "vs.signer_carnet" => ("mot du carnet à signer", "mots du carnet à signer", "/web/a-faire"),
                 "doc.signer" => ("document à signer", "documents à signer", "/web/a-faire"),
+                "doc.deposer" => ("pièce à déposer", "pièces à déposer", "/web/documents/pieces"),
+                "frm.repondre" => ("formulaire à remplir", "formulaires à remplir", "/web/frm/a-repondre"),
+                "accord.decider" => ("autorisation à donner", "autorisations à donner", "/web/autorisations"),
                 _ => ("autre démarche", "autres démarches", "/web/a-faire"),
             };
             t.lignes.push(LignePortail {

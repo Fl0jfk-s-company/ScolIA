@@ -64,6 +64,33 @@ async fn formulaire_et_accord_en_attente_sont_des_taches_de_la_famille() {
 }
 
 #[tokio::test]
+async fn piece_demandee_devient_une_tache_de_la_famille() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, parent, eleve) = (cast.etablissement_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let demande = Uuid::new_v4();
+    sqlx::raw_sql(&format!(
+        "UPDATE ent_doc_piece_demande SET etat = 'annulee', cloturee_le = now()
+          WHERE etablissement_id = '{etab}' AND eleve_id = '{eleve}' AND etat = 'ouverte';
+         INSERT INTO ent_doc_piece_demande (id, etablissement_id, type_code, eleve_id, portee, motif_affiche, brique_demandeuse)
+         VALUES ('{demande}', '{etab}', 'autre', '{eleve}', 'eleve', 'Attestation d''assurance', 'documents')"
+    ))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(taches(&ent, etab, parent, "doc.deposer", eleve).await, 1);
+    // La demande close, il n'y a plus rien à faire.
+    sqlx::raw_sql(&format!(
+        "UPDATE ent_doc_piece_demande SET etat = 'sans_objet', cloturee_le = now() WHERE id = '{demande}'"
+    ))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(taches(&ent, etab, parent, "doc.deposer", eleve).await, 0);
+}
+
+#[tokio::test]
 async fn inaptitude_eps_lue_par_les_notes() {
     let Some((ent, cast)) = labo().await else {
         return;

@@ -100,6 +100,7 @@ data class CorpsPriseAFaire(val niveau: String)
 /** Logique d'écran pure (testée hors Android). Le serveur juge ; l'appli affiche et envoie les deux gestes. */
 object AFaire {
     const val CHEMIN = "/afaire"
+    const val NATURE_PIECE = "doc.deposer"
     const val MENTION_VIDE = "Rien à faire pour le moment."
 
     fun libellePriorite(p: String): String = when (p) {
