@@ -1041,6 +1041,90 @@ impl PgEnt {
         Ok(None)
     }
 
+    /// AGD-241 : la salle est prise par un cours et quelqu'un la souhaite. Les personnes qui traitent les demandes
+    /// d'emploi du temps sont prévenues ; l'emploi du temps ne change pas. Une demande par personne, salle et heure.
+    pub async fn agenda_demander_echange_salle(
+        &self,
+        a: &Acteur<'_>,
+        n: ent_types::agenda::DemandeEchangeSalle,
+    ) -> Result<(), EntDbError> {
+        self.exiger_lieu(a, Action::AgendaLieuxReserver).await?;
+        let e = a.etablissement_id;
+        let motif = n.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if motif.is_some_and(|m| m.chars().count() > 300) {
+            return Err(EntDbError::SaisieInvalide("motif : 300 caractères au plus"));
+        }
+        if n.heure_fin <= n.heure_debut || n.jour < self.aujourdhui_etablissement(e).await? {
+            return Err(EntDbError::SaisieInvalide("créneau passé ou vide"));
+        }
+                let occupation = self.edt_occupation_lieu(a, n.salle_id, n.jour, n.jour).await?;
+        let cours = occupation
+            .iter()
+            .find(|o| o.heure_debut < n.heure_fin && n.heure_debut < o.heure_fin)
+            .ok_or(EntDbError::ConflitDossier("aucun cours n'occupe cette salle à cette heure : réservez-la"))?;
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let info = self.info_salle(&mut tx, e, n.salle_id, Some(n.jour)).await?;
+        let (nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE etablissement_id = $1 AND id = $2")
+            .bind(e)
+            .bind(a.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let quand = format!(
+            "le {} de {} à {}",
+            n.jour.format("%d/%m/%Y"),
+            n.heure_debut.format("%H:%M"),
+            n.heure_fin.format("%H:%M")
+        );
+        let corps = format!(
+            "{nom} souhaite {} {quand}, occupée par le cours de {}.{}",
+            info.libelle,
+            cours.classe,
+            motif.map(|m| format!(" Motif : {m}")).unwrap_or_default()
+        );
+        let destinataires = self.porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter).await?;
+        if destinataires.is_empty() {
+            return Err(EntDbError::ConflitDossier("personne ne traite les demandes d'emploi du temps"));
+        }
+        let evt = tx
+            .publier(MetierEventDraft {
+                etablissement_id: e,
+                type_name: "agenda.lieu_demande".to_string(),
+                aggregate: AggregateKind::AgendaReservation,
+                aggregate_id: n.salle_id,
+                eleve_id: None,
+                payload: json!({ "salle_id": n.salle_id, "jour": n.jour.to_string() }),
+                actor_user_id: Some(a.user_id.to_string()),
+            })
+            .await?;
+        let maintenant = Utc::now();
+        for user_id in destinataires {
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: e,
+                    user_id,
+                    kind: "agenda_lieu_demande",
+                    titre: "Échange de salle demandé",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: n.salle_id,
+                    cle_dedup: format!("lieu-echange:{}:{}:{}:{}", n.salle_id, n.jour, n.heure_debut, a.user_id),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                evt.id,
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Réserve une salle (unitaire ou en série). Les conflits sont **dits par occurrence** ; une série en
     /// conflit n'écrit rien tant que l'auteur ne confirme pas (`confirmer_partiel`). Les mêmes contrôles
     /// valent pour l'écran, l'assistant IA et tout appel : il n'y a qu'une seule commande.

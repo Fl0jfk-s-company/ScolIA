@@ -2,7 +2,7 @@
 //! indisponibilités et créneaux libérés. Une case libre préremplit le formulaire.
 
 use chrono::{Datelike, Duration, NaiveDate};
-use ent_types::agenda::{LieuResume, PlanningSalle};
+use ent_types::agenda::{DemandeEchangeSalle, LieuResume, PlanningSalle};
 use ent_web_api::ApiError;
 use ent_web_ui::{Bouton, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
@@ -146,12 +146,26 @@ fn tableau(f: Formulaire, actions: Actions, p: PlanningSalle) -> impl IntoView {
                                                             <span>{o.detail}</span>
                                                         </button>
                                                     }.into_any(),
-                                                    None => view! {
-                                                        <div class=classe>
-                                                            <strong>{o.titre}</strong>
-                                                            <span>{o.detail}</span>
-                                                        </div>
-                                                    }.into_any(),
+                                                    None => {
+                                                        let echange = (o.genre == "cours").then(|| DemandeEchangeSalle {
+                                                            salle_id: p.salle_id,
+                                                            jour: j,
+                                                            heure_debut: l.debut,
+                                                            heure_fin: l.fin,
+                                                            motif: None,
+                                                        });
+                                                        view! {
+                                                            <div class=classe>
+                                                                <strong>{o.titre}</strong>
+                                                                <span>{o.detail}</span>
+                                                                {echange.map(|d| view! {
+                                                                    <button type="button" class="sal-echange" on:click=move |_| actions.demander_echange(d.clone())>
+                                                                        "Demander l'échange"
+                                                                    </button>
+                                                                })}
+                                                            </div>
+                                                        }.into_any()
+                                                    }
                                                 }
                                             }).collect_view()}
                                             {libre.then(|| view! {
