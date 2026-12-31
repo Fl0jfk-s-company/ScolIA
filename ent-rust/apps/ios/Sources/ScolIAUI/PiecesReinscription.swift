@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Pièces d'une réinscription, miroir de `PiecesReinscription.kt` : la famille photographie chaque page (ou choisit une
 /// image, ou un PDF) puis envoie. Les photos sont réduites et réencodées sur l'appareil, sans métadonnées.
-struct PiecesDossier: View {
+struct PiecesDeReinscription: View {
     let modele: AppModele
     let dossierId: String
     @State private var version = 0
