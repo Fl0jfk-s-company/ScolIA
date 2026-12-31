@@ -52,9 +52,11 @@ pub fn jamais_retardee(kind: &str) -> bool {
                 | "voyages_terrain"
                 | "rgpd.violation_declaree"
                 | "rgpd.violation_echeance_72h"
+                | "restauration_assiettes_adaptees"
                 | "securite_locaux.dgi"
                 | "suivi.urgent"
                 | "support.urgence"
+                | "transport_non_monte"
                 | "visio_appel_entrant"
         )
 }
@@ -569,6 +571,9 @@ mod tests {
             "periscolaire_non_recuperes",
             "voyages_avis_familles",
             "voyages_terrain",
+            "transport_non_monte",
+            "restauration_assiettes_adaptees",
+            "sante.urgence_classe",
         ] {
             assert!(jamais_retardee(k), "{k}");
         }
