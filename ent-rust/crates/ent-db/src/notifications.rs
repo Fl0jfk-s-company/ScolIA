@@ -391,11 +391,27 @@ pub(crate) async fn planifier_envois(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+    // Heures calmes de l'établissement, seulement s'il a demandé à les appliquer à tous les envois.
+    let calme = if !crate::notification_reglages::jamais_retardee(e.kind)
+        && crate::ntf::reglages::registre_notifications(conn, e.etablissement_id)
+            .await
+            .map_err(db)?
+            .get("notifications.calme_tous_avis")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+    {
+        Some(crate::ntf::reglages::lire_parametre(conn, e.etablissement_id).await.map_err(db)?.calme)
+    } else {
+        None
+    };
     let mut crees = 0usize;
     for canal in canaux {
         let regroupable = e.regroupable && canal != "sms";
-        let cible =
+        let mut cible =
             crate::notification_reglages::echeance_avec_we(&pref, we, canal, regroupable, local);
+        if let Some(c) = calme {
+            cible = crate::notification_reglages::hors_des_deux_calmes(&pref, we, canal, cible, c);
+        }
         let r = sqlx::query(
             "INSERT INTO ent_notification_envoi
                 (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, eleve_id,

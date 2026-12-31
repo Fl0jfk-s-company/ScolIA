@@ -268,13 +268,7 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         }
         _ => Vec::new(),
     };
-    let sms_u2_actif: bool = sqlx::query_scalar(
-        "SELECT sms_u2_actif FROM ent_ntf_parametre WHERE etablissement_id = $1",
-    )
-    .bind(d.etablissement_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .unwrap_or(false);
+    let sms_u2_actif = crate::ntf::reglages::sms_alertes_actif(conn, d.etablissement_id).await?;
     let parametre = lire_parametre(conn, d.etablissement_id).await?;
     let local_confirme = local_de(conn, &parametre.fuseau, confirme_apres).await?;
     let mut retenus = Vec::new();
