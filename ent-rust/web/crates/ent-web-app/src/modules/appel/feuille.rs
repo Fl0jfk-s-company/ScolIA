@@ -538,6 +538,7 @@ fn EcranFeuille(
                 <Statistique libelle="Ailleurs" valeur=Signal::derive(move || compteurs.get().ailleurs.to_string())/>
             </Show>
         </div>
+        <super::sortie::SortieDeCours appel_id=appel_id eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect()) on_fait=recharger/>
         <super::urgence::UrgenceEnClasse eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect())/>
         <div class="accueil-veine" aria-hidden="true"></div>
         <Show when=move || en_cours_appel && compteurs.get().non_pointes != 0>

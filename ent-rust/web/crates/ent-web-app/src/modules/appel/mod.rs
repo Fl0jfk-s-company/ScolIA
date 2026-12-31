@@ -9,6 +9,7 @@ mod mes_absences;
 pub mod modele;
 pub mod modele_v2;
 mod urgence;
+mod sortie;
 
 use chrono::NaiveDate;
 use ent_web_api::{Creneau, EnseignementApi};
