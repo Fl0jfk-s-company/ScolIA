@@ -247,6 +247,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         cache.effacer(CLE_JOURNAL_APPEL)
         journalNuit.importer("[]")
         cache.effacer("journal-appel-nuit")
+        journalExamen.vider()
+        cache.effacer(CLE_JOURNAL_EXAMEN)
         effacerSelf()
         effacerVoyages()
     }
@@ -268,6 +270,27 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         val e = cache.lire("journal-appel-nuit") ?: return
         if (e.echue(System.currentTimeMillis()) || runCatching { journalNuit.importer(e.json) }.isFailure) {
             cache.effacer("journal-appel-nuit")
+        }
+    }
+
+    /** Émargement d'examen (EXA-421) : gestes pris sans réseau, chiffrés sur le téléphone, 48 h au plus (délai du serveur). */
+    val journalExamen = fr.scolia.mobile.core.JournalExamen()
+
+    fun enregistrerJournalExamen() {
+        if (journalExamen.enAttente().isEmpty()) {
+            cache.effacer(CLE_JOURNAL_EXAMEN)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        val duree = 2 * DureeCache.MAX_MS
+        cache.ecrire(CLE_JOURNAL_EXAMEN, EntreeCache(journalExamen.exporter(), maintenant, maintenant + duree, duree))
+    }
+
+    fun relireJournalExamen() {
+        if (journalExamen.enAttente().isNotEmpty()) return
+        val e = cache.lire(CLE_JOURNAL_EXAMEN) ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalExamen.importer(e.json) }.isFailure) {
+            cache.effacer(CLE_JOURNAL_EXAMEN)
         }
     }
 
@@ -803,5 +826,6 @@ private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
 
 private const val CLE_JOURNAL_RETENUE = "retenue.hors_ligne.journal"
 private const val CLE_JOURNAL_SELF = "repas.self.journal"
+private const val CLE_JOURNAL_EXAMEN = "journal-emargement-examen"
 private const val CLE_LISTE_SELF = "repas.self.liste"
 private const val CLE_QR_REPAS = "repas.qr"

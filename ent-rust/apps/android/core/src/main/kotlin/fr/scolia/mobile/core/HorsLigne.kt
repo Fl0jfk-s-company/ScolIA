@@ -72,7 +72,7 @@ object DureeCache {
     /** Lectures « du jour » : expirent à minuit (EDT, créneaux, appel). */
     fun duJour(chemin: String): Boolean {
         val p = chemin.substringBefore('?')
-        return p.startsWith("/edt/") || p.startsWith("/appels") || EDT_ELEVE.matches(p)
+        return p.startsWith("/edt/") || p.startsWith("/appels") || p.startsWith("/examens/salles/") || p == "/examens/mes-surveillances" || EDT_ELEVE.matches(p)
     }
 
     fun expiration(chemin: String, ecritureMs: Long, fuseau: ZoneId): Long {

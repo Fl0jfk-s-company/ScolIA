@@ -120,4 +120,26 @@ class SurveillanceExamensTest {
         assertEquals("Maths", c.banqueSujetsExamens().single().epreuve)
         assertEquals("/fichiers/x", c.lienSujetBanque("s1", "cle").url)
     }
+
+    @Test
+    fun les_gestes_hors_ligne_restent_puis_partent_dans_l_ordre() = runTest {
+        val j = JournalExamen()
+        j.noter(GesteExamen("se1", "c1", "present", le = "2027-06-10T07:00:00Z"))
+        j.noter(GesteExamen("se1", "c1", copie = true, le = "2027-06-10T09:00:00Z"))
+        j.noter(GesteExamen("se1", "c1", "retard", le = "2027-06-10T07:10:00Z"))
+        assertEquals(listOf("retard", null), j.enAttente().map { it.statut })
+        val copie = JournalExamen().also { it.importer(j.exporter()) }
+        assertEquals(j.enAttente(), copie.enAttente())
+        val s = FauxServeur(mapOf(
+            "POST /examens/candidats/c1/emargement" to ReponseHttp(204, ""),
+            "POST /examens/candidats/c1/sortie" to ReponseHttp(204, ""),
+        ))
+        val r = client(s).envoyerGestesExamen(j, ClesIntention(), { java.time.Instant.parse("2027-06-10T09:30:00Z") })
+        assertEquals(2, r.envoyes)
+        assertEquals(0, r.restants)
+        j.noter(GesteExamen("se1", "c2", "present", le = "2027-06-10T07:00:00Z"))
+        j.noter(GesteExamen("se1", "c2", copie = true, le = "2027-06-10T09:00:00Z"))
+        j.noter(GesteExamen("se1", "c2", "absent", le = "2027-06-10T09:01:00Z"))
+        assertEquals(listOf("absent"), j.enAttente().map { it.statut })
+    }
 }

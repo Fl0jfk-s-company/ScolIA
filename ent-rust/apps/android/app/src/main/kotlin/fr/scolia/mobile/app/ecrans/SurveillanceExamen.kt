@@ -46,23 +46,29 @@ import fr.scolia.mobile.core.appelSalleExamen
 import fr.scolia.mobile.core.demanderEchange
 import fr.scolia.mobile.core.echangesSurveillance
 import fr.scolia.mobile.core.reprendreSurveillance
-import fr.scolia.mobile.core.emargerCandidat
 import fr.scolia.mobile.core.erratasExamen
 import fr.scolia.mobile.core.mesSurveillancesExamen
 import fr.scolia.mobile.core.banqueSujetsExamens
 import fr.scolia.mobile.core.lienSujetBanque
 import fr.scolia.mobile.core.NotesFrais
 import androidx.compose.ui.platform.LocalUriHandler
+import fr.scolia.mobile.core.ApiClient
+import fr.scolia.mobile.core.GesteExamen
+import fr.scolia.mobile.core.LigneAppelExamen
+import fr.scolia.mobile.core.envoyerGestesExamen
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.serialization.builtins.ListSerializer
+import java.time.Instant
 import fr.scolia.mobile.core.rendreTempsExamen
 import fr.scolia.mobile.core.signalerIncidentExamen
-import fr.scolia.mobile.core.sortieCandidat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
  * Surveillance d'examen (socle 38, EX16) : mes surveillances, l'appel de la salle (pointage, sortie), le signalement d'un
- * incident. Les mesures d'aménagement s'affichent par code, jamais avec leur motif. Aucun cache hors ligne dans ce lot : un
- * geste qui n'est pas parti le dit, et rejoué il ne se crée pas deux fois (clé d'idempotence).
+ * incident. Les mesures d'aménagement s'affichent par code, jamais avec leur motif. La liste et l'appel se relisent sans réseau
+ * (cache chiffré du jour) ; pointages et sorties pris sans réseau restent sur le téléphone et partent au retour (EXA-421), sans
+ * jamais écraser la saisie faite entre-temps par une autre personne.
  */
 @Composable
 fun EcranSurveillanceExamen(modele: AppModele) {
@@ -88,7 +94,9 @@ fun EcranSurveillanceExamen(modele: AppModele) {
             Chargeur("surveillances-$version", modele::sessionPerdue, {
                 // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle. Leur échec ne bloque pas la liste.
                 val errata = runCatching { client.erratasExamen() }.getOrDefault(emptyList())
-                Lecture(SurveillanceExamens.ordonner(client.mesSurveillancesExamen()) to errata, false, System.currentTimeMillis())
+                val lu = modele.lecteur?.lire("/examens/mes-surveillances", ListSerializer(MaSurveillance.serializer()))
+                    ?: Lecture(client.mesSurveillancesExamen(), false, System.currentTimeMillis())
+                Lecture(SurveillanceExamens.ordonner(lu.valeur) to errata, lu.horsLigne, lu.horodatageMs)
             }) { (l, errata), _ ->
                 if (l.isEmpty()) Text("Aucune surveillance à venir.", Modifier.testTag("exa-aucune"))
                 l.forEach { s ->
@@ -210,8 +218,40 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
     }
 
     Titre("Appel")
+    var attente by remember { mutableIntStateOf(0) }
+    suspend fun envoyer(): String? {
+        val r = client.envoyerGestesExamen(modele.journalExamen, modele.cles)
+        modele.enregistrerJournalExamen()
+        attente = r.restants
+        return r.motif?.let { "Pointage refusé. $it" }
+    }
+    fun pointer(g: GesteExamen, message: String) {
+        modele.journalExamen.noter(g)
+        modele.enregistrerJournalExamen()
+        portee.launch {
+            try {
+                erreur = null
+                erreur = envoyer()
+                resultat = if (attente > 0) "Sans réseau : gardé sur le téléphone." else message
+                version++
+            } catch (x: CancellationException) { throw x } catch (x: Exception) { gerer(x) }
+        }
+    }
+    LaunchedEffect(s.salleEpreuveId) {
+        modele.relireJournalExamen()
+        attente = modele.journalExamen.enAttente().size
+        if (attente > 0) try { erreur = envoyer(); version++ } catch (x: CancellationException) { throw x } catch (x: Exception) { gerer(x) }
+    }
+    if (attente > 0) {
+        Text("$attente geste(s) gardé(s) sur le téléphone, pas encore envoyé(s).", Modifier.testTag("exa-attente"))
+        OutlinedButton(onClick = { portee.launch { try { erreur = envoyer(); version++ } catch (x: CancellationException) { throw x } catch (x: Exception) { gerer(x) } } },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exa-envoyer")) { Text("Envoyer maintenant") }
+    }
     Chargeur("appel-${s.salleEpreuveId}-$version", modele::sessionPerdue, {
-        Lecture(SurveillanceExamens.ordonnerAppel(client.appelSalleExamen(s.salleEpreuveId)), false, System.currentTimeMillis())
+        val chemin = "/examens/salles/${ApiClient.seg(s.salleEpreuveId)}/appel"
+        val lu = modele.lecteur?.lire(chemin, ListSerializer(LigneAppelExamen.serializer()))
+            ?: Lecture(client.appelSalleExamen(s.salleEpreuveId), false, System.currentTimeMillis())
+        Lecture(SurveillanceExamens.ordonnerAppel(SurveillanceExamens.appliquer(lu.valeur, modele.journalExamen.enAttente())), lu.horsLigne, lu.horodatageMs)
     }) { l, _ ->
         Text(SurveillanceExamens.resume(l), Modifier.testTag("exa-resume"))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -232,7 +272,7 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
                     SurveillanceExamens.STATUTS.forEach { (code, libelle) ->
                         FilterChip(
                             selected = c.statut == code,
-                            onClick = { agir("${SurveillanceExamens.nomComplet(c)} : ${libelle.lowercase()}.") { modele.cles.executer(SurveillanceExamens.intentionEmargement(c.candidatId, code)) { k -> client.emargerCandidat(c.candidatId, code, k) } } },
+                            onClick = { pointer(GesteExamen(s.salleEpreuveId, c.candidatId, code, le = Instant.now().toString()), "${SurveillanceExamens.nomComplet(c)} : ${libelle.lowercase()}.") },
                             label = { Text(libelle) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("exa-statut-${c.candidatId}-$code"),
                         )
@@ -240,8 +280,8 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
                 }
                 if (SurveillanceExamens.peutSortir(c)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { agir("${SurveillanceExamens.nomComplet(c)} est sorti(e).") { modele.cles.executer(SurveillanceExamens.intentionSortie(c.candidatId, false)) { k -> client.sortieCandidat(c.candidatId, copie, false, k) } } }, Modifier.heightIn(min = 48.dp).testTag("exa-sortie-${c.candidatId}")) { Text("Sortie") }
-                        OutlinedButton(onClick = { agir("Abandon de ${SurveillanceExamens.nomComplet(c)} enregistré.") { modele.cles.executer(SurveillanceExamens.intentionSortie(c.candidatId, true)) { k -> client.sortieCandidat(c.candidatId, copie, true, k) } } }, Modifier.heightIn(min = 48.dp).testTag("exa-abandon-${c.candidatId}")) { Text("Abandon") }
+                        Button(onClick = { pointer(GesteExamen(s.salleEpreuveId, c.candidatId, copie = copie, le = Instant.now().toString()), "${SurveillanceExamens.nomComplet(c)} est sorti(e).") }, Modifier.heightIn(min = 48.dp).testTag("exa-sortie-${c.candidatId}")) { Text("Sortie") }
+                        OutlinedButton(onClick = { pointer(GesteExamen(s.salleEpreuveId, c.candidatId, copie = copie, abandon = true, le = Instant.now().toString()), "Abandon de ${SurveillanceExamens.nomComplet(c)} enregistré.") }, Modifier.heightIn(min = 48.dp).testTag("exa-abandon-${c.candidatId}")) { Text("Abandon") }
                     }
                 }
             }

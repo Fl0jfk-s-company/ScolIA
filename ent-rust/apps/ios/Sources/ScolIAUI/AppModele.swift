@@ -121,6 +121,8 @@ public final class AppModele {
         cache.effacer(Self.cleJournalAppel)
         journalNuit.toutEffacer()
         cache.effacer("internat.appel_nuit.journal")
+        journalExamen.toutEffacer()
+        cache.effacer(Self.cleJournalExamen)
         effacerSelf()
         effacerVoyages()
     }
@@ -140,6 +142,24 @@ public final class AppModele {
     public func relireJournalNuit() {
         guard journalNuit.enAttente().isEmpty, let e = cache.lire("internat.appel_nuit.journal") else { return }
         if e.echue(Date()) || (try? journalNuit.importer(e.json)) == nil { cache.effacer("internat.appel_nuit.journal") }
+    }
+
+    /// Émargement d'examen (EXA-421) : gestes pris sans réseau, chiffrés sur le téléphone, 48 h au plus (délai du serveur).
+    public let journalExamen = JournalExamen()
+    private static let cleJournalExamen = "journal-emargement-examen"
+
+    public func enregistrerJournalExamen() {
+        guard !journalExamen.enAttente().isEmpty, let data = try? journalExamen.exporter() else {
+            cache.effacer(Self.cleJournalExamen)
+            return
+        }
+        let maintenant = Date()
+        cache.ecrire(Self.cleJournalExamen, EntreeCache(json: data, horodatage: maintenant, expire: maintenant.addingTimeInterval(2 * DureeCache.max)))
+    }
+
+    public func relireJournalExamen() {
+        guard journalExamen.enAttente().isEmpty, let e = cache.lire(Self.cleJournalExamen) else { return }
+        if e.echue(Date()) || (try? journalExamen.importer(e.json)) == nil { cache.effacer(Self.cleJournalExamen) }
     }
 
     /// Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone.
