@@ -2211,6 +2211,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ntf_diffusion_cible", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_gel", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_lien", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_ntf_desabonnement_compte", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_nature_etab", "communication_technique", Portee::Etablissement),
     t("ent_ntf_opposition", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_parametre", "communication_technique", Portee::Etablissement),

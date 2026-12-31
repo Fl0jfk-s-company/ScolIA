@@ -13,6 +13,7 @@ pub fn libelle_tache(code: &str) -> String {
         "assistant.journal" => "Résumé du journal de l'assistant".to_string(),
         "classes.lister" => "Classes et effectifs".to_string(),
         "a_faire.expliquer" => "Ce que j'ai à faire".to_string(),
+        "notifications.bilan_du_matin" => "Familles prévenues aujourd'hui".to_string(),
         "matin.resumer" => "Résumé de ma journée".to_string(),
         "question.frequente" => "Question fréquente".to_string(),
         "conversation.repondre" => "Conversation".to_string(),

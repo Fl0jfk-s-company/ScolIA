@@ -93,8 +93,42 @@ pub fn composer(rendu: &Rendu, desabonnement: Option<&str>) -> Result<CourrielPr
     Ok(CourrielPrepare { sujet: rendu.titre.clone(), texte, html, entetes })
 }
 
+/// Message d'un envoi ordinaire, déjà rédigé : le texte brut, sa version HTML sémantique, et les en-têtes de
+/// désabonnement quand un lien est donné. La direction d'écriture est laissée au lecteur (`dir="auto"`).
+pub fn composer_simple(titre: &str, corps: &str, desabonnement: Option<&str>) -> (String, String, Vec<(String, String)>) {
+    let mut texte = corps.to_string();
+    let mut html = format!(
+        "<!DOCTYPE html>\n<html dir=\"auto\">\n<head><meta charset=\"utf-8\"><title>{t}</title></head>\n<body>\n<main>\n<h1>{t}</h1>\n",
+        t = echapper_html(titre),
+    );
+    for p in corps.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        html.push_str(&format!("<p>{}</p>\n", echapper_html(p).replace('\n', "<br>\n")));
+    }
+    html.push_str("</main>\n");
+    let mut entetes = Vec::new();
+    if let Some(u) = desabonnement {
+        texte.push_str(&format!("\n\nNe plus recevoir ce type d'avis par e-mail : {u}\n"));
+        html.push_str(&format!(
+            "<footer><p><a href=\"{}\">Ne plus recevoir ce type d'avis</a></p></footer>\n",
+            echapper_html(u)
+        ));
+        entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
+        entetes.push(("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()));
+    }
+    html.push_str("</body>\n</html>\n");
+    (texte, html, entetes)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn envoi_simple_echappe_et_porte_le_desabonnement() {
+        let (texte, html, entetes) = composer_simple("Titre <b>", "Un\n\nDeux", Some("https://x.fr/d/1"));
+        assert!(html.contains("Titre &lt;b&gt;") && html.contains("<p>Un</p>") && texte.contains("https://x.fr/d/1"));
+        assert_eq!(entetes.len(), 2);
+        assert!(composer_simple("T", "C", None).2.is_empty());
+    }
+
     use super::*;
     use crate::ntf::catalogue::ABSENCE_CONSTATEE;
     use crate::ntf::gabarits::{rendre, Choix, Langue, Valeurs};

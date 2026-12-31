@@ -38,6 +38,9 @@ fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
 }
 
+/// Délai laissé à l'auteur quand un envoi programmé revient en aperçu parce que son public a changé.
+const JOURS_POUR_RECONFIRMER: i64 = 7;
+
 /// Aucun fournisseur branché : à passer à `false` avec l'envoi réel.
 const REMISE_SIMULEE: bool = true;
 
@@ -88,6 +91,8 @@ pub struct DiffusionVue {
     pub cout_estime_millimes: i32,
     pub quatre_yeux: bool,
     pub auteur: Uuid,
+    /// Envoi programmé revenu à confirmer : le nombre de destinataires qu'avait vu l'auteur.
+    pub public_avant: Option<i32>,
     /// Renseigné par la liste : ce lecteur peut valider (jamais l'auteur).
     pub peut_valider: bool,
     pub valide_par: Option<Uuid>,
@@ -176,17 +181,19 @@ struct Ligne {
     terminee_le: Option<DateTime<Utc>>,
     relance_de: Option<Uuid>,
     cree_le: DateTime<Utc>,
+    public_avant: Option<i32>,
 }
 
 const COLONNES: &str = "id, titre, texte, audience_type, audience_ref, cible, canal_push, canal_email, canal_sms, texte_c0,
     statut, empreinte, apercu_le, nb_personnes, nb_exclus, nb_non_joignables, nb_sms_segments, cout_estime_millimes,
-    quatre_yeux, auteur, valide_par, annulable_jusqua, lancee_le, terminee_le, relance_de, cree_le";
+    quatre_yeux, auteur, valide_par, annulable_jusqua, lancee_le, terminee_le, relance_de, cree_le, public_avant";
 
 impl Ligne {
     fn vue(self) -> DiffusionVue {
         let c = controler(&self.texte, self.texte_c0, self.canal_push, self.canal_email, self.canal_sms);
         let ext = texte_externe(&self.texte, self.texte_c0);
         DiffusionVue {
+            public_avant: self.public_avant,
             apercu_expire_le: self.apercu_le + Duration::minutes(VALIDITE_APERCU_MINUTES),
             id: self.id,
             titre: self.titre,
@@ -573,6 +580,7 @@ impl PgEnt {
         }
         let maintenant = Utc::now();
         let mut ligne = Ligne {
+            public_avant: None,
             id: Uuid::new_v4(),
             titre,
             texte,
@@ -692,7 +700,7 @@ impl PgEnt {
         sqlx::query(
             "UPDATE ent_ntf_diffusion SET statut = $3, confirme_le = $4, annulable_jusqua = $5, empreinte = $6,
                     nb_personnes = $7, nb_exclus = $8, nb_non_joignables = $9, nb_sms_segments = $10,
-                    cout_estime_millimes = $11, quatre_yeux = $12
+                    cout_estime_millimes = $11, quatre_yeux = $12, public_avant = NULL
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -954,6 +962,7 @@ impl PgEnt {
         let mut titre = format!("{prefixe} : {}", origine.titre);
         titre.truncate(titre.char_indices().nth(TITRE_MAX).map_or(titre.len(), |(i, _)| i));
         let mut ligne = Ligne {
+            public_avant: None,
             id: Uuid::new_v4(),
             titre,
             // Un correctif porte son propre texte, classé comme donnée sensible tant qu'il n'est pas redéclaré.
@@ -1353,22 +1362,57 @@ pub(crate) async fn executer_dues(
                 "UPDATE ent_ntf_diffusion
                     SET statut = 'apercu', empreinte = $3, apercu_le = $4, nb_personnes = $5, nb_exclus = $6,
                         nb_non_joignables = $7, nb_sms_segments = $8, cout_estime_millimes = $9, quatre_yeux = $10,
-                        annulable_jusqua = NULL, confirme_le = NULL, valide_par = NULL, valide_le = NULL
+                        annulable_jusqua = NULL, confirme_le = NULL, valide_par = NULL, valide_le = NULL,
+                        public_avant = $11
                   WHERE etablissement_id = $1 AND id = $2",
             )
             .bind(etab)
             .bind(id)
             .bind(&c.empreinte)
-            .bind(maintenant)
+            // Un envoi programmé revient à un moment que personne ne choisit : son auteur a une semaine pour le
+            // confirmer. La confirmation recompte toujours les destinataires.
+            .bind(maintenant + Duration::days(JOURS_POUR_RECONFIRMER))
             .bind(c.personnes as i32)
             .bind(c.exclus as i32)
             .bind(c.non_joignables as i32)
             .bind(c.segments as i32)
             .bind(c.cout as i32)
             .bind(c.quatre_yeux)
+            .bind(l.nb_personnes)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            let raison = if change {
+                format!("{} destinataire(s) au lieu de {}", c.personnes, l.nb_personnes)
+            } else {
+                format!("{} destinataire(s), une deuxième personne doit maintenant valider", c.personnes)
+            };
+            let corps = format!(
+                "« {} » n'est pas parti : {raison}. Confirmez-le ou annulez-le : {}/web/messages-a-tous",
+                l.titre,
+                crate::inscriptions_reactions::base_publique().trim_end_matches('/')
+            );
+            crate::notifications::notifier_personne(
+                &mut tx,
+                crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: l.auteur,
+                    kind: "diffusion_non_partie",
+                    titre: "Un envoi attend votre confirmation",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: id,
+                    cle_dedup: format!("diffusion_non_partie:{id}:{}", maintenant.timestamp()),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                Uuid::new_v4(),
+                maintenant,
+            )
+            .await?;
             bilan.a_reconfirmer += 1;
             continue;
         }

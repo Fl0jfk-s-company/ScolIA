@@ -447,6 +447,7 @@ async fn lancer_tache(
             | "assistant.journal"
             | "classes.lister"
             | "a_faire.expliquer"
+            | "notifications.bilan_du_matin"
             | "matin.resumer"
     ) {
         let r = s
