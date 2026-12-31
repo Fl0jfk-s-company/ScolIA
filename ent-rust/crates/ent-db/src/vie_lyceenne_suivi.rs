@@ -123,7 +123,7 @@ impl PgEnt {
         self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let e = self.election_detail_for_actor(etab, acteur, role, id).await?.election;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let pris = sqlx::query("UPDATE ent_election SET agenda_le = now() WHERE etablissement_id = $1 AND id = $2 AND agenda_le IS NULL")
+        let pris = sqlx::query("INSERT INTO ent_election_agenda (etablissement_id, election_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)
@@ -202,5 +202,48 @@ impl PgEnt {
             .await?;
         }
         tx.commit().await.map_err(db)
+    }
+}
+
+impl PgEnt {
+    /// IVD-261 : ce que les élections et les instances gardent sur la personne qui demande, et rien d'autre.
+    pub async fn mes_donnees_electorales(&self, etab: Uuid, acteur: Uuid) -> Result<String, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<String> = sqlx::query_scalar(
+            "WITH moi AS (SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2) \
+             SELECT ligne FROM ( \
+               SELECT 1 AS n, m.du AS d, format('Mandat : %s, du %s au %s', i.libelle, to_char(m.du, 'DD/MM/YYYY'), \
+                        COALESCE(to_char(COALESCE(m.clos_le, m.au_prevu), 'DD/MM/YYYY'), 'non fixé')) AS ligne \
+                 FROM ent_mandat m \
+                 JOIN ent_instance_siege sg ON sg.etablissement_id = m.etablissement_id AND sg.id = m.siege_id \
+                 JOIN ent_instance i ON i.etablissement_id = sg.etablissement_id AND i.id = sg.instance_id \
+                WHERE m.etablissement_id = $1 AND m.personne_id IN (SELECT id FROM moi) \
+               UNION ALL \
+               SELECT 2, e.date_scrutin, format('Liste électorale : %s (scrutin du %s)%s', e.libelle, to_char(e.date_scrutin, 'DD/MM/YYYY'), \
+                        CASE WHEN EXISTS (SELECT 1 FROM ent_election_emargement g WHERE g.etablissement_id = el.etablissement_id \
+                              AND g.election_id = el.election_id AND g.electeur_id = el.id) THEN ', a émargé' ELSE '' END) \
+                 FROM ent_election_electeur el JOIN ent_election e ON e.etablissement_id = el.etablissement_id AND e.id = el.election_id \
+                WHERE el.etablissement_id = $1 AND el.personne_id IN (SELECT id FROM moi) AND el.retire_le IS NULL \
+               UNION ALL \
+               SELECT 3, e.date_scrutin, format('Candidature : liste %s, %s, rang %s', l.libelle, e.libelle, c.rang) \
+                 FROM ent_election_candidat c \
+                 JOIN ent_election_liste l ON l.etablissement_id = c.etablissement_id AND l.id = c.liste_id \
+                 JOIN ent_election e ON e.etablissement_id = c.etablissement_id AND e.id = c.election_id \
+                WHERE c.etablissement_id = $1 AND c.personne_id IN (SELECT id FROM moi) \
+               UNION ALL \
+               SELECT 4, s.date_scrutin, format('Candidature de délégué : scrutin du %s', to_char(s.date_scrutin, 'DD/MM/YYYY')) \
+                 FROM ent_scrutin_candidat c JOIN ent_scrutin s ON s.etablissement_id = c.etablissement_id AND s.id = c.scrutin_id \
+                WHERE c.etablissement_id = $1 AND c.personne_id IN (SELECT id FROM moi) AND c.retire_le IS NULL \
+             ) x ORDER BY n, d",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(format!(
+            "MES DONNÉES : ÉLECTIONS ET INSTANCES\n\n{}\n",
+            if lignes.is_empty() { "Aucune donnée.".to_string() } else { lignes.join("\n") }
+        ))
     }
 }

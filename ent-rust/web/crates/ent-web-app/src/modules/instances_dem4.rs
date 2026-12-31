@@ -1,6 +1,7 @@
 //! Sous la campagne des délégués : où en est l'enchaînement des élections de l'année, et les éco-délégués, délégués
 //! d'internat et ambassadeurs, désignés sans scrutin.
 
+use chrono::{Months, NaiveDate};
 use ent_web_ui::{Badge, Bouton, Selection, TonEtat, Variante};
 use leptos::prelude::*;
 use serde_json::json;
@@ -128,5 +129,62 @@ pub fn EngagementsAProposer() -> impl IntoView {
             }),
             _ => None,
         }}
+    }
+}
+
+#[component]
+pub fn MesDonneesElectorales() -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let telecharger = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let octets = session::client().mes_donnees_electorales().await?;
+            crate::noyau::telechargement::enregistrer_telechargement(
+                "mes-donnees-elections.txt",
+                "text/plain",
+                &octets,
+            )
+            .map_err(ent_web_api::ApiError::Invalide)?;
+            Ok("Fichier téléchargé.".to_string())
+        });
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=telecharger>"Télécharger mes données d'élections"</Bouton>
+    }
+}
+
+/// Échéances du tableau de tri (BO n° 24 du 16 juin 2005), à partir du jour du scrutin. Aucune destruction sans le visa du
+/// service d'archives (code du patrimoine, R212-14).
+fn echeances_conservation(scrutin: NaiveDate) -> Vec<(&'static str, NaiveDate)> {
+    let plus = |mois: u32| scrutin.checked_add_months(Months::new(mois)).unwrap_or(scrutin);
+    vec![
+        ("Bulletins : trier après 3 mois (un exemplaire gardé)", plus(3)),
+        ("Professions de foi : conservées, à verser après 1 an", plus(12)),
+        ("Listes électorales et circulaires : détruire après 2 mandats", plus(24)),
+        ("Procès-verbaux de dépouillement : trier après 2 mandats", plus(24)),
+    ]
+}
+
+#[component]
+pub fn Conservation(scrutin: NaiveDate) -> impl IntoView {
+    view! {
+        <details>
+            <summary>"Conservation des pièces"</summary>
+            <ul>{echeances_conservation(scrutin).into_iter().map(|(quoi, le)| view! { <li>{format!("{quoi} : le {}", le.format("%d/%m/%Y"))}</li> }).collect_view()}</ul>
+            <p class="champ-aide">"Aucune destruction sans le visa du service d'archives."</p>
+        </details>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_echeances_partent_du_scrutin() {
+        let j = NaiveDate::from_ymd_opt(2026, 10, 9).unwrap();
+        let e = echeances_conservation(j);
+        assert_eq!(e[0].1, NaiveDate::from_ymd_opt(2027, 1, 9).unwrap());
+        assert_eq!(e[2].1, NaiveDate::from_ymd_opt(2028, 10, 9).unwrap());
     }
 }

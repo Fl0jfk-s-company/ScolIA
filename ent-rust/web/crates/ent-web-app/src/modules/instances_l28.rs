@@ -283,6 +283,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
         <Reclamations d=d.clone() ecr=ecr/>
         {["liste_figee", "candidatures_arretees", "proclamee"].contains(&etat.as_str()).then(|| view! { <crate::modules::instances_dossier::MaterielScrutin d=d.clone() ecr=ecr/> })}
         <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
+        <crate::modules::instances_dem4::Conservation scrutin=e.date_scrutin/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
     }
@@ -1243,6 +1244,7 @@ pub fn PageMesInstances() -> impl IntoView {
         <p><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></p>
         <RetourEcriture ecriture=ecr/>
         <crate::modules::instances_suite::MesScrutins/>
+        <crate::modules::instances_dem4::MesDonneesElectorales/>
         <crate::modules::representants::MesVotesSeance/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),

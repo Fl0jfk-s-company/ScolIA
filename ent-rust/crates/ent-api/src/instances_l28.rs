@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/referents-eleves", get(referents).post(designer_referent))
         .route("/referents-eleves/{id}/retrait", post(retirer_referent))
         .route("/elections-enchainement", get(enchainement))
+        .route("/mes-donnees-electorales", get(mes_donnees))
         .route("/instances-alertes", get(alertes_instances))
         .route("/engagements-a-proposer", get(engagements_a_proposer))
         .route("/elections-ca/{id}/agenda", post(election_agenda))
@@ -627,6 +628,19 @@ async fn engagements_a_proposer(State(st): State<AppState>, s: EntSession) -> Re
 async fn election_agenda(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<u32>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_agenda_for_actor(e, u, r, id).await)
+}
+
+async fn mes_donnees(State(st): State<AppState>, s: EntSession) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let texte = st.ent.mes_donnees_electorales(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        texte,
+    )
+        .into_response())
 }
 
 async fn acces_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::elections_listes::AccesListe>>> {

@@ -303,6 +303,26 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(feuille.starts_with("LISTE ÉLECTORALE") && !feuille.contains('@'), "{feuille}");
     assert!(!ent.election_acces_for_actor(etab, dir, "direction", election.id).await.unwrap().is_empty());
     assert!(matches!(ent.election_acces_for_actor(etab, cast.parent_lea.user_id, "parent", election.id).await, Err(EntDbError::Forbidden)));
+    // DEM7, DEM8, DEM13 : agenda en brouillon une seule fois, alertes, engagements, mes données.
+    assert_eq!(ent.election_agenda_for_actor(etab, dir, "direction", election.id).await.unwrap(), 3);
+    assert!(ent.election_agenda_for_actor(etab, dir, "direction", election.id).await.is_err());
+    ent.instances_alertes_for_actor(etab, dir, "direction").await.unwrap();
+    ent.engagements_a_proposer_for_actor(etab, dir, "direction").await.unwrap();
+    ent.mandats_avis_fin_systeme(etab, jour).await.unwrap();
+    assert!(matches!(ent.instances_alertes_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+    let miennes = ent.mes_donnees_electorales(etab, cast.parent_lea.user_id).await.unwrap();
+    assert!(miennes.starts_with("MES DONNÉES"), "{miennes}");
+    // DEM4 : un éco-délégué désigné retire sa classe de la liste des manquantes ; les étapes s'enchaînent.
+    let avant = ent.referents_for_actor(etab, dir, "direction").await.unwrap();
+    ent.referent_designer_for_actor(etab, dir, "direction", "eco_delegue", cast.eleve_lea_id).await.unwrap();
+    assert!(ent.referent_designer_for_actor(etab, dir, "direction", "eco_delegue", cast.eleve_lea_id).await.is_err(), "pas deux fois");
+    let apres = ent.referents_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!(apres.liste.len(), avant.liste.len() + 1);
+    assert!(apres.classes_sans_eco_delegue.len() < avant.classes_sans_eco_delegue.len().max(1));
+    ent.referent_retirer_for_actor(etab, dir, "direction", apres.liste[0].id).await.unwrap();
+    assert!(!ent.elections_enchainement_for_actor(etab, dir, "direction").await.unwrap().is_empty());
+    ent.discipline_reprendre_elus_for_actor(etab, dir, "direction").await.unwrap();
+
     // Aucune instance de l'année d'après : la reprise le dit plutôt que d'en inventer une.
     assert!(ent.election_reprendre_for_actor(etab, dir, "direction", election.id).await.is_err());
     ent.election_acces_purger_systeme(etab, jour + Duration::days(400)).await.unwrap();

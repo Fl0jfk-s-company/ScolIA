@@ -321,6 +321,21 @@ impl ApiClient {
             .await
     }
 
+    /// Ses propres données d'élections et d'instances, en texte.
+    pub async fn mes_donnees_electorales(&self) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) =
+            crate::transport::envoyer_octets(&self.url("/mes-donnees-electorales"), self.auth())
+                .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
     pub async fn election_acces(&self, id: Uuid) -> Result<Vec<AccesListe>, ApiError> {
         self.appel(Methode::Get, &format!("/elections-ca/{id}/acces"), None)
             .await

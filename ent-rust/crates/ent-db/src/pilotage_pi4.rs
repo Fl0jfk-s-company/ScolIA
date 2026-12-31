@@ -55,6 +55,7 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("services.internat_occupation", &["mois", "annee"]),
     ("communication.lecture_informations", &["mois", "annee"]),
     ("personnels.effectifs", &["mois", "annee"]),
+    ("democratie.participation", &["annee"]),
 ];
 
 /// L'indicateur est-il calculé par un port de ce lot ?
