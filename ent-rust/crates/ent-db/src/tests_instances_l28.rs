@@ -329,6 +329,13 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "sortie", voyage, jour + Duration::days(15)).await.is_ok());
     assert!(crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "sortie", Uuid::new_v4(), jour).await.is_ok(), "rien de lié, rien de bloqué");
     drop(tx);
+    // La case décochée lève aussi le refus : un établissement qui ne suit pas les tarifs n'est pas bloqué.
+    for (suivi, refuse) in [(true, true), (false, false), (true, true)] {
+        ent.actes_surveillance_regler_for_actor(etab, dir, "direction", "tarif", suivi).await.unwrap();
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let avant = crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "tarif", Uuid::from_u128(47), jour - Duration::days(1)).await;
+        assert_eq!(avant.is_err(), refuse, "suivi {suivi}");
+    }
 
     // DEM2 : consulter la liste est tracé, la feuille à afficher ne porte que des noms.
     let election = ent.elections_liste_for_actor(etab, dir, "direction", None).await.unwrap()[0].clone();

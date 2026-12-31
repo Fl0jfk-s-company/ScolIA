@@ -82,8 +82,18 @@ async fn liees(conn: &mut PgConnection, etab: Uuid, objet_type: &str, objet_id: 
 }
 
 /// R-IVD20 : un objet lié à une délibération de l'ENT ne s'applique pas avant qu'elle soit exécutoire.
-/// Sans délibération liée, rien n'est bloqué : l'alerte suffit.
+/// Sans délibération liée, rien n'est bloqué : l'alerte suffit. Un établissement qui ne surveille pas ce type d'acte
+/// n'est pas bloqué non plus.
 pub(crate) async fn exiger_executoire_si_liee(conn: &mut PgConnection, etab: Uuid, objet_type: &str, objet_id: Uuid, au: NaiveDate) -> Result<(), EntDbError> {
+    let suivi: Option<bool> = sqlx::query_scalar("SELECT surveiller FROM ent_acte_delai WHERE etablissement_id = $1 AND objet_type = $2")
+        .bind(etab)
+        .bind(objet_type)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    if suivi == Some(false) {
+        return Ok(());
+    }
     let (executoire, nombre) = liees(conn, etab, objet_type, objet_id).await?;
     if nombre > 0 && executoire.is_none_or(|d| d > au) {
         return Err(refus(
