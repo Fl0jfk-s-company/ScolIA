@@ -9131,4 +9131,18 @@ async fn p6_courriers_papier_et_orientation() {
     .await
     .unwrap();
     assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 1, None).await.is_err());
+    // PAY-222 : courrier à l'organisme seulement après le délai de mandatement, en établissement public.
+    crate::tests_finances::exec_corrige(&ent, "UPDATE ent_fin_entite_facturation SET regime = 'public_eple' WHERE etablissement_id = $1", &[etab]).await;
+    let dans = |jours| (chrono::Utc::now() + chrono::Duration::days(jours)).date_naive();
+    let attente = |le| ent_types::paiements_public::AttendreOrganismeBody {
+        organisme: "Région".into(),
+        objet: "Aide à la restauration".into(),
+        montant_centimes: 12_000,
+        mandatement_attendu_le: le,
+        facture_numero: None,
+    };
+    let tot = ent.organisme_attendre_for_actor(etab, u, r, &attente(dans(30))).await.unwrap();
+    assert!(ent.organisme_relance_pdf_for_actor(etab, u, r, tot.id).await.is_err(), "pas avant le délai");
+    let tard = ent.organisme_attendre_for_actor(etab, u, r, &attente(dans(-10))).await.unwrap();
+    assert!(ent.organisme_relance_pdf_for_actor(etab, u, r, tard.id).await.unwrap().starts_with(b"%PDF"));
 }

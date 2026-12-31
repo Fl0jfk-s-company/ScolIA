@@ -427,6 +427,10 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // PAY-221 : le payeur d'un mandat du foyer d'origine est invité à vérifier le compte (rien en aperçu).
+        if mandat && !b.apercu {
+            crate::paiements_mandats::inviter_apres_separation_tx(&mut tx, etab, actor, role, foyer).await?;
+        }
 
         // ── Nouveaux foyers et membres ──────────────────────────────────────────────────────────────────────────
         // foyers[0] : le foyer d'origine ; foyers[i] : `nouveaux[i - 1]`.
@@ -700,7 +704,7 @@ impl PgEnt {
         }
         if mandat {
             avertissements.push(
-                "Un mandat de prélèvement est actif sur le compte du foyer d'origine : vérifiez à qui il appartient.".to_string(),
+                "Un mandat de prélèvement est actif sur le compte du foyer d'origine : son payeur est invité à vérifier qu'il porte sur un compte à son nom.".to_string(),
             );
         }
         avertissements.push("Le quotient familial des foyers est à revoir.".to_string());
