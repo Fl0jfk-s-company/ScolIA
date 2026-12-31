@@ -1125,6 +1125,7 @@ mod referentiel_repo;
 mod ref_commun;
 mod referentiel_structure;
 pub mod structure_matiere_fusion;
+pub mod structure_matiere_import;
 pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;

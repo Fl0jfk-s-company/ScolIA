@@ -34,6 +34,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/structure/matieres", get(matieres).post(matiere_creer))
+        .route("/structure/matieres/importer", post(matieres_importer))
         .route("/structure/matieres/{id}", put(matiere_modifier))
         .route("/structure/matieres/{id}/archiver", post(matiere_archiver))
         .route(
@@ -175,6 +176,19 @@ async fn matiere_fusionner(
     Ok(Json(
         s.ent
             .structure_matiere_fusionner(&acteur(&session), id, b.cible_id, b.apercu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn matieres_importer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ent_types::structure_offre::ImporterMatieresDto>,
+) -> Res<Json<ent_types::structure_offre::RapportImportMatieresDto>> {
+    Ok(Json(
+        s.ent
+            .structure_matieres_importer(&acteur(&session), &b)
             .await
             .map_err(map_db)?,
     ))

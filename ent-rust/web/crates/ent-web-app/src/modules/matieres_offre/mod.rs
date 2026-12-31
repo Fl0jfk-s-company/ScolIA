@@ -6,6 +6,7 @@
 
 mod fusion;
 pub mod modele;
+mod nationale;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_types::structure_offre::{ApercuFermetureDto, MatiereDto, OffreDto};
@@ -134,6 +135,7 @@ fn SectionMatieres() -> impl IntoView {
                     }.into_any()
                 }
             }}
+            {move || gerer.get().then(|| view! { <nationale::Nationale ecriture=ecriture/> })}
             {move || droits_fusion.with(|d| d.a("matieres.fusionner")).then(|| view! { <fusion::Fusion matieres=ressource ecriture=ecriture/> })}
             {move || gerer.get().then(|| view! {
                 <DialogueMatiere ouvert=creer_ouvert ecriture=ecriture existante=None/>
