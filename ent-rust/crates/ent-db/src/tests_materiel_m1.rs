@@ -550,6 +550,7 @@ async fn mon_materiel_de_l_eleve_et_de_sa_famille() {
 
 /// Une demande se confie à un agent, qui note temps et coût ; la transmission reste au gestionnaire ; la fiche d'un
 /// bien porte salle, garantie et valeur.
+#[cfg(feature = "labo")]
 #[tokio::test]
 async fn traiter_une_demande_et_tenir_la_fiche_d_un_bien() {
     let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
@@ -599,6 +600,7 @@ async fn traiter_une_demande_et_tenir_la_fiche_d_un_bien() {
 }
 
 /// Le stock ne descend pas sous zéro ; un état des lieux se constate par une autre personne, une seule fois.
+#[cfg(feature = "labo")]
 #[tokio::test]
 async fn stock_et_etat_des_lieux() {
     let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
