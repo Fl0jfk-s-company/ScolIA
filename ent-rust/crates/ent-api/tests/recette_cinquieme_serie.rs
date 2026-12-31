@@ -76,6 +76,17 @@ fn restauration_periscolaire_et_personne_de_confiance() {
         assert_eq!(m.appel("GET", &liste, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
         assert_eq!(m.appel("GET", &mesures, Some(&autre), None).await.statut, StatusCode::FORBIDDEN);
 
+        // La date de fin est bornée ; la nature d'une réunion reste masquée sans accord.
+        let modifier = format!("/inclusion/delegations/{id}/modifier");
+        let loin = json!({ "fin": "2040-01-01", "nature_visible": false });
+        assert!(m.appel("POST", &modifier, Some(&parent), Some(&loin)).await.statut.is_client_error());
+        let r = m.appel("GET", &liste, Some(&parent), None).await;
+        let fin = r.json["delegations"][0]["fin"].clone();
+        assert_eq!(fin, r.json["fin_proposee"], "{}", r.texte);
+        let corps = json!({ "fin": fin, "nature_visible": true });
+        assert_eq!(m.appel("POST", &modifier, Some(&proche), Some(&corps)).await.statut, StatusCode::NOT_FOUND);
+        assert_eq!(m.appel("POST", &modifier, Some(&parent), Some(&corps)).await.statut, StatusCode::NO_CONTENT);
+
         // Réglage de l'établissement : coupé, l'accès s'arrête aussitôt ; rouvert, il revient.
         let reglage = "/inclusion/delegations/reglage";
         assert_eq!(m.appel("POST", reglage, Some(&parent), Some(&json!({ "active": false }))).await.statut, StatusCode::FORBIDDEN);

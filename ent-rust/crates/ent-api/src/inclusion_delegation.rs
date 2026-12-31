@@ -4,7 +4,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::inclusion_delegation::{DelegationsEleve, Deleguer, EleveDelegue, ReglageDelegation};
+use ent_db::inclusion_delegation::{DelegationsEleve, Deleguer, EleveDelegue, ModifierDelegation, ReglageDelegation};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/inclusion/delegations", get(lister).post(deleguer))
         .route("/inclusion/delegations/{id}/revoquer", post(revoquer))
+        .route("/inclusion/delegations/{id}/modifier", post(modifier))
         .route("/inclusion/delegations/recues", get(recues))
         .route("/inclusion/delegations/reglage", get(reglage).post(regler))
         .layer(axum::middleware::map_response(sans_cache))
@@ -55,6 +56,12 @@ async fn deleguer(State(st): State<AppState>, s: EntSession, Json(d): Json<Deleg
 
 async fn revoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     st.ent.inclusion_delegation_revoquer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn modifier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<ModifierDelegation>) -> Res<StatusCode> {
+    st.ent.inclusion_delegation_modifier_for_actor(s.etablissement_id, s.user_id, &s.role, id, m).await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }

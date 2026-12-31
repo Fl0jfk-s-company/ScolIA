@@ -703,6 +703,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 35 (IN9) : rappel avant la fin d'un accès de personne de confiance.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("inclusion.delegations", &instance_id(), || ent.inclusion_delegations_rappel_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel des accès de confiance : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        });
+    }
     // Socle 14 (AC0) : anonymisation des visites de plus de 6 mois, chaque heure ; idempotent.
     {
         let ent = state.ent.clone();

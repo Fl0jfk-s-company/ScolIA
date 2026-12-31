@@ -15,7 +15,7 @@ use crate::notif_modules::{notifier_comptes, Avis};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{ContexteSysteme, TenantTx};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct PersonneConfiance {
@@ -29,6 +29,9 @@ pub struct Delegation {
     pub user_id: Uuid,
     pub nom: String,
     pub cree_le: DateTime<Utc>,
+    pub fin: NaiveDate,
+    /// La famille a-t-elle accepté que la nature exacte des réunions soit montrée ?
+    pub nature_visible: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,12 +40,23 @@ pub struct DelegationsEleve {
     pub active: bool,
     pub candidats: Vec<PersonneConfiance>,
     pub delegations: Vec<Delegation>,
+    /// Fin proposée : celle de l'année scolaire en cours.
+    pub fin_proposee: NaiveDate,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Deleguer {
     pub eleve_id: Uuid,
     pub user_id: Uuid,
+    pub fin: Option<NaiveDate>,
+    #[serde(default)]
+    pub nature_visible: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ModifierDelegation {
+    pub fin: NaiveDate,
+    pub nature_visible: bool,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -72,6 +86,36 @@ const NOM: &str = "coalesce((SELECT nullif(concat_ws(' ', p.prenom, p.nom), '') 
                             (SELECT coalesce(nullif(u.display_name, ''), 'Personne de confiance') FROM ent_user u WHERE u.id = x.user_id),
                             'Personne de confiance')";
 
+/// Libellé montré à la personne de confiance : « ESS » et consorts peuvent révéler un handicap.
+fn libelle_nature(code: &str, visible: bool) -> &'static str {
+    match code {
+        "equipe_educative" if visible => "Réunion d'équipe éducative",
+        "ess" if visible => "Équipe de suivi de la scolarisation (ESS)",
+        "bilan" if visible => "Réunion de bilan",
+        _ => "Réunion de suivi",
+    }
+}
+
+/// Fin de l'année scolaire en cours ; à défaut, le 31 août qui vient.
+async fn fin_par_defaut(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT coalesce(
+           (SELECT max(date_fin) FROM ent_annee_scolaire
+             WHERE etablissement_id = $1 AND date_debut <= ent_aujourdhui_etab($1) AND date_fin >= ent_aujourdhui_etab($1)),
+           make_date(extract(year FROM ent_aujourdhui_etab($1) + interval '4 months')::int, 8, 31))")
+        .bind(etab).fetch_one(conn).await.map_err(db)
+}
+
+async fn exiger_fin(conn: &mut PgConnection, etab: Uuid, fin: NaiveDate) -> Result<(), EntDbError> {
+    let ok: bool = sqlx::query_scalar("SELECT $2 >= ent_aujourdhui_etab($1) AND $2 <= ent_aujourdhui_etab($1) + 730")
+        .bind(etab).bind(fin).fetch_one(conn).await.map_err(db)?;
+    if ok {
+        Ok(())
+    } else {
+        Err(refus(RefusMetier::Invalide, "La date de fin va d'aujourd'hui à deux ans au plus."))
+    }
+}
+
 async fn active(conn: &mut PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
     let v: Option<bool> = sqlx::query_scalar("SELECT delegation_lecture FROM ent_inc_parametre WHERE etablissement_id = $1")
         .bind(etab).fetch_optional(conn).await.map_err(db)?;
@@ -98,6 +142,7 @@ impl PgEnt {
         let delegants: Vec<Uuid> = sqlx::query_scalar(
             "SELECT d.delegant_user_id FROM ent_inc_delegation d
               WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.delegue_user_id = $3 AND d.revoquee_le IS NULL
+                AND d.fin >= ent_aujourdhui_etab($1)
                 AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                              WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.user_id = d.delegue_user_id)")
             .bind(etab).bind(eleve).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
@@ -122,18 +167,21 @@ impl PgEnt {
                         AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_famille t
                                          WHERE t.etablissement_id = $1 AND t.eleve_id = $2 AND t.user_id = l.user_id AND t.autorite_parentale)
                         AND NOT EXISTS (SELECT 1 FROM ent_inc_delegation d
-                                         WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.delegue_user_id = l.user_id AND d.revoquee_le IS NULL)) x
+                                         WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.delegue_user_id = l.user_id AND d.revoquee_le IS NULL
+                                           AND d.fin >= ent_aujourdhui_etab($1))) x
               ORDER BY 2"))
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         // Toute délégation de l'enfant, qu'elle vienne de cet adulte ou de l'autre titulaire.
         let delegations = sqlx::query_as::<_, Delegation>(&format!(
-            "SELECT x.id, x.user_id, {NOM} AS nom, x.cree_le
-               FROM (SELECT id, delegue_user_id AS user_id, cree_le FROM ent_inc_delegation
-                      WHERE etablissement_id = $1 AND eleve_id = $2 AND revoquee_le IS NULL) x
+            "SELECT x.id, x.user_id, {NOM} AS nom, x.cree_le, x.fin, x.nature_visible
+               FROM (SELECT id, delegue_user_id AS user_id, cree_le, fin, nature_visible FROM ent_inc_delegation
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND revoquee_le IS NULL
+                        AND fin >= ent_aujourdhui_etab($1)) x
               ORDER BY x.cree_le"))
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+        let fin_proposee = fin_par_defaut(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        Ok(DelegationsEleve { active, candidats: if active { candidats } else { Vec::new() }, delegations })
+        Ok(DelegationsEleve { active, candidats: if active { candidats } else { Vec::new() }, delegations, fin_proposee })
     }
 
     pub async fn inclusion_deleguer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: Deleguer) -> Result<Uuid, EntDbError> {
@@ -149,10 +197,17 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
+        let fin = d.fin.unwrap_or(vue.fin_proposee);
+        exiger_fin(&mut tx, etab, fin).await?;
+        // Une délégation échue libère la place : elle est close avant d'en ouvrir une autre.
+        sqlx::query("UPDATE ent_inc_delegation SET revoquee_le = now()
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND delegue_user_id = $3 AND revoquee_le IS NULL
+                        AND fin < ent_aujourdhui_etab($1)")
+            .bind(etab).bind(d.eleve_id).bind(d.user_id).execute(&mut *tx).await.map_err(db)?;
         let pose: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO ent_inc_delegation (id, etablissement_id, eleve_id, delegant_user_id, delegue_user_id)
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING id")
-            .bind(id).bind(etab).bind(d.eleve_id).bind(acteur).bind(d.user_id)
+            "INSERT INTO ent_inc_delegation (id, etablissement_id, eleve_id, delegant_user_id, delegue_user_id, fin, nature_visible)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING id")
+            .bind(id).bind(etab).bind(d.eleve_id).bind(acteur).bind(d.user_id).bind(fin).bind(d.nature_visible)
             .fetch_optional(&mut *tx).await.map_err(db)?;
         if pose.is_some() {
             // Chaque titulaire est prévenu (PERSONAS_35 P15), sans nom d'élève sur un écran verrouillé.
@@ -169,6 +224,53 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         pose.ok_or_else(|| refus(RefusMetier::Conflit, "La délégation vient d'être créée : actualisez."))
+    }
+
+    /// Changer la fin ou l'accord sur la nature des réunions.
+    pub async fn inclusion_delegation_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, m: ModifierDelegation) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_inc_delegation WHERE etablissement_id = $1 AND id = $2 AND revoquee_le IS NULL")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let Some(eleve) = eleve else { return Err(introuvable()) };
+        self.exiger_titulaire(etab, acteur, role, eleve).await.map_err(|_| introuvable())?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        exiger_fin(&mut tx, etab, m.fin).await?;
+        sqlx::query("UPDATE ent_inc_delegation SET fin = $3, nature_visible = $4,
+                            rappel_le = CASE WHEN fin = $3 THEN rappel_le END
+                      WHERE etablissement_id = $1 AND id = $2 AND revoquee_le IS NULL")
+            .bind(etab).bind(id).bind(m.fin).bind(m.nature_visible).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Rappel aux titulaires quinze jours avant la fin d'une délégation (une fois par échéance).
+    pub async fn inclusion_delegations_rappel_tache(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("inclusion.delegations")).await.map_err(db)? {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let echeances: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+                "UPDATE ent_inc_delegation SET rappel_le = now()
+                  WHERE etablissement_id = $1 AND revoquee_le IS NULL AND rappel_le IS NULL
+                    AND fin BETWEEN ent_aujourdhui_etab($1) AND ent_aujourdhui_etab($1) + 15
+                  RETURNING id, eleve_id, fin")
+                .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
+            for (id, eleve, fin) in echeances {
+                let titulaires: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT DISTINCT user_id FROM ent_eleve_lien_famille
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL")
+                    .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+                let avis = Avis {
+                    etablissement_id: etab, kind: "inclusion.delegation", titre: "Un accès de confiance se termine bientôt",
+                    corps: "Ouvrez ScolIA pour le prolonger, ou laissez-le s'arrêter.",
+                    eleve_id: None, objet_id: id, cle: format!("inclusion.delegation.fin:{id}:{fin}"),
+                };
+                notifier_comptes(&mut tx, &avis, &titulaires).await?;
+                n += 1;
+            }
+            tx.commit().await.map_err(db)?;
+        }
+        Ok(n)
     }
 
     pub async fn inclusion_delegation_revoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
@@ -204,7 +306,12 @@ impl PgEnt {
                 continue;
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let convocations = sqlx::query_as::<_, ConvocationDeleguee>(
+            let visible: bool = sqlx::query_scalar(
+                "SELECT coalesce(bool_or(nature_visible), false) FROM ent_inc_delegation
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND delegue_user_id = $3 AND revoquee_le IS NULL
+                    AND fin >= ent_aujourdhui_etab($1)")
+                .bind(etab).bind(eleve_id).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
+            let mut convocations = sqlx::query_as::<_, ConvocationDeleguee>(
                 "SELECT r.nature, r.jour, r.heure, r.lieu, r.statut FROM ent_inc_reunion r
                   WHERE r.etablissement_id = $1 AND r.eleve_id = $2
                     AND EXISTS (SELECT 1 FROM ent_inc_reunion_participant p
@@ -212,6 +319,9 @@ impl PgEnt {
                                    AND p.retire_le IS NULL AND p.qualite = 'famille')
                   ORDER BY r.jour DESC LIMIT 50")
                 .bind(etab).bind(eleve_id).fetch_all(&mut *tx).await.map_err(db)?;
+            for c in &mut convocations {
+                c.nature = libelle_nature(&c.nature, visible).to_string();
+            }
             inc_tracer(&mut tx, etab, acteur, role, Some(eleve_id), "reunion", "lire").await?;
             tx.commit().await.map_err(db)?;
             v.push(EleveDelegue { eleve_id, prenom, nom, convocations });

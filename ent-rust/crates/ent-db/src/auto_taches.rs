@@ -327,6 +327,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
+        "inclusion.delegations",
+        35,
+        "Rappel aux responsables avant la fin d'un accès de personne de confiance",
+        21600,
+        false,
+    ),
+    t(
         "inscriptions.accueil_envois",
         3,
         "Expédition des messages de rendez-vous et de portes ouvertes",

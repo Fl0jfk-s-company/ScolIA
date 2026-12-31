@@ -1,6 +1,7 @@
 //! Personne de confiance (socle 35, IN9) : un titulaire désigne qui peut lire les convocations et les mesures de son
 //! enfant ; la personne désignée les lit ici. Lecture seule : ni signature, ni accusé, ni relevé. Le serveur juge.
 
+use chrono::NaiveDate;
 use ent_web_api::inclusion_confiance::EleveDelegue;
 use ent_web_ui::{Bouton, Squelette, Variante};
 use leptos::prelude::*;
@@ -9,7 +10,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{date_heure_paris, date_longue};
+use crate::noyau::temps::date_longue;
 
 /// Chez le titulaire, pour l'enfant choisi. Rien ne s'affiche à qui n'a pas l'autorité (le serveur refuse).
 #[component]
@@ -21,42 +22,85 @@ pub fn MaPersonneDeConfiance(eleve: Uuid) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
-        {move || lu.get().and_then(Result::ok).filter(|d| !d.delegations.is_empty() || !d.candidats.is_empty()).map(|d| view! {
-            <h2 class="vs-section-titre">"Personne de confiance"</h2>
-            <p class="texte-attenue">
-                "Elle lit les convocations et les mesures de votre enfant. Elle ne signe rien et vous pouvez retirer cet accès à tout moment."
-            </p>
-            <ul class="jvs-liste">
-                {d.delegations.into_iter().map(|g| {
-                    let (id, nom) = (g.id, g.nom.clone());
-                    view! {
+        {move || lu.get().and_then(Result::ok).filter(|d| !d.delegations.is_empty() || !d.candidats.is_empty()).map(|d| {
+            let fin_proposee = d.fin_proposee;
+            view! {
+                <h2 class="vs-section-titre">"Personne de confiance"</h2>
+                <p class="texte-attenue">
+                    "Elle lit les convocations et les mesures de votre enfant jusqu'à la date choisie. Elle ne signe rien et vous pouvez retirer cet accès à tout moment."
+                </p>
+                <ul class="jvs-liste">
+                    {d.delegations.into_iter().map(|g| view! {
                         <li class="jvs-ligne">
-                            <p>{format!("{} a accès depuis le {}", g.nom, date_heure_paris(g.cree_le))}</p>
+                            <p>{format!("{} a accès jusqu'au {}", g.nom, date_longue(g.fin))}</p>
+                            <Acces cle=g.id.to_string() nom=g.nom.clone() fin=g.fin nature=g.nature_visible
+                                bouton="Enregistrer" en_cours=ecriture.en_cours
+                                valider=Callback::new(move |(fin, nature)| ecriture.lancer(async move {
+                                    session::client().inclusion_delegation_modifier(g.id, fin, nature).await?;
+                                    Ok("Accès mis à jour.".to_string())
+                                }))/>
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
-                                libelle_accessible=format!("Retirer l'accès de {nom}")
+                                libelle_accessible=format!("Retirer l'accès de {}", g.nom)
                                 on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().inclusion_delegation_revoquer(id).await?;
+                                    session::client().inclusion_delegation_revoquer(g.id).await?;
                                     Ok("Accès retiré.".to_string())
                                 }))>"Retirer l'accès"</Bouton>
                         </li>
-                    }
-                }).collect_view()}
-                {d.candidats.into_iter().map(|c| {
-                    let personne = c.user_id;
-                    view! {
-                        <li class="jvs-ligne">
-                            <p>{c.nom.clone()}</p>
-                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours
-                                libelle_accessible=format!("Laisser {} lire les convocations et les mesures", c.nom)
-                                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().inclusion_deleguer(eleve, personne).await?;
-                                    Ok("Accès en lecture ouvert.".to_string())
-                                }))>"Lui ouvrir la lecture"</Bouton>
-                        </li>
-                    }
-                }).collect_view()}
-            </ul>
+                    }).collect_view()}
+                    {d.candidats.into_iter().map(|c| {
+                        let personne = c.user_id;
+                        view! {
+                            <li class="jvs-ligne">
+                                <p>{c.nom.clone()}</p>
+                                <Acces cle=personne.to_string() nom=c.nom fin=fin_proposee nature=false
+                                    bouton="Lui ouvrir la lecture" en_cours=ecriture.en_cours
+                                    valider=Callback::new(move |(fin, nature)| ecriture.lancer(async move {
+                                        session::client().inclusion_deleguer(eleve, personne, fin, nature).await?;
+                                        Ok("Accès en lecture ouvert.".to_string())
+                                    }))/>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }
         })}
+    }
+}
+
+/// Date de fin et accord sur la nature exacte des réunions, décoché par défaut.
+#[component]
+fn Acces(
+    cle: String,
+    nom: String,
+    fin: NaiveDate,
+    nature: bool,
+    bouton: &'static str,
+    en_cours: RwSignal<bool>,
+    valider: Callback<(NaiveDate, bool)>,
+) -> impl IntoView {
+    let jour = RwSignal::new(fin.to_string());
+    let visible = RwSignal::new(nature);
+    let (id_jour, id_nature) = (format!("conf-fin-{cle}"), format!("conf-nat-{cle}"));
+    view! {
+        <p>
+            <label for=id_jour.clone()>"Jusqu'au "</label>
+            <input id=id_jour type="date" prop:value=move || jour.get()
+                on:input=move |e| jour.set(event_target_value(&e))/>
+        </p>
+        <p>
+            <input id=id_nature.clone() type="checkbox" prop:checked=move || visible.get()
+                on:change=move |e| visible.set(event_target_checked(&e))/>
+            <label for=id_nature>
+                " Lui montrer aussi le type exact des réunions (il peut révéler un accompagnement lié au handicap)"
+            </label>
+        </p>
+        <Bouton variante=Variante::Discret en_cours=en_cours
+            libelle_accessible=format!("{bouton} : {nom}")
+            on_click=Callback::new(move |_| {
+                if let Ok(j) = jour.get_untracked().parse::<NaiveDate>() {
+                    valider.run((j, visible.get_untracked()));
+                }
+            })>{bouton}</Bouton>
     }
 }
 
@@ -94,7 +138,7 @@ fn Confie(eleve: EleveDelegue) -> impl IntoView {
         <ul class="jvs-liste">
             {eleve.convocations.into_iter().map(|c| view! {
                 <li class="jvs-ligne">
-                    {format!("Réunion du {}{}{}{}", date_longue(c.jour),
+                    {format!("{} du {}{}{}{}", c.nature, date_longue(c.jour),
                         c.heure.map(|h| format!(" à {}", h.format("%H h %M"))).unwrap_or_default(),
                         c.lieu.map(|l| format!(", {l}")).unwrap_or_default(),
                         if c.statut == "annulee" { " (annulée)" } else { "" })}

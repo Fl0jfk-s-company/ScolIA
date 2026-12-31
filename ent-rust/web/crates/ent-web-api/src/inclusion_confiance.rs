@@ -17,6 +17,8 @@ pub struct DelegationLecture {
     pub id: Uuid,
     pub nom: String,
     pub cree_le: DateTime<Utc>,
+    pub fin: NaiveDate,
+    pub nature_visible: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -24,6 +26,7 @@ pub struct DelegationsEleve {
     pub active: bool,
     pub candidats: Vec<PersonneConfiance>,
     pub delegations: Vec<DelegationLecture>,
+    pub fin_proposee: NaiveDate,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -58,12 +61,34 @@ impl ApiClient {
         .await
     }
 
-    pub async fn inclusion_deleguer(&self, eleve: Uuid, personne: Uuid) -> Result<(), ApiError> {
+    pub async fn inclusion_delegation_modifier(
+        &self,
+        id: Uuid,
+        fin: NaiveDate,
+        nature_visible: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/delegations/{id}/modifier"),
+            Some(serde_json::json!({ "fin": fin, "nature_visible": nature_visible })),
+        )
+        .await
+    }
+
+    pub async fn inclusion_deleguer(
+        &self,
+        eleve: Uuid,
+        personne: Uuid,
+        fin: NaiveDate,
+        nature_visible: bool,
+    ) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Post,
                 "/inclusion/delegations",
-                Some(serde_json::json!({ "eleve_id": eleve, "user_id": personne })),
+                Some(serde_json::json!({
+                    "eleve_id": eleve, "user_id": personne, "fin": fin, "nature_visible": nature_visible
+                })),
             )
             .await?;
         Ok(())
