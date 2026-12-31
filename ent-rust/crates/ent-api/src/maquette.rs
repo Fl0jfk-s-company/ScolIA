@@ -5,6 +5,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
+use base64::Engine as _;
 use ent_db::maquette::{DotationSaisie, MaquetteSaisie, TableauHeures};
 use ent_types::structure_previsions::{
     CombinaisonsDemandeDto, CombinaisonsDto, ScenarioSaisieDto, ScenariosDto,
@@ -34,6 +35,11 @@ pub fn routes() -> Router<AppState> {
             put(remplacer_scenario).delete(supprimer_scenario),
         )
         .route("/structure/scenarios/{id}/retenir", post(retenir_scenario))
+        .route("/structure/scenarios/{id}/presentation", get(presentation))
+        .route(
+            "/structure/scenarios/{id}/seances/{seance}",
+            post(inscrire_scenario),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -202,6 +208,40 @@ async fn supprimer_scenario(
 ) -> Res<StatusCode> {
     s.ent
         .structure_scenario_supprimer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize)]
+struct Presentation {
+    nom: String,
+    pdf_base64: String,
+}
+
+async fn presentation(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Presentation>> {
+    let pdf = s
+        .ent
+        .structure_scenario_presentation(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(Presentation {
+        nom: "structure-previsionnelle.pdf".to_string(),
+        pdf_base64: base64::engine::general_purpose::STANDARD.encode(pdf),
+    }))
+}
+
+async fn inscrire_scenario(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, seance)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    s.ent
+        .structure_scenario_inscrire(&acteur(&session), id, seance)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

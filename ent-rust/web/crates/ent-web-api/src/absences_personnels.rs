@@ -7,7 +7,8 @@
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
     AbsenceDto, AbsenceOrganisationDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody,
-    AvisFamillesApercu, ChangerFinBody, CompteursTableauDeBordDto, ConfidentialiteBody,
+    AvisFamillesApercu, ChangerFinBody, CompteurAbsenceDto, CompteurRegleDto,
+    CompteursTableauDeBordDto, ConfidentialiteBody, DefinirCompteurBody,
     ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto, DeclarerAbsenceBody,
     DemandeSuppleanceDto, DemanderSuppleanceBody, DeposerPieceBody, EcheanceAbsenceDto,
     EngagementTouche, EnvoyerAvisFamillesBody, EtatRemplacementDto, GelDto, ImpactDto,
@@ -294,6 +295,42 @@ impl ApiClient {
             corps(&ConfirmerBody { nature_code })?,
         )
         .await
+    }
+
+    /// `POST /personnels/absences/{id}/rappel-confirme` (ABP-273) : confirmée après avoir rappelé la personne.
+    pub async fn absp_confirmer_par_rappel(&self, id: Uuid) -> Result<AbsenceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/rappel-confirme"),
+            corps(&ConfirmerBody { nature_code: None })?,
+        )
+        .await
+    }
+
+    pub async fn absp_compteurs_regles(&self) -> Result<Vec<CompteurRegleDto>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/plafonds"), None)
+            .await
+    }
+
+    pub async fn absp_definir_compteur(
+        &self,
+        nature: &str,
+        b: &DefinirCompteurBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Put,
+            &format!("{BASE}/plafonds/{nature}"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn absp_compteur(
+        &self,
+        absence: Uuid,
+    ) -> Result<Option<CompteurAbsenceDto>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{absence}/compteur"), None)
+            .await
     }
 
     /// `POST /personnels/absences/{id}/{action}` pour les décisions à corps commun

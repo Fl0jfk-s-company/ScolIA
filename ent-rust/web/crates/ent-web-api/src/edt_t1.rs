@@ -1,7 +1,7 @@
 //! Construction des versions d'emploi du temps : routes `/edt/…` d'`ent-api` (lot T1).
 
 use ent_types::edt_t1::{
-    ConflitPlanDto, EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody,
+    BesoinEdtDto, ConflitPlanDto, EchangePlacementBody, ReglerBesoinBody, NouveauPlacementBody, NouvelleVersionBody,
     PlacementEdtDto, PositionPlacementDto, RapportRepriseDto, VerrousBody, VersionEdtDto,
 };
 use uuid::Uuid;
@@ -67,6 +67,32 @@ impl ApiClient {
     ) -> Result<PlacementEdtDto, ApiError> {
         let chemin = format!("/edt/placements/{placement}");
         self.appel(Methode::Put, &chemin, Some(json(b)?)).await
+    }
+
+    /// Déplace aussi les cours de la barrette posés sur la même case.
+    pub async fn deplacer_barrette_edt(
+        &self,
+        placement: Uuid,
+        b: &PositionPlacementDto,
+    ) -> Result<PlacementEdtDto, ApiError> {
+        let chemin = format!("/edt/placements/{placement}?barrette=true");
+        self.appel(Methode::Put, &chemin, Some(json(b)?)).await
+    }
+
+    pub async fn besoins_edt(&self, version: Uuid) -> Result<Vec<BesoinEdtDto>, ApiError> {
+        let chemin = format!("/edt/versions/{version}/besoins");
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    pub async fn regler_besoin_edt(
+        &self,
+        version: Uuid,
+        cours: Uuid,
+        b: &ReglerBesoinBody,
+    ) -> Result<(), ApiError> {
+        let chemin = format!("/edt/versions/{version}/besoins/{cours}");
+        self.appel::<()>(Methode::Put, &chemin, Some(json(b)?))
+            .await
     }
 
     pub async fn retirer_placement_edt(&self, placement: Uuid) -> Result<(), ApiError> {

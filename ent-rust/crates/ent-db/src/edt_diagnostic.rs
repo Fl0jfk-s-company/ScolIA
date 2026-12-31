@@ -15,12 +15,14 @@
 //! | `lieu_impose_indisponible` | bloquant | lieu imposé à une pièce, indisponible sur toute la semaine |
 //! | `verrous_contradictoires` | bloquant | deux placements verrouillés simultanés partageant un intervenant, un lieu ou un élève |
 //! | `cours_vacant`, `cours_sans_volume`, `cours_sans_public` | avertissement | signalés, jamais bloquants |
+//! | `barrette_meme_professeur` | bloquant | deux cours alignés ont le même professeur |
+//! | `barrette_volumes_differents` | avertissement | des séances ne seront pas alignées |
 //!
 //! Le diagnostic ne lit que des identifiants (jamais un nom, un motif ou un commentaire de vœu) : seules les indisponibilités
 //! **dures** arbitrées (`accepte_dur`) comptent, sans leur motif, sur les seuls créneaux qu'elles nomment. Une contrainte datée ne
 //! compte que si elle couvre au moins la moitié de la période de la version : deux semaines de travaux ne rendent pas la semaine
 //! type impossible. Jours : lundi à vendredi, et le samedi (ses demi-journées) s'il est ouvré au profil de l'établissement. Limites : grille de l'établissement (ou du
-//! premier site si elle est par site) ; alignements (barrettes) et quotité des temps partiels non encore modélisés.
+//! premier site si elle est par site) ; quotité des temps partiels non encore modélisée.
 //! Fonction pure ([`diagnostiquer`]) testée sans base ; chargement en lecture seule dans une transaction.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -93,6 +95,8 @@ pub struct CoursDiag {
     pub intervenants: Vec<Uuid>,
     /// `None` : non chargé (seuls les cours d'un placement verrouillé sont chargés).
     pub eleves: Option<BTreeSet<Uuid>>,
+    /// Barrette (STR-58) : les cours alignés ont lieu au même moment.
+    pub barrette: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +248,35 @@ pub fn diagnostiquer(e: &EntreeDiagnostic) -> Vec<Probleme> {
             || (c.groupe_id.is_some() && c.eleves.as_ref().is_some_and(|x| x.is_empty()));
         if sans_public {
             out.push(probleme("cours_sans_public", false, vec![objet("cours", c.id)], None, None, "structure"));
+        }
+    }
+
+    // Barrettes : même professeur sur deux cours alignés (impossible), ou séances qui ne se correspondent pas.
+    let mut alignes: BTreeMap<Uuid, Vec<&CoursDiag>> = BTreeMap::new();
+    for c in &e.cours {
+        if let Some(b) = c.barrette {
+            alignes.entry(b).or_default().push(c);
+        }
+    }
+    for membres in alignes.values().filter(|m| m.len() > 1) {
+        let objets: Vec<ObjetDiag> = membres.iter().map(|c| objet("cours", c.id)).collect();
+        let mut profs = BTreeSet::new();
+        if membres.iter().any(|c| c.intervenants.iter().any(|a| !profs.insert(*a))) {
+            out.push(probleme("barrette_meme_professeur", true, objets.clone(), None, None, "service"));
+        }
+        let formes: BTreeSet<Vec<(i16, &str)>> = membres
+            .iter()
+            .map(|c| {
+                let mut f: Vec<(i16, &str)> = pieces_du_cours
+                    .get(&c.id)
+                    .map(|l| l.iter().map(|p| (p.duree, p.semaine_type.as_str())).collect())
+                    .unwrap_or_default();
+                f.sort_unstable();
+                f
+            })
+            .collect();
+        if formes.len() > 1 {
+            out.push(probleme("barrette_volumes_differents", false, objets, None, None, "structure"));
         }
     }
 
@@ -533,6 +566,19 @@ pub(crate) async fn charger_entree(
             }
         }
 
+        let barrettes: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT m.cours_id, m.alignement_id FROM ent_cours_alignement_membre m
+               JOIN ent_cours c ON c.id = m.cours_id AND c.etablissement_id = m.etablissement_id
+              WHERE m.etablissement_id = $1 AND c.annee_id = $2",
+        )
+        .bind(e)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+
         // Verrous : placements verrouillés de la version.
         let verrous: Vec<(Uuid, Uuid, i16, Option<String>, Option<i16>)> = sqlx::query_as(
             "SELECT id, cours_id, jour_semaine, creneau_debut_code, duree_creneaux FROM ent_edt_placement
@@ -586,6 +632,7 @@ pub(crate) async fn charger_entree(
                 groupe_id,
                 intervenants: agents.get(&id).cloned().unwrap_or_default(),
                 eleves: eleves.remove(&id),
+                barrette: barrettes.get(&id).copied(),
             })
             .collect();
 
@@ -688,7 +735,7 @@ mod tests {
     }
 
     fn cours(classe: Option<Uuid>, agents: Vec<Uuid>) -> CoursDiag {
-        CoursDiag { id: Uuid::new_v4(), classe_id: classe, groupe_id: None, intervenants: agents, eleves: None }
+        CoursDiag { id: Uuid::new_v4(), classe_id: classe, groupe_id: None, intervenants: agents, eleves: None, barrette: None }
     }
 
     fn codes(p: &[Probleme]) -> Vec<&str> {

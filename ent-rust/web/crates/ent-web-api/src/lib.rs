@@ -466,6 +466,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod structure_previsions;
+pub use structure_previsions::FichierPdf as PresentationStructure;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
