@@ -841,6 +841,7 @@ mod restauration_r12;
 mod restauration_r4;
 pub mod instances_dem0;
 pub mod actes_appliques;
+pub mod pilotage_resume;
 pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_listes;

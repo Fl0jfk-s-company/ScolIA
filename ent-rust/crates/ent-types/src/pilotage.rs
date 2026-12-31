@@ -77,6 +77,34 @@ pub struct ValeurDto {
     pub calcule_le: DateTime<Utc>,
 }
 
+/// La valeur d'ensemble d'une période, pour l'évolution d'un indicateur (IND-116).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PointSerieDto {
+    pub debut: chrono::NaiveDate,
+    pub fin: chrono::NaiveDate,
+    pub valeur: ValeurDto,
+}
+
+/// « Ma classe » : une mesure par élève, pour la classe et pour le niveau ; rien sous cinq élèves.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneCompareeDto {
+    pub libelle: String,
+    pub classe: Option<f64>,
+    pub niveau: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MaClassePilotageDto {
+    pub classe_id: Uuid,
+    pub classe: String,
+    pub niveau: String,
+    pub effectif: usize,
+    pub effectif_niveau: usize,
+    pub periode: Option<String>,
+    pub assiduite: Vec<LigneCompareeDto>,
+    pub resultats: Vec<LigneCompareeDto>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ValeursDto {
     pub code: String,

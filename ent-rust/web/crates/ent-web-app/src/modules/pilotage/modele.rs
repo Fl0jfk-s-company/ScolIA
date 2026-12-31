@@ -98,6 +98,32 @@ pub struct LigneComparaison {
     pub raison: Option<&'static str>,
 }
 
+/// Longueur d'une barre du graphique, en pourcentage de la plus grande ; une cellule masquée n'a pas de barre.
+pub fn longueurs_barres(valeurs: &[Option<f64>]) -> Vec<u32> {
+    let max = valeurs.iter().flatten().copied().fold(0.0_f64, f64::max);
+    valeurs
+        .iter()
+        .map(|v| match v {
+            Some(v) if max > 0.0 && *v > 0.0 => {
+                ((v / max) * 100.0).round().clamp(1.0, 100.0) as u32
+            }
+            _ => 0,
+        })
+        .collect()
+}
+
+/// La grandeur tracée : la part pour un taux, le compte sinon ; rien pour une cellule non publiable.
+pub fn grandeur(v: &ValeurDto, unite: &str) -> Option<f64> {
+    if v.diffusion != "publiable" {
+        return None;
+    }
+    match (unite, v.numerateur, v.denominateur) {
+        ("taux", Some(n), Some(d)) if d > 0.0 => Some(n / d),
+        ("taux", _, _) => None,
+        (_, n, _) => n,
+    }
+}
+
 /// Une ligne par cellule de la période actuelle, rapprochée de l'équivalente de l'an dernier par modalité.
 pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparaison> {
     c.actuelle
@@ -308,6 +334,15 @@ pub fn unite_de<'a>(catalogue: &'a [IndicateurDto], code: &str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_barres_suivent_la_plus_grande_et_ignorent_les_masquees() {
+        assert_eq!(
+            longueurs_barres(&[Some(50.0), None, Some(200.0), Some(0.0)]),
+            vec![25, 0, 100, 0]
+        );
+        assert_eq!(longueurs_barres(&[None, Some(0.0)]), vec![0, 0]);
+    }
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 

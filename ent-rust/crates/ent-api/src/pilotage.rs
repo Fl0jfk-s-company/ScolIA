@@ -27,6 +27,9 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/indicateurs", get(catalogue))
         .route("/pilotage/indicateurs/{code}", put(parametrer))
         .route("/pilotage/indicateurs/{code}/fiche", get(fiche))
+        .route("/pilotage/indicateurs/{code}/serie", get(serie))
+        .route("/pilotage/ma-classe", get(ma_classe))
+        .route("/pilotage/resume", get(resume).put(regler_resume))
         .route("/pilotage/profils", get(profils))
         .route("/pilotage/parametrage", get(parametrage))
         .route(
@@ -285,6 +288,36 @@ async fn comparaison(
         periode_precedente_id: c.periode_precedente,
         precedente: c.precedente.into_iter().map(|x| en_dto(x, &l)).collect(),
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltreSerie {
+    periode_id: Uuid,
+}
+
+async fn serie(State(st): State<AppState>, s: EntSession, Path(code): Path<String>, Query(f): Query<FiltreSerie>) -> Res<Json<Vec<PointSerieDto>>> {
+    let points = st.ent.pilotage_serie(s.etablissement_id, s.user_id, &s.role, &code, f.periode_id).await.map_err(map_db)?;
+    let sans = HashMap::new();
+    Ok(Json(points.into_iter().map(|p| PointSerieDto { debut: p.debut, fin: p.fin, valeur: en_dto(p.valeur, &sans) }).collect()))
+}
+
+async fn ma_classe(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::pilotage_resume::MaClassePilotage>>> {
+    st.ent.pilotage_ma_classe_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+struct Abonnement {
+    actif: bool,
+}
+
+async fn resume(State(st): State<AppState>, s: EntSession) -> Res<Json<Abonnement>> {
+    let actif = st.ent.pilotage_resume_abonne(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(Abonnement { actif }))
+}
+
+async fn regler_resume(State(st): State<AppState>, s: EntSession, Json(a): Json<Abonnement>) -> Res<StatusCode> {
+    st.ent.pilotage_resume_abonner(s.etablissement_id, s.user_id, &s.role, a.actif).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn fiche(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<ent_db::pilotage_pi1::FicheIndicateur>> {

@@ -88,6 +88,40 @@ impl ApiClient {
         .await
     }
 
+    /// IND-116 : la période et les précédentes de même nature.
+    pub async fn pil_serie(
+        &self,
+        code: &str,
+        periode: Uuid,
+    ) -> Result<Vec<ent_types::pilotage::PointSerieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/indicateurs/{code}/serie?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// IND-154, IND-155 : l'abonnement au résumé hebdomadaire.
+    pub async fn pil_resume(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Abonnement {
+            actif: bool,
+        }
+        self.appel::<Abonnement>(Methode::Get, "/pilotage/resume", None)
+            .await
+            .map(|a| a.actif)
+    }
+
+    pub async fn pil_resume_regler(&self, actif: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/pilotage/resume",
+            Some(corps(&serde_json::json!({ "actif": actif }))?),
+        )
+        .await
+    }
+
     /// `GET /pilotage/tableau`.
     pub async fn pil_tableau(&self, profil: &str, periode: Uuid) -> Result<TableauDto, ApiError> {
         self.appel(
