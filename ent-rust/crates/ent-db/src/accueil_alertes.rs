@@ -5,7 +5,7 @@
 //!
 //! Aucun nom dans le texte de l'avis : il s'affiche sur un écran verrouillé.
 
-use chrono::{NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Duration, NaiveDateTime, NaiveTime, Utc};
 use ent_auth::Action;
 use uuid::Uuid;
 
@@ -97,5 +97,64 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(envois)
+    }
+}
+
+impl PgEnt {
+    /// AS8 (ACS-238) : une recherche d'élève encore ouverte après le délai réglé prévient la direction, une fois.
+    pub async fn accueil_escalader_recherches(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let minutes: i64 =
+            crate::structure_etab::structure::entier(&mut tx, etab, "accueil.recherche_escalade_minutes").await?;
+        if minutes == 0 {
+            return Ok(0);
+        }
+        const NOTE: &str = "Direction prévenue automatiquement : recherche toujours ouverte.";
+        let ouvertes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT r.id, r.signale_par FROM ent_accueil_recherche r
+              WHERE r.etablissement_id = $1 AND r.cloture_le IS NULL AND r.signale_le <= $2
+                AND NOT EXISTS (SELECT 1 FROM ent_accueil_recherche_etape e
+                                 WHERE e.etablissement_id = r.etablissement_id AND e.recherche_id = r.id AND e.note = $3)
+              FOR UPDATE SKIP LOCKED",
+        )
+        .bind(etab)
+        .bind(maintenant - Duration::minutes(minutes))
+        .bind(NOTE)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if ouvertes.is_empty() {
+            return Ok(0);
+        }
+        let comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::AccueilSecuriteValider).await?;
+        for (id, auteur) in &ouvertes {
+            sqlx::query(
+                "INSERT INTO ent_accueil_recherche_etape (id, etablissement_id, recherche_id, code, note, fait_par, fait_le)
+                 VALUES ($1,$2,$3,'prevenir_direction',$4,$5,$6)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(NOTE)
+            .bind(auteur)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            crate::accueil_as10::remettre(
+                &mut tx,
+                etab,
+                &comptes,
+                "accueil.danger",
+                "Élève toujours introuvable",
+                "Une recherche d'élève reste ouverte. Ouvrez ScolIA.",
+                *id,
+                &format!("accueil.recherche_escalade:{id}"),
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(ouvertes.len())
     }
 }

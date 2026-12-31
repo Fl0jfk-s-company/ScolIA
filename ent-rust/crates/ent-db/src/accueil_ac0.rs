@@ -431,6 +431,9 @@ impl PgEnt {
             if let Err(e) = async { self.sorties_anticipees_prevenir(etab, self.maintenant_etablissement(etab).await?).await }.await {
                 tracing::warn!(%etab, "sorties anticipées : {e}");
             }
+            if let Err(e) = self.accueil_escalader_recherches(etab, Utc::now()).await {
+                tracing::warn!(%etab, "escalade des recherches : {e}");
+            }
             if let Err(e) = async { self.accueil_alertes(etab, self.maintenant_etablissement(etab).await?).await }.await {
                 tracing::warn!(%etab, "alertes de l'accueil : {e}");
             }

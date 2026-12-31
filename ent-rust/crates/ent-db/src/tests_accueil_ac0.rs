@@ -497,3 +497,25 @@ async fn as7_eleve_designe_et_signal_traite_dans_la_main_courante() {
     .unwrap();
     assert!(n >= 1);
 }
+
+/// AS8 : une recherche restée ouverte prévient la direction une seule fois.
+#[tokio::test]
+async fn as8_escalade_une_fois() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let debut = t(10, 0);
+    ent.ouvrir_recherche_a(
+        etab,
+        dir,
+        DIR,
+        &ent_types::recherche_eleve::RechercheOuvertureDto { eleve_id: cast.eleves[1].id, origine: "appel".into() },
+        debut,
+    )
+    .await
+    .unwrap();
+    assert_eq!(ent.accueil_escalader_recherches(etab, debut + Duration::minutes(5)).await.unwrap(), 0);
+    assert!(ent.accueil_escalader_recherches(etab, debut + Duration::minutes(20)).await.unwrap() >= 1);
+    assert_eq!(ent.accueil_escalader_recherches(etab, debut + Duration::minutes(30)).await.unwrap(), 0);
+}

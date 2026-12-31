@@ -170,6 +170,16 @@ fn Fiche(d: RechercheDetailDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <section aria-labelledby="rec-fiche">
             <h2 id="rec-fiche" class="vs-section-titre">{format!("Recherche : {}", d.recherche.eleve_label)}</h2>
+            {(!close).then(|| view! {
+                <img class="fiche-photo__image" alt="Photo de l'élève recherché" width="120"
+                    src=ent_web_api::adresse_photo_eleve(d.recherche.eleve_id)/>
+            })}
+            {close.then(|| view! {
+                <p class="dis-actions">
+                    <crate::modules::suivi_protection::LienPreoccupation origine="direct" eleve_id=d.recherche.eleve_id/>
+                    <a class="ui-btn ui-btn--discret" href="/web/discipline">"Noter un incident"</a>
+                </p>
+            })}
             <h3>"Dernières traces du jour"</h3>
             {if d.lieux.is_empty() {
                 view! { <p>"Aucune trace enregistrée aujourd'hui."</p> }.into_any()
