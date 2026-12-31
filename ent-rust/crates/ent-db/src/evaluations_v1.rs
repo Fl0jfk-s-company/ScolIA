@@ -244,6 +244,13 @@ pub struct LigneHistoriqueResultat {
     pub auteur: Option<Uuid>,
 }
 
+/// Relevé figé à reprendre après une note écrite sur une période arrêtée.
+pub(crate) struct RepriseReleve {
+    periode_id: Uuid,
+    classe_id: Uuid,
+    raison: String,
+}
+
 /// Période, classe et état d'un élève pour une date (R-V29).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodeEleve {
@@ -659,6 +666,28 @@ impl PgEnt {
         body: &EcrireResultat,
         attendu: Attendu,
     ) -> Result<ResultatEcrit, EntDbError> {
+        let (ecrit, reprise) =
+            Self::ecrire_resultat_sans_reprise_tx(tx, etab, acteur, peut_corriger, jour, body, attendu).await?;
+        // La note change après l'arrêt (correction ou rattrapage), par n'importe quelle voie : le relevé figé et le
+        // bulletin suivent.
+        if let Some(r) = reprise {
+            crate::evaluations_v8::reprendre_apres_ecriture_tx(tx, etab, r.periode_id, r.classe_id, acteur, &r.raison)
+                .await?;
+        }
+        Ok(ecrit)
+    }
+
+    /// L'écriture seule : l'appelant (V8) prend lui-même l'instantané, avec son propre libellé.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn ecrire_resultat_sans_reprise_tx(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        peut_corriger: bool,
+        jour: NaiveDate,
+        body: &EcrireResultat,
+        attendu: Attendu,
+    ) -> Result<(ResultatEcrit, Option<RepriseReleve>), EntDbError> {
         // F8 : un motif est borné (500 caractères) AVANT toute écriture.
         if body.motif.as_deref().is_some_and(|m| m.trim().chars().count() > 500) {
             return Err(refus("motif trop long (500 caractères au plus)"));
@@ -709,6 +738,9 @@ impl PgEnt {
         // F2 : l'état de la classe est VERROUILLÉ en lecture (`FOR SHARE`) puis RELU après verrou : un arrêt de la
         // période qui se commet pendant cette écriture ne peut plus laisser passer une saisie ordinaire (l'arrêt
         // attend la fin de l'écriture, ou l'écriture voit l'état arrêté).
+        if let Some(p) = periode.as_ref().filter(|p| peut_corriger && p.etat != "ouverte") {
+            crate::evaluations_v8::verrouiller_correction_tx(tx, etab, p.periode_id, p.classe_id).await?;
+        }
         let periode = match periode {
             Some(p) => Some(verrouiller_etat_classe_tx(tx, etab, p).await?),
             None => None,
@@ -861,7 +893,12 @@ impl PgEnt {
             })
             .await?;
         }
-        Ok(ecrit)
+        let reprise = periode.as_ref().filter(|p| !sans_effet && p.etat != "ouverte").map(|p| RepriseReleve {
+            periode_id: p.periode_id,
+            classe_id: p.classe_id,
+            raison: motif.map_or_else(|| "rattrapage après l'arrêt".to_string(), |m| format!("correction : {m}")),
+        });
+        Ok((ecrit, reprise))
     }
 
     /// Journal d'un résultat : qui, quand, avant, après, motif (direction, `notes.corriger`).
