@@ -34,7 +34,8 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/structure/matieres", get(matieres).post(matiere_creer))
-        .route("/structure/matieres/importer", post(matieres_importer))
+        // Le fichier (5 Mo au plus) voyage en base64 : la limite de corps par défaut (2 Mo) le refusait avant lecture.
+        .route("/structure/matieres/importer", post(matieres_importer).layer(axum::extract::DefaultBodyLimit::max(7_000_000)))
         .route("/structure/matieres/{id}", put(matiere_modifier))
         .route("/structure/matieres/{id}/archiver", post(matiere_archiver))
         .route(
