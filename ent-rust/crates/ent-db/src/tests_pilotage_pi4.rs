@@ -133,11 +133,19 @@ async fn ports_effectifs_structure_nuit_et_n1() {
             .unwrap();
     }
 
-    // Calcul de nuit : vingt-cinq calculs (jour, mois, année), puis rien de plus le même jour.
-    assert_eq!(
-        ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),
-        25
-    );
+    // Calcul de nuit : vingt-cinq calculs (jour, mois, année), plus les repas pris (le jeu de démonstration en a autour
+    // d'aujourd'hui : deux ou trois périodes selon la date), puis rien de plus le même jour.
+    let ecrits = ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap();
+    let repas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pil_calcul c JOIN ref_pil_indicateur_version v ON v.id = c.indicateur_version_id \
+          WHERE c.etablissement_id = $1 AND v.indicateur_code = 'services.repas_passages'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!((2..=3).contains(&repas), "{repas}");
+    assert_eq!(ecrits, 25 + repas as usize);
     assert_eq!(
         ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),
         0,
