@@ -81,6 +81,7 @@ pub fn routes() -> Router<AppState> {
         .route("/seances/{id}/pv", post(pv_seance))
         .route("/deliberations", get(deliberations))
         .route("/deliberations/publiees", get(publiees))
+        .route("/deliberations/organisme", get(deliberations_organisme))
         .route("/deliberations/export", get(deliberations_csv))
         .route("/deliberations/delais", get(delais).post(regler_delai))
         .route("/deliberations/{id}/transmission", post(transmettre))
@@ -571,6 +572,11 @@ async fn diffuser_pv(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_for_actor(e, u, r, f.instance).await)
+}
+
+async fn deliberations_organisme(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DeliberationVue>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.deliberations_organisme_for_actor(e, u, r).await)
 }
 
 /// IVD-210 : le registre des actes en tableau. Le texte d'un acte nominatif n'est jamais exporté (R-IVD22).

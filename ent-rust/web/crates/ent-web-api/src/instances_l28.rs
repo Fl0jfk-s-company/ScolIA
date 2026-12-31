@@ -304,6 +304,12 @@ impl ApiClient {
             .await
     }
 
+    /// Décisions exécutoires de l'organisme de gestion (facturation, comptabilité).
+    pub async fn deliberations_organisme(&self) -> Result<Vec<Deliberation>, ApiError> {
+        self.appel(Methode::Get, "/deliberations/organisme", None)
+            .await
+    }
+
     pub async fn actes_delais(&self) -> Result<Vec<DelaiActe>, ApiError> {
         self.appel(Methode::Get, "/deliberations/delais", None)
             .await

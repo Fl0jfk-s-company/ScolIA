@@ -1024,6 +1024,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
         </section>
         <section class="pile" aria-labelledby="fin-tarifs">
             <h2 id="fin-tarifs">"Grille tarifaire"</h2>
+            <crate::modules::deliberations_organisme::DecisionsOrganisme/>
             <ChampTexte id="fin-tarifs-annee" libelle="Année scolaire" valeur=annee placeholder="2027-2028"/>
             {move || match tarifs.get() {
                 None | Some(Ok(None)) => view! { <p>"Indiquez une année pour afficher sa grille."</p> }.into_any(),

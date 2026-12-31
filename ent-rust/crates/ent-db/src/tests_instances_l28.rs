@@ -292,6 +292,10 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert_eq!(acte.executoire_le, Some(jour), "{acte:?}");
     assert_eq!(ent.deliberation_executoire(etab, "tarif", Uuid::from_u128(47)).await.unwrap(), Some(jour));
     assert!(ent.deliberation_transmettre_for_actor(etab, dir, "direction", acte.id, jour, None).await.is_err(), "rien à transmettre");
+    let lues = ent.deliberations_organisme_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(lues.iter().any(|d| d.id == acte.id), "décision de l'organisme lue par la facturation et la comptabilité");
+    assert!(lues.iter().all(|d| d.id != delib.id), "le conseil d'administration n'est pas l'organisme");
+    assert!(matches!(ent.deliberations_organisme_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
 
     // DEM10 : urne électronique. L'interrupteur est fermé ; le mécanisme est essayé par la porte d'essai.
     let u = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir()).await.unwrap();
