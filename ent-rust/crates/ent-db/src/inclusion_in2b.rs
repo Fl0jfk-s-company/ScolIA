@@ -569,11 +569,14 @@ mod tests {
 /// IN5 : chaque partie dont la signature est attendue est avisée (chef, titulaires de l'autorité parentale, élève), sans nom
 /// ni nature du document sur l'écran verrouillé.
 async fn avertir_signataires(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, version: Uuid) -> Result<(), EntDbError> {
+    // Mêmes parties que `parties_manquantes` : les parents d'un élève majeur n'apprennent rien, un mineur ne signe pas.
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *conn).await.map_err(db)?;
+    let majeur = eleve_majeur(conn, etab, eleve, jour).await?;
     let comptes: Vec<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND ent_acces_ouvert(user_id, etablissement_id)
-         UNION SELECT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL
-         UNION SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)?;
+         UNION SELECT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL AND NOT $3
+         UNION SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND $3")
+        .bind(etab).bind(eleve).bind(majeur).fetch_all(&mut *conn).await.map_err(db)?;
     let avis = crate::notif_modules::Avis {
         etablissement_id: etab,
         kind: "inclusion.a_signer",
