@@ -666,6 +666,11 @@ impl ApiClient {
         .await
     }
 
+    pub async fn lignes_en_attente(&self) -> Result<Vec<LigneEnAttenteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/lignes-en-attente", None)
+            .await
+    }
+
     pub async fn factures_organismes(&self) -> Result<Vec<FactureOrganismeDto>, ApiError> {
         self.appel(Methode::Get, "/finances/organismes/factures", None)
             .await

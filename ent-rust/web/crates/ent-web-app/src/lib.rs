@@ -426,6 +426,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/cabinet") view=modules::finances_cloture::PageCabinet/>
                     <Route path=path!("comptabilite/balance") view=modules::finances_balance::PageBalance/>
                     <Route path=path!("comptabilite/pertes") view=modules::finances_pertes::PagePertes/>
+                    <Route path=path!("comptabilite/lignes-en-attente") view=modules::finances_attente::PageLignesEnAttente/>
                     <Route path=path!("comptabilite/organismes") view=modules::finances_depots::PageDepots/>
                     <Route path=path!("comptabilite/contestations") view=modules::finances_contestations::PageContestations/>
                     <Route path=path!("comptabilite/remises") view=modules::finances_remises::PageRemises/>

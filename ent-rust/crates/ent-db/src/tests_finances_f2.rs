@@ -2497,3 +2497,40 @@ async fn f8_ordre_de_fratrie_regle_par_etablissement() {
     let refus = ent.regler_ordre_fratrie_for_actor(etab, Uuid::new_v4(), "parent", OrdreFratrie::Aine).await;
     assert!(refus.is_err());
 }
+
+/// FAC-153 et PAY-127 : les lignes des brouillons sont listées avec leur origine ; l'émission envoie la pré-notification.
+#[tokio::test]
+async fn lignes_en_attente_puis_prenotification_a_l_emission() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    crate::tests_paiements_p3::creancier_pret(&ent, &c, "FR14 2004 1010 0505 0001 3M02 606").await;
+    let el = eleve(&ent, etab, "Nina", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Attente").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    facturer(&ent, etab, el).await.unwrap();
+    let lignes = ent.lignes_en_attente_for_actor(etab, cu, cr).await.unwrap();
+    let miennes: Vec<_> = lignes.iter().filter(|l| l.compte == "Foyer Attente").collect();
+    assert!(!miennes.is_empty() && miennes.iter().all(|l| !l.explication.is_empty()));
+    assert!(ent.lignes_en_attente_for_actor(etab, c.parent_lea.user_id, "parent").await.is_err());
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at, payeur_user_id)
+         VALUES ($1, $2, $3, 'A-' || $1::text, 'FR7630006000011234567890189', 'Titulaire', 'actif', now() - interval '60 days', $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(fm)
+    .bind(c.parent_lea.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![miennes[0].facture_id] }).await.unwrap();
+    let (annonces,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_pay_prenotification WHERE etablissement_id = $1 AND foyer_id = $2")
+        .bind(etab)
+        .bind(fm)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(annonces >= 1, "PAY-127 : l'annuelle part avec la facture");
+}

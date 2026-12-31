@@ -316,6 +316,18 @@ pub struct LigneFactureDto {
     pub explication: Option<String>,
 }
 
+/// Ligne d'un brouillon (FAC-153) : pas encore émise, avec son origine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneEnAttenteDto {
+    pub facture_id: Uuid,
+    /// Compte (foyer) qui recevra la pièce.
+    pub compte: String,
+    pub eleve: Option<String>,
+    pub libelle: String,
+    pub total_centimes: i64,
+    pub explication: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EcheanceDto {
     pub id: Uuid,

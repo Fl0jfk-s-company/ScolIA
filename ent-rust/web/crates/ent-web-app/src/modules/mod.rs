@@ -124,6 +124,7 @@ pub mod fiche_rentree;
 pub mod fiches_dialogue;
 pub mod fils_classe;
 pub mod finances;
+pub mod finances_attente;
 pub mod finances_balance;
 pub mod finances_catalogue;
 pub mod finances_cloture;

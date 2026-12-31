@@ -5677,6 +5677,18 @@ impl PgEnt {
                 .push(facture_row(&mut tx, etab, f.id).await?.dto());
         }
         tx.commit().await.map_err(db)?;
+        // PAY-127 : l'annuelle part avec les factures. Un échec n'annule pas l'émission, elle reste à préparer à la main.
+        let mut foyers: Vec<Uuid> = rapport.emises.iter().map(|f| f.foyer_id).collect();
+        foyers.sort();
+        foyers.dedup();
+        for foyer in foyers {
+            if let Err(e) = self
+                .prenotifier_apres_droit(etab, actor, role, Some(foyer), today, chrono::Utc::now())
+                .await
+            {
+                tracing::warn!(%etab, %foyer, erreur = %e, "pré-notification à l'émission");
+            }
+        }
         Ok(rapport)
     }
 

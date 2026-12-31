@@ -56,6 +56,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/produits-d-avance", get(produits_d_avance))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
+        .route("/finances/lignes-en-attente", get(lignes_en_attente))
         .route("/finances/factures/echantillon", post(echantillon))
         .route("/finances/remises", get(remises).post(remise_periode))
         .route("/finances/remises/refus", post(refuser_remise))
@@ -488,6 +489,18 @@ async fn emettre(
     Ok(Json(
         st.ent
             .emettre_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lignes_en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<LigneEnAttenteDto>>> {
+    Ok(Json(
+        st.ent
+            .lignes_en_attente_for_actor(s.etablissement_id, s.user_id, &s.role)
             .await
             .map_err(map_db)?,
     ))
