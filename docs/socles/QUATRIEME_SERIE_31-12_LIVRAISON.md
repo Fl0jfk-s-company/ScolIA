@@ -29,6 +29,11 @@ Branche `claude/project-thread-ffqfs2`. Migrations 7850 à 7853.
 | R9 : signal « ne mange plus » au CPE | demande la présence en cours et une tâche planifiée propre |
 | 9 X2a : divisions et matières | l'import des matières (X3) n'existe pas et les divisions demandent un écran de correspondance |
 
+## Essais joués (ENT et correctifs de la contre-relecture repris)
+
+`separation` 75/75, `recette_quatrieme_serie` 1/1, `recette_troisieme_serie` 1/1, essais web 2524 + 6 + 3, registre et migrations 20/20,
+essais de fusion (`domain-eleve`) 6/6, cœur Android, clippy `ent-web-app` pour le navigateur sans avertissement.
+
 ## À vérifier à la contre-relecture
 
 - Les essais `ent-db` en bibliothèque ne tournent pas sur ma machine (mémoire) : à jouer, notamment `tests_pilotage_pi1` (catalogue
