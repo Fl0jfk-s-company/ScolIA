@@ -131,7 +131,8 @@ struct EcranModule: View {
 /// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
 let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
-    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe, punit: $0.espace.punit, incident: $0.espace.incident) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe, punit: $0.espace.punit, incident: $0.espace.incident,
+                                      signale: $0.espace.contient(.suiviPersonnel)) },
     EcranDeclare(.vieScolaire) { EcranVieScolaireJour(modele: $0.modele, monId: $0.me.userId) },
     EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
     EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
@@ -244,6 +245,7 @@ struct EcranAppel: View {
     let observe: Bool
     var punit = false
     var incident = false
+    var signale = false
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
@@ -436,6 +438,7 @@ struct EcranAppel: View {
                     if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(Academie.police(.footnote).bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
+                    if signale { BoutonPreoccupation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     if (punit || incident) && !local { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
                     if a.estClos { BoutonHistoriqueAppel(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(

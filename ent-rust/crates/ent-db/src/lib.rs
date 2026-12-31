@@ -1393,6 +1393,7 @@ pub mod droits_extrait_masquage;
 pub mod droits_remise;
 pub mod acces_controle;
 pub mod acces_massifs;
+pub mod cdi_veille;
 pub mod acces_traces;
 pub mod violations;
 pub mod violations_information;

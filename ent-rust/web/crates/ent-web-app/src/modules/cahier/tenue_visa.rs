@@ -43,7 +43,7 @@ pub fn PageTenueVisa() -> impl IntoView {
         <Title text="Tenue et visa"/>
         {move || {
             if moteur.get().a("cahier.viser") {
-                view! { <Contenu/> }.into_any()
+                view! { <Contenu/> <super::reprise::Quarantaine/> }.into_any()
             } else {
                 view! { <AccesRefuse message="Le tableau de tenue et le visa sont réservés à la direction."/> }.into_any()
             }

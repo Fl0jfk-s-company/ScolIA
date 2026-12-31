@@ -93,7 +93,9 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe, c.espace.punit, c.espace.incident) },
+    EcranDeclare(Module.APPEL) { m, c, _ ->
+        EcranAppel(m, c.espace.observe, c.espace.punit, c.espace.incident, c.espace.contient(fr.scolia.mobile.core.MODULE_SUIVI_PERSONNEL))
+    },
     EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
@@ -180,7 +182,7 @@ private fun JourDe(modele: AppModele, eleveId: String?) {
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = false, incident: Boolean = false) {
+private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = false, incident: Boolean = false, signale: Boolean = false) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -326,6 +328,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                 l.libelleCourt?.let { Text(it.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (signale) BoutonPreoccupation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if ((punit || incident) && !local) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
                 if (a.estClos) BoutonHistoriqueAppel(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

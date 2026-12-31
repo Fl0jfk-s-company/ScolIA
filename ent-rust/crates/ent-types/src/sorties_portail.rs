@@ -32,6 +32,17 @@ pub struct ControlePortailDto {
     pub motif: String,
 }
 
+/// Contrôle de sortie saisi après coup : jour et heure réels du passage, motif de la saisie différée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleApresCoupDto {
+    pub eleve_id: Uuid,
+    pub creneau: String,
+    pub jour: NaiveDate,
+    /// `HH:MM`.
+    pub heure: String,
+    pub motif: String,
+}
+
 /// Choix de sortie d'un élève, tel que la famille le voit : ce qui est coché et ce que les règles permettent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoixSortieDto {

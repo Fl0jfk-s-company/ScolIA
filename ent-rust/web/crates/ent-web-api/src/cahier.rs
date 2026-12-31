@@ -7,7 +7,7 @@
 
 use chrono::NaiveDate;
 use ent_types::cahier::{
-    AgendaItemDto, ChargeDto, ContenuSeanceBody, CreerTravailBody, FaitBody, FichierDepotBody,
+    AgendaItemDto, RepriseEtatDto, ChargeDto, ContenuSeanceBody, CreerTravailBody, FaitBody, FichierDepotBody,
     LienCahierDto, RemiseBody, RemiseDto, RetourBody, SeanceCahierDto, SeanceContenuDto,
     SuiviTravailDto, TravailCreeDto, TravailDto,
 };
@@ -232,5 +232,17 @@ impl ApiClient {
         } else {
             lien.url.clone()
         }
+    }
+}
+
+impl ApiClient {
+    /// Reprise de l'ancien cahier : compteurs et quarantaine (direction).
+    pub async fn cdt_reprise(&self) -> Result<RepriseEtatDto, ApiError> {
+        self.appel(Methode::Get, "/cahier/reprise", None).await
+    }
+
+    pub async fn cdt_reprise_classer(&self, id: Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Post, &format!("/cahier/reprise/{id}/classer"), Some(serde_json::json!({})))
+            .await
     }
 }
