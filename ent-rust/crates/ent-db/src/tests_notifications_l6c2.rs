@@ -287,4 +287,17 @@ async fn l6c2_niveau_groupe_programmation_et_correctif() {
     assert!(k.titre.starts_with("Correctif : ") && k.texte.contains("vendredi"));
     let k2 = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, k.id, &k.empreinte, None).await.unwrap();
     assert_eq!(k2.statut, "en_delai");
+
+    // Envoi à tort : la direction voit qui a reçu ; un compte sans le droit de pilotage ne le voit pas.
+    let r = ent
+        .ntf_diffusion_rapport_for_actor(etab, cast.direction.user_id, cast.direction.role.as_str(), a.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.lignes.len() as i32, c.nb_personnes);
+    assert!(r.lancee_le.is_some() && r.lignes.iter().all(|l| l.ouvert_le.is_none()));
+    assert!(ent
+        .ntf_diffusion_rapport_for_actor(etab, cast.prof.user_id, cast.prof.role.as_str(), a.id)
+        .await
+        .is_err());
 }

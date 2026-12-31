@@ -107,6 +107,26 @@ pub struct DiffusionVue {
     pub remise_simulee: bool,
 }
 
+/// Qui a reçu une diffusion envoyée à tort, et qui l'a ouverte (NTF-79, CN-48).
+#[derive(Debug, Clone, Serialize)]
+pub struct RapportEnvoi {
+    pub titre: String,
+    pub texte: String,
+    pub lancee_le: Option<DateTime<Utc>>,
+    pub etabli_le: DateTime<Utc>,
+    pub lignes: Vec<LigneRapport>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LigneRapport {
+    pub destinataire: String,
+    pub role: String,
+    pub eleve: Option<String>,
+    pub canaux: String,
+    pub envoye_le: Option<DateTime<Utc>>,
+    pub ouvert_le: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SuiviDiffusion {
     pub diffusion: Option<DiffusionVue>,
@@ -1051,6 +1071,98 @@ impl PgEnt {
             exclus,
             non_joignables: nj,
             relancable,
+        }))
+    }
+
+    /// Le rapport d'un envoi à tort : les remises exactes et les ouvertures. Réservé à qui pilote les envois ; chaque
+    /// lecture est inscrite au journal des accès ; les dossiers protégés restent tus.
+    pub async fn ntf_diffusion_rapport_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Option<RapportEnvoi>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let Some(l) = charger(&mut tx, etab, id).await? else {
+            return Ok(None);
+        };
+        let lancee_le: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT lancee_le FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        type Cible = (
+            String,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            String,
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+        );
+        let cibles: Vec<Cible> = sqlx::query_as(
+            "SELECT COALESCE(
+                      (SELECT p.prenom || ' ' || p.nom FROM ent_personne p
+                        WHERE p.etablissement_id = c.etablissement_id AND p.id = c.personne_id),
+                      (SELECT u.display_name FROM ent_user u WHERE u.id = c.compte_id),
+                      'Personne effacée'),
+                    c.role, c.eleve_id,
+                    (SELECT e.prenom || ' ' || e.nom FROM ent_eleve e
+                      WHERE e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id),
+                    c.canaux, c.envoye_le, c.lu_le
+               FROM ent_ntf_diffusion_cible c
+              WHERE c.etablissement_id = $1 AND c.diffusion_id = $2 AND c.statut IN ('simule', 'envoye')
+              ORDER BY 1, c.id",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let eleves: Vec<Uuid> = cibles.iter().filter_map(|x| x.2).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &eleves)
+            .await?;
+        tx.commit().await.map_err(db)?;
+        self.tracer_acces_sensible(
+            etab,
+            acteur,
+            role,
+            None,
+            "notifications",
+            "rapport_envoi",
+            "Rapport d'un envoi (destinataires et ouvertures) consulté",
+        )
+        .await?;
+        Ok(Some(RapportEnvoi {
+            titre: l.titre.clone(),
+            texte: l.texte.clone(),
+            lancee_le,
+            etabli_le: Utc::now(),
+            lignes: cibles
+                .into_iter()
+                .map(|(destinataire, role, eleve_id, eleve, canaux, envoye_le, ouvert_le)| {
+                    let cache = eleve_id.is_some_and(|e| caches.contains(&e));
+                    LigneRapport {
+                        destinataire: if cache {
+                            "Dossier protégé : voir la direction".into()
+                        } else {
+                            destinataire
+                        },
+                        role,
+                        eleve: eleve.filter(|_| !cache),
+                        canaux,
+                        envoye_le,
+                        ouvert_le,
+                    }
+                })
+                .collect(),
         }))
     }
 

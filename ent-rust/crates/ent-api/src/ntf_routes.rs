@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::ntf::acces::{AvisRecuVu, PourquoiVu};
-use ent_db::ntf::diffusion_db::{DemandeDiffusion, DiffusionRecue, DiffusionVue, SuiviDiffusion};
+use ent_db::ntf::diffusion_db::{DemandeDiffusion, DiffusionRecue, DiffusionVue, RapportEnvoi, SuiviDiffusion};
 use ent_db::ntf::preuves::Accuse;
 use ent_db::ntf::reglages_nature::NatureVue;
 use ent_db::ntf::urgence_db::{
@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/diffusions/{id}/relancer", post(diffusion_relancer))
         .route("/notifications/diffusions/{id}/suivi", get(diffusion_suivi))
         .route("/notifications/diffusions/{id}/lire", post(diffusion_lire))
+        .route("/notifications/diffusions/{id}/rapport", get(diffusion_rapport))
         .merge(crate::ntf_pilotage_routes::routes())
 }
 
@@ -475,6 +476,22 @@ async fn diffusion_relancer(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn diffusion_rapport(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RapportEnvoi>> {
+    match s
+        .ent
+        .ntf_diffusion_rapport_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?
+    {
+        Some(v) => Ok(Json(v)),
+        None => Err((StatusCode::NOT_FOUND, "diffusion introuvable".into())),
+    }
 }
 
 async fn diffusion_suivi(

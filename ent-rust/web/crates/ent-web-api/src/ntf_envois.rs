@@ -202,6 +202,25 @@ pub struct SuiviDiffusion {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RapportEnvoi {
+    pub titre: String,
+    pub texte: String,
+    pub lancee_le: Option<DateTime<Utc>>,
+    pub etabli_le: DateTime<Utc>,
+    pub lignes: Vec<LigneRapport>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneRapport {
+    pub destinataire: String,
+    pub role: String,
+    pub eleve: Option<String>,
+    pub canaux: String,
+    pub envoye_le: Option<DateTime<Utc>>,
+    pub ouvert_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct DiffusionRecue {
     pub diffusion_id: Uuid,
     pub titre: String,
@@ -450,6 +469,14 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/notifications/diffusions/{id}/suivi"),
+            None,
+        )
+        .await
+    }
+    pub async fn rapport_diffusion(&self, id: Uuid) -> Result<RapportEnvoi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/notifications/diffusions/{id}/rapport"),
             None,
         )
         .await

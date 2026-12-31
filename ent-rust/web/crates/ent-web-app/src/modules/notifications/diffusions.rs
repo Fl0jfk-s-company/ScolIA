@@ -2,7 +2,7 @@
 //! les messages reçus. Le serveur décide des droits, du délai d'annulation et des quatre yeux.
 
 use chrono::Utc;
-use ent_web_api::{ApiError, Diffusion, SuiviDiffusion};
+use ent_web_api::{ApiError, Diffusion, RapportEnvoi, SuiviDiffusion};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
     TonEtat, Variante, ZoneTexte,
@@ -14,7 +14,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::modele::{libelle_blocage, libelle_statut_diffusion};
+use crate::modules::frm::resultats::adresse_donnees_csv;
 use crate::modules::inscriptions::modele_decisions::lire_publication;
+use crate::modules::rh_statut::modele::{cellule_csv, csv};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -221,6 +223,8 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
     };
     let terminee = matches!(d.statut.as_str(), "terminee" | "suspendue");
     let correctif = RwSignal::new(String::new());
+    let moteur = use_droits_moteur();
+    let rapport = RwSignal::new(false);
     let voir = Callback::new(move |_| {
         spawn_local(async move { suivi.set(Some(session::client().suivi_diffusion(id).await)) });
     });
@@ -257,6 +261,12 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                                 });
                             })>"Préparer le correctif"</Bouton>
                         </details>
+                        {move || moteur.get().a("notifications.gerer").then(|| view! {
+                            <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| rapport.update(|r| *r = !*r))>
+                                "Envoyé à tort ? Voir qui l'a reçu"
+                            </Bouton>
+                        })}
+                        {move || rapport.get().then(|| view! { <Rapport id=id/> })}
                     }.into_any(),
                 })}
             </div>
@@ -286,6 +296,59 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                 {terminee.then(|| view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=voir>"Suivi"</Bouton> })}
             </div>
         </li>
+    }
+}
+
+/// Le rapport en tableur : un envoi par ligne, sans formule interprétable.
+fn rapport_csv(r: &RapportEnvoi) -> String {
+    let lignes: Vec<Vec<String>> = r
+        .lignes
+        .iter()
+        .map(|l| {
+            [
+                l.destinataire.clone(),
+                l.role.clone(),
+                l.eleve.clone().unwrap_or_default(),
+                l.canaux.clone(),
+                l.envoye_le.map(date_heure_paris).unwrap_or_default(),
+                l.ouvert_le.map(date_heure_paris).unwrap_or_default(),
+            ]
+            .iter()
+            .map(|v| cellule_csv(v))
+            .collect()
+        })
+        .collect();
+    csv(
+        &[
+            "Destinataire",
+            "Qualité",
+            "Élève",
+            "Canaux",
+            "Reçu",
+            "Ouvert",
+        ],
+        &lignes,
+    )
+}
+
+#[component]
+fn Rapport(id: Uuid) -> impl IntoView {
+    // Chaque lecture est inscrite au journal des accès : une seule par ouverture.
+    let rapport =
+        LocalResource::new(move || async move { session::client().rapport_diffusion(id).await });
+    view! {
+        {move || match rapport.get() {
+            None => view! { <p>"Établissement du rapport…"</p> }.into_any(),
+            Some(Err(e)) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+            Some(Ok(r)) => {
+                let adresse = adresse_donnees_csv(rapport_csv(&r).trim_start_matches('\u{feff}'));
+                let ouverts = r.lignes.iter().filter(|l| l.ouvert_le.is_some()).count();
+                view! {
+                    <p>{format!("{} personne(s) l'ont reçu, {ouverts} l'ont ouvert. Établi le {}.", r.lignes.len(), date_heure_paris(r.etabli_le))}</p>
+                    <a href=adresse download="rapport-envoi.csv">"Télécharger (tableur)"</a>
+                }.into_any()
+            }
+        }}
     }
 }
 
