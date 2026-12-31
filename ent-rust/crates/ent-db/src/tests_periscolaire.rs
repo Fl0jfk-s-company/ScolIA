@@ -97,7 +97,7 @@ async fn inscription_attente_autorisation_puis_liste_attente_et_promotion() {
     assert_eq!(f.len(), 1);
     assert_eq!(f[0].montant_centimes, 1500);
     // Le retrait du premier inscrit promeut le premier de la liste d'attente (R-PS2) et annule sa facturation.
-    let r = c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into() }).await.unwrap();
+    let r = c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into(), decision: None }).await.unwrap();
     assert_eq!(r.etat, "retire");
     assert_eq!(r.promue, vec![i2.id]);
     let liste = c.ent.inscriptions_for_actor(c.etab, c.direction, "direction", a.id).await.unwrap();
@@ -105,8 +105,8 @@ async fn inscription_attente_autorisation_puis_liste_attente_et_promotion() {
     let etat = |id: Uuid| liste.iter().find(|x| x.id == id).unwrap().etat.clone();
     assert_eq!((etat(i2.id).as_str(), etat(i3.id).as_str()), ("inscrit", "attente"));
     // Retrait déjà fait ; motif inconnu.
-    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into() }).await.is_err());
-    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i2.id, &RetirerBody { motif: "xx".into() }).await.is_err());
+    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i1.id, &RetirerBody { motif: "famille".into(), decision: None }).await.is_err());
+    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i2.id, &RetirerBody { motif: "xx".into(), decision: None }).await.is_err());
     // Autorisation invalide (date future) refusée.
     let futur = InscrireBody { eleve_id: eleve(&c.ent, c.etab).await, autorisee_le: Some(c.jour + Duration::days(3)), autorisation_source: Some("famille".into()) };
     assert!(c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &futur).await.is_err());
@@ -515,4 +515,18 @@ async fn capacite_de_securite_bloque_l_appel_sauf_derogation() {
         .faire_appel_for_actor(c.etab, c.direction, "direction", s, &presents(&[e1, e2]))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn exclusion_exige_une_decision_et_bloque_la_reinscription() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(5), None, true).await;
+    let e = eleve(&c.ent, c.etab).await;
+    let i = c.inscrire(a.id, e, true).await.unwrap();
+    let sans = RetirerBody { motif: "exclusion".into(), decision: Some("court".into()) };
+    assert!(c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i.id, &sans).await.is_err());
+    let avec = RetirerBody { motif: "exclusion".into(), decision: Some("Comportement répété après deux avertissements.".into()) };
+    let r = c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i.id, &avec).await.unwrap();
+    assert_eq!(r.etat, "retire");
+    assert!(c.inscrire(a.id, e, true).await.is_err());
 }

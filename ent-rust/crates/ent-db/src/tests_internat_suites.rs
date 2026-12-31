@@ -165,3 +165,27 @@ async fn une_absence_annoncee_est_signalee_a_tous_les_titulaires_sauf_l_auteur()
     assert_eq!(nb_avis(&b, "internat_absence_annoncee", autre).await, 1);
     assert_eq!(nb_avis(&b, "internat_absence_annoncee", auteur).await, 0);
 }
+
+#[tokio::test]
+async fn le_recap_hebdomadaire_part_une_fois_le_jour_du_bilan() {
+    let Some(b) = banc().await else { return };
+    let (auteur, _) = parent(&b, b.a[0], true).await;
+    sqlx::query(
+        "INSERT INTO ent_internat_permission (id, etablissement_id, eleve_id, nuit, jusqu_a, objet, accordee_par_user_id)
+         VALUES ($1,$2,$3,$4,'22:00','entraînement',$5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(b.etab)
+    .bind(b.a[0])
+    .bind(avril(21))
+    .bind(b.cpe)
+    .execute(b.ent.pool_verif())
+    .await
+    .unwrap();
+    // Jeudi 16 avril : avant 17 h rien, puis un seul avis même si la tâche repasse.
+    let jeudi = |h| paris(avril(16), h, 0);
+    assert_eq!(b.ent.internat_recap_familles_a(b.etab, jeudi(12)).await.unwrap(), 0);
+    assert_eq!(b.ent.internat_recap_familles_a(b.etab, jeudi(18)).await.unwrap(), 1);
+    b.ent.internat_recap_familles_a(b.etab, jeudi(19)).await.unwrap();
+    assert_eq!(nb_avis(&b, "internat.recap_hebdomadaire", auteur).await, 1);
+}

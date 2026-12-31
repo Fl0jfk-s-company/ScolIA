@@ -17,12 +17,13 @@ pub const NATURES: [(&str, &str); 7] = [
     ("autre", "Autre"),
 ];
 
-pub const MOTIFS_RETRAIT: [(&str, &str); 5] = [
+pub const MOTIFS_RETRAIT: [(&str, &str); 6] = [
     ("famille", "Demande de la famille"),
     ("eleve", "Demande de l'élève"),
     ("etablissement", "Décision de l'établissement"),
     ("fin_activite", "Fin de l'activité"),
     ("autre", "Autre"),
+    ("exclusion", "Exclusion (décision écrite)"),
 ];
 
 pub const MOTIFS_SEANCE: [(&str, &str); 5] = [

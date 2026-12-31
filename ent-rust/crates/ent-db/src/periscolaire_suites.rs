@@ -149,7 +149,7 @@ impl PgEnt {
             let (e,) = e.ok_or_else(introuvable)?;
             exiger_enfant_tx(&mut tx, etab, actor, e).await?;
         }
-        self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string() }).await
+        self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string(), decision: None }).await
     }
 
     /// Calendrier des 30 prochains jours des activités suivies par les enfants (séances prévues ou annulées).

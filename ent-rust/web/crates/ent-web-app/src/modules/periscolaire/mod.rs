@@ -332,6 +332,7 @@ fn Inscriptions(
     let choix = RwSignal::new(None::<(Uuid, String)>);
     let autorisee = RwSignal::new(false);
     let motif = RwSignal::new("famille".to_string());
+    let decision = RwSignal::new(String::new());
     let inscrire = move |_| {
         if let Some((eleve, nom)) = choix.get_untracked() {
             let aut = autorisee
@@ -359,11 +360,14 @@ fn Inscriptions(
                 Some(Ok((l, noms))) => view! {
                     {gerer.then(|| view! {
                         <Selection id="per-motif" libelle="Motif d'un retrait" valeur=motif options=options(&MOTIFS_RETRAIT)/>
+                        {move || (motif.get() == "exclusion").then(|| view! {
+                            <ChampTexte id="per-decision" libelle="Décision écrite, envoyée à la famille" valeur=decision/>
+                        })}
                     })}
                     <ul class="per-liste">
                         {l.into_iter().map(|i| {
                             let nom = nom_eleve(&noms, i.eleve_id);
-                            view! { <LigneInscription i=i nom=nom gerer=gerer motif=motif ecriture=ecriture/> }
+                            view! { <LigneInscription i=i nom=nom gerer=gerer motif=motif decision=decision ecriture=ecriture/> }
                         }).collect_view()}
                     </ul>
                 }.into_any(),
@@ -392,6 +396,7 @@ fn LigneInscription(
     nom: String,
     gerer: bool,
     motif: RwSignal<String>,
+    decision: RwSignal<String>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let id = i.id;
@@ -429,7 +434,8 @@ fn LigneInscription(
                     on_click=Callback::new(move |_| {
                         let (n, m) = (n2.clone(), motif.get_untracked());
                         ecriture.lancer(async move {
-                            let r = session::client().periscolaire_retirer(id, &m).await?;
+                            let d = (m == "exclusion").then(|| decision.get_untracked());
+                            let r = session::client().periscolaire_retirer(id, &m, d).await?;
                             Ok(if r.promue.is_empty() {
                                 format!("{n} retiré.")
                             } else {

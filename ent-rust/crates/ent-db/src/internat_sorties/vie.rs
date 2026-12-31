@@ -1348,6 +1348,79 @@ impl PgEnt {
         Ok(dto)
     }
 
+    /// INT-206 : prévient les titulaires de chaque élève concerné (les témoins exceptés), sans détail ni nom d'un
+    /// autre. Geste du personnel, une seule fois par événement.
+    pub async fn prevenir_famille_evenement_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EvenementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let pris = sqlx::query(
+            "UPDATE ent_internat_evenement SET famille_prevenue_le = $3, famille_prevenue_par_user_id = $4
+              WHERE etablissement_id = $1 AND id = $2 AND famille_prevenue_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(maintenant)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        let eleves: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT eleve_id FROM ent_internat_evenement_participant
+              WHERE etablissement_id = $1 AND evenement_id = $2 AND eleve_id IS NOT NULL AND role <> 'temoin'",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if pris == 0 {
+            return Err(conflit("les familles sont déjà prévenues"));
+        }
+        if eleves.is_empty() {
+            return Err(refus("aucun élève concerné à signaler à une famille"));
+        }
+        let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
+        for eleve in eleves {
+            for user in super::avis::comptes_famille_tx(&mut tx, etab, eleve, jour).await? {
+                crate::notifications::notifier_personne(
+                    &mut tx,
+                    crate::notifications::EnvoiAPlanifier {
+                        etablissement_id: etab,
+                        user_id: user,
+                        kind: "internat.evenement_famille",
+                        titre: "Internat : événement concernant votre enfant",
+                        corps: "Un événement concernant votre enfant a été noté à l'internat. Contactez la vie scolaire pour en parler.",
+                        eleve_id: Some(eleve),
+                        notification_id: None,
+                        source_type: "evenement",
+                        source_id: id,
+                        cle_dedup: format!("internat_evenement_famille:{id}:{eleve}:{user}"),
+                        droit_requis: None,
+                        regroupable: false,
+                        canaux_voulus: &["email", "push"],
+                    },
+                    id,
+                    maintenant,
+                )
+                .await?;
+            }
+        }
+        let dto = self
+            .evenement_retour_tx(&mut tx, etab, actor, role, id, maintenant)
+            .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
     /// INT-188 : demande d'intervention technique sur une chambre ou une zone (socle 44) **sans nom d'élève**. Une fois
     /// par événement ; l'événement doit porter une position.
     pub async fn demander_intervention_a(
