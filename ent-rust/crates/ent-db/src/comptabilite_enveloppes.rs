@@ -536,3 +536,188 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 }
+
+/// Socle fixe par discipline puis reste au prorata des poids ; la somme est exactement le total (plus forts restes).
+pub(crate) fn repartir(total: i64, socle: i64, poids: &[i64]) -> Option<Vec<i64>> {
+    let n = i64::try_from(poids.len()).ok()?;
+    let reste = total.checked_sub(socle.checked_mul(n)?)?;
+    let somme: i128 = poids.iter().map(|p| i128::from(*p)).sum();
+    if reste < 0 || somme <= 0 || poids.iter().any(|p| *p < 0) {
+        return None;
+    }
+    let mut parts: Vec<i64> = poids.iter().map(|p| socle + (i128::from(reste) * i128::from(*p) / somme) as i64).collect();
+    let mut ordre: Vec<usize> = (0..poids.len()).collect();
+    ordre.sort_by_key(|i| std::cmp::Reverse(i128::from(reste) * i128::from(poids[*i]) % somme));
+    let manque = total - parts.iter().sum::<i64>();
+    for i in ordre.into_iter().take(usize::try_from(manque).ok()?) {
+        parts[i] += 1;
+    }
+    Some(parts)
+}
+
+const POSTE_CREDITS: &str = "Crédits pédagogiques";
+
+impl PgEnt {
+    /// Répartition **proposée** des crédits pédagogiques par matière (CGA-131). N'écrit rien.
+    pub async fn cg_repartition_credits_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &RepartitionCreditsBody,
+    ) -> Result<RepartitionCreditsDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        let total = montant(b.total_centimes)?;
+        if b.socle_centimes < 0 || b.socle_centimes > total {
+            return Err(refus("socle : de 0 au total à répartir"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let exercice: Option<(chrono::NaiveDate, chrono::NaiveDate)> =
+            sqlx::query_as("SELECT du, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3")
+                .bind(etab)
+                .bind(b.exercice_id)
+                .bind(entite)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let (du, au) = exercice.ok_or_else(|| refus("exercice inconnu"))?;
+        // L'année scolaire qui recouvre le plus l'exercice.
+        let annee: Option<(Uuid, chrono::NaiveDate, chrono::NaiveDate)> = sqlx::query_as(
+            "SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $3 AND date_fin >= $2 \
+              ORDER BY (LEAST(date_fin, $3) - GREATEST(date_debut, $2)) DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (annee, debut, fin) = annee.ok_or_else(|| refus("aucune année scolaire sur cet exercice"))?;
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?.clamp(debut, fin);
+        let poids: Vec<(String, i64)> = match b.base.as_str() {
+            // Un cours d'une semaine sur deux compte pour moitié.
+            "heures" => sqlx::query_as(
+                "SELECT m.libelle, sum(c.heures_hebdo * CASE WHEN c.semaines IN ('A', 'B') THEN 50 ELSE 100 END)::BIGINT \
+                   FROM ent_cours c JOIN ent_matiere m ON m.id = c.matiere_id AND m.etablissement_id = c.etablissement_id \
+                  WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND c.heures_hebdo > 0 \
+                    AND c.ouvert_le <= $3 AND (c.ferme_le IS NULL OR c.ferme_le >= $3) \
+                  GROUP BY m.libelle ORDER BY m.libelle",
+            )
+            .bind(etab)
+            .bind(annee)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+            "eleves" => sqlx::query_as(
+                "SELECT m.libelle, count(DISTINCT p.eleve_id) \
+                   FROM ent_cours c JOIN ent_matiere m ON m.id = c.matiere_id AND m.etablissement_id = c.etablissement_id \
+                   CROSS JOIN LATERAL ent_public_cours_jour(c.etablissement_id, $3, c.id) p \
+                  WHERE c.etablissement_id = $1 AND c.annee_id = $2 \
+                  GROUP BY m.libelle ORDER BY m.libelle",
+            )
+            .bind(etab)
+            .bind(annee)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+            _ => return Err(refus("base de répartition : heures ou élèves")),
+        };
+        let mut avertissements = Vec::new();
+        if poids.is_empty() {
+            avertissements.push("Aucun cours avec matière trouvé : saisir les enveloppes à la main.".to_string());
+            tx.commit().await.map_err(db)?;
+            return Ok(RepartitionCreditsDto { base: b.base.clone(), lignes: Vec::new(), avertissements });
+        }
+        let parts = repartir(total, b.socle_centimes, &poids.iter().map(|p| p.1).collect::<Vec<_>>())
+            .ok_or_else(|| refus("le socle par discipline dépasse le total à répartir"))?;
+        let deja: Vec<String> =
+            sqlx::query_scalar("SELECT libelle FROM ent_cg_enveloppe WHERE etablissement_id = $1 AND exercice_id = $2")
+                .bind(etab)
+                .bind(b.exercice_id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let lignes = poids
+            .into_iter()
+            .zip(parts)
+            .map(|((libelle, poids), montant_centimes)| CreditDisciplineDto {
+                deja_creee: deja.contains(&libelle),
+                libelle,
+                poids,
+                montant_centimes,
+            })
+            .collect();
+        Ok(RepartitionCreditsDto { base: b.base.clone(), lignes, avertissements })
+    }
+
+    /// Crée les enveloppes de discipline vérifiées : toutes, ou aucune (`budget.preparer`).
+    pub async fn cg_creer_credits_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &CreerCreditsBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EnveloppesDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        if b.lignes.is_empty() || b.lignes.len() > 100 {
+            return Err(refus("1 à 100 disciplines à la fois"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let ouvert: Option<String> = sqlx::query_scalar(
+            "SELECT etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3",
+        )
+        .bind(etab)
+        .bind(b.exercice_id)
+        .bind(entite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if ouvert.as_deref() != Some("ouvert") {
+            return Err(refus("exercice inconnu ou fermé"));
+        }
+        for l in &b.lignes {
+            let libelle = texte(&l.libelle, 120, "libellé : 1 à 120 caractères")?;
+            let dotation = montant(l.montant_centimes)?;
+            let id = Uuid::new_v4();
+            let cree = sqlx::query(
+                "INSERT INTO ent_cg_enveloppe (id, etablissement_id, entite_id, exercice_id, nature, libelle, cree_le) \
+                 VALUES ($1, $2, $3, $4, 'discipline', $5, $6) ON CONFLICT (etablissement_id, exercice_id, libelle) DO NOTHING",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(entite)
+            .bind(b.exercice_id)
+            .bind(libelle)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            if cree.rows_affected() == 0 {
+                return Err(conflit("une enveloppe porte déjà ce nom pour cet exercice : la retirer de la liste"));
+            }
+            crediter(&mut tx, etab, id, POSTE_CREDITS, "dotation", dotation, None, actor, maintenant).await?;
+            geste(&mut tx, etab, actor, "enveloppe_creee", Some(id), None, maintenant).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.cg_enveloppes_a(etab, actor, role, Some(b.exercice_id), maintenant).await
+    }
+}
+
+#[cfg(test)]
+mod tests_repartition {
+    use super::repartir;
+
+    #[test]
+    fn socle_puis_prorata_au_centime() {
+        assert_eq!(repartir(1000, 100, &[1, 1, 1]), Some(vec![334, 333, 333]));
+        assert_eq!(repartir(1000, 0, &[3, 1]), Some(vec![750, 250]));
+        assert_eq!(repartir(100, 60, &[1, 1]), None);
+        assert_eq!(repartir(100, 0, &[0, 0]), None);
+    }
+}
