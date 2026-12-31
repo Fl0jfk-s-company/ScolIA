@@ -877,6 +877,7 @@ mod internat_rentree;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::internat_repo;
 mod accueil_alertes;
+pub mod sorties_anticipees;
 mod accueil_ac0;
 mod visio_classe;
 mod visio_classe_acces;

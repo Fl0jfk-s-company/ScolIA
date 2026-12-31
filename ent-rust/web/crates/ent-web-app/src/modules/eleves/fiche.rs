@@ -228,6 +228,7 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
                 <LienBouton href=navigation::ELEVES variante=Variante::Secondaire>"Liste des élèves"</LienBouton>
             </div>
         </header>
+        <PastilleSuiviEducatif id=id/>
         <Segmente nom="fiche-onglet" legende="Sections de la fiche" options=options valeur=valeur/>
         {move || match onglet.get() {
             Onglet::Synthese => view! { <SectionSynthese id=id synthese=synthese/> }.into_any(),
@@ -235,6 +236,32 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
             Onglet::Scolarite => view! { <super::scolarite::SectionScolarite id=id/> }.into_any(),
             Onglet::Historique => view! { <SectionHistorique id=id/> }.into_any(),
         }}
+    }
+}
+
+/// « Suivi éducatif en cours » et son référent (socle 13, D8), sans contenu. Rien pour qui n'observe pas la discipline
+/// (le serveur refuse) ou sans suivi ouvert.
+#[component]
+fn PastilleSuiviEducatif(id: Uuid) -> impl IntoView {
+    let droits = use_droits_moteur();
+    let pastille = LocalResource::new(move || {
+        let autorise = droits.get().a("discipline.observer");
+        async move {
+            if !autorise {
+                return None;
+            }
+            session::client().discipline_suivi_pastille(id).await.ok()
+        }
+    });
+    view! {
+        {move || pastille.get().flatten().filter(|p| p.en_cours).map(|p| view! {
+            <p class="fiche-pastille-suivi">
+                <Badge libelle=match p.referent_nom {
+                    Some(n) => format!("Suivi éducatif en cours, référent : {n}"),
+                    None => "Suivi éducatif en cours".to_string(),
+                } ton=TonEtat::Info/>
+            </p>
+        })}
     }
 }
 

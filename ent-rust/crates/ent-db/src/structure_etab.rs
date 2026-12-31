@@ -690,6 +690,7 @@ pub fn registre() -> Vec<DefinitionParam> {
             defaut: json!(55),
             socle_proprietaire: 5,
         },
+        entier("sorties.delai_anticipee_minutes", "Sortie anticipée : délai minimal (minutes) entre l'annulation et la sortie pour prévenir la famille", 0, 1440, 60, 14),
         DefinitionParam {
             cle: "accueil.alerte_soir_heure",
             libelle: "Accueil : heure de l'alerte sur les visiteurs non sortis",

@@ -511,6 +511,27 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /eleves/{id}/sorties/aujourdhui` : journée écourtée de l'élève, ou rien.
+    pub async fn sortie_anticipee(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Option<ent_types::sorties_portail::SortieAnticipeeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/sorties/aujourdhui"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /vs/sorties/anticipees` : les journées écourtées du jour.
+    pub async fn sorties_anticipees(
+        &self,
+    ) -> Result<Vec<ent_types::sorties_portail::SortieAnticipeeDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/anticipees", None)
+            .await
+    }
+
     pub async fn enregistrer_choix_sortie(
         &self,
         eleve: Uuid,

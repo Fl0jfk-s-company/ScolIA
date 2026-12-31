@@ -46,6 +46,17 @@ pub struct ChoixSortieDto {
     pub modifiable: bool,
 }
 
+/// Journée écourtée d'un élève : `peut_sortir_a` n'est rempli que si la sortie anticipée est permise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieAnticipeeDto {
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+    pub fin_prevue: chrono::NaiveTime,
+    pub fin_maintenue: chrono::NaiveTime,
+    pub peut_sortir_a: Option<chrono::NaiveTime>,
+    pub motif: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestrictionSaisieDto {
     pub eleve_id: Uuid,
