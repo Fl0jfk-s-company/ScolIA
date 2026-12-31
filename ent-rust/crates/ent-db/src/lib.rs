@@ -1128,6 +1128,7 @@ pub mod structure_matiere_fusion;
 pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;
+pub mod structure_demandes;
 pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;

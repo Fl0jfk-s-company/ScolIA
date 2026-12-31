@@ -21,6 +21,7 @@ use ent_db::structure_groupes::{
     GenerationResultat, GenerationSaisie, GroupeDetail, GroupeFerme, GroupeModif, GroupeSaisie,
     GroupeVue,
 };
+use ent_types::structure_demandes::*;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -46,6 +47,11 @@ pub fn routes() -> Router<AppState> {
         .route("/structure/eleves/classe", post(changer_classe))
         .route("/structure/affectations/lot", post(lot))
         .route("/structure/affectations/correction", post(correction))
+        .route("/structure/demandes", get(demandes).post(demande_deposer))
+        .route("/structure/demandes/contexte", get(demande_contexte))
+        .route("/structure/demandes/{id}/avis", post(demande_avis))
+        .route("/structure/demandes/{id}/decision", post(demande_decision))
+        .route("/structure/demandes/{id}/retrait", post(demande_retrait))
         .route("/structure/a-affecter", get(a_affecter))
 }
 
@@ -279,6 +285,93 @@ async fn correction(
             .await
             .map_err(map_db)?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct DemandesQuery {
+    eleve_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContexteQuery {
+    eleve_id: Uuid,
+}
+
+async fn demandes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<DemandesQuery>,
+) -> Res<Json<Vec<DemandeStructureDto>>> {
+    Ok(Json(
+        s.ent
+            .demandes_structure(&acteur(&session), q.eleve_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn demande_contexte(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<ContexteQuery>,
+) -> Res<Json<DemandeStructureContexteDto>> {
+    Ok(Json(
+        s.ent
+            .demande_structure_contexte(&acteur(&session), q.eleve_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn demande_deposer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<DemandeStructureSaisie>,
+) -> Res<StatusCode> {
+    s.ent
+        .demande_structure_deposer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn demande_avis(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemandeStructureAvisSaisie>,
+) -> Res<StatusCode> {
+    s.ent
+        .demande_structure_avis(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn demande_decision(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemandeStructureDecisionSaisie>,
+) -> Res<Json<DemandeStructureDecisionDto>> {
+    Ok(Json(
+        s.ent
+            .demande_structure_decider(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn demande_retrait(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .demande_structure_retirer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]

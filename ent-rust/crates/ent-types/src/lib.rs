@@ -286,6 +286,7 @@ pub mod stages_visites;
 pub mod structure;
 pub mod structure_calendrier;
 pub mod structure_cours;
+pub mod structure_demandes;
 pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_offre;

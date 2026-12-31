@@ -70,6 +70,7 @@ pub mod cours_enseignement;
 pub mod delegations;
 pub mod demandes;
 pub mod demandes_famille;
+pub mod demandes_structure;
 pub mod discipline;
 pub mod documents;
 pub mod documents_eleve;

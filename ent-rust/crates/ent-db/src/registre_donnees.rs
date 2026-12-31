@@ -1438,6 +1438,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eleve_document", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_eleve_doublon", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_doublon_passage", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_demande_structure", "structure_scolaire", Portee::Etablissement).perso(),
     t("ent_eleve_enseignement", "structure_scolaire", Portee::Etablissement).perso().export(),
     t("ent_eleve_enseignement_a_traiter", "structure_scolaire", Portee::Etablissement).perso(),
     t("ent_eleve_enseignement_histo", "structure_scolaire", Portee::Etablissement).perso(),
