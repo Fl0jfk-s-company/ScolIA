@@ -36,6 +36,7 @@ pub fn BaremeCampagne(
             cycle.get_untracked(),
             echelon.get_untracked().parse::<i16>(),
         ) else {
+            ecriture.manque("Choisissez le cycle et l'échelon.");
             return;
         };
         if e > echelon_max(&c) {

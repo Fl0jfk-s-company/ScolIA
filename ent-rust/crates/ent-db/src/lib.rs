@@ -288,6 +288,7 @@ mod cdi_vie;
 mod cdi_places;
 pub mod cdi_pret;
 pub mod cdi_reservation;
+pub mod cdi_bib3_suite;
 pub mod cdi_serie;
 pub mod competences_c1;
 pub mod competences_c1b;

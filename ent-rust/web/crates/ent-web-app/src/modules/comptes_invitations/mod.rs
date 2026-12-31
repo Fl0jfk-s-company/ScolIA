@@ -91,6 +91,7 @@ fn SectionFamilles() -> impl IntoView {
         let envois =
             exclues.with_untracked(|x| paquets(&selection(&l, &filtre.get_untracked(), x)));
         if envois.is_empty() {
+            erreur.set(Some("Aucun destinataire sélectionné.".into()));
             return;
         }
         en_cours.set(true);

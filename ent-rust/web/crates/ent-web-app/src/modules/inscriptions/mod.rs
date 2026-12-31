@@ -68,11 +68,14 @@ use uuid::Uuid;
 
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
+use ent_web_api::types_inscriptions_pieces::DepotFichiersBody;
 use modele::{
-    filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
-    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, preregle_campagne,
-    regles_saisies, site_du_niveau, ton_statut, PROFILS_CAMPAGNE, REGIMES,
+    deja_confirmee, filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut,
+    libelle_statut_campagne, niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte,
+    preregle_campagne, regles_saisies, site_du_niveau, ton_statut, PROFILS_CAMPAGNE, REGIMES,
 };
+use modele_pieces::{deposable, etat_fichier};
+use pieces::DepotPiece;
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
 fn message_echec(e: ApiError) -> String {
@@ -746,6 +749,63 @@ pub fn PageReinscription() -> impl IntoView {
     }
 }
 
+/// Pièces demandées pour la réinscription : leur état, et un dépôt pour chacune de celles qui l'attendent.
+#[component]
+fn PiecesReinscription(dossier: Uuid, recharger: Callback<()>) -> impl IntoView {
+    let pieces =
+        LocalResource::new(
+            move || async move { session::client().pieces_reinscription(dossier).await },
+        );
+    // Le succès passe par les notifications : la carte est redessinée juste après le dépôt.
+    let notifications = use_notifications();
+    let retour = RwSignal::new(None::<String>);
+    let envoi = RwSignal::new(false);
+    view! {
+        {move || retour.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        {move || match pieces.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des pièces demandées…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pieces.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => ().into_any(),
+            Some(Ok(l)) => view! {
+                <h3 class="vs-section-titre">"Pièces demandées"</h3>
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|p| {
+                        let code = StoredValue::new(p.code.clone());
+                        let attendue = deposable(&p);
+                        view! {
+                            <li>
+                                <p><strong>{p.libelle.clone()}</strong>" : "{etat_fichier(&p)}</p>
+                                {attendue.then(|| view! {
+                                    <DepotPiece champ=format!("rei-depot-{dossier}-{}", p.code) libelle=p.libelle.clone()
+                                        en_cours=envoi
+                                        envoyer=Callback::new(move |corps: DepotFichiersBody| spawn_local(async move {
+                                            if envoi.get_untracked() {
+                                                return;
+                                            }
+                                            envoi.set(true);
+                                            let c = code.get_value();
+                                            let r = session::client().deposer_reinscription(dossier, &c, &corps).await;
+                                            envoi.set(false);
+                                            match r {
+                                                Ok(_) => {
+                                                    retour.set(None);
+                                                    notifications.succes("Fichier reçu : il sera vérifié par l'établissement.".to_string());
+                                                    pieces.refetch();
+                                                    recharger.run(());
+                                                }
+                                                Err(e) => retour.set(Some(message_echec(e))),
+                                            }
+                                        }))/>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
 #[component]
 fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView {
     let notifications = use_notifications();
@@ -761,6 +821,7 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
                 .map(|r| (r.to_string(), libelle_regime(r).to_string())),
         )
         .collect();
+    let deja = deja_confirmee(&dossier.statut);
     let confirmer = Callback::new(move |_| {
         let r = regime.get_untracked();
         let b = ConfirmationReinscriptionBody {
@@ -769,7 +830,12 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
         spawn_local(async move {
             match session::client().confirmer_reinscription(id, &b).await {
                 Ok(_) => {
-                    notifications.succes("Réinscription confirmée.".to_string());
+                    let message = if deja {
+                        "Régime enregistré."
+                    } else {
+                        "Réinscription confirmée."
+                    };
+                    notifications.succes(message.to_string());
                     recharger.run(());
                 }
                 Err(e) => erreur.set(Some(message_echec(e))),
@@ -816,10 +882,19 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
                 <Badge libelle=libelle_statut(&dossier.statut) ton=ton_statut(&dossier.statut)/>
             </p>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            {confirmable.then(|| view! {
+            {(confirmable && !deja).then(|| view! {
                 <Selection id=pid.clone() libelle="Régime l'an prochain" valeur=regime options=options.clone()/>
                 <Bouton variante=Variante::Primaire on_click=confirmer>"Confirmer la réinscription"</Bouton>
             })}
+            {(confirmable && deja).then(|| view! {
+                <p>"Votre réinscription est confirmée."</p>
+                <details>
+                    <summary>"Changer le régime"</summary>
+                    <Selection id=pid.clone() libelle="Régime l'an prochain" valeur=regime options=options.clone()/>
+                    <Bouton variante=Variante::Secondaire on_click=confirmer>"Enregistrer le régime"</Bouton>
+                </details>
+            })}
+            <PiecesReinscription dossier=id recharger=recharger/>
             {(modifiable && !confirmable).then(|| view! {
                 <p>"La date limite de réinscription est passée. Contactez le secrétariat, qui peut la prolonger."</p>
             })}

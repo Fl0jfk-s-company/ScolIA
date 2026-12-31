@@ -68,6 +68,14 @@ pub fn port_pi4_connu(code: &str) -> bool {
     INDICATEURS_PI4.iter().any(|(c, _)| *c == code)
 }
 
+/// Cet indicateur se calcule-t-il sur une période de cette nature ? (« mois_prec » est un mois civil.) Un effectif moyen
+/// n'a pas de sens sur un jour : un tel couple ne doit ni entrer dans la file « à recalculer » ni y rester.
+pub fn nature_calculable(code: &str, nature: &str) -> bool {
+    INDICATEURS_PI4.iter().any(|(c, natures)| {
+        *c == code && natures.iter().any(|n| n.strip_suffix("_prec").unwrap_or(n) == nature)
+    })
+}
+
 /// Période de comparaison à date équivalente (R-PI11) : même nature, un an plus tôt. Le jour garde le même quantième (le 29 février
 /// devient le 28), la semaine est décalée de 52 semaines (même jour de semaine, donc même semaine de cours), le mois et l'année reculent
 /// d'un an. `None` si la nature n'a pas de période équivalente.
@@ -708,10 +716,16 @@ impl PgEnt {
         };
         let (mut faits, mut echecs) = (0, 0);
         for (code, periode) in file {
-            match self
-                .pilotage_calculer_interne(etab, &code, periode, "evenement")
-                .await
-            {
+            // Couple impossible (déposé par une version antérieure) : retiré comme « rien à compter », sans échec.
+            // Une période illisible ne compte que comme l'échec de sa ligne : la file continue.
+            let resultat = match self.pilotage_periode_lire(etab, periode).await {
+                Ok(p) if nature_calculable(&code, &p.nature) => {
+                    self.pilotage_calculer_interne(etab, &code, periode, "evenement").await
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(e),
+            };
+            match resultat {
                 Ok(Some(_)) => faits += 1,
                 Ok(None) => {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

@@ -163,6 +163,7 @@ fn Message(eleve: Uuid, titulaires: Vec<TitulaireDto>, ecriture: Ecriture) -> im
     };
     let envoyer = Callback::new(move |_| {
         let Ok(t) = Uuid::parse_str(&qui.get_untracked()) else {
+            ecriture.manque("Choisissez la personne.");
             return;
         };
         let (m, force) = (

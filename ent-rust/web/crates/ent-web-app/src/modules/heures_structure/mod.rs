@@ -340,6 +340,7 @@ fn Exports(annee: RwSignal<String>) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let preparer = move |quoi: &'static str| {
         let Ok(id) = annee.get_untracked().parse::<Uuid>() else {
+            erreur.set(Some("Choisissez l'année scolaire.".into()));
             return;
         };
         erreur.set(None);

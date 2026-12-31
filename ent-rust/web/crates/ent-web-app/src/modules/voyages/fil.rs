@@ -114,6 +114,9 @@ pub(super) fn FilEquipe(id: Uuid) -> impl IntoView {
                                 view! {
                                     <li>
                                         <Publication sortie=id p=p/>
+                                        {(!retiree && ouvert).then(|| view! {
+                                            <PrevenirFamilles sortie=id publication=pid ecriture=ecriture/>
+                                        })}
                                         {(!retiree).then(|| view! {
                                             <Bouton variante=Variante::Discret en_cours=ecriture.en_cours
                                                 on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -137,6 +140,28 @@ pub(super) fn FilEquipe(id: Uuid) -> impl IntoView {
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Deux gestes : demander, puis confirmer l'envoi de l'avis aux familles.
+#[component]
+fn PrevenirFamilles(sortie: Uuid, publication: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let confirme = RwSignal::new(false);
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+            on_click=Callback::new(move |_| {
+                if !confirme.get_untracked() {
+                    confirme.set(true);
+                    return;
+                }
+                confirme.set(false);
+                ecriture.lancer(async move {
+                    let n = session::client().voyage_fil_prevenir(sortie, publication).await?;
+                    Ok(format!("Familles prévenues : {n} compte(s)."))
+                });
+            })>
+            {move || if confirme.get() { "Confirmer l'avis aux familles" } else { "Prévenir les familles" }}
+        </Bouton>
     }
 }
 

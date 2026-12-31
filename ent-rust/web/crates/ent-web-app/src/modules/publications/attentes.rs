@@ -267,6 +267,7 @@ fn Tableau(
                                 libelle_accessible=format!("Prolonger « {} » à la date saisie", a.libelle)
                                 on_click=Callback::new(move |_| {
                                     let Ok(d) = NaiveDate::parse_from_str(&nouvelle.get_untracked(), "%Y-%m-%d") else {
+                                        ecriture.manque("Indiquez la date.");
                                         return;
                                     };
                                     ecriture.lancer(async move {

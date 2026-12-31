@@ -29,6 +29,7 @@ use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::formulaires::{etats_effectifs, OBJET_DROIT_IMAGE};
+use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -595,6 +596,74 @@ impl PgEnt {
         self.diffuser_apres_commit(&[ev]);
         v.retain(|x| x.id == pid);
         v.pop().ok_or_else(introuvable)
+    }
+
+    /// Socle 42, V6 : prévient les familles des participants qu'une publication est à lire. Geste distinct de la
+    /// publication, confirmé à l'écran. L'avis ne reprend ni le texte ni les photos ; une famille n'est prévenue qu'une
+    /// fois par publication. Rend le nombre de comptes concernés.
+    pub async fn voyage_journal_publication_prevenir(&self, a: &Acteur<'_>, id: Uuid, publication: Uuid) -> Result<usize, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        if !peut_publier(&mut t, a, &s, &acces).await? {
+            return Err(introuvable());
+        }
+        match journal_de(&mut t, a.etablissement_id, id).await? {
+            Some(j) if j.ferme_le.is_none() => {}
+            _ => return Err(refus(RefusMetier::Conflit, "Le journal de voyage n'est pas ouvert.")),
+        }
+        let retiree: Option<bool> = sqlx::query_scalar(
+            "SELECT retiree_le IS NOT NULL FROM ent_sortie_publication WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(publication)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        match retiree {
+            None => return Err(introuvable()),
+            Some(true) => return Err(refus(RefusMetier::Conflit, "Cette publication a été retirée.")),
+            Some(false) => {}
+        }
+        // Les titulaires de l'autorité parentale, joignables pour les activités, des élèves qui partent.
+        let comptes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT l.user_id FROM ent_sortie_participant sp
+               JOIN ent_eleve_lien_activites_sollicitable l ON l.etablissement_id = sp.etablissement_id AND l.eleve_id = sp.eleve_id
+              WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND l.autorite_parentale AND l.user_id IS NOT NULL
+                AND sp.etat NOT IN ('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        let corps = format!("Des nouvelles de la sortie « {} » sont à lire dans l'ENT.", s.titre);
+        for user_id in &comptes {
+            notifier_personne(
+                &mut t,
+                EnvoiAPlanifier {
+                    etablissement_id: a.etablissement_id,
+                    user_id: *user_id,
+                    kind: "voyages_journal",
+                    titre: "Nouvelles du voyage",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: publication,
+                    cle_dedup: format!("journal:{publication}:{user_id}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                publication,
+                Utc::now(),
+            )
+            .await?;
+        }
+        journaliser(&mut t, a, id, Fait::simple("journal_familles_prevenues")).await?;
+        t.commit().await.map_err(db)?;
+        Ok(comptes.len())
     }
 
     /// VOY-179 : retire une publication (auteur ou gestionnaire).

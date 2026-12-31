@@ -94,6 +94,7 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
         });
     });
     view! {
+        <Departs/>
         <RetourEcriture ecriture=ecriture/>
         <section aria-labelledby="cdi-carte">
             <h2 id="cdi-carte" class="vs-section-titre">"Emprunteur"</h2>
@@ -479,5 +480,32 @@ fn Demandes(droits: DroitsCdi, ecriture: Ecriture, version: RwSignal<u32>) -> im
                 })>{move || if actif.get() { "Ne plus accepter les demandes au téléphone" } else { "Accepter les demandes au téléphone" }}</Bouton>
             })}
         </section>
+    }
+}
+
+/// Élèves partis ou sur le départ avec des documents : à récupérer, sans rien bloquer.
+#[component]
+fn Departs() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().cdi_departs().await });
+    move || match liste.get() {
+        Some(Ok(l)) if !l.is_empty() => view! {
+            <details>
+                <summary>{format!("Départs avec des documents à rendre : {}", l.len())}</summary>
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|d| view! {
+                        <li>{format!(
+                            "{} {}{} : {} document(s), départ le {}",
+                            d.prenom,
+                            d.nom,
+                            d.classe.map(|c| format!(" ({c})")).unwrap_or_default(),
+                            d.en_cours,
+                            d.date_sortie.format("%d/%m/%Y"),
+                        )}</li>
+                    }).collect_view()}
+                </ul>
+            </details>
+        }
+        .into_any(),
+        _ => ().into_any(),
     }
 }

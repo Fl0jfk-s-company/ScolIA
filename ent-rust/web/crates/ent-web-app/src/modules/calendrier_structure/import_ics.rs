@@ -48,6 +48,7 @@ pub(super) fn ImportIcs(annee: RwSignal<String>, ecriture: Ecriture) -> impl Int
     let erreur = RwSignal::new(None::<String>);
     let lire = move |_| {
         let Ok(id) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         let Some(input) = fichier.get_untracked() else {

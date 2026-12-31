@@ -10,8 +10,8 @@ use ent_types::internat::{
 };
 use ent_types::internat_argent::{NuitsMoisCalculerDto, NuitsMoisDto, NuitsMoisResultatDto};
 use ent_types::internat_bilan::{
-    BilanDto, BilanFaitAjoutDto, BilanGenererDto, BilanLigneTexteDto, BilanSemaineGenererDto,
-    BilanSemaineResultatDto,
+    BilanDto, BilanFaitAjoutDto, BilanGenererDto, BilanLigneTexteDto, BilanPublieDto,
+    BilanSemaineGenererDto, BilanSemaineResultatDto,
 };
 use ent_types::internat_nuit::LectureSensibleDto;
 use ent_types::internat_pilotage::*;
@@ -142,6 +142,19 @@ impl ApiClient {
             Methode::Post,
             "/internat/encadrement/astreinte",
             Some(corps(s)?),
+        )
+        .await
+    }
+
+    /// `GET /internat/bilans/famille` : les bilans de la semaine publiés, pour sa famille ou l'élève.
+    pub async fn internat_bilans_famille(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<BilanPublieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/bilans/famille?eleve_id={eleve}"),
+            None,
         )
         .await
     }
