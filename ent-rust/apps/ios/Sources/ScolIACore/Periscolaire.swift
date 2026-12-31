@@ -331,6 +331,11 @@ public extension ApiClient {
         try await post("/famille/periscolaire/activites/\(seg(activiteId))/inscription", ["eleve_id": eleveId], cle: cle)
     }
 
+    /// La famille prend la place proposée (43 PS7) ; le serveur refuse si le délai est passé.
+    func accepterPlaceFamille(_ inscriptionId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/famille/periscolaire/inscriptions/\(seg(inscriptionId))/accepter", corps: Data("{}".utf8), cle: cle)
+    }
+
     func retirerInscriptionFamille(_ inscriptionId: String, cle: String? = nil) async throws -> InscriptionActivite {
         try await post("/famille/periscolaire/inscriptions/\(seg(inscriptionId))/retrait", [:], cle: cle)
     }
@@ -338,13 +343,14 @@ public extension ApiClient {
 
 public enum PeriscolaireFamille {
     public static func inscrit(_ a: ActiviteFamille) -> Bool {
-        ["inscrit", "attente", "attente_autorisation"].contains(a.inscriptionEtat ?? "")
+        ["inscrit", "attente", "attente_autorisation", "proposee"].contains(a.inscriptionEtat ?? "")
     }
 
     public static func libelleEtat(_ etat: String?) -> String {
         switch etat {
         case "inscrit": return "Inscrit"
         case "attente": return "Liste d'attente"
+        case "proposee": return "Une place vous est proposée"
         case "attente_autorisation": return "En attente d'autorisation"
         default: return "Non inscrit"
         }
