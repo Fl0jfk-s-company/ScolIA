@@ -82,7 +82,8 @@ impl PgEnt {
     }
 
     /// Reprend les chiffres de l'an dernier de l'ancien logiciel pour une période : mêmes colonnes que la concordance, une
-    /// nouvelle reprise remplace la précédente cellule par cellule. Un effectif de 1 à 4 est refusé (petit nombre).
+    /// nouvelle reprise remplace la précédente cellule par cellule. Un effectif non nul sous le seuil de l'indicateur
+    /// (celui du catalogue, ou relevé par l'établissement) est refusé.
     pub async fn pilotage_externe_importer(&self, etab: Uuid, acteur: Uuid, role: &str, source: &str, periode: Uuid, texte: &str) -> Result<usize, EntDbError> {
         self.pi10_exiger(etab, acteur, role).await?;
         if !matches!(source, "charlemagne" | "siecle_bee" | "autre") {
@@ -94,8 +95,8 @@ impl PgEnt {
             let Some(i) = catalogue.iter().find(|i| i.code == *code) else {
                 return Err(refus("un indicateur n'est pas au catalogue"));
             };
-            if *valeur < 0.0 || (i.unite == "effectif" && *valeur > 0.0 && *valeur < 5.0) {
-                return Err(refus("une valeur est négative, ou un effectif est inférieur à 5 : il ne se reprend pas"));
+            if *valeur < 0.0 || (i.unite == "effectif" && *valeur > 0.0 && *valeur < i.k as f64) {
+                return Err(refus("une valeur est négative, ou un effectif est sous le seuil de diffusion de l'indicateur : il ne se reprend pas"));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

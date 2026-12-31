@@ -276,7 +276,7 @@ struct NombreRepris {
     cellules: u64,
 }
 
-async fn externe_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ConcordanceImportBody>) -> Res<Json<NombreRepris>> {
+async fn externe_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ImporterConcordanceBody>) -> Res<Json<NombreRepris>> {
     let n = st.ent.pilotage_externe_importer(s.etablissement_id, s.user_id, &s.role, &b.source, b.periode_id, &b.texte).await.map_err(map_db)?;
     Ok(Json(NombreRepris { cellules: n as u64 }))
 }

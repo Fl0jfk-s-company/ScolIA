@@ -100,7 +100,7 @@ pub fn Concordance(periode: Uuid) -> impl IntoView {
             <ZoneTexte id="pil-conc-texte" libelle="Chiffres à comparer sur la période affichée" aide="Une ligne par cellule : indicateur;cellule;valeur. Par exemple effectifs.au_jour;Établissement;512. Aucun nom." valeur=texte/>
             <Bouton en_cours=ecriture.en_cours on_click=importer>"Comparer"</Bouton>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=reprendre>"Reprendre comme chiffres de l'an dernier"</Bouton>
-            <p class="champ-aide">"Pour la reprise : les chiffres de l'année précédente de l'ancien logiciel, à comparer à la période affichée. Un effectif de 1 à 4 n'est pas repris."</p>
+            <p class="champ-aide">"Pour la reprise : les chiffres de l'année précédente de l'ancien logiciel, à comparer à la période affichée. Un effectif sous le seuil de diffusion de l'indicateur (5, 10 pour les plus sensibles, ou celui de l'établissement) n'est pas repris, ni un taux calculé sur moins que ce seuil."</p>
             {move || match lots.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des comparaisons…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lots.refetch())/> }.into_any(),
