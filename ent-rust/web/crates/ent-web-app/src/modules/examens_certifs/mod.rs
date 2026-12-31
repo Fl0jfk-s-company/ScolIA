@@ -13,6 +13,9 @@
 
 pub mod modele;
 
+mod lien;
+pub use lien::PageCeremonieLien;
+
 use ent_web_api::{Enfant, Moi};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -480,6 +483,11 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
                     }))
                 >{libelle}</Bouton>
             }).collect_view()}
+            {(etat == "convoquee").then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().examens_ceremonie_liens_envoyer(id).await.map(|n| format!("{n} lien(s) envoyé(s) aux invités sans compte."))
+                }))>"Envoyer les liens aux invités sans compte"</Bouton>
+            })}
             {ouvert_invites.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ajout.update(|a| *a = !*a))>"Inviter un élève"</Bouton>
             })}

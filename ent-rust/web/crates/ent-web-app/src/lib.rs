@@ -114,6 +114,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
                 // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
                 <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
+                // Examens : réponse à une cérémonie par lien nominatif, sans compte.
+                <Route path=path!("/web/ceremonie-lien") view=modules::examens_certifs::PageCeremonieLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 // Socle 28, MS6 (MSE-247, MSE-249) : aide à l'activation, lisible sans compte.
                 <Route path=path!("/web/aide-activation") view=modules::aide::PageAideActivation/>

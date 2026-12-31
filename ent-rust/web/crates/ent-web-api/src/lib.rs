@@ -596,8 +596,9 @@ pub use examens_centre::{
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
 };
 pub use examens_certifs_ceremonie::{
-    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
-    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+    CeremonieDto, CertificationRefDto, InvitationParLienDto, LienCeremonieDto, LigneListeDto,
+    ListeImprimableDto, MonInvitationDto, MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto,
+    PassageDto,
 };
 pub use examens_conformite::{
     CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
