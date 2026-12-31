@@ -28,6 +28,9 @@ async fn avertir(
     cle: String,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
+    // L'avis de l'ENT se dédoublonne sur cette identité : une par clé, sinon le second exemplaire d'une série, ou
+    // l'alerte du lendemain sur le même compte, n'apparaîtrait jamais.
+    let evenement = crate::notif_modules::uuid_stable(&cle);
     for u in comptes {
         notifier_personne(
             conn,
@@ -46,7 +49,7 @@ async fn avertir(
                 regroupable: false,
                 canaux_voulus: &["email"],
             },
-            source,
+            evenement,
             maintenant,
         )
         .await?;
@@ -145,8 +148,15 @@ impl PgEnt {
         let Some(prof) = compte else {
             return Ok((Vec::new(), None));
         };
-        let sortis = match self.eleves_autorises(etab, prof, "prof", Action::SuiviEleve).await? {
-            Some(suivis) => eleves.iter().filter(|e| !suivis.contains(e)).copied().collect(),
+        let sortis = match self
+            .eleves_autorises(etab, prof, "prof", Action::SuiviEleve)
+            .await?
+        {
+            Some(suivis) => eleves
+                .iter()
+                .filter(|e| !suivis.contains(e))
+                .copied()
+                .collect(),
             None => Vec::new(),
         };
         Ok((sortis, Some(prof)))
@@ -185,7 +195,8 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            let mut comptes = comptes_avec_action(self, &mut tx, etab, jour, Action::CdiPreter).await?;
+            let mut comptes =
+                comptes_avec_action(self, &mut tx, etab, jour, Action::CdiPreter).await?;
             if !comptes.contains(&prof) {
                 comptes.push(prof);
             }
@@ -216,7 +227,10 @@ impl PgEnt {
             .map_err(db)?;
         let mut total = 0;
         for etab in etabs {
-            match self.cdi_series_hors_cours_signaler_a(etab, Utc::now()).await {
+            match self
+                .cdi_series_hors_cours_signaler_a(etab, Utc::now())
+                .await
+            {
                 Ok(n) => total += n,
                 Err(e) => tracing::warn!(%etab, erreur = %e, "CDI : veille des séries en échec"),
             }
