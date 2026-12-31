@@ -1645,6 +1645,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien-externe/{id}/consulter"),
     ("POST", "/orientation/lien-externe/{id}/intervenant"),
     ("POST", "/orientation/lien-externe/{id}/devenir"),
+    // Inscriptions sans compte (socle 3) : page publique et demande d'information ; dossier transmis et avis externe
+    // ouverts par un lien à 256 bits ; débit limité.
+    ("GET", "/public/inscriptions"),
+    ("POST", "/public/inscriptions/information"),
+    ("POST", "/public/transmission/consulter"),
+    ("GET", "/public/transmission/archive"),
+    ("POST", "/public/avis-externe/consulter"),
+    ("POST", "/public/avis-externe/repondre"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
