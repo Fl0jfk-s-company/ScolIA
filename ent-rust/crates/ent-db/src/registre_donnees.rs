@@ -2579,7 +2579,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rdv_insc_direction", "inscriptions", Portee::Etablissement),
     t("ent_recherche_compteur", "portails", Portee::Etablissement).perso().neutralise(N_PURGE),
     t("ent_recuperation_passkey", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
-    t("ent_referent_eleve", "etablissement", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "désignation et retrait datés au jour (`designe_le`, `retire_le`), avec leur auteur"),
+    t("ent_referent_eleve", "etablissement", Portee::Etablissement).perso(),
     t("ent_regime_code", "vie_pratique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel statique des régimes (R-IT2), jamais modifié par un établissement"),
     t("ent_regime_correspondance", "vie_pratique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "table de correspondance des vocabulaires de régime (R-IT2), statique"),
     t("ent_reinscription_campagne", "inscriptions", Portee::Etablissement),
