@@ -2593,6 +2593,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_repas_reglage", "vie_pratique", Portee::Etablissement),
     t("ent_repas_reglage_preference", "vie_pratique", Portee::Etablissement),
     t("ent_repas_repassage","vie_pratique", Portee::Etablissement).perso(),
+    t("ent_repas_choix_plat", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_repas_incident", "vie_pratique", Portee::Etablissement),
     t("ent_repas_reservation", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_repas_servi", "vie_pratique", Portee::Etablissement),
     t("ent_repas_temperature", "vie_pratique", Portee::Etablissement),

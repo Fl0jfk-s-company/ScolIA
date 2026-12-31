@@ -70,6 +70,8 @@ struct Contexte {
     inscrit: std::collections::HashSet<(Uuid, NaiveDate)>,
     entree: Option<NaiveDate>,
     sortie: Option<NaiveDate>,
+    /// Indisponibilités de la réservation (R-RS28) : elles repoussent les heures limites.
+    coupures: Vec<(NaiveDateTime, NaiveDateTime)>,
 }
 
 impl Contexte {
@@ -93,7 +95,12 @@ impl Contexte {
     fn limite_de_reservation(&self, activite: Uuid, jour: NaiveDate) -> Option<NaiveDateTime> {
         let f = self.reservation(activite)?;
         formule_ouverte(f, self.regime)
-            .then(|| limite_reservation(jour, f.heure_limite_reservation, f.veille))
+            .then(|| {
+                crate::restauration_r4_choix::prolonger(
+                    limite_reservation(jour, f.heure_limite_reservation, f.veille),
+                    &self.coupures,
+                )
+            })
     }
 }
 
@@ -147,6 +154,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let fermetures = fermetures_restauration(&mut tx, etab, du, au).await?;
+        let coupures = crate::restauration_r4_choix::incidents(&mut tx, etab, du).await?;
         let grilles = sqlx::query(
             "SELECT activite_id, date_debut, date_fin, lun, mar, mer, jeu, ven, sam, dim FROM ent_eleve_grille_repas
               WHERE etablissement_id = $1 AND eleve_id = $2 AND date_debut <= $4 AND (date_fin IS NULL OR date_fin >= $3)",
@@ -187,6 +195,7 @@ impl PgEnt {
             inscrit,
             entree,
             sortie,
+            coupures,
         })
     }
 
@@ -305,7 +314,7 @@ impl PgEnt {
                 let limite_forfait = ctx
                     .forfait(*activite)
                     .filter(|f| f.annulation_forfait_permise)
-                    .map(|f| limite_reservation(jour, f.heure_limite_annulation, false));
+                    .map(|f| crate::restauration_r4_choix::prolonger(limite_reservation(jour, f.heure_limite_annulation, false), &ctx.coupures));
                 let avant_forfait = personnel || limite_forfait.is_some_and(|l| paris < l);
                 let annulation_resa = limite_resa.is_some_and(|l| paris < l);
                 let peut_annuler_reservation =

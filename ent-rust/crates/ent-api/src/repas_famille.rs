@@ -8,7 +8,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_db::{
-    DemandeJoursVue, DuplicationMenus, JourRepas, JoursRepasEleve, ResultatReservation,
+    ChoixJour, DemandeJoursVue, DuplicationMenus, IncidentReservation, JourRepas, JoursRepasEleve, PrevisionPlat,
+    ResultatReservation,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -26,6 +27,9 @@ pub fn routes() -> Router<AppState> {
         .route("/repas/demandes-jours/{id}/decision", post(decider_jours))
         .route("/repas/menus-duplication", post(dupliquer_menus))
         .route("/eleves/{id}/repas/calendrier", get(calendrier))
+        .route("/eleves/{id}/repas/choix", get(choix).post(choisir))
+        .route("/repas/choix/previsions", get(choix_previsions))
+        .route("/repas/indisponibilites", get(incidents).post(declarer_incident))
         .route("/eleves/{id}/repas/reservations", post(reserver))
         .route(
             "/eleves/{id}/repas/reservations/{reservation}/annuler",
@@ -106,6 +110,106 @@ async fn annuler(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn choix(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(eleve): Path<Uuid>,
+    Query(p): Query<Periode>,
+) -> Res<Json<Vec<ChoixJour>>> {
+    Ok(Json(
+        s.ent
+            .repas_choix_for_actor(se.etablissement_id, se.user_id, &se.role, eleve, p.du, p.au, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct Choisir {
+    activite_id: Uuid,
+    jour: NaiveDate,
+    plat_id: Uuid,
+}
+
+async fn choisir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(eleve): Path<Uuid>,
+    Json(b): Json<Choisir>,
+) -> Res<StatusCode> {
+    s.ent
+        .repas_choisir_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            eleve,
+            b.activite_id,
+            b.jour,
+            b.plat_id,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct PrevisionsQuery {
+    activite_id: Uuid,
+    jour: NaiveDate,
+}
+
+async fn choix_previsions(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<PrevisionsQuery>,
+) -> Res<Json<Vec<PrevisionPlat>>> {
+    Ok(Json(
+        s.ent
+            .repas_choix_previsions_for_actor(se.etablissement_id, &se.role, q.activite_id, q.jour)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn incidents(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<IncidentReservation>>> {
+    Ok(Json(
+        s.ent
+            .repas_incidents_for_actor(se.etablissement_id, &se.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct Indisponibilite {
+    debut: chrono::NaiveDateTime,
+    fin: chrono::NaiveDateTime,
+    motif: String,
+}
+
+async fn declarer_incident(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<Indisponibilite>,
+) -> Res<StatusCode> {
+    s.ent
+        .repas_incident_declarer_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            b.debut,
+            b.fin,
+            &b.motif,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
 }
 
 async fn jours(

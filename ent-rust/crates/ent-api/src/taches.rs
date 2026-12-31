@@ -651,6 +651,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 40 (RES-148) : rappel du jeudi aux habitués de la réservation ; une clé par semaine, rejouable.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.rappels", &instance_id(), || ent.repas_rappels_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel de réservation des repas : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
     {
         let ent = state.ent.clone();

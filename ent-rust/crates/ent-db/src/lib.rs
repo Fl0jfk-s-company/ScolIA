@@ -837,6 +837,7 @@ mod restauration_r3;
 mod restauration_r9;
 mod restauration_r12;
 mod restauration_r4;
+mod restauration_r4_choix;
 pub mod instances_dem0;
 pub mod elections_dem1;
 pub mod elections_ca;
@@ -1716,6 +1717,7 @@ pub use restauration_r8::{
     CommandeGroupe, CommandeGroupeSaisie, CommandeSortieRecue, LigneSortie, PanierAttendu, PaniersDuJour,
 };
 pub use restauration_r4::{JourRepas, ResultatReservation};
+pub use restauration_r4_choix::{ChoixJour, IncidentReservation, PlatChoix, PrevisionPlat};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{
     JourSemaine, LigneMenuSaisie, LigneMenuVue, LigneSemaine, MenuVue, PublicationMenu, VersionMenuVue,
