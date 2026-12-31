@@ -2,6 +2,7 @@
 
 use super::tests_sante_s3::{interdit, labo, refus};
 use crate::examens_ex15::NouvelleCeremonie;
+use crate::examens_ex15_liens::ReponseCeremonieLien;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use chrono::{NaiveDate, Utc};
 use uuid::Uuid;
@@ -27,7 +28,7 @@ async fn compte_eleve(ent: &PgEnt, etab: Uuid, eleve: Uuid, naissance: NaiveDate
 
 #[tokio::test]
 async fn ex15_ceremonie_accord_opposition_liste() {
-    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let Some((mut ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let etab = cast.etablissement_id;
     let (adm, cpe, par, par_tom, prof) = (cast.administratif.user_id, cast.cpe.user_id, cast.parent_lea.user_id, cast.parent_tom.user_id, cast.prof.user_id);
     let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
@@ -119,12 +120,54 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     assert_eq!((r.invites, r.confirmees, r.attendues, r.oppositions, r.etat.as_str()), (2, 1, 1, 1, "convoquee"), "Tom s'est opposé, Léa vient");
     assert!(refus(ent.examens_ceremonie_presence_for_actor(etab, par, "parent", c, lea, "peut-etre".into()).await));
     assert!(conflit(ent.examens_ceremonie_presence_for_actor(etab, par_tom, "parent", c, tom, "declinee".into()).await));
+    lien_nominatif_sans_compte(&mut ent, etab, adm, c, lea).await;
     ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c, "tenue".into()).await.unwrap();
     assert!(conflit(ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c, "annulee".into()).await));
     assert!(conflit(ent.examens_ceremonie_presence_for_actor(etab, par, "parent", c, lea, "declinee".into()).await));
 
-    // Aucun lien public : aucune table de jeton n'existe pour ce lot.
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM information_schema.tables WHERE table_name LIKE 'ent_exa_ceremonie%' AND table_name ~ '(jeton|token|lien)'")
+    // Aucun lien public de liste (R-EX30) : la seule table de liens est celle du lien **nominatif** d'un invité sans compte, et elle
+    // ne garde ni jeton ni code (dérivés sous le secret du serveur).
+    let tables: Vec<String> = sqlx::query_scalar("SELECT table_name::text FROM information_schema.tables WHERE table_name LIKE 'ent_exa_ceremonie%' AND table_name ~ '(jeton|token|lien)'")
+        .fetch_all(ent.pool_verif()).await.unwrap();
+    assert_eq!(tables, ["ent_exa_ceremonie_lien"]);
+    let secrets: i64 = sqlx::query_scalar("SELECT count(*) FROM information_schema.columns WHERE table_name = 'ent_exa_ceremonie_lien' AND column_name ~ '(jeton|token|^code$|empreinte)'")
         .fetch_one(ent.pool_verif()).await.unwrap();
-    assert_eq!(n, 0);
+    assert_eq!(secrets, 0);
+}
+
+/// EXA-444 : un responsable sans compte répond par son lien, muet avant le code.
+async fn lien_nominatif_sans_compte(ent: &mut PgEnt, etab: Uuid, adm: Uuid, ceremonie: Uuid, eleve: Uuid) {
+    ent.install_mail_dry_run();
+    let pool = ent.pool_verif();
+    let personne = Uuid::new_v4();
+    let mel = format!("ex15.{}@example.test", &personne.simple().to_string()[..8]);
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, email) VALUES ($1,$2,'Cérémonie','Camille',$3)")
+        .bind(personne).bind(etab).bind(&mel).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,'tuteur',true)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(personne).execute(pool).await.unwrap();
+    assert_eq!(ent.examens_ceremonie_liens_envoyer_for_actor(etab, adm, "administratif", ceremonie).await.unwrap(), 1);
+    assert_eq!(ent.examens_ceremonie_liens_envoyer_for_actor(etab, adm, "administratif", ceremonie).await.unwrap(), 0, "un lien valable ne repart pas");
+    let corps = ent.mailer().dry_run_corps().iter().find(|m| m.0 == mel).expect("courriel envoyé").2.clone();
+    let apres = corps.split("#l=").nth(1).expect("lien");
+    let id = Uuid::parse_str(&apres[..36]).unwrap();
+    let jeton: String = apres.split("&j=").nth(1).unwrap().split_whitespace().next().unwrap().into();
+    let vue = ent.examens_lien_ceremonie_consulter(etab, id, &jeton).await.unwrap();
+    assert!(!format!("{vue:?}").contains("Diplômes"));
+    assert!(refus(ent.examens_lien_ceremonie_consulter(etab, id, "faux").await));
+    assert!(refus(ent.examens_lien_ceremonie_invitation(etab, id, &jeton, "000000").await));
+    ent.examens_lien_ceremonie_code(etab, id, &jeton).await.unwrap();
+    let code = super::tests_inscriptions_i3_i4::dernier_code(ent, &mel);
+    let i = ent.examens_lien_ceremonie_invitation(etab, id, &jeton, &code).await.unwrap();
+    assert!(i.pour_responsable);
+    let r = |presence: &str| ReponseCeremonieLien { jeton: jeton.clone(), code: code.clone(), presence: presence.into(), accord: Some(true) };
+    assert!(refus(ent.examens_lien_ceremonie_repondre(etab, id, r("peut-etre")).await));
+    ent.examens_lien_ceremonie_repondre(etab, id, r("confirmee")).await.unwrap();
+    let i = ent.examens_lien_ceremonie_invitation(etab, id, &jeton, &code).await.unwrap();
+    assert!(i.accord && i.presence == "confirmee");
+    // Cinq codes faux éteignent le code, même juste ensuite.
+    let faux = if code == "111111" { "222222" } else { "111111" };
+    for _ in 0..5 {
+        assert!(refus(ent.examens_lien_ceremonie_invitation(etab, id, &jeton, faux).await));
+    }
+    assert!(refus(ent.examens_lien_ceremonie_invitation(etab, id, &jeton, &code).await));
 }

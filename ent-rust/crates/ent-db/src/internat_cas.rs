@@ -1398,6 +1398,10 @@ impl PgEnt {
                 Ok(r) => total += r.surveillant.len() + r.cpe.len(),
                 Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "rappels d'appel de nuit non émis pour un établissement"),
             }
+            // INT-201 : récapitulatif hebdomadaire des sorties aux familles.
+            if let Err(e) = self.internat_recap_familles_a(etab, Utc::now()).await {
+                tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "récapitulatif aux familles non envoyé pour un établissement");
+            }
             // INT-214 : bâtiment sans surveillant (même passage, indépendant du réglage des rappels d'appel).
             match self.alerter_sans_surveillant_a(etab, Utc::now()).await {
                 Ok(n) => total += n,
@@ -1923,6 +1927,7 @@ mod tests_pdf {
                 lit_numero: Some(1),
                 statut: "attendu".into(),
                 motif_code: None,
+                permission: None,
                 marque: Some("present".into()),
                 marque_a: Some(t),
                 marque_par_user_id: None,
@@ -1957,5 +1962,139 @@ mod tests_pdf {
         assert_ne!(rendre_pdf_depuis_contenu(&conclusion, v.appel.nuit, local), direct);
         assert_ne!(rendre_pdf_appel(&vue("Martin"), 2, local), direct, "la vue pilote le contenu, donc le PDF");
         assert_ne!(rendre_pdf_appel(&v, 3, local), direct, "le nombre de corrections figure dans le contenu");
+    }
+}
+
+// ───────────────────────── Compte rendu (INT-263) ─────────────────────────
+
+impl PgEnt {
+    /// Chronologie d'un cas clos, à relire avant transmission. Mêmes droits, masquage et journal que la vue du cas.
+    pub async fn cas_compte_rendu_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cas_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<String, EntDbError> {
+        let vue = self.cas_vue_a(etab, actor, role, cas_id, maintenant).await?;
+        let Some(issue) = vue.cas.issue.as_deref() else {
+            return Err(conflit("le cas n'est pas clos"));
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT to_char(t.quand AT TIME ZONE ent_internat_fuseau($1), 'DD/MM HH24\"h\"MI'), t.quoi, t.note FROM (
+                SELECT c.ouvert_le AS quand, 'Cas ouvert' AS quoi, NULL::text AS note
+                  FROM ent_internat_cas c WHERE c.etablissement_id = $1 AND c.id = $2
+                UNION ALL
+                SELECT x.fait_le, COALESCE(p.libelle, 'Lieu vérifié : ' || x.lieu_code), x.note
+                  FROM ent_internat_cas_etape x
+                  LEFT JOIN ent_internat_procedure_etape p ON p.etablissement_id = x.etablissement_id AND p.id = x.etape_id
+                 WHERE x.etablissement_id = $1 AND x.cas_id = $2
+                UNION ALL
+                SELECT c.issue_le, 'Cas clos', NULL
+                  FROM ent_internat_cas c WHERE c.etablissement_id = $1 AND c.id = $2) t
+             ORDER BY t.quand",
+        )
+        .bind(etab)
+        .bind(cas_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let nom = match (&vue.cas.nom, &vue.cas.prenom) {
+            (Some(n), Some(p)) => format!("{n} {p}"),
+            _ => "Élève protégé".to_string(),
+        };
+        let mut texte = format!(
+            "Compte rendu du cas de la nuit du {}\nÉlève : {nom}\nIssue : {}\n",
+            vue.cas.nuit.format("%d/%m/%Y"),
+            match issue {
+                "retrouve" => "retrouvé",
+                "rentre_famille" => "rentré dans sa famille",
+                "autorite_saisie" => "autorités saisies",
+                _ => "cas ouvert par erreur",
+            }
+        );
+        if let Some(n) = &vue.issue_note {
+            texte.push_str(&format!("Précision : {n}\n"));
+        }
+        texte.push_str("\nChronologie\n");
+        for (quand, quoi, note) in lignes {
+            texte.push_str(&format!("{quand} · {quoi}"));
+            if let Some(n) = note {
+                texte.push_str(&format!(" ({n})"));
+            }
+            texte.push('\n');
+        }
+        Ok(texte)
+    }
+
+    /// Le CPE, après relecture, transmet le compte rendu à la direction : un avis sans nom, une seule fois.
+    pub async fn cas_compte_rendu_transmettre_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cas_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.nuit_portee(etab, actor, role, &[Action::InternatAppelValider])
+            .await?;
+        // Droits sur CET élève et cas clos.
+        self.cas_compte_rendu_a(etab, actor, role, cas_id, maintenant)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nuit: Option<NaiveDate> = sqlx::query_scalar(
+            "UPDATE ent_internat_cas SET compte_rendu_le = $3, compte_rendu_par_user_id = $4
+              WHERE etablissement_id = $1 AND id = $2 AND compte_rendu_le IS NULL RETURNING nuit",
+        )
+        .bind(etab)
+        .bind(cas_id)
+        .bind(maintenant)
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(nuit) = nuit else {
+            return Err(conflit("ce compte rendu est déjà transmis"));
+        };
+        let corps = format!(
+            "Un compte rendu de cas de la nuit du {} vous est transmis : ouvrez les cas de cette nuit.",
+            nuit.format("%d/%m")
+        );
+        let direction: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND etat = 'ouvert' AND user_id <> $2",
+        )
+        .bind(etab)
+        .bind(actor)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for user in direction {
+            crate::notifications::notifier_personne(
+                &mut tx,
+                crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: user,
+                    kind: "internat.cas_compte_rendu",
+                    titre: "Internat : compte rendu de cas",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: cas_id,
+                    cle_dedup: format!("internat_cas_cr:{cas_id}:{user}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                cas_id,
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 }

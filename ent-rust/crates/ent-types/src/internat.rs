@@ -360,6 +360,9 @@ pub struct ParametresInternatDto {
     /// INT-205 : les titulaires sont avisés d'une absence constatée à l'internat la nuit.
     #[serde(default = "oui")]
     pub informer_familles_absence_nuit: bool,
+    /// INT-201 : récapitulatif hebdomadaire des sorties aux titulaires.
+    #[serde(default = "oui")]
+    pub recap_hebdo_familles: bool,
     /// Rythme par défaut d'un nouveau séjour.
     pub rythme_defaut: JoursRythmeDto,
 }
@@ -388,6 +391,8 @@ pub struct ParametresInternatModifDto {
     pub majeur_info_parents: Option<String>,
     #[serde(default)]
     pub informer_familles_absence_nuit: Option<bool>,
+    #[serde(default)]
+    pub recap_hebdo_familles: Option<bool>,
     #[serde(default)]
     pub rythme_defaut: Option<JoursRythmeDto>,
 }

@@ -37,6 +37,80 @@ pub struct RegleSortieRegime {
 }
 
 impl ApiClient {
+    pub async fn personnes_connues(&self, q: &str) -> Result<Vec<PersonneConnueDto>, ApiError> {
+        let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+        self.appel(Methode::Get, &format!("/accueil/personnes?q={q}"), None)
+            .await
+    }
+
+    pub async fn rattacher_visiteur(&self, visite: Uuid, user: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/visites/{visite}/rattacher"),
+            Some(json!({ "user_id": user })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn rapprochements(&self) -> Result<Vec<RapprochementDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/rapprochements", None)
+            .await
+    }
+
+    pub async fn decider_rapprochement(&self, id: Uuid, meme: bool) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/rapprochements/{id}/decider"),
+            Some(json!({ "meme_personne": meme })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn livraisons(&self) -> Result<Vec<LivraisonDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/livraisons", None).await
+    }
+
+    pub async fn recevoir_livraison(&self, b: &LivraisonSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/livraisons", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn retirer_livraison(&self, id: Uuid, nom: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/livraisons/{id}/retrait"),
+            Some(json!({ "nom": nom })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn designer_eleve_main_courante(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/eleves"),
+            Some(json!({ "eleve_id": eleve })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn faits_accueil_eleve(&self, eleve: Uuid) -> Result<Vec<McEntreeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/faits-accueil"),
+            None,
+        )
+        .await
+    }
+
     pub async fn acces_refuses(&self) -> Result<Vec<AccesRefuseDto>, ApiError> {
         self.appel(Methode::Get, "/accueil/acces-refuses", None)
             .await
@@ -524,6 +598,27 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /eleves/{id}/sorties/aujourdhui` : journée écourtée de l'élève, ou rien.
+    pub async fn sortie_anticipee(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Option<ent_types::sorties_portail::SortieAnticipeeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/sorties/aujourdhui"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /vs/sorties/anticipees` : les journées écourtées du jour.
+    pub async fn sorties_anticipees(
+        &self,
+    ) -> Result<Vec<ent_types::sorties_portail::SortieAnticipeeDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/anticipees", None)
+            .await
+    }
+
     pub async fn enregistrer_choix_sortie(
         &self,
         eleve: Uuid,
@@ -670,6 +765,70 @@ impl ApiClient {
         self.appel::<serde_json::Value>(Methode::Put, &format!("/accueil/ppms/{id}"), corps(b)?)
             .await
             .map(|_| ())
+    }
+
+    pub async fn ppms_fichiers(&self) -> Result<Vec<PpmsFichierDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms/fichiers", None)
+            .await
+    }
+
+    pub async fn joindre_fichier_ppms(
+        &self,
+        element: Uuid,
+        b: &PpmsFichierSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/{element}/fichiers"),
+            corps(b)?,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn retirer_fichier_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Delete,
+            &format!("/accueil/ppms/fichiers/{id}"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn version_ppms(&self) -> Result<Option<PpmsVersionDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/ppms/version", None)
+            .await
+    }
+
+    pub async fn publier_ppms(&self, note: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/accueil/ppms/version",
+            Some(json!({ "note": note })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn accuser_ppms(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/version/{id}/lu"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn avertir_familles_ppms(&self, element: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/ppms/{element}/avertir-familles"),
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn supprimer_ppms(&self, id: Uuid) -> Result<(), ApiError> {

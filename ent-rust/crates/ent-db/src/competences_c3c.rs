@@ -52,6 +52,23 @@ pub struct ProjetVue {
     pub cours_ids: Vec<Uuid>,
 }
 
+/// Projet d'un élève, avec son rattachement et son appréciation (CMP-145).
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjetEleveVue {
+    #[serde(flatten)]
+    pub projet: ProjetVue,
+    pub rattachement_id: Uuid,
+    pub appreciation: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApprecierProjet {
+    pub eleve_id: Uuid,
+    pub rattachement_id: Uuid,
+    /// Vide : l'appréciation est effacée.
+    pub appreciation: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RattachementVue {
     pub id: Uuid,
@@ -258,8 +275,38 @@ impl PgEnt {
         Ok(RattachementVue { id: r.get("id"), projet_id: r.get("projet_id"), eleve_id: r.get("eleve_id"), du: r.get("du"), au: r.get("au") })
     }
 
+    /// Saisit l'appréciation d'un élève dans un projet (CMP-145). Même garde que le rattachement.
+    pub async fn competences_projet_apprecier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: ApprecierProjet) -> Result<(), EntDbError> {
+        let admin = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
+        if !est_personnel(role) || (!admin && !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id).await?) {
+            return Err(introuvable());
+        }
+        let texte = cmd.appreciation.trim();
+        if texte.chars().count() > 1000 {
+            return Err(refus(RefusMetier::Invalide, "appréciation de plus de 1000 caractères"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE cmp_projet_eleve SET appreciation = NULLIF($4, ''), appreciation_par = $5, appreciation_le = now(), modifie_le = now()
+              WHERE etablissement_id = $1 AND id = $2 AND eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $3))",
+        )
+        .bind(etab)
+        .bind(cmd.rattachement_id)
+        .bind(cmd.eleve_id)
+        .bind(texte)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)
+    }
+
     /// Projets d'un élève (rattachements en cours ou passés), pour le bilan périodique.
-    pub async fn competences_projets_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ProjetVue>, EntDbError> {
+    pub async fn competences_projets_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ProjetEleveVue>, EntDbError> {
         // Même garde que le rattachement : direction/administrateur, ou `competences.evaluer` sur l'élève. Plus stricte que
         // la lecture des positionnements (C2), qui admet aussi le coordonnateur du dispositif de l'élève.
         let admin = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
@@ -267,10 +314,13 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ids: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT p.id FROM cmp_projet p
-             WHERE p.etablissement_id = $1 AND EXISTS (SELECT 1 FROM cmp_projet_eleve e
-                    WHERE e.etablissement_id = p.etablissement_id AND e.projet_id = p.id AND e.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2)))
+        // Un projet une seule fois : le rattachement le plus récent porte l'appréciation.
+        let ids: Vec<(Uuid, Uuid, Option<String>)> = sqlx::query_as(
+            "SELECT p.id, e.id, e.appreciation FROM cmp_projet p
+               JOIN LATERAL (SELECT id, appreciation FROM cmp_projet_eleve x
+                    WHERE x.etablissement_id = p.etablissement_id AND x.projet_id = p.id AND x.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
+                    ORDER BY (x.appreciation IS NOT NULL) DESC, x.du DESC, x.id LIMIT 1) e ON TRUE
+             WHERE p.etablissement_id = $1
              ORDER BY p.du, p.intitule, p.id",
         )
         .bind(etab)
@@ -279,8 +329,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut out = Vec::new();
-        for (id,) in ids {
-            out.push(projet_vue(&mut tx, etab, id).await?);
+        for (id, rattachement_id, appreciation) in ids {
+            out.push(ProjetEleveVue { projet: projet_vue(&mut tx, etab, id).await?, rattachement_id, appreciation });
         }
         tx.commit().await.map_err(db)?;
         Ok(out)

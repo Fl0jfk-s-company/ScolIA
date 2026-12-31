@@ -113,6 +113,8 @@ public enum RegistreModules {
         Specialites.declaration,
             RegieAvances.declaration,
             Reinscription.declaration,
+            Demarches.declaration,
+            AccueilPortesOuvertes.declaration,
             RemiseCopie.declaration,
             DemandesEdt.declaration,
             LiensEnAttente.declaration,

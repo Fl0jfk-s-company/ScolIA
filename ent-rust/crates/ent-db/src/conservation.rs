@@ -295,9 +295,11 @@ pub fn categorie(code: &str) -> Option<&'static Categorie> {
 pub fn socle_instances(t: &ClasseTable) -> bool {
     let n = t.nom;
     n == "ent_mandat"
+        // Élèves référents (éco-délégués, internat, ambassadeurs) : même sort que les mandats d'élève.
+        || n == "ent_referent_eleve"
         || n.starts_with("ent_scrutin")
         || (t.domaine == "etablissement"
-            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves", "ent_representant_"]
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves", "ent_representant_", "ent_delegue_"]
                 .iter()
                 .any(|p| n.starts_with(p)))
 }

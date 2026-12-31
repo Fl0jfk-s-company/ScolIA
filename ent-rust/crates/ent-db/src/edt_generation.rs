@@ -753,6 +753,7 @@ async fn preparer(
                 groupe_id: c.groupe_id,
                 intervenants: c.intervenants.clone(),
                 eleves: c.eleves.clone().unwrap_or_default(),
+                barrette: c.barrette,
             })
             .collect(),
         salles: d.salles.clone(),

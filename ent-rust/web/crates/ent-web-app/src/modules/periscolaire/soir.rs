@@ -143,7 +143,7 @@ fn Tableau() -> impl IntoView {
                                 <td>{format!("{} ({}){}", l.activite_libelle, libelle_nature(&l.nature), if l.ponctuel { " · exceptionnel" } else { "" })}</td>
                                 <td>{format!("{} à {}", l.heure_debut.format("%H:%M"), l.heure_fin.format("%H:%M"))}</td>
                                 <td>{l.encadrant.unwrap_or_else(|| "Non désigné".to_string())}</td>
-                                <td>{libelle_situation(&l.situation)}</td>
+                                <td>{libelle_situation(&l.situation)}{l.annonce.clone().map(|a| view! { <br/><strong>{a}</strong> })}</td>
                             </tr>
                         }).collect_view()}
                     </tbody>
@@ -370,6 +370,7 @@ mod tests {
     #[test]
     fn un_eleve_parti_ou_absent_n_est_plus_compte() {
         let l = |e: u128, s: &str| HorsCoursLigneDto {
+            annonce: None,
             eleve_id: Uuid::from_u128(e),
             eleve_libelle: String::new(),
             seance_id: Uuid::nil(),

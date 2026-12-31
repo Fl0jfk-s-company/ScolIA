@@ -105,6 +105,30 @@ fn VueFamille() -> impl IntoView {
     }
 }
 
+/// « Aujourd'hui tu peux sortir à 15 h » (et pourquoi) quand les derniers cours sautent.
+#[component]
+fn AujourdHui(eleve: Signal<Option<Uuid>>) -> impl IntoView {
+    let journee = LocalResource::new(move || {
+        let e = eleve.get();
+        async move {
+            match e {
+                Some(e) => session::client().sortie_anticipee(e).await.ok().flatten(),
+                None => None,
+            }
+        }
+    });
+    view! {
+        {move || journee.get().flatten().map(|j| view! {
+            <p role="status">
+                {match j.peut_sortir_a {
+                    Some(h) => format!("Aujourd'hui, sortie possible à {} au lieu de {} : {}", h.format("%H:%M"), j.fin_prevue.format("%H:%M"), j.motif),
+                    None => format!("Aujourd'hui, les cours finissent à {}, mais la sortie reste à {}. {}", j.fin_maintenue.format("%H:%M"), j.fin_prevue.format("%H:%M"), j.motif),
+                }}
+            </p>
+        })}
+    }
+}
+
 /// Options de sortie permanentes : la famille (ou l'élève majeur) coche ce qu'elle autorise, dans les règles.
 #[component]
 fn Options(eleve: Signal<Option<Uuid>>) -> impl IntoView {
@@ -124,6 +148,7 @@ fn Options(eleve: Signal<Option<Uuid>>) -> impl IntoView {
         <section aria-labelledby="sex-options">
             <h2 id="sex-options" class="vs-section-titre">"Sorties autorisées"</h2>
             <RetourEcriture ecriture=ecriture/>
+            <AujourdHui eleve=eleve/>
             {move || match choix.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| choix.refetch())/> }.into_any(),

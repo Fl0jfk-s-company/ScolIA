@@ -43,6 +43,8 @@ pub struct Cours {
     pub groupe_id: Option<Uuid>,
     pub intervenants: Vec<Uuid>,
     pub eleves: BTreeSet<Uuid>,
+    /// Barrette (STR-58) : les cours d'une même barrette ont lieu au même moment.
+    pub barrette: Option<Uuid>,
 }
 
 /// Un seuil de journée : obligatoire (jamais aggravé) ou souhaité (se paie `poids`).
@@ -180,6 +182,10 @@ impl Alea {
     }
 }
 
+fn exige(piece: &Piece) -> bool {
+    piece.lieu_impose.is_some() || piece.type_lieu.is_some()
+}
+
 fn semaines_se_recoupent(a: &str, b: &str) -> bool {
     a == "toutes" || b == "toutes" || a == b
 }
@@ -190,6 +196,9 @@ struct Etat<'a> {
     cours_de: Vec<usize>,
     /// Deux cours partagent des élèves.
     conflit_public: Vec<Vec<bool>>,
+    /// Classes ou groupes occupés par chaque cours (plusieurs pour une barrette réunie).
+    publics: Vec<Vec<Uuid>>,
+    barrettes: barrettes::Barrettes,
     position: Vec<Option<Position>>,
     /// Pièces posées, par jour (indice = jour).
     par_jour: [Vec<usize>; 8],
@@ -221,6 +230,9 @@ impl<'a> Etat<'a> {
         if fin > self.e.demi_journees.len() {
             return false;
         }
+        if self.barrettes.imposees.get(&piece.id).is_some_and(|c| *c != (jour, debut)) {
+            return false;
+        }
         let demi = &self.e.demi_journees[debut];
         (debut..fin).all(|i| {
             &self.e.demi_journees[i] == demi
@@ -249,8 +261,7 @@ impl<'a> Etat<'a> {
             || self.cours(p).intervenants.iter().any(|x| self.cours(q).intervenants.contains(x))
     }
 
-    fn salles_possibles(&self, p: usize) -> Vec<Uuid> {
-        let piece = &self.e.pieces[p];
+    fn salles_pour(&self, piece: &Piece) -> Vec<Uuid> {
         if let Some(l) = piece.lieu_impose {
             return vec![l];
         }
@@ -260,31 +271,43 @@ impl<'a> Etat<'a> {
         }
     }
 
+    fn salles_possibles(&self, p: usize) -> Vec<Uuid> {
+        self.salles_pour(&self.e.pieces[p])
+    }
+
     fn exige_salle(&self, p: usize) -> bool {
-        let piece = &self.e.pieces[p];
-        piece.lieu_impose.is_some() || piece.type_lieu.is_some()
+        exige(&self.e.pieces[p])
     }
 
     /// Choix de la salle pour une case, en écartant celles prises par `occupants`. `None` : aucune salle libre.
-    fn salle_libre(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Option<Vec<Uuid>> {
-        let duree = self.e.pieces[p].duree;
-        if !self.exige_salle(p) {
+    fn salle_de(
+        &self,
+        p: usize,
+        piece: &Piece,
+        jour: i16,
+        debut: usize,
+        ignores: &[usize],
+        prises: &[Uuid],
+    ) -> Option<Vec<Uuid>> {
+        let duree = piece.duree;
+        let dispo = |l: Uuid| !prises.contains(&l) && self.salle_dispo(p, l, jour, debut, duree, ignores);
+        if !exige(piece) {
             // Une pièce sans exigence garde les salles qu'elle avait, si elles sont libres.
-            let anciennes = self.e.pieces[p].actuelle.as_ref().map(|a| a.lieux.clone()).unwrap_or_default();
+            let anciennes = piece.actuelle.as_ref().map(|a| a.lieux.clone()).unwrap_or_default();
             return Some(
                 anciennes
                     .into_iter()
-                    .filter(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
+                    .filter(|l| dispo(*l))
                     .collect(),
             );
         }
-        let mut possibles = self.salles_possibles(p);
+        let mut possibles = self.salles_pour(piece);
         // La salle d'origine d'abord (stabilité).
-        if let Some(a) = &self.e.pieces[p].actuelle {
+        if let Some(a) = &piece.actuelle {
             // Plusieurs salles déjà réservées ensemble : on les garde toutes si elles restent libres.
             if a.lieux.len() > 1
                 && a.lieux.iter().any(|l| possibles.contains(l))
-                && a.lieux.iter().all(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
+                && a.lieux.iter().all(|l| dispo(*l))
             {
                 return Some(a.lieux.clone());
             }
@@ -292,8 +315,26 @@ impl<'a> Etat<'a> {
         }
         possibles
             .into_iter()
-            .find(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
+            .find(|l| dispo(*l))
             .map(|l| vec![l])
+    }
+
+    /// Salles d'une séance et de celles qu'elle porte (barrette), toutes différentes.
+    fn salles_lot(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Option<Vec<Vec<Uuid>>> {
+        let piece = &self.e.pieces[p];
+        let suite = self.barrettes.suiveuses.get(&piece.id).map(Vec::as_slice).unwrap_or_default();
+        let mut prises = Vec::new();
+        let mut lot = Vec::with_capacity(1 + suite.len());
+        for x in std::iter::once(piece).chain(suite) {
+            let lieux = self.salle_de(p, x, jour, debut, ignores, &prises)?;
+            prises.extend(lieux.iter().copied());
+            lot.push(lieux);
+        }
+        Some(lot)
+    }
+
+    fn salle_libre(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Option<Vec<Uuid>> {
+        self.salles_lot(p, jour, debut, ignores).map(|l| l.concat())
     }
 
     fn salle_dispo(&self, p: usize, salle: Uuid, jour: i16, debut: usize, duree: usize, ignores: &[usize]) -> bool {
@@ -602,17 +643,14 @@ impl<'a> Etat<'a> {
         let mut q = Qualite::default();
         let mut classes: BTreeSet<Uuid> = BTreeSet::new();
         let mut profs: BTreeSet<Uuid> = BTreeSet::new();
-        for c in &self.e.cours {
-            classes.extend(c.classe_id.or(c.groupe_id));
+        for (i, c) in self.e.cours.iter().enumerate() {
+            classes.extend(self.publics[i].iter().copied());
             profs.extend(c.intervenants.iter().copied());
         }
         for &jour in &self.e.jours {
             // Limites de journée : par classe (ou groupe) puis par professeur.
             for k in &classes {
-                let du = |p: usize| {
-                    let c = self.cours(p);
-                    c.classe_id.or(c.groupe_id) == Some(*k)
-                };
+                let du = |p: usize| self.publics[self.cours_de[p]].contains(k);
                 let limite = self.e.cours.iter().find(|c| c.classe_id.or(c.groupe_id) == Some(*k));
                 if let Some(l) = limite.and_then(|c| self.e.limites_cours.get(&c.id)) {
                     let (pause, amplitude) = self.depassement(self.masque(jour, du), l);
@@ -627,10 +665,7 @@ impl<'a> Etat<'a> {
                 q.journees_longues += u32::from(amplitude > 0);
             }
             for k in &classes {
-                q.trous_classes += trous(self.masque(jour, |p| {
-                    let c = self.cours(p);
-                    c.classe_id.or(c.groupe_id) == Some(*k)
-                }));
+                q.trous_classes += trous(self.masque(jour, |p| self.publics[self.cours_de[p]].contains(k)));
             }
             for a in &profs {
                 q.trous_professeurs += trous(self.masque(jour, |p| self.cours(p).intervenants.contains(a)));
@@ -670,23 +705,38 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     let mut e = entree.clone();
     e.jours.retain(|j| (1..=7).contains(j));
     e.demi_journees.truncate(CRENEAUX_MAX);
-    let index: HashMap<Uuid, usize> = e.cours.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     // Une pièce dont le cours est inconnu (fermé) est laissée de côté.
-    e.pieces.retain(|p| index.contains_key(&p.cours_id) && p.duree >= 1);
-    let conflit: Vec<Vec<bool>> = e
+    let connus: HashSet<Uuid> = e.cours.iter().map(|c| c.id).collect();
+    e.pieces.retain(|p| connus.contains(&p.cours_id) && p.duree >= 1);
+    let barrettes = barrettes::reunir(&mut e, r.mode);
+    let index: HashMap<Uuid, usize> = e.cours.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+    // Les cours d'origine réunis sous chaque cours (lui-même s'il n'est pas porteur).
+    let membres: Vec<Vec<usize>> = e
         .cours
         .iter()
         .enumerate()
-        .map(|(i, a)| {
-            e.cours
-                .iter()
-                .enumerate()
-                .map(|(j, b)| {
-                    i != j
-                        && (a.classe_id.is_some() && a.classe_id == b.classe_id
-                            || a.groupe_id.is_some() && a.groupe_id == b.groupe_id
-                            || !a.eleves.is_disjoint(&b.eleves))
-                })
+        .map(|(i, c)| match barrettes.membres.get(&c.id) {
+            Some(ids) => ids.iter().filter_map(|id| index.get(id).copied()).collect(),
+            None => vec![i],
+        })
+        .collect();
+    let publics: Vec<Vec<Uuid>> = membres
+        .iter()
+        .map(|m| m.iter().filter_map(|&x| e.cours[x].classe_id.or(e.cours[x].groupe_id)).collect())
+        .collect();
+    let en_conflit = |x: usize, y: usize| {
+        let (a, b) = (&e.cours[x], &e.cours[y]);
+        let meme_classe = a.classe_id.is_some() && a.classe_id == b.classe_id;
+        if x == y || a.barrette.is_some() && a.barrette == b.barrette && !meme_classe {
+            // Alignés : les élèves choisissent l'un des cours.
+            return false;
+        }
+        meme_classe || a.groupe_id.is_some() && a.groupe_id == b.groupe_id || !a.eleves.is_disjoint(&b.eleves)
+    };
+    let conflit: Vec<Vec<bool>> = (0..e.cours.len())
+        .map(|i| {
+            (0..e.cours.len())
+                .map(|j| i != j && membres[i].iter().any(|&x| membres[j].iter().any(|&y| en_conflit(x, y))))
                 .collect()
         })
         .collect();
@@ -695,6 +745,8 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
         e: &e,
         cours_de: e.pieces.iter().map(|p| index[&p.cours_id]).collect(),
         conflit_public: conflit,
+        publics,
+        barrettes,
         position: vec![None; total],
         par_jour: Default::default(),
         budget: r.budget,
@@ -787,24 +839,40 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     }
 
     let mut res = Resultat { qualite: etat.qualite(), budget_epuise: etat.budget == 0, ..Default::default() };
+    let ejectee = |p: &Piece, pos: &Position| {
+        p.actuelle.as_ref().is_some_and(|a| a.jour != pos.jour || a.debut != pos.debut)
+    };
     for (i, p) in e.pieces.iter().enumerate() {
-        match &etat.position[i] {
+        let suite = etat.barrettes.suiveuses.get(&p.id).map(Vec::as_slice).unwrap_or_default();
+        let origine = |cours: Uuid| etat.barrettes.membres.get(&cours).and_then(|m| m.first().copied()).unwrap_or(cours);
+        match etat.position[i].clone() {
             Some(pos) => {
-                if p.actuelle.as_ref().is_some_and(|a| a.jour != pos.jour || a.debut != pos.debut) {
-                    res.deplacees += 1;
+                // Les salles d'une barrette se répartissent entre ses séances.
+                let lot = if suite.is_empty() { None } else { etat.salles_lot(i, pos.jour, pos.debut, &[]) };
+                let mut lot = lot.unwrap_or_else(|| vec![pos.lieux.clone()]).into_iter();
+                res.deplacees += u32::from(ejectee(p, &pos));
+                let tete = barrettes::position_suiveuse(&pos, lot.next().unwrap_or_default());
+                res.placements.push((p.id, tete));
+                for x in suite {
+                    let x_pos = barrettes::position_suiveuse(&pos, lot.next().unwrap_or_default());
+                    res.deplacees += u32::from(ejectee(x, &x_pos));
+                    res.placements.push((x.id, x_pos));
                 }
-                res.placements.push((p.id, pos.clone()));
             }
-            None => res.non_placees.push(NonPlacee {
-                piece_id: p.id,
-                cours_id: p.cours_id,
-                duree: p.duree,
-                raison: etat.raison(i),
-            }),
+            None => {
+                let raison = etat.raison(i);
+                res.non_placees.push(NonPlacee { piece_id: p.id, cours_id: origine(p.cours_id), duree: p.duree, raison: raison.clone() });
+                for x in suite {
+                    res.non_placees.push(NonPlacee { piece_id: x.id, cours_id: x.cours_id, duree: x.duree, raison: raison.clone() });
+                }
+            }
         }
     }
     res
 }
+
+#[path = "edt_barrettes.rs"]
+mod barrettes;
 
 #[cfg(test)]
 #[path = "edt_moteur_tests.rs"]

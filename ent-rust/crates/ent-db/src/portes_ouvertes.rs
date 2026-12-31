@@ -220,7 +220,7 @@ async fn prevenir_visiteur(
         Avis::Confirmation => (
             "Votre visite aux portes ouvertes",
             format!(
-                "Vous êtes inscrit : {}, le {} à {}.\n\n{lieu}\n\nModifier ou annuler : {lien}\n",
+                "Vous êtes inscrit : {}, le {} à {}.\n\n{lieu}\n\nVotre code à présenter à l'accueil, et pour modifier ou annuler : {lien}\n",
                 v.titre, v.quand, v.heure
             ),
             Some(invitation_ics(
@@ -259,6 +259,29 @@ async fn prevenir_visiteur(
         },
     )
     .await
+}
+
+/// Contenu du code présenté à l'accueil : le pointage est ensuite contrôlé par les droits de la personne qui lit.
+pub(crate) fn code_visite(visite: Uuid) -> String {
+    format!("ENT-PO:{visite}")
+}
+
+/// Le code en image vectorielle, avec sa marge blanche de quatre modules.
+fn qr_svg(texte: &str) -> Option<String> {
+    let q = ent_pdf::Qr::encoder(texte.as_bytes()).ok()?;
+    let n = q.taille();
+    let mut d = String::new();
+    for y in 0..n {
+        for x in 0..n {
+            if q.module(x, y) {
+                d += &format!("M{} {}h1v1h-1z", x + 4, y + 4);
+            }
+        }
+    }
+    let c = n + 8;
+    Some(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {c} {c}\" role=\"img\" aria-label=\"Code de visite\"><rect width=\"{c}\" height=\"{c}\" fill=\"#fff\"/><path d=\"{d}\" fill=\"#000\"/></svg>"
+    ))
 }
 
 struct Saisie {
@@ -475,6 +498,11 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let creneaux = publics(creneaux_tx(&mut tx, etab, v.edition_id).await?);
+        let qr_svg = if v.statut == "annule" {
+            None
+        } else {
+            qr_svg(&code_visite(id))
+        };
         Ok(PoMaVisiteDto {
             titre: v.titre,
             jour: v.jour,
@@ -486,6 +514,7 @@ impl PgEnt {
             creneau_id: v.creneau_id,
             avis_attendu: v.avis_attendu,
             creneaux,
+            qr_svg,
         })
     }
 

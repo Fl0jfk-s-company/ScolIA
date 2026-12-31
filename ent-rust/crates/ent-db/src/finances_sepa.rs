@@ -2296,6 +2296,74 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
     Ok((du, retard_max))
 }
 
+/// Palier 0 : trois jours avant une échéance que la famille règle elle-même, un avis dans l'application, une
+/// seule fois. Rien pour ce qui sera prélevé, gelé, passé en perte, attendu d'un organisme, en demande de
+/// report ou sous pause de relance.
+pub(crate) async fn informer_echeances_proches_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<i64, EntDbError> {
+    let limite = jour + chrono::Duration::days(3);
+    let factures: Vec<FactureRow> = sqlx::query_as(&format!(
+        "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
+            AND EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.etablissement_id = f.etablissement_id
+                   AND e.facture_id = f.id AND e.date_echeance BETWEEN $2 AND $3)
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_relance_pause p WHERE p.etablissement_id = f.etablissement_id
+                   AND p.foyer_id = f.foyer_id AND p.levee_le IS NULL AND p.jusqu_au >= $2)
+            AND NOT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = f.etablissement_id
+                   AND d.facture_id = f.id AND (d.statut = 'en_attente'
+                        OR (d.statut = 'acceptee' AND COALESCE(d.date_retenue, d.date_souhaitee) >= $2)))
+          ORDER BY f.emise_at"
+    ))
+    .bind(etab)
+    .bind(jour)
+    .bind(limite)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut envois = 0;
+    for f in factures {
+        if crate::paiements_rtransactions::relances_suspendues(conn, etab, f.foyer_id, jour).await? {
+            continue;
+        }
+        let preleve = crate::finances_famille_vue::sera_preleve(conn, etab, f.foyer_id).await?;
+        let (attendu,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+              WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut a_la_charge = (f.reste() - attendu).max(0);
+        for (e, couvert) in echeances_couvertes(conn, etab, &f).await? {
+            let du = (e.montant_centimes - couvert).min(a_la_charge);
+            a_la_charge -= du.max(0);
+            let pris = match e.rejet_suite.as_deref() {
+                Some(suite) => suite == "representation",
+                None => preleve || matches!(e.prelevement.as_deref(), Some("prevu" | "exporte")),
+            };
+            if du <= 0 || pris || e.gelee || e.perdue || e.date_echeance < jour || e.date_echeance > limite {
+                continue;
+            }
+            let corps = format!("Échéance du {} : {}", e.date_echeance.format("%d/%m"), crate::finances::euros(du));
+            envois += crate::finances::notifier_payeurs(
+                conn,
+                etab,
+                f.foyer_id,
+                e.id,
+                "fin.echeance_proche",
+                "Échéance à venir",
+                &corps,
+            )
+            .await?;
+        }
+    }
+    Ok(envois)
+}
+
 /// Propose les relances dues (aucun envoi) : un palier par facture en retard, hors foyers en pause.
 pub(crate) async fn proposer_relances_tx(
     conn: &mut PgConnection,

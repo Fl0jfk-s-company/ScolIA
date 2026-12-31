@@ -17,6 +17,8 @@ pub const TITRE_MAX: usize = 120;
 pub const VALIDITE_APERCU_MINUTES: i64 = 30;
 /// Délai pendant lequel l'auteur (ou le valideur) peut encore annuler, sans trace côté destinataire.
 pub const DELAI_ANNULATION_MINUTES: i64 = 10;
+/// Programmation d'un envoi : au plus trois mois à l'avance.
+pub const PROGRAMMATION_MAX_JOURS: i64 = 92;
 /// Seuils « quatre yeux » : au-delà, un second responsable valide.
 pub const SEUIL_PERSONNES: i64 = 500;
 pub const SEUIL_SEGMENTS_SMS: i64 = 200;
@@ -32,7 +34,11 @@ pub const ENVELOPPE: &str = "Nouveau message de l'établissement : à lire dans 
 pub enum AudienceType {
     Etablissement,
     Classe,
+    Niveau,
+    Groupe,
     NonLecteurs,
+    /// Correctif adressé aux seules personnes qui ont reçu le message d'origine, lu ou non.
+    Correctif,
 }
 
 impl AudienceType {
@@ -40,7 +46,10 @@ impl AudienceType {
         match self {
             Self::Etablissement => "etablissement",
             Self::Classe => "classe",
+            Self::Niveau => "niveau",
+            Self::Groupe => "groupe",
             Self::NonLecteurs => "non_lecteurs",
+            Self::Correctif => "correctif",
         }
     }
 }

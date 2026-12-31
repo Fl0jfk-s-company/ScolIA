@@ -196,6 +196,13 @@ fn BlocEvenements(nuit: NaiveDate) -> impl IntoView {
                                                         Ok("Événement transmis.".to_string())
                                                     }))/>
                                             })}
+                                            <BoutonConfirme id=format!("nu-fa-{id}") libelle="Prévenir la famille" titre="Prévenir la famille"
+                                                message="Les titulaires recevront un avis sans détail ni nom d'un autre élève. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_prevenir_famille(id).await?;
+                                                    Ok("Famille prévenue.".to_string())
+                                                }))/>
                                             {(!deja_demandee).then(|| view! {
                                                 <BoutonConfirme id=format!("nu-iv-{id}") libelle="Demander une intervention" titre="Demander une intervention"
                                                     message="Une intervention sera demandée pour cet événement. Continuer ?" danger=true

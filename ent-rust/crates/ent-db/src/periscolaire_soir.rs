@@ -103,6 +103,8 @@ impl PgEnt {
             &l.iter().map(|x| x.eleve_id).collect::<Vec<_>>(),
         )
         .await?;
+        let mut annonces =
+            crate::periscolaire_annonces::annonces_tx(&mut tx, etab, &[seance_id]).await?;
         let mut out: Vec<AttenduDto> = l
             .into_iter()
             .map(|x| AttenduDto {
@@ -111,6 +113,7 @@ impl PgEnt {
                 eleve_libelle: noms.get(&x.eleve_id).cloned().unwrap_or_default(),
                 etat: "inscrit".to_string(),
                 ponctuel: x.ponctuel,
+                annonce: annonces.remove(&(seance_id, x.eleve_id)),
             })
             .collect();
         out.sort_by(|a, b| {
@@ -354,7 +357,7 @@ impl PgEnt {
                   FROM ent_per_seance s
                   JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
                  WHERE s.etablissement_id = $1 AND s.jour = $2
-                   AND ($4::uuid IS NULL OR a.responsable_agent_id = $4 OR s.suppleant_agent_id = $4)
+                   AND ($4::uuid IS NULL OR a.responsable_agent_id = $4 OR s.suppleant_agent_id = $4 OR $4 = ANY(s.renfort_agent_ids))
              ), eleves AS (
                 SELECT o.seance_id, i.eleve_id, false AS ponctuel
                   FROM soir o JOIN ent_per_inscription i ON i.etablissement_id = $1 AND i.activite_id = o.activite_id AND i.etat = 'inscrit'
@@ -384,6 +387,12 @@ impl PgEnt {
         .bind(etab).bind(jour).bind(wd).bind(agent).fetch_all(&mut *tx).await.map_err(db)?;
         let noms =
             libelles_eleves_tx(&mut tx, etab, &l.iter().map(|x| x.0).collect::<Vec<_>>()).await?;
+        let mut annonces = crate::periscolaire_annonces::annonces_tx(
+            &mut tx,
+            etab,
+            &l.iter().map(|x| x.1).collect::<Vec<_>>(),
+        )
+        .await?;
         let mut lignes: Vec<HorsCoursLigneDto> = l
             .into_iter()
             .map(
@@ -411,7 +420,15 @@ impl PgEnt {
                     heure_fin,
                     encadrant,
                     ponctuel,
-                    situation: situation(remis, annulee, absent, statut.as_deref(), parti.as_deref()).to_string(),
+                    annonce: annonces.remove(&(seance_id, eleve_id)),
+                    situation: situation(
+                        remis,
+                        annulee,
+                        absent,
+                        statut.as_deref(),
+                        parti.as_deref(),
+                    )
+                    .to_string(),
                 },
             )
             .collect();

@@ -13,12 +13,15 @@ use uuid::Uuid;
 use crate::auth::EntSession;
 use crate::routes::map_db;
 use crate::AppState;
+use ent_types::sorties_portail::SortieAnticipeeDto;
 
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/eleves/{id}/sorties/choix", get(choix))
+        .route("/eleves/{id}/sorties/aujourdhui", get(aujourdhui))
+        .route("/vs/sorties/anticipees", get(anticipees))
         .route(
             "/eleves/{id}/sorties/demandes/{demande}/annuler",
             post(annuler),
@@ -50,6 +53,26 @@ async fn choix(
 ) -> Res<Json<ChoixSortieDto>> {
     s.ent
         .choix_sortie_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn aujourdhui(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<SortieAnticipeeDto>>> {
+    s.ent
+        .sortie_anticipee_eleve_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn anticipees(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SortieAnticipeeDto>>> {
+    s.ent
+        .sorties_anticipees_du_jour_a(se.etablissement_id, se.user_id, &se.role)
         .await
         .map(Json)
         .map_err(map_db)

@@ -29,7 +29,7 @@ use crate::tenant_tx::TenantTx;
 
 const NATURES: [&str; 7] = ["club", "association_sportive", "etude", "garderie", "atelier", "accompagnement", "autre"];
 const SOURCES_AUTORISATION: [&str; 4] = ["famille", "secretariat", "majeur", "direction"];
-const MOTIFS_RETRAIT: [&str; 5] = ["famille", "eleve", "etablissement", "fin_activite", "autre"];
+const MOTIFS_RETRAIT: [&str; 6] = ["famille", "eleve", "etablissement", "fin_activite", "autre", "exclusion"];
 const MOTIFS_SEANCE: [&str; 5] = ["absence_animateur", "fermeture", "meteo", "effectif", "autre"];
 const ORGANISATEURS: [&str; 5] = ["region", "departement", "commune", "etablissement", "autre"];
 const PERIODE_MAX_JOURS: i64 = 400;
@@ -110,18 +110,33 @@ pub(crate) async fn dto_activite_tx(conn: &mut PgConnection, etab: Uuid, a: Lign
     // Une place proposée ou réservée n'est pas libre pour les autres.
     let libres_de = match a.places {
         Some(p) => Some(
-            (i64::from(p) - i64::from(crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?)
+            (i64::from(p)
+                - i64::from(
+                    crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?,
+                )
                 - crate::periscolaire_places::places_prises_tx(&mut *conn, etab, a.id).await?)
-            .max(0),
+                .max(0),
         ),
         None => None,
     };
     Ok(ActiviteDto {
-        id: a.id, code: a.code, libelle: a.libelle, nature: a.nature, site_id: a.site_id,
-        responsable_agent_id: a.responsable_agent_id, places: a.places, inscrits, en_attente: attente,
+        id: a.id,
+        code: a.code,
+        libelle: a.libelle,
+        nature: a.nature,
+        site_id: a.site_id,
+        responsable_agent_id: a.responsable_agent_id,
+        places: a.places,
+        inscrits,
+        en_attente: attente,
         places_restantes: libres_de,
-        jours: a.jours, heure_debut: a.heure_debut, heure_fin: a.heure_fin, du: a.du, au: a.au,
-        tarif_centimes: a.tarif_centimes, etat: a.etat,
+        jours: a.jours,
+        heure_debut: a.heure_debut,
+        heure_fin: a.heure_fin,
+        du: a.du,
+        au: a.au,
+        tarif_centimes: a.tarif_centimes,
+        etat: a.etat,
     })
 }
 
@@ -139,14 +154,24 @@ struct LigneInscription {
 impl LigneInscription {
     fn dto(&self, promue: Vec<Uuid>) -> InscriptionDto {
         InscriptionDto {
-            id: self.id, activite_id: self.activite_id, eleve_id: self.eleve_id,
-            etat: if self.etat == "attente" && self.propose_jusqu_au.is_some() { "proposee".to_string() } else { self.etat.clone() },
-            rang_attente: self.rang_attente, autorisee_le: self.autorisee_le, promue, eleve_libelle: String::new(),
+            id: self.id,
+            activite_id: self.activite_id,
+            eleve_id: self.eleve_id,
+            etat: if self.etat == "attente" && self.propose_jusqu_au.is_some() {
+                "proposee".to_string()
+            } else {
+                self.etat.clone()
+            },
+            rang_attente: self.rang_attente,
+            autorisee_le: self.autorisee_le,
+            promue,
+            eleve_libelle: String::new(),
         }
     }
 }
 
-const COLS_INSCRIPTION: &str = "id, activite_id, eleve_id, etat, rang_attente, autorisee_le, propose_jusqu_au";
+const COLS_INSCRIPTION: &str =
+    "id, activite_id, eleve_id, etat, rang_attente, autorisee_le, propose_jusqu_au";
 
 async fn inscription_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneInscription, EntDbError> {
     sqlx::query_as(&format!("SELECT {COLS_INSCRIPTION} FROM ent_per_inscription WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
@@ -163,8 +188,11 @@ pub(crate) async fn placer_tx(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, 
         return Ok("attente_autorisation".into());
     }
     let prises = crate::periscolaire_places::places_prises_tx(&mut *conn, etab, a.id).await?;
-    let reservees = i64::from(crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?);
-    if a.places.is_none_or(|p| prises < i64::from(p) - reservees && !regle.attend_tirage) {
+    let reservees =
+        i64::from(crate::periscolaire_places::reservees_tx(&mut *conn, etab, a.id).await?);
+    if a.places
+        .is_none_or(|p| prises < i64::from(p) - reservees && !regle.attend_tirage)
+    {
         sqlx::query("UPDATE ent_per_inscription SET etat = 'inscrit', rang_attente = NULL WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(inscription).execute(&mut *conn).await.map_err(ecriture)?;
         if let Some(m) = a.tarif_centimes.filter(|m| *m > 0 && regle.facturer) {
@@ -337,7 +365,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut n = cars;
         for id in inscriptions {
-            self.retirer_interne(etab, None, id, &RetirerBody { motif: "etablissement".to_string() }).await?;
+            self.retirer_interne(etab, None, id, &RetirerBody { motif: "etablissement".to_string(), decision: None }).await?;
             n += 1;
         }
         Ok(n)
@@ -393,6 +421,13 @@ impl PgEnt {
             return Err(conflit("Les inscriptions ne sont pas ouvertes pour cette activité."));
         }
         eleve_existe_tx(&mut tx, etab, b.eleve_id).await?;
+        let exclu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_motif = 'exclusion')",
+        )
+        .bind(etab).bind(activite_id).bind(b.eleve_id).fetch_one(&mut *tx).await.map_err(db)?;
+        if exclu {
+            return Err(conflit("Cet élève a été exclu de cette activité."));
+        }
         atelier_exiger_tx(&mut tx, etab, CibleAtelier::Activite(activite_id), b.eleve_id, jour).await?;
         if let Some(c) = crate::periscolaire_regles::critere_manquant_tx(&mut tx, etab, activite_id, b.eleve_id, jour.max(a.du)).await? {
             return Err(conflit(crate::periscolaire_regles::message_critere(c)));
@@ -460,6 +495,11 @@ impl PgEnt {
         if !MOTIFS_RETRAIT.contains(&b.motif.as_str()) {
             return Err(invalide("Motif de retrait inconnu."));
         }
+        let decision = b.decision.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        if b.motif == "exclusion" && !decision.is_some_and(|d| (10..=500).contains(&d.chars().count())) {
+            return Err(invalide("Une exclusion demande une décision écrite (10 à 500 caractères)."));
+        }
+        let decision = decision.filter(|_| b.motif == "exclusion");
         let actor: Option<Uuid> = actor.into();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l0 = inscription_tx(&mut tx, etab, id).await?;
@@ -471,17 +511,18 @@ impl PgEnt {
         // Une place proposée et refusée se libère comme une place occupée.
         let occupait = l.etat == "inscrit" || l.propose_jusqu_au.is_some();
         sqlx::query(
-            "UPDATE ent_per_inscription SET etat = 'retire', rang_attente = NULL, retire_motif = $3, retire_le = now(), propose_jusqu_au = NULL, sur_reserve = false
+            "UPDATE ent_per_inscription SET etat = 'retire', rang_attente = NULL, retire_motif = $3, retire_le = now(), exclusion_decision = $4, propose_jusqu_au = NULL, sur_reserve = false
               WHERE etablissement_id = $1 AND id = $2",
         )
-        .bind(etab).bind(id).bind(&b.motif).execute(&mut *tx).await.map_err(ecriture)?;
+        .bind(etab).bind(id).bind(&b.motif).bind(decision).execute(&mut *tx).await.map_err(ecriture)?;
         sqlx::query("UPDATE ent_per_a_facturer SET annule_le = now() WHERE etablissement_id = $1 AND inscription_id = $2 AND consomme_le IS NULL AND annule_le IS NULL")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
         let mut promues = Vec::new();
         let delai = crate::periscolaire_places::delai_attente_tx(&mut tx, etab).await?;
         if occupait && a.etat == "ouverte" && delai > 0 {
             // PSC-132 : la place libérée est proposée à la famille, avec un délai, au lieu d'être attribuée d'office.
-            crate::periscolaire_places::proposer_suivante_tx(&mut tx, etab, &a, delai, actor).await?;
+            crate::periscolaire_places::proposer_suivante_tx(&mut tx, etab, &a, delai, actor)
+                .await?;
         } else if occupait && a.etat == "ouverte" {
             let file: Vec<(Uuid, Uuid)> = sqlx::query_as(
                 "SELECT id, eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'attente'
@@ -510,6 +551,12 @@ impl PgEnt {
                 promues.push(sid);
                 break;
             }
+        }
+        if let Some(d) = decision {
+            crate::periscolaire_suites::prevenir_familles_tx(
+                &mut tx, etab, &[l.eleve_id], id, "periscolaire.exclusion", "Exclusion d'une activité",
+                &format!("Votre enfant n'est plus inscrit à l'activité « {} ». Décision de l'établissement : {d}", a.libelle),
+            ).await?;
         }
         let payload = json!({ "inscription_id": id, "activite_id": a.id, "etat": "retire", "motif": b.motif });
         journal_tx(&mut tx, etab, Some(l.eleve_id), "activite_retrait", "Inscription retirée", payload.clone(), actor).await?;
@@ -593,7 +640,7 @@ impl PgEnt {
             if let Some(agent) = agent_du_compte_tx(&mut tx, etab, actor, jour).await?.map(|x| x.agent_id) {
                 let sien: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_per_activite WHERE etablissement_id = $1 AND id = $2 AND responsable_agent_id = $3)
-                         OR EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 AND suppleant_agent_id = $3 AND jour >= $4)",
+                         OR EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 AND (suppleant_agent_id = $3 OR $3 = ANY(renfort_agent_ids)) AND jour >= $4)",
                 )
                 .bind(etab).bind(activite_id).bind(agent).bind(jour).fetch_one(&mut *tx).await.map_err(db)?;
                 if sien {
@@ -618,7 +665,15 @@ impl PgEnt {
                 return Ok(());
             }
         }
-        self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await
+        if let (Some(p), Some(s)) = (propre, seance) {
+            let renfort: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2 AND $3 = ANY(renfort_agent_ids))")
+                .bind(etab).bind(s).bind(p).fetch_one(&mut **tx).await.map_err(db)?;
+            if renfort {
+                return Ok(());
+            }
+        }
+        self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer)
+            .await
     }
 
     pub async fn annuler_seance_activite_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &AnnulerSeanceBody) -> Result<SeanceDto, EntDbError> {
@@ -689,7 +744,18 @@ impl PgEnt {
                 return Err(invalide("Un élève ne figure qu'une fois dans l'appel."));
             }
         }
-        for e in attendus.iter().chain(statuts.keys().filter(|e| !attendus.contains(*e))) {
+        // R-PS34 : l'effectif présent ne dépasse pas l'encadrement, sauf dérogation motivée.
+        let presents: Vec<Uuid> = statuts
+            .iter()
+            .filter(|(_, s)| **s == "present")
+            .map(|(e, _)| *e)
+            .collect();
+        crate::periscolaire_encadrement::exiger_encadrement_tx(&mut tx, etab, seance_id, &presents)
+            .await?;
+        for e in attendus
+            .iter()
+            .chain(statuts.keys().filter(|e| !attendus.contains(*e)))
+        {
             let st = statuts.get(e).copied().unwrap_or("absent");
             sqlx::query(
                 "INSERT INTO ent_per_presence (id, etablissement_id, seance_id, eleve_id, statut, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)

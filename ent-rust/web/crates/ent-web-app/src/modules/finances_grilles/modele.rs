@@ -120,6 +120,44 @@ pub fn euros(centimes: i64) -> String {
     format!("{signe}{groupes},{:02}\u{a0}€", abs % 100)
 }
 
+/// Une ligne de l'éditeur de tranches, telle que saisie.
+pub struct LigneTranche {
+    pub code: String,
+    pub libelle: String,
+    pub min: String,
+    pub max: String,
+}
+
+/// Lignes vides ignorées ; le zéro est permis comme borne basse. Le serveur juge les chevauchements.
+pub fn lire_tranches(
+    lignes: &[LigneTranche],
+) -> Result<Vec<ent_web_api::finances_grilles::NouvelleTranche>, String> {
+    let borne = |s: &str| -> Result<i64, String> {
+        if matches!(s.trim(), "0" | "0,00" | "0.00") {
+            return Ok(0);
+        }
+        centimes_depuis_saisie(s).map_err(str::to_string)
+    };
+    lignes
+        .iter()
+        .filter(|l| {
+            ![&l.code, &l.libelle, &l.min, &l.max]
+                .iter()
+                .all(|s| s.trim().is_empty())
+        })
+        .map(|l| {
+            Ok(ent_web_api::finances_grilles::NouvelleTranche {
+                code: l.code.trim().to_uppercase(),
+                libelle: l.libelle.trim().to_string(),
+                qf_min_centimes: borne(&l.min)?,
+                qf_max_centimes: (!l.max.trim().is_empty())
+                    .then(|| borne(&l.max))
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
 /// Saisie d'un montant en euros (`12`, `12,5`, `1 200,00`, `12.50`) → centimes, strictement positif.
 pub fn centimes_depuis_saisie(s: &str) -> Result<i64, &'static str> {
     let propre: String = s
@@ -403,5 +441,32 @@ mod tests {
         let l = lien_telechargement("a;b é", "text/csv");
         assert!(l.starts_with("data:text/csv;charset=utf-8,"));
         assert!(l.contains("a%3Bb%20%C3%A9"));
+    }
+}
+
+#[cfg(test)]
+mod tests_tranches {
+    use super::*;
+
+    #[test]
+    fn lignes_vides_ignorees_et_zero_permis() {
+        let l = |c: &str, min: &str, max: &str| LigneTranche {
+            code: c.into(),
+            libelle: c.into(),
+            min: min.into(),
+            max: max.into(),
+        };
+        let t = lire_tranches(&[l("t1", "0", "500"), l("", "", ""), l("t2", "500", "")]).unwrap();
+        assert_eq!(
+            (
+                t.len(),
+                t[0].code.as_str(),
+                t[0].qf_min_centimes,
+                t[0].qf_max_centimes,
+                t[1].qf_max_centimes
+            ),
+            (2, "T1", 0, Some(50_000), None)
+        );
+        assert!(lire_tranches(&[l("t1", "x", "")]).is_err());
     }
 }

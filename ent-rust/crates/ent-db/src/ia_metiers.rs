@@ -1032,6 +1032,28 @@ impl PgEnt {
                     .collect();
                 vue("Brouillons :".into(), lignes, "Aucun brouillon.")
             }
+            "finances.expliquer_ligne" => {
+                let lignes = self
+                    .ia_expliquer_facture(etab, acteur, role, saisie)
+                    .await?;
+                vue("Lignes de la facture :".into(), lignes, "Aucune facture à ce numéro.")
+            }
+            "finances.solde" => {
+                let lignes = self.ia_solde_eleve(etab, acteur, role, cible()?).await?;
+                vue("Reste à payer :".into(), lignes, "Rien n'est dû.")
+            }
+            "finances.simuler_grille" => {
+                let (titre, lignes) = self.ia_simuler_grille(etab, acteur, role).await?;
+                vue(titre, lignes, "Aucune famille type.")
+            }
+            "finances.etat_contributions" => {
+                let (titre, lignes) = self.ia_etat_contributions(etab, acteur, role).await?;
+                vue(titre, lignes, "Rien de facturé.")
+            }
+            "finances.avoirs_lot" => {
+                let (titre, lignes) = self.ia_avoirs_lot(etab, acteur, role, saisie).await?;
+                vue(titre, lignes, "Aucune ligne à créditer.")
+            }
             "finances.depots_organismes" => {
                 let lignes = self
                     .factures_organismes_for_actor(etab, acteur, role)

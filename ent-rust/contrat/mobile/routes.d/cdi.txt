@@ -10,3 +10,6 @@ GET /cdi/moi/demandes-pret
 POST /cdi/moi/demandes-pret
 GET /cdi/pret-mobile
 GET /cdi/infos
+GET /cdi/moi/places
+POST /cdi/moi/places
+POST /cdi/moi/places/{id}/annulation

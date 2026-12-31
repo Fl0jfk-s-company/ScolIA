@@ -731,6 +731,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         dictionnaire = null
         ouverture = null
         WidgetAccueil.ecrire(getApplication(), null)
+        getApplication<Application>().getSharedPreferences("scolia_ppms", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */

@@ -365,8 +365,26 @@ fn DuJour(controler: bool) -> impl IntoView {
                     }).collect_view()}</ul>
                 }.into_any(),
             }}
+            <Anticipees/>
             <Imperieuse version=version/>
         </section>
+    }
+}
+
+/// Journées écourtées par l'emploi du temps : qui peut partir plus tôt, qui reste.
+#[component]
+fn Anticipees() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().sorties_anticipees().await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <h3>"Cours annulés en fin de journée"</h3>
+            <ul>{l.into_iter().map(|s| view! {
+                <li>{match s.peut_sortir_a {
+                    Some(h) => format!("{} · peut sortir à {}", s.eleve_label, h.format("%H:%M")),
+                    None => format!("{} · reste jusqu'à {}", s.eleve_label, s.fin_prevue.format("%H:%M")),
+                }}</li>
+            }).collect_view()}</ul>
+        })}
     }
 }
 

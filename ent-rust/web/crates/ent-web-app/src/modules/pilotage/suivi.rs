@@ -70,6 +70,7 @@ pub fn Vigies(periode: Uuid, catalogue: Vec<IndicateurDto>) -> impl IntoView {
     let code = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
     let sens = RwSignal::new("au_dessus".to_string());
     let seuil = RwSignal::new(String::new());
+    let regle = RwSignal::new("seuil".to_string());
     let action = RwSignal::new(String::new());
     let catalogue = StoredValue::new(catalogue);
     let options = StoredValue::new(options);
@@ -87,6 +88,7 @@ pub fn Vigies(periode: Uuid, catalogue: Vec<IndicateurDto>) -> impl IntoView {
             sens: sens.get_untracked(),
             seuil: s,
             active: true,
+            regle: regle.get_untracked(),
         };
         ecriture.lancer(async move {
             session::client().pil_regler_vigie(&b).await?;
@@ -146,10 +148,9 @@ pub fn Vigies(periode: Uuid, catalogue: Vec<IndicateurDto>) -> impl IntoView {
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|v| {
                             let texte = format!(
-                                "{} : {} {}{}",
+                                "{} : {}{}",
                                 catalogue.with_value(|c| nom_de(c, &v.indicateur_code)),
-                                if v.sens == "au_dessus" { "alerte au-dessus de" } else { "alerte en dessous de" },
-                                nombre(v.seuil),
+                                regle_en_clair(&v.regle, &v.sens, &nombre(v.seuil)),
                                 if v.active { "" } else { " (désactivée)" },
                             );
                             let b = VigieDto { active: !v.active, ..v };
@@ -175,11 +176,42 @@ pub fn Vigies(periode: Uuid, catalogue: Vec<IndicateurDto>) -> impl IntoView {
                 <h3>"Ajouter ou modifier une règle"</h3>
                 <Selection id="pil-vigie-indicateur" libelle="Indicateur" valeur=code options=options.get_value()/>
                 <Selection id="pil-vigie-sens" libelle="Alerter quand la valeur passe" valeur=sens options=vec![("au_dessus".into(), "au-dessus du seuil".into()), ("en_dessous".into(), "en dessous du seuil".into())]/>
-                <ChampTexte id="pil-vigie-seuil" libelle="Seuil (pourcentage pour un taux, nombre sinon)" valeur=seuil/>
+                <Selection id="pil-vigie-regle" libelle="Comparer à" valeur=regle options=vec![
+                    ("seuil".into(), "un seuil fixe".into()),
+                    ("ecart_3_ans".into(), "la moyenne des trois dernières années à la même date".into()),
+                    ("trois_periodes".into(), "un seuil dépassé trois périodes de suite".into()),
+                ]/>
+                <ChampTexte id="pil-vigie-seuil" libelle="Seuil, ou écart toléré à la moyenne (en points pour un taux)" valeur=seuil/>
                 <Bouton en_cours=ecriture.en_cours on_click=regler>"Enregistrer la vigie"</Bouton>
             })}
         </section>
         </Show>
+    }
+}
+
+fn regle_en_clair(regle: &str, sens: &str, seuil: &str) -> String {
+    let dessus = sens == "au_dessus";
+    match regle {
+        "ecart_3_ans" => format!(
+            "alerte à plus de {seuil} {} de la moyenne des trois dernières années",
+            if dessus { "au-dessus" } else { "en dessous" }
+        ),
+        "trois_periodes" => format!(
+            "alerte après trois périodes de suite {} {seuil}",
+            if dessus {
+                "au-dessus de"
+            } else {
+                "en dessous de"
+            }
+        ),
+        _ => format!(
+            "alerte {} {seuil}",
+            if dessus {
+                "au-dessus de"
+            } else {
+                "en dessous de"
+            }
+        ),
     }
 }
 

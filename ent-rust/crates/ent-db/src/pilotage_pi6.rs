@@ -95,6 +95,10 @@ pub struct Campagne {
     pub version: i32,
     pub transmise_le: Option<NaiveDate>,
     pub canal: Option<String>,
+    pub date_reference: Option<NaiveDate>,
+    /// Élèves arrivés et partis depuis la date de référence : hors des chiffres, présentés à part.
+    pub entres_apres: i64,
+    pub sortis_apres: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -104,6 +108,8 @@ pub struct LigneEnquete {
     pub valeur: Option<String>,
     pub source: String,
     pub explication: Option<String>,
+    /// La même rubrique dans la campagne précédente du même modèle.
+    pub precedent: Option<String>,
 }
 
 const SELECT_RAPPORT: &str =
@@ -462,10 +468,19 @@ impl PgEnt {
         self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesLire]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
-            "SELECT id, modele, libelle, echeance, etat, version, transmise_le, canal FROM pil_enquete_campagne \
-              WHERE etablissement_id = $1 AND etat <> 'remplacee' ORDER BY echeance DESC, cree_le DESC LIMIT 100",
+            "SELECT c.id, c.modele, c.libelle, c.echeance, c.etat, c.version, c.transmise_le, c.canal, c.date_reference, \
+                    (SELECT count(DISTINCT a.eleve_id) FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id \
+                        AND a.date_debut > c.date_reference AND a.date_debut <= $2 AND NOT EXISTS (SELECT 1 FROM ent_affectation b \
+                        WHERE b.etablissement_id = a.etablissement_id AND b.eleve_id = a.eleve_id AND b.annee_id = a.annee_id AND b.date_debut <= c.date_reference)) AS entres_apres, \
+                    (SELECT count(DISTINCT a.eleve_id) FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id \
+                        AND a.date_debut <= c.date_reference AND a.date_fin >= c.date_reference AND a.date_fin < $2 AND NOT EXISTS (SELECT 1 FROM ent_affectation b \
+                        WHERE b.etablissement_id = a.etablissement_id AND b.eleve_id = a.eleve_id AND b.date_debut > c.date_reference \
+                          AND b.date_debut <= a.date_fin + 1)) AS sortis_apres \
+               FROM pil_enquete_campagne c \
+              WHERE c.etablissement_id = $1 AND c.etat <> 'remplacee' ORDER BY c.echeance DESC, c.cree_le DESC LIMIT 100",
         )
         .bind(etab)
+        .bind(domain_eleve::horloge::jour_paris())
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
@@ -520,8 +535,8 @@ impl PgEnt {
         };
         let id = Uuid::new_v4();
         let n = sqlx::query(
-            "INSERT INTO pil_enquete_campagne (id, etablissement_id, modele, libelle, periode_id, echeance, version, precedent_id, motif) \
-             SELECT $1, $2, $3, $4, p.id, $6, $7, $8, $9 FROM pil_periode p WHERE p.etablissement_id = $2 AND p.id = $5",
+            "INSERT INTO pil_enquete_campagne (id, etablissement_id, modele, libelle, periode_id, echeance, version, precedent_id, motif, date_reference) \
+             SELECT $1, $2, $3, $4, p.id, $6, $7, $8, $9, LEAST(p.fin, $10) FROM pil_periode p WHERE p.etablissement_id = $2 AND p.id = $5",
         )
         .bind(id)
         .bind(etab)
@@ -532,6 +547,7 @@ impl PgEnt {
         .bind(version)
         .bind(precedent)
         .bind(motif)
+        .bind(domain_eleve::horloge::jour_paris())
         .execute(&mut *tx)
         .await
         .map_err(db)?
@@ -556,11 +572,54 @@ impl PgEnt {
         Ok(id)
     }
 
+    /// **Passage quotidien** : à 15 puis 3 jours de l'échéance d'une réponse non transmise, prévient ceux qui préparent les
+    /// enquêtes. Rend le nombre de campagnes rappelées.
+    pub async fn pilotage_enquetes_rappels_systeme(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let dues: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
+            "SELECT id, libelle, echeance FROM pil_enquete_campagne \
+              WHERE etablissement_id = $1 AND etat IN ('en_preparation', 'a_valider', 'validee') AND (echeance - $2::date) IN (15, 3)",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if dues.is_empty() {
+            return Ok(0);
+        }
+        let comptes = crate::acces_controle::comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageEnquetesPreparer).await?;
+        for (id, libelle, echeance) in &dues {
+            let corps = format!("Réponse à transmettre avant le {}.", echeance.format("%d/%m/%Y"));
+            crate::notif_modules::notifier_comptes(
+                &mut tx,
+                &crate::notif_modules::Avis {
+                    etablissement_id: etab,
+                    kind: "pilotage.enquete_echeance",
+                    titre: libelle,
+                    corps: &corps,
+                    eleve_id: None,
+                    objet_id: *id,
+                    cle: format!("pilotage.enquete_echeance:{id}:{jour}"),
+                },
+                &comptes,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(dues.len())
+    }
+
     pub async fn pilotage_campagne_lignes(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<LigneEnquete>, EntDbError> {
         self.pi6_exiger(etab, acteur, role, &[Action::PilotageEnquetesPreparer, Action::PilotageEnquetesValider]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
-            "SELECT id, rubrique, valeur, source, explication FROM pil_enquete_ligne WHERE etablissement_id = $1 AND campagne_id = $2 ORDER BY ordre",
+            "SELECT l.id, l.rubrique, l.valeur, l.source, l.explication, \
+                    (SELECT a.valeur FROM pil_enquete_ligne a JOIN pil_enquete_campagne p ON p.etablissement_id = a.etablissement_id AND p.id = a.campagne_id \
+                      WHERE a.etablissement_id = l.etablissement_id AND a.rubrique = l.rubrique AND p.modele = c.modele AND p.etat <> 'remplacee' \
+                        AND p.periode_id <> c.periode_id AND p.cree_le < c.cree_le ORDER BY p.cree_le DESC LIMIT 1) AS precedent \
+               FROM pil_enquete_ligne l JOIN pil_enquete_campagne c ON c.etablissement_id = l.etablissement_id AND c.id = l.campagne_id \
+              WHERE l.etablissement_id = $1 AND l.campagne_id = $2 ORDER BY l.ordre",
         )
         .bind(etab)
         .bind(id)

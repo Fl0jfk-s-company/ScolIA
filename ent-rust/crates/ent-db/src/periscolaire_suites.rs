@@ -60,7 +60,12 @@ async fn enfants_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<V
     Ok(v)
 }
 
-async fn exiger_enfant_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_enfant_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique WHERE rubrique = 'activites' AND NOT restreint AND etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
     )
@@ -145,7 +150,7 @@ impl PgEnt {
             let (e,) = e.ok_or_else(introuvable)?;
             exiger_enfant_tx(&mut tx, etab, actor, e).await?;
         }
-        self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string() }).await
+        self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string(), decision: None }).await
     }
 
     /// PSC-132 : la famille prend la place proposée à son enfant.
@@ -167,10 +172,14 @@ impl PgEnt {
         let enfants = enfants_tx(&mut tx, etab, actor).await?;
         let mut out = Vec::new();
         for (eleve, libelle) in enfants {
-            let l: Vec<(String, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, String, Uuid, bool)> = sqlx::query_as(
+            let l: Vec<(String, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, String, Uuid, bool, Option<chrono::NaiveTime>)> = sqlx::query_as(
                 "SELECT a.libelle, s.jour, a.heure_debut, a.heure_fin, s.etat, s.id,
                         EXISTS (SELECT 1 FROM ent_per_ponctuel p WHERE p.etablissement_id = s.etablissement_id AND p.seance_id = s.id
                                    AND p.eleve_id = i.eleve_id AND p.sens = 'absent' AND p.annule_le IS NULL)
+                        OR EXISTS (SELECT 1 FROM ent_per_annonce n WHERE n.etablissement_id = s.etablissement_id AND n.seance_id = s.id
+                                   AND n.eleve_id = i.eleve_id AND n.nature = 'absence' AND n.annulee_le IS NULL),
+                        (SELECT n.heure FROM ent_per_annonce n WHERE n.etablissement_id = s.etablissement_id AND n.seance_id = s.id
+                                   AND n.eleve_id = i.eleve_id AND n.nature = 'depart' AND n.annulee_le IS NULL)
                    FROM ent_per_inscription i
                    JOIN ent_per_activite a ON a.etablissement_id = i.etablissement_id AND a.id = i.activite_id
                    JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id
@@ -180,62 +189,32 @@ impl PgEnt {
                   ORDER BY s.jour, a.heure_debut",
             )
             .bind(etab).bind(eleve).bind(jour).bind(jour + Duration::days(30)).fetch_all(&mut *tx).await.map_err(db)?;
-            out.extend(l.into_iter().map(|(activite_libelle, jour, heure_debut, heure_fin, etat, seance_id, absent_annonce)| SeanceFamilleDto {
-                eleve_id: eleve, eleve_libelle: libelle.clone(), activite_libelle, jour, heure_debut, heure_fin, etat, seance_id, absent_annonce,
-            }));
+            out.extend(l.into_iter().map(
+                |(
+                    activite_libelle,
+                    jour,
+                    heure_debut,
+                    heure_fin,
+                    etat,
+                    seance_id,
+                    absent_annonce,
+                    depart_annonce,
+                )| SeanceFamilleDto {
+                    eleve_id: eleve,
+                    eleve_libelle: libelle.clone(),
+                    activite_libelle,
+                    jour,
+                    heure_debut,
+                    heure_fin,
+                    etat,
+                    seance_id,
+                    absent_annonce,
+                    depart_annonce,
+                },
+            ));
         }
         out.sort_by(|a, b| (a.jour, a.heure_debut, &a.eleve_libelle).cmp(&(b.jour, b.heure_debut, &b.eleve_libelle)));
         Ok(out)
-    }
-
-    /// PSC-149 / PSC-241 : la famille annonce que son enfant ne viendra pas à une séance (ou retire l'annonce),
-    /// jusqu'au début de la séance.
-    pub async fn absence_famille_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        seance_id: Uuid,
-        b: &AbsenceFamilleBody,
-    ) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        exiger_enfant_tx(&mut tx, etab, actor, b.eleve_id).await?;
-        let ligne: Option<(String, bool)> = sqlx::query_as(
-            "SELECT s.etat, (s.jour + a.heure_debut) > (now() AT TIME ZONE ent_internat_fuseau($1))
-               FROM ent_per_seance s
-               JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
-               JOIN ent_per_inscription i ON i.etablissement_id = a.etablissement_id AND i.activite_id = a.id
-                    AND i.eleve_id = $3 AND i.etat = 'inscrit'
-              WHERE s.etablissement_id = $1 AND s.id = $2",
-        )
-        .bind(etab)
-        .bind(seance_id)
-        .bind(b.eleve_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (etat, a_venir) = ligne.ok_or_else(introuvable)?;
-        if etat == "annulee" || !a_venir {
-            return Err(conflit("La séance a commencé ou est annulée : prévenez l'établissement directement."));
-        }
-        sqlx::query("UPDATE ent_per_ponctuel SET annule_le = now(), annule_par = $4 WHERE etablissement_id = $1 AND seance_id = $2 AND eleve_id = $3 AND annule_le IS NULL AND sens = 'absent'")
-            .bind(etab).bind(seance_id).bind(b.eleve_id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
-        if b.absent {
-            sqlx::query("INSERT INTO ent_per_ponctuel (id, etablissement_id, seance_id, eleve_id, sens, saisi_par) VALUES ($1, $2, $3, $4, 'absent', $5)")
-                .bind(Uuid::new_v4()).bind(etab).bind(seance_id).bind(b.eleve_id).bind(actor)
-                .execute(&mut *tx).await.map_err(ecriture)?;
-        }
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(b.eleve_id),
-            "activite_absence_famille",
-            "Absence annoncée par la famille",
-            serde_json::json!({ "seance_id": seance_id, "absent": b.absent }),
-            actor,
-        )
-        .await?;
-        tx.commit().await.map_err(db)?;
-        Ok(())
     }
 
     // ---- P2 : l'appel de l'assiduité -------------------------------------------------------------------------------
@@ -264,6 +243,8 @@ impl PgEnt {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let mut l: Vec<Uuid> = crate::periscolaire_soir::attendus_tx(&mut tx, etab, seance_id).await?.into_iter().map(|x| x.eleve_id).collect();
             l.sort_unstable();
+            crate::periscolaire_encadrement::exiger_encadrement_tx(&mut tx, etab, seance_id, &l)
+                .await?;
             l
         };
         let type_activite = match a.nature.as_str() {

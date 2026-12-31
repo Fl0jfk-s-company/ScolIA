@@ -52,6 +52,64 @@ data class DemandeMateriel(
     val mienne: Boolean = false,
 )
 
+/** `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie). */
+@Serializable
+data class TraitementMateriel(
+    val id: String,
+    val ou: String = "",
+    val description: String = "",
+    val urgence: String = "normale",
+    @SerialName("en_retard") val enRetard: Boolean = false,
+    @SerialName("affecte_user_id") val affecteUserId: String? = null,
+    @SerialName("affecte_nom") val affecteNom: String? = null,
+    @SerialName("attente_motif") val attenteMotif: String? = null,
+    @SerialName("temps_minutes") val tempsMinutes: Int? = null,
+    @SerialName("cout_centimes") val coutCentimes: Long? = null,
+    @SerialName("transmise_a") val transmiseA: String? = null,
+)
+
+/** La ligne entière est renvoyée : ce que le téléphone ne modifie pas est repris tel quel. */
+@Serializable
+data class TraitementMaterielBody(
+    @SerialName("affecte_user_id") val affecteUserId: String?,
+    @SerialName("attente_motif") val attenteMotif: String,
+    @SerialName("temps_minutes") val tempsMinutes: Int?,
+    @SerialName("cout_centimes") val coutCentimes: Long?,
+    @SerialName("transmise_a") val transmiseA: String,
+)
+
+fun TraitementMateriel.corps(attente: String, temps: Int?): TraitementMaterielBody =
+    TraitementMaterielBody(affecteUserId, attente.trim(), temps, coutCentimes, transmiseA.orEmpty())
+
+suspend fun ApiClient.traitementsMateriel(): List<TraitementMateriel> =
+    get("/materiel/traitements", ListSerializer(TraitementMateriel.serializer()))
+
+suspend fun ApiClient.traiterDemandeMateriel(id: String, corps: TraitementMaterielBody, cle: String? = null) {
+    envoyerSansReponse("POST", "/materiel/interventions/${ApiClient.seg(id)}/traitement", json.encodeToString(TraitementMaterielBody.serializer(), corps), cle)
+}
+
+/** `GET /materiel/inventaires` (gestionnaire) : le premier peut être ouvert. */
+@Serializable
+data class InventaireMateriel(val id: String, val libelle: String, val statut: String, val attendus: Long = 0, val pointes: Long = 0)
+
+@Serializable
+data class PointageMaterielBody(val etiquette: String)
+
+@Serializable
+data class PointageMateriel(val etiquette: String, val libelle: String, val deja: Boolean = false, @SerialName("a_examiner") val aExaminer: Boolean = false) {
+    val message: String
+        get() = "$etiquette · $libelle : " + when {
+            aExaminer -> "pointé, mais noté perdu ou sorti : à examiner"
+            deja -> "déjà pointé"
+            else -> "pointé"
+        }
+}
+
+suspend fun ApiClient.inventairesMateriel(): List<InventaireMateriel> = get("/materiel/inventaires", ListSerializer(InventaireMateriel.serializer()))
+
+suspend fun ApiClient.pointerMateriel(inventaireId: String, etiquette: String, cle: String? = null): PointageMateriel =
+    post("/materiel/inventaires/${ApiClient.seg(inventaireId)}/pointer", json.encodeToString(PointageMaterielBody.serializer(), PointageMaterielBody(etiquette)), PointageMateriel.serializer(), cle = cle)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide. */
 object Materiel {
     const val DESCRIPTION_MAX = 1000

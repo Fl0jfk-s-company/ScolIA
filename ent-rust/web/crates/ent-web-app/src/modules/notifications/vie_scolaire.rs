@@ -1,5 +1,10 @@
 //! Familles à prévenir autrement, bilan du matin et SMS reçus (socle 8, N8 et N13) : l'écran de la vie scolaire.
 
+use std::collections::HashSet;
+
+use uuid::Uuid;
+
+use crate::noyau::coquille::use_droits_moteur;
 use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, Taille, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -16,6 +21,44 @@ const RESULTATS: [(&str, &str); 5] = [
     ("numero_faux", "Numéro faux"),
     ("courrier_envoye", "Courrier envoyé"),
 ];
+
+/// Élèves dont une famille reste à prévenir. Sans le droit de voir les avis : personne, et aucun appel au serveur.
+pub fn eleves_a_prevenir() -> Signal<HashSet<Uuid>> {
+    let moteur = use_droits_moteur();
+    let peut = Memo::new(move |_| moteur.with(|d| d.a("notifications.avis_voir")));
+    let taches = LocalResource::new(move || {
+        let peut = peut.get();
+        async move {
+            if !peut {
+                return Vec::new();
+            }
+            session::client()
+                .familles_a_prevenir()
+                .await
+                .unwrap_or_default()
+        }
+    });
+    Signal::derive(move || {
+        taches
+            .get()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| t.eleve_id)
+            .collect()
+    })
+}
+
+/// La pastille « à prévenir » : elle mène à la liste où l'on note l'appel ou le courrier.
+#[component]
+pub fn PastilleAPrevenir(eleves: Signal<HashSet<Uuid>>, eleve_id: Uuid) -> impl IntoView {
+    view! {
+        <Show when=move || eleves.with(|e| e.contains(&eleve_id))>
+            <a href="/web/notifications/familles">
+                <Badge libelle="Famille à prévenir" ton=TonEtat::Avertissement/>
+            </a>
+        </Show>
+    }
+}
 
 #[component]
 pub fn PageFamillesAPrevenir() -> impl IntoView {

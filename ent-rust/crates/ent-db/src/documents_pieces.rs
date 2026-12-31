@@ -421,6 +421,19 @@ pub const CATALOGUE: &[PieceTypeDecl] = &[
         D::Scolarite,
         "Le motif est affiché à la famille et apparaît dans la revue du DPO.",
     ),
+    // Versée par l'établissement lui-même (socle 38, EX14) : jamais demandée à une famille.
+    PieceTypeDecl {
+        demandable: false,
+        ..t(
+            "attestation_certification",
+            "Attestation de certification (Pix, ASSR, PSC1…)",
+            P::Eleve,
+            V::Permanente,
+            C2,
+            D::Scolarite,
+            "",
+        )
+    },
     // Type technique de la reprise des demandes (N1-5) : pièces jointes d'une demande de l'ancienne application.
     PieceTypeDecl {
         demandable: false,

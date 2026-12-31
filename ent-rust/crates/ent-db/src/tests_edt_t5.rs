@@ -1944,3 +1944,53 @@ async fn t5_separation_entre_etablissements_versions_historique_et_differences()
     .unwrap();
     assert_eq!(chez_b, 0);
 }
+
+#[tokio::test]
+async fn t5_annonce_vue_par_le_professeur_signalement_et_reponse() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let a = adm(&cast);
+    let prof = acteur(&cast, cast.prof.user_id, Role::Prof);
+    let famille = acteur(&cast, cast.eleves[0].parent.user_id, Role::Parent);
+    let v = brouillon(&ent, &cast, &c, "Rentrée", false, true).await;
+    // Avant l'annonce : rien à voir, rien à signaler.
+    assert!(ent.edt_annonces_pour_moi(&prof).await.unwrap().is_empty());
+    assert!(ent.edt_signaler(&prof, v, "Trop tôt").await.is_err());
+    let cmd = CmdPublier {
+        version_id: v,
+        a_partir_du: Some(jour_paris() + Duration::days(10)),
+        ..Default::default()
+    };
+    ent.edt_publier(&a, &cmd).await.unwrap();
+    let annonce = ent.edt_annonces_pour_moi(&prof).await.unwrap().remove(0);
+    assert_eq!((annonce.version_id, annonce.lignes.len()), (v, 2));
+    assert!(matches!(
+        ent.edt_annonces_pour_moi(&famille).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.edt_signaler(&famille, v, "x").await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent.edt_signaler(&prof, v, "  ").await.is_err());
+    let s = ent.edt_signaler(&prof, v, "Jeudi je suis au lycée d'en face").await.unwrap();
+    assert!(matches!(
+        ent.edt_signalements(&prof, v).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert_eq!(ent.edt_signalements(&a, v).await.unwrap().len(), 1);
+    assert!(matches!(
+        ent.edt_signalement_traiter(&prof, s, None).await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.edt_signalement_traiter(&a, s, Some("Corrigé")).await.unwrap();
+    assert!(ent.edt_signalement_traiter(&a, s, None).await.is_err());
+    let annonce = ent.edt_annonces_pour_moi(&prof).await.unwrap().remove(0);
+    assert_eq!(annonce.signalements[0].reponse.as_deref(), Some("Corrigé"));
+    // Une fois diffusée, l'annonce disparaît.
+    ent.edt_diffuser(&a, v).await.unwrap();
+    assert!(ent.edt_annonces_pour_moi(&prof).await.unwrap().is_empty());
+}

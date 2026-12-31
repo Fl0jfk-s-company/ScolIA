@@ -110,6 +110,7 @@ private struct Saisie: View {
                 ForEach(appeles) { e in
                     VStack(alignment: .leading) {
                         Text(e.eleveLibelle.isEmpty ? "Élève" : e.eleveLibelle)
+                        if let annonce = e.annonce { Text(annonce).foregroundStyle(.red) }
                         Picker(e.eleveLibelle.isEmpty ? "Élève" : e.eleveLibelle, selection: Binding(
                             get: { statuts[e.eleveId] ?? Periscolaire.present },
                             set: { statuts[e.eleveId] = $0 }
@@ -263,13 +264,16 @@ struct EcranActivitesEnfant: View {
                     if seances.isEmpty { Text("Aucune séance prévue dans les 30 prochains jours.") }
                     ForEach(seances) { s in
                         VStack(alignment: .leading) {
-                            Ligne(titre: dateFr(s.jour), detail: PeriscolaireFamille.libelleSeance(s), droite: s.absentAnnonce == true ? "Absence annoncée" : "")
+                            Ligne(titre: dateFr(s.jour), detail: PeriscolaireFamille.libelleSeance(s), droite: s.absentAnnonce == true ? "Absence annoncée" : s.departAnnonce.map { "Départ annoncé à \($0.prefix(5))" } ?? "")
                             if s.etat != "annulee", let seance = s.seanceId {
                                 Button(s.absentAnnonce == true ? "Finalement, viendra" : "Ne viendra pas") {
                                     annoncer(seance, s.eleveId, s.absentAnnonce != true)
                                 }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("absence-\(seance)-\(s.eleveId)")
+                                DepartAnticipe(seance: seance, eleveId: s.eleveId, annonce: s.departAnnonce != nil) { heure, avec, retirer in
+                                    annoncerDepart(seance, s.eleveId, heure, avec, retirer)
+                                }
                             }
                         }
                     }
@@ -277,6 +281,23 @@ struct EcranActivitesEnfant: View {
             }
         }
         .navigationTitle("Activités de l'enfant")
+    }
+
+    private func annoncerDepart(_ seance: String, _ eleveId: String, _ heure: String?, _ avec: String?, _ retirer: Bool) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                try await modele.client!.annoncerDepartPeriscolaire(seance, eleveId: eleveId, heure: heure, avec: avec, retirer: retirer)
+                info = retirer ? "Annonce de départ retirée." : "Départ annoncé. L'enfant reste attendu jusqu'à son départ."
+                version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
     }
 
     private func annoncer(_ seance: String, _ eleveId: String, _ absent: Bool) {
@@ -364,6 +385,39 @@ private struct RemiseEnfant: View {
                 modele.miseAJourRequise = m
             } catch {
                 erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Départ anticipé annoncé : l'enfant reste attendu jusqu'à son départ.
+private struct DepartAnticipe: View {
+    let seance: String
+    let eleveId: String
+    let annonce: Bool
+    let envoyer: (String?, String?, Bool) -> Void
+    @State private var ouvert = false
+    @State private var heure = Date()
+    @State private var avec = ""
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button("Partira plus tôt") { ouvert.toggle() }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("depart-\(seance)-\(eleveId)")
+            if ouvert {
+                DatePicker("Heure du départ", selection: $heure, displayedComponents: .hourAndMinute)
+                TextField("Qui vient (facultatif)", text: $avec)
+                Button("Annoncer le départ") {
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: heure)
+                    envoyer(String(format: "%02d:%02d:00", c.hour ?? 0, c.minute ?? 0), avec.isEmpty ? nil : avec, false)
+                    ouvert = false
+                }
+                .buttonStyle(.bordered)
+                if annonce {
+                    Button("Retirer l'annonce") { envoyer(nil, nil, true); ouvert = false }
+                        .buttonStyle(.borderless)
+                }
             }
         }
     }

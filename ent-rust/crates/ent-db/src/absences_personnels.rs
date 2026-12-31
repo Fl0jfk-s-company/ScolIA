@@ -55,6 +55,7 @@ use crate::tenant_tx::TenantTx;
 pub mod pieces;
 
 /// Lot A3 : impact, tableaux, files (migration 2304).
+pub mod compteurs;
 pub mod impact;
 
 /// Engagements hors cours touchés par une absence (rencontres, rendez-vous, surveillances).

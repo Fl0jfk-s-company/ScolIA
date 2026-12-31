@@ -188,6 +188,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
             </Show>
         </EnTetePage>
         {nouveau.then(|| view! { <SuiteCreation eleve_id=eleve_id/> })}
+        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir
+            eleves=crate::modules::notifications::vie_scolaire::eleves_a_prevenir()
+            eleve_id=eleve_id
+        />
         {(!alertes.is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Points à vérifier">
                 <ul>{alertes.into_iter().map(|a| view! { <li>{a}</li> }).collect_view()}</ul>

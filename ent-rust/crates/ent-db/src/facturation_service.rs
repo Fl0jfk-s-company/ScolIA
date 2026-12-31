@@ -58,6 +58,8 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_contestations.rs",
     // Suivi des dépôts aux organismes (F11) : une étape par ligne, journalisée.
     "finances_depots.rs",
+    // Reversements pour compte de tiers (F9) : ajout seul, journalisés.
+    "finances_tiers.rs",
     // Créances en perte (P6) : décision de la direction, journalisée.
     "paiements_pertes.rs",
     // Remises d'ordre (F6) : relecture, refus, périodes, seuil d'émission ; chaque geste est journalisé.

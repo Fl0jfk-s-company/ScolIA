@@ -25,7 +25,7 @@ fn un_passage_se_saisit_apres_coup_avec_motif() {
     let m = monde_ou_skip!();
     rt().block_on(async {
         let dir = Some(m.jeton(Direction));
-        let hier = (Utc::now() - Duration::days(1)).date_naive();
+        let hier = domain_eleve::horloge::jour_paris() - Duration::days(1);
         let mut b = json!({"eleve_id": m.a.objets.eleve, "creneau": "midi", "jour": hier, "heure": "12:05", "motif": ""});
         let sans = m.appel("POST", "/vs/sorties/controle-apres-coup", dir, Some(&b)).await;
         assert_eq!(sans.statut, StatusCode::UNPROCESSABLE_ENTITY, "{}", sans.texte);
@@ -74,7 +74,7 @@ fn la_reprise_du_cahier_et_le_report_sont_reserves() {
         assert_eq!(classe.statut, StatusCode::NOT_FOUND, "{}", classe.texte);
         let prof = m.appel("POST", &inconnu, Some(m.jeton(Prof)), None).await;
         assert_eq!(prof.statut, StatusCode::FORBIDDEN, "{}", prof.texte);
-        let jour = Utc::now().date_naive();
+        let jour = domain_eleve::horloge::jour_paris();
         let report = format!("/discipline/report-saisie/csv?du={}&au={}", jour - Duration::days(7), jour);
         let csv = m.appel("GET", &report, dir, None).await;
         assert!(csv.est_succes() && csv.texte.starts_with("Date;"), "{} {}", csv.statut, csv.texte);

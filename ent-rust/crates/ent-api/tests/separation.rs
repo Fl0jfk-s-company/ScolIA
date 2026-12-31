@@ -826,6 +826,8 @@ fn domaine_factures() {
 fn specs_domaine_finances_comptes() -> Vec<Spec> {
     vec![
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
+        borne_a("fin-balance-agee", "GET", "/finances/balance-agee", None, &[]),
+        borne_a("fin-reversements-tiers", "GET", "/finances/reversements-tiers", None, &[]),
         borne_a("fin-creances-perte", "GET", "/finances/creances-perte", None, &[]),
         borne_a("fin-depots", "GET", "/finances/organismes/factures", None, &[]),
         borne_a("fin-excedents", "GET", "/finances/aides/excedents?annee=2026-2027", None, &[]),
@@ -1649,6 +1651,19 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien-externe/{id}/consulter"),
     ("POST", "/orientation/lien-externe/{id}/intervenant"),
     ("POST", "/orientation/lien-externe/{id}/devenir"),
+    // Cérémonie des examens, invité sans compte (R-EX30) : jeton du lien puis code reçu par e-mail ; débit limité.
+    ("POST", "/examens/lien-ceremonie/{id}/consulter"),
+    ("POST", "/examens/lien-ceremonie/{id}/code"),
+    ("POST", "/examens/lien-ceremonie/{id}/invitation"),
+    ("POST", "/examens/lien-ceremonie/{id}/reponse"),
+    // Inscriptions sans compte (socle 3) : page publique, demande d'information et avis externe par lien à 256 bits ; débit limité.
+    ("GET", "/public/inscriptions"),
+    ("POST", "/public/inscriptions/information"),
+    // Dossier transmis à l'établissement suivant, ouvert par un lien à 256 bits.
+    ("POST", "/public/transmission/consulter"),
+    ("GET", "/public/transmission/archive"),
+    ("POST", "/public/avis-externe/consulter"),
+    ("POST", "/public/avis-externe/repondre"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.

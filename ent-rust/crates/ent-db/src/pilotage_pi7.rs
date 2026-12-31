@@ -33,6 +33,7 @@ pub const INDICATEURS_PI7: &[&str] = &[
     "automatismes.non_pertinentes",
     "services.repas_passages",
     "services.repas_gaspillage",
+    "democratie.participation",
 ];
 
 /// Une ligne de port : (clé de modalité, ou vide pour l'établissement ; numérateur ; dénominateur ; base ; complément).
@@ -41,6 +42,12 @@ type Ligne = (String, f64, Option<f64>, i64, Option<i64>);
 /// Libellé lisible d'une modalité codée.
 fn libelle(cle: &str) -> String {
     let fixe = match cle {
+        "parents" => "Parents",
+        "personnels_enseignement" => "Personnels d'enseignement et d'éducation",
+        "personnels_atss" => "Personnels administratifs, techniques, sociaux et de santé",
+        "eleves_classes" => "Élèves délégués de classe",
+        "membres_instance" => "Membres d'une instance",
+        "libre" => "Élections libres",
         "brouillon" => "Brouillons",
         "deposee" => "Déposés",
         "en_instruction" => "En instruction",
@@ -202,6 +209,14 @@ fn requete(code: &str) -> Option<&'static str> {
                LEFT JOIN ent_pub_lecture l ON l.etablissement_id = d.etablissement_id AND l.publication_id = d.publication_id AND l.user_id = d.user_id \
               WHERE d.etablissement_id = $1 AND d.retire_le IS NULL AND p.publiee_le IS NOT NULL AND p.retiree_le IS NULL \
                 AND (p.publiee_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        "democratie.participation" => {
+            "SELECT e.categorie, count(m.electeur_id)::float8, count(*)::float8, count(*), count(*) - count(m.electeur_id) \
+               FROM ent_election e \
+               JOIN ent_election_electeur el ON el.etablissement_id = e.etablissement_id AND el.election_id = e.id AND el.retire_le IS NULL \
+               LEFT JOIN ent_election_emargement m ON m.etablissement_id = el.etablissement_id AND m.election_id = el.election_id AND m.electeur_id = el.id \
+              WHERE e.etablissement_id = $1 AND e.etat IN ('close', 'saisie', 'ecart', 'departage_requis', 'calculee', 'proclamee') \
+                AND e.date_scrutin BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL GROUP BY ROLLUP (e.categorie) HAVING count(*) > 0"
         }
         // Présent : un engagement non annulé couvre la date ; sans aucun engagement saisi, la fiche créée avant la date.
         "personnels.effectifs" => {

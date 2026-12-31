@@ -188,6 +188,8 @@ pub struct APrevenir {
     pub avis_id: Uuid,
     pub libelle: String,
     pub eleve: Option<String>,
+    /// L'élève concerné, pour la pastille « à prévenir » de l'appel et de sa fiche ; vide si son dossier est protégé.
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
     pub personne_id: Option<Uuid>,
     pub echeance: DateTime<Utc>,
@@ -1019,6 +1021,7 @@ impl PgEnt {
                         avis_id,
                         libelle: libelle(&nature, &s),
                         eleve: eleve.filter(|_| !cache),
+                        eleve_id: eleve_id.filter(|_| !cache),
                         destinataire: if cache {
                             DOSSIER_PROTEGE.into()
                         } else {

@@ -28,6 +28,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
+use ent_types::absences_personnels::DefinirCompteurBody;
 
 #[component]
 pub fn PageParametrageAbsences() -> impl IntoView {
@@ -52,6 +53,91 @@ fn Contenu() -> impl IntoView {
         <SectionSeuil version=version ecriture=ecriture/>
         <SectionEdtReference version=version ecriture=ecriture/>
         <SectionCircuit version=version ecriture=ecriture noms=noms/>
+        <SectionPlafonds version=version ecriture=ecriture/>
+    }
+}
+
+// ───────────────────────────── Plafonds annuels (R-AP53) ─────────────────────────────
+
+#[component]
+fn SectionPlafonds(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let regles = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().absp_compteurs_regles().await }
+    });
+    let natures = LocalResource::new(|| async { session::client().absp_natures().await });
+    let nature = RwSignal::new(String::new());
+    let jours = RwSignal::new(String::new());
+    let periode = RwSignal::new("annee_scolaire".to_string());
+    let definir = move |code: String, plafond: Option<f64>| {
+        let b = DefinirCompteurBody {
+            plafond_jours: plafond,
+            periode: periode.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().absp_definir_compteur(&code, &b).await?;
+            Ok("Plafond enregistré.".to_string())
+        });
+    };
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let code = nature.get_untracked();
+        let lu = jours
+            .get_untracked()
+            .replace(',', ".")
+            .trim()
+            .parse::<f64>()
+            .ok();
+        match lu {
+            Some(p) if !code.is_empty() => definir(code, Some(p)),
+            _ => ecriture
+                .erreur
+                .set(Some("Choisissez une nature et un nombre de jours.".into())),
+        }
+    };
+    view! {
+        <section class="absp-section" aria-labelledby="absp-plafonds">
+            <h2 id="absp-plafonds" class="vs-section-titre">"Plafonds annuels par nature"</h2>
+            <p class="texte-attenue">"Au-delà du plafond, la fiche de l'absence le signale : la décision reste à prendre, rien n'est bloqué."</p>
+            {move || regles.get().and_then(Result::ok).map(|l| view! {
+                <ul class="absp-liste">
+                    {l.into_iter().map(|r| {
+                        let code = r.nature_code.clone();
+                        view! {
+                            <li class="absp-ligne">
+                                <span>{format!("{} : {} jour(s), {}", r.nature_libelle, r.plafond_jours, libelle_periode(&r.periode))}</span>
+                                {move || moteur.get().a("personnels.absences.parametrer").then(|| {
+                                    let code = code.clone();
+                                    view! { <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| definir(code.clone(), None))>"Retirer"</Bouton> }
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
+            <Show when=move || moteur.get().a("personnels.absences.parametrer")>
+                <form class="absp-formulaire" on:submit=envoyer>
+                    {move || natures.get().and_then(Result::ok).map(|l| {
+                        let mut o = vec![(String::new(), "Choisir".to_string())];
+                        o.extend(l.into_iter().map(|n| (n.code, n.libelle)));
+                        view! { <Selection id="absp-plafond-nature" libelle="Nature" valeur=nature options=o/> }
+                    })}
+                    <ChampTexte id="absp-plafond-jours" libelle="Jours ouvrés au plus" valeur=jours inputmode="decimal"/>
+                    <Selection id="absp-plafond-periode" libelle="Période" valeur=periode options=["annee_scolaire", "annee_civile", "glissante_12_mois"]
+                        .map(|p| (p.to_string(), libelle_periode(p).to_string())).to_vec()/>
+                    <Bouton soumettre=true en_cours=ecriture.en_cours>"Fixer le plafond"</Bouton>
+                </form>
+            </Show>
+        </section>
+    }
+}
+
+fn libelle_periode(p: &str) -> &'static str {
+    match p {
+        "annee_civile" => "par année civile",
+        "glissante_12_mois" => "sur douze mois glissants",
+        _ => "par année scolaire",
     }
 }
 
