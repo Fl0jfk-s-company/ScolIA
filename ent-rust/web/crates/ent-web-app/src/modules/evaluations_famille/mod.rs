@@ -185,6 +185,7 @@ fn LigneResultat(r: ResultatReleveDto, eleve: Uuid, ecriture: Ecriture) -> impl 
             </p>
             {r.commentaire.clone().map(|c| view! { <p class="dis-recit">{c}</p> })}
             {stats.map(|s| view! { <p class="texte-attenue">{s}</p> })}
+            {r.valeur_m.is_some().then(|| view! { <Detail eleve=eleve evaluation=evaluation/> })}
             {r.revision_possible.then(|| view! {
                 <div class="dis-actions">
                     <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.set(true))>"Demander une révision"</Bouton>
@@ -199,6 +200,39 @@ fn LigneResultat(r: ResultatReleveDto, eleve: Uuid, ecriture: Ecriture) -> impl 
                 </div>
             </Dialogue>
         </li>
+    }
+}
+
+/// EVA-264 : le détail par exercice, quand le professeur a choisi de le montrer.
+#[component]
+fn Detail(eleve: Uuid, evaluation: Uuid) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let detail = LocalResource::new(move || {
+        let montrer = ouvert.get();
+        async move {
+            if !montrer {
+                return None;
+            }
+            Some(session::client().eva3f_detail_famille(eleve, evaluation).await)
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Détail par exercice"</Bouton>
+        {move || detail.get().flatten().filter(|_| ouvert.get()).map(|d| match d {
+            Err(_) => view! { <p class="texte-attenue">"Le détail de cette évaluation n'est pas communiqué."</p> }.into_any(),
+            Ok(d) => view! {
+                <ul class="dis-personnes">
+                    {d.exercices.into_iter().map(|x| {
+                        let points = if x.annule {
+                            "exercice annulé".to_string()
+                        } else {
+                            format!("{} sur {}", x.points_m.map_or("—".to_string(), modele::points), modele::points(x.maximum_m))
+                        };
+                        view! { <li class="dis-personne">{format!("{} : {points}", x.libelle)}</li> }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        })}
     }
 }
 

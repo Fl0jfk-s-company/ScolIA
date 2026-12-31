@@ -32,6 +32,7 @@ use ent_object::presign::{Disposition, LinkSpec, PresignError};
 use ent_object::upload::UsageFichier;
 use ent_object::ObjectStore;
 use ent_types::evaluations_v4b::{
+    PartagePossibleDto,
     AmenagementCompteDto, AnnulerSeanceBody, ConflitAccompagnementDto, ConstaterBody,
     CreerSeanceRattrapageBody, EvaluationAccompagneeDto, InscriptionDto, InscriptionProfesseurDto,
     InscrireBody, LienSujetDto, PartageDto, PartagerSujetBody, PreparationDto,
@@ -1373,6 +1374,83 @@ impl PgEnt {
 
     /// Partage un sujet avec l'AESH d'un élève, avant l'évaluation (annoncée). Pour un sujet adapté, l'élève en est
     /// destinataire. Donnée d'accompagnement : module santé exigé.
+    /// Qui accompagne les élèves concernés par ce sujet, aujourd'hui et le jour de l'évaluation (EVA-267).
+    pub async fn eva_v4b_partages_possibles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        sujet_id: Uuid,
+    ) -> Result<Vec<PartagePossibleDto>, EntDbError> {
+        let (evaluation_id, genre, _) = self
+            .eva_v4b_sujet_ou_refus(etab, acteur, role, sujet_id)
+            .await?;
+        let acces = self
+            .eva_v4b_droit_evaluation(etab, acteur, role, evaluation_id, jour)
+            .await?;
+        if !acces.saisie {
+            return Err(EntDbError::Forbidden);
+        }
+        self.exiger_module_sante(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ev = charger_eval(&mut tx, etab, evaluation_id).await?;
+        let mut public: Vec<Uuid> = public_evaluation(&mut tx, etab, evaluation_id, &ev)
+            .await?
+            .into_iter()
+            .collect();
+        if genre == "adapte" {
+            let destinataires: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT eleve_id FROM eva_sujet_eleve WHERE etablissement_id = $1 AND sujet_id = $2",
+            )
+            .bind(etab)
+            .bind(sujet_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            public.retain(|e| destinataires.contains(e));
+        }
+        let lignes: Vec<(Uuid, String, Uuid, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT DISTINCT e.id, btrim(e.prenom || ' ' || e.nom), af.aesh_user_id,
+                    coalesce(nullif(btrim(u.display_name), ''), u.email),
+                    (SELECT p.id FROM eva_sujet_partage p
+                      WHERE p.etablissement_id = $1 AND p.sujet_id = $2 AND p.eleve_id = e.id
+                        AND p.aesh_user_id = af.aesh_user_id AND p.retire_le IS NULL LIMIT 1)
+               FROM ent_aesh_affectation af
+               JOIN ent_eleve e ON e.id = af.eleve_id AND e.etablissement_id = af.etablissement_id
+               JOIN ent_user u ON u.id = af.aesh_user_id
+              WHERE af.etablissement_id = $1 AND af.eleve_id = ANY($3)
+                AND af.date_debut <= $4 AND (af.date_fin IS NULL OR af.date_fin >= $4)
+                AND af.date_debut <= $5 AND (af.date_fin IS NULL OR af.date_fin >= $5)
+              ORDER BY 2, 4",
+        )
+        .bind(etab)
+        .bind(sujet_id)
+        .bind(&public)
+        .bind(jour)
+        .bind(ev.date_eval)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut possibles = Vec::new();
+        for (eleve_id, eleve, aesh_user_id, aesh, partage_id) in lignes {
+            if self
+                .exiger_eleve_visible(etab, acteur, role, eleve_id)
+                .await
+                .is_ok()
+            {
+                possibles.push(PartagePossibleDto {
+                    eleve_id,
+                    eleve,
+                    aesh_user_id,
+                    aesh,
+                    partage_id,
+                });
+            }
+        }
+        Ok(possibles)
+    }
+
     pub async fn eva_v4b_partager_sujet_for_actor(
         &self,
         etab: Uuid,

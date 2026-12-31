@@ -17,6 +17,21 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
 }
 
 impl ApiClient {
+    /// `POST /eva/v8/rattrapages` (la réponse n'est pas reprise : la grille est relue).
+    pub async fn eva8_autoriser_rattrapage(
+        &self,
+        b: &AutoriserRattrapageBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/eva/v8/rattrapages", corps(b)?)
+            .await
+    }
+
+    /// `POST /eva/v8/corrections` : correction directe, avec l'instantané suivant de la classe.
+    pub async fn eva8_corriger(&self, b: &CorrigerBody) -> Result<CorrectionFaiteDto, ApiError> {
+        self.appel(Methode::Post, "/eva/v8/corrections", corps(b)?)
+            .await
+    }
+
     /// `GET /eva/v8/periodes/{p}/classes/{c}/etat-saisie`.
     pub async fn eva8_etat_saisie(
         &self,
