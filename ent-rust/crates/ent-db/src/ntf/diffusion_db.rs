@@ -916,6 +916,14 @@ impl PgEnt {
             .await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // Deux préparations simultanées (double clic, deux onglets) ne doivent pas donner deux relances à confirmer :
+        // la diffusion d'origine est verrouillée avant de chercher une relance déjà en cours.
+        sqlx::query("SELECT 1 FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let origine = charger(&mut tx, etab, id).await?.ok_or(conflit("diffusion introuvable"))?;
         let audience = if correctif.is_some() { AudienceType::Correctif } else { AudienceType::NonLecteurs };
         // Un envoi arrêté en cours de route se corrige aussi ; il ne se relance pas.
