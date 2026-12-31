@@ -105,6 +105,8 @@ impl PgEnt {
                 "SELECT concat_ws(' ', p.prenom, p.nom), NULLIF(btrim(p.adresse), '') FROM ent_personne p
                   WHERE p.etablissement_id = $1 AND p.id IN (SELECT personne_id FROM ent_fin_payeur_compte
                          WHERE etablissement_id = $1 AND foyer_id = $2 AND NOT ancien)
+                    AND NOT EXISTS (SELECT 1 FROM ent_pay_cosignataire_deces d
+                                     WHERE d.etablissement_id = $1 AND d.personne_id = p.id)
                   ORDER BY p.nom, p.prenom, p.id",
             )
             .bind(etab)
