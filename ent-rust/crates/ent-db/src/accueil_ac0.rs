@@ -422,6 +422,9 @@ impl PgEnt {
         {
             total += self.anonymiser_visites_a(etab, Utc::now()).await?;
             total += self.effacer_main_courante_a(etab, Utc::now()).await?;
+            if let Err(e) = async { self.accueil_alertes(etab, self.maintenant_etablissement(etab).await?).await }.await {
+                tracing::warn!(%etab, "alertes de l'accueil : {e}");
+            }
         }
         Ok(total)
     }

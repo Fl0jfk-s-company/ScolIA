@@ -373,3 +373,19 @@ async fn anonymisation_six_mois() {
         .await;
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn alerte_du_soir_une_fois_par_jour_et_seulement_apres_l_heure() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    ent.enregistrer_visite_a(etab, cast.administratif.user_id, ACC, &saisie("Soir", Some(cast.prof.user_id)), t(8, 0))
+        .await
+        .expect("visite");
+    let jour = t(8, 0).date_naive();
+    let a = |h| jour.and_hms_opt(h, 30, 0).unwrap();
+    assert_eq!(ent.accueil_alertes(etab, a(15)).await.expect("avant"), 0);
+    assert!(ent.accueil_alertes(etab, a(19)).await.expect("soir") > 0);
+    assert_eq!(ent.accueil_alertes(etab, a(20)).await.expect("encore"), 0);
+}
