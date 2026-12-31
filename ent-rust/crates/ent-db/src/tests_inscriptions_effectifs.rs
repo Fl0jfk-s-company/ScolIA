@@ -867,7 +867,25 @@ async fn contrat_propose_puis_signe() {
     };
     assert!(ent.signer_contrat_famille(etab, &jeton, dossier, &s).await.is_err());
     s.empreinte = c.empreinte.clone();
+    sqlx::query(
+        "INSERT INTO ent_inscription_condition (id, etablissement_id, dossier_id, code, libelle)
+         VALUES ($1,$2,$3,'contrat_signe','Contrat de scolarisation signé')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(dossier)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let signe = ent.signer_contrat_famille(etab, &jeton, dossier, &s).await.unwrap();
     assert!(signe.signe_le.is_some());
+    let remplie: bool = sqlx::query_scalar(
+        "SELECT remplie FROM ent_inscription_condition WHERE dossier_id = $1 AND code = 'contrat_signe'",
+    )
+    .bind(dossier)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(remplie);
     assert!(ent.proposer_contrat_for_actor(etab, dir, role, dossier, &b).await.is_err());
 }

@@ -3,6 +3,7 @@
 //! son espace (adresse vérifiée ou session), et la condition « contrat signé » est alors remplie.
 
 use crate::inscriptions::{commit, conflit, db, dossier_tx, invalide, suivi_tx};
+use crate::inscriptions_attente::reevaluer_tx;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use ent_auth::Action;
@@ -123,13 +124,21 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let chef: Option<String> =
-            sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
-                .bind(actor)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .flatten();
+        // Le signataire pour l'établissement est la direction, jamais l'agent qui prépare le contrat : son nom s'il
+        // n'y a qu'un compte de direction (ou si c'est lui qui propose), sinon la fonction seule.
+        let directions: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+            "SELECT u.id, u.display_name FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+              WHERE m.etablissement_id = $1 AND m.role = 'direction' AND m.etat = 'ouvert'",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let chef: Option<String> = directions
+            .iter()
+            .find(|d| d.0 == actor)
+            .or_else(|| (directions.len() == 1).then(|| &directions[0]))
+            .and_then(|d| d.1.clone());
         let modele = ent_courriers::modele("contrat_scolarisation")
             .ok_or_else(|| invalide("trame de contrat absente"))?;
         let reglage: Option<(Option<String>, Option<String>)> = sqlx::query_as(
@@ -347,6 +356,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // La signature peut être la dernière condition : le dossier se confirme alors, comme après la réponse.
+        reevaluer_tx(&mut tx, etab, dossier, None, true).await?;
         suivi_tx(
             &mut tx,
             etab,
