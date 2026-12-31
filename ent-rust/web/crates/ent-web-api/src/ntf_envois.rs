@@ -417,15 +417,25 @@ impl ApiClient {
         &self,
         id: Uuid,
         empreinte: &str,
+        programmee_le: Option<DateTime<Utc>>,
     ) -> Result<Diffusion, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/notifications/diffusions/{id}/confirmer"),
-            Some(json!({ "empreinte": empreinte })),
+            Some(json!({ "empreinte": empreinte, "programmee_le": programmee_le })),
         )
         .await
     }
     /// `geste` : `valider`, `annuler`, `arreter` ou `relancer`.
+    /// Correctif d'un message parti, aux seules personnes qui l'ont reçu : revient « à confirmer ».
+    pub async fn corriger_diffusion(&self, id: Uuid, texte: &str) -> Result<Diffusion, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/notifications/diffusions/{id}/corriger"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+    }
     pub async fn geste_diffusion(&self, id: Uuid, geste: &str) -> Result<Diffusion, ApiError> {
         self.appel(
             Methode::Post,

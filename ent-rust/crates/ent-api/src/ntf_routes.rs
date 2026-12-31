@@ -54,6 +54,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/diffusions/apercu", post(diffusion_apercu))
         .route("/notifications/diffusions/recues", get(diffusions_recues))
         .route("/notifications/diffusions/{id}/confirmer", post(diffusion_confirmer))
+        .route("/notifications/diffusions/{id}/corriger", post(diffusion_corriger))
         .route("/notifications/diffusions/{id}/valider", post(diffusion_valider))
         .route("/notifications/diffusions/{id}/annuler", post(diffusion_annuler))
         .route("/notifications/diffusions/{id}/arreter", post(diffusion_arreter))
@@ -392,6 +393,27 @@ async fn diffusion_apercu(
 struct ConfirmerBody {
     /// Empreinte de l'aperçu vu : la confirmation s'applique à cet état exact.
     empreinte: String,
+    /// NTF-51 : départ à cette date au lieu des dix minutes ordinaires.
+    #[serde(default)]
+    programmee_le: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Deserialize)]
+struct CorrigerBody {
+    texte: String,
+}
+
+async fn diffusion_corriger(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CorrigerBody>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_corriger_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.texte)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn diffusion_confirmer(
@@ -401,7 +423,7 @@ async fn diffusion_confirmer(
     Json(b): Json<ConfirmerBody>,
 ) -> Res<Json<DiffusionVue>> {
     s.ent
-        .ntf_diffusion_confirmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.empreinte)
+        .ntf_diffusion_confirmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.empreinte, b.programmee_le)
         .await
         .map(Json)
         .map_err(map_db)
