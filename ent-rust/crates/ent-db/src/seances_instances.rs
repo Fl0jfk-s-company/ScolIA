@@ -274,7 +274,10 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "un point soumis au vote a un objet, les autres n'en ont pas"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        let s = exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        if let Some(objet) = cmd.objet_type.as_deref() {
+            crate::seances_suite::exiger_delegation(&mut tx, etab, s.instance_id, objet).await?;
+        }
         sqlx::query(
             "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_type, objet_id, projet_texte)
              SELECT $1, $2, $3, COALESCE(max(ordre), 0) + 1, $4, $5, $6, $7, $8 FROM ent_seance_point WHERE etablissement_id = $2 AND seance_id = $3",

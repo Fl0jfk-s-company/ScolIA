@@ -878,9 +878,10 @@ pub use finances_comptes::{
 pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
-    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi,
-    SaisieApi, ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
+    CollegeInstance, CompositionApi, DelegationsApi, DelegueApi, EtatCollege, InstanceApi,
+    LigneCampagne, LigneComposition, LigneTableauInstanceApi, MandatApi, MonScrutinApi,
+    PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
     Bulletin, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,

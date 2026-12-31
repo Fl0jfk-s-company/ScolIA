@@ -545,12 +545,12 @@ async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Expo
 
 async fn vigies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<VigieDto>>> {
     let l = st.ent.pilotage_vigies(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
-    Ok(Json(l.into_iter().map(|v| VigieDto { indicateur_code: v.indicateur_code, sens: v.sens, seuil: v.seuil, active: v.active }).collect()))
+    Ok(Json(l.into_iter().map(|v| VigieDto { indicateur_code: v.indicateur_code, sens: v.sens, seuil: v.seuil, active: v.active, regle: v.regle }).collect()))
 }
 
 async fn regler_vigie(State(st): State<AppState>, s: EntSession, Json(b): Json<VigieDto>) -> Res<StatusCode> {
     st.ent
-        .pilotage_vigie_regler(s.etablissement_id, s.user_id, &s.role, &b.indicateur_code, &b.sens, b.seuil, b.active)
+        .pilotage_vigie_regler(s.etablissement_id, s.user_id, &s.role, &b.indicateur_code, &b.sens, b.seuil, b.active, &b.regle)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

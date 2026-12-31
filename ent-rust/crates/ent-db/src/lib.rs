@@ -845,6 +845,7 @@ pub mod elections_materiel;
 pub mod elections_suivi;
 pub mod seances_dossier;
 pub mod seances_instances;
+pub mod seances_suite;
 pub mod rep_boite;
 pub mod vote_seance;
 pub mod espace_elu;

@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::elections_materiel::MaterielVote;
+use ent_db::seances_suite::{Delegations, LigneTableauInstance};
 use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
 use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
@@ -30,6 +31,9 @@ pub fn routes() -> Router<AppState> {
         .route("/elections-ca/{id}/incidents", post(incident))
         .route("/elections-ca/{id}/report", post(reporter))
         .route("/elections-ca/{id}/rappel", post(rappeler))
+        .route("/instances/{id}/delegations", get(delegations).post(poser_delegations))
+        .route("/instances/tableau", get(tableau))
+        .route("/seances/{id}/agenda", post(mettre_a_l_agenda))
         .route("/elections-ca/{id}/materiel", get(materiel).post(envoyer_materiel))
         .route("/elections-ca/{id}/accord", post(accepter))
         .route("/elections-ca/listes/{id}/accord", post(accord))
@@ -464,6 +468,37 @@ async fn reporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 async fn rappeler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.election_rappeler_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+async fn delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Delegations>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instance_delegations_for_actor(e, u, r, id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct PoserDelegations {
+    objets: Vec<String>,
+    votee_le: NaiveDate,
+}
+
+async fn poser_delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<PoserDelegations>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.instance_delegations_poser_for_actor(e, u, r, id, &c.objets, c.votee_le).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltreAnnee {
+    annee: Uuid,
+}
+
+async fn tableau(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreAnnee>) -> Res<Json<Vec<LigneTableauInstance>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instances_tableau_for_actor(e, u, r, f.annee).await)
+}
+
+async fn mettre_a_l_agenda(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_agenda_for_actor(e, u, r, id).await.map(|_| ()))
 }
 
 #[derive(Debug, Serialize)]

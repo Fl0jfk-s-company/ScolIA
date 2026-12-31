@@ -1913,6 +1913,7 @@ pub const REGISTRE: &[ClasseTable] = &[
         // pas encore lus ; il n'est exporté qu'une fois **une décision publiée** du dossier retient cette offre.
         .export_si("x.origine = 'famille' OR EXISTS (SELECT 1 FROM ent_inscription_decision d WHERE d.etablissement_id = x.etablissement_id AND d.dossier_id = x.dossier_id AND d.offre_id = x.offre_id AND d.publiee_le IS NOT NULL)"),
     t("ent_instance", "etablissement", Portee::Etablissement),
+    t("ent_instance_delegation", "etablissement", Portee::Etablissement),
     t("ent_instance_siege", "etablissement", Portee::Etablissement),
     t("ent_internat_absence", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_affectation", "vie_pratique", Portee::Etablissement).perso().export(),

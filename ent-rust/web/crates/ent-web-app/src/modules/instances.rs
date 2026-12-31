@@ -152,6 +152,7 @@ fn ListeInstances() -> impl IntoView {
                     } else {
                         view! { <ul class="jvs-liste">{l.into_iter().map(|i| view! { <LigneInstance i=i types=types.clone()/> }).collect_view()}</ul> }.into_any()
                     }}
+                    <crate::modules::instances_suite::TableauInstances annee=a.annee_id/>
                     <FormInstance annee=a.annee_id types=types ecriture=ecr/>
                 }.into_any(),
             }}
@@ -290,7 +291,13 @@ pub fn PageInstance() -> impl IntoView {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Vous n'avez pas accès à cette instance."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| compo.refetch())/> }.into_any(),
-            Some(Ok(c)) => view! { <Composition c=c ecriture=ecr/> }.into_any(),
+            Some(Ok(c)) => {
+                let ca = (c.instance.type_code.as_deref() == Some("ca")).then_some(c.instance.id);
+                view! {
+                    <Composition c=c ecriture=ecr/>
+                    {ca.map(|id| view! { <crate::modules::instances_suite::DelegationsCa instance=id/> })}
+                }.into_any()
+            }
         }}
     }
 }

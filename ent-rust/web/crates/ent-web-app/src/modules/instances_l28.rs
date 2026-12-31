@@ -858,6 +858,7 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
             {(etat == "preparation").then(|| view! { <Action ecr=ecr chemin=format!("{base}/convocation") libelle="Convoquer les membres" reussite="Convocation envoyée."/> })}
             {(etat == "convoquee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/ouverture") libelle="Ouvrir la séance" reussite="Séance ouverte."/> })}
             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("{base}/ajournement") libelle="Ajourner" reussite="Séance ajournée."/> })}
+            {preparable.then(|| view! { <crate::modules::instances_suite::AgendaSeance seance=seance_id ecr=ecr/> })}
             {en_seance.then(|| view! { <Action ecr=ecr chemin=format!("{base}/cloture") libelle="Clore la séance" reussite="Séance close."/> })}
         </div>
         <section class="fgc-section" aria-label="Ordre du jour">
@@ -1207,6 +1208,7 @@ pub fn PageMesInstances() -> impl IntoView {
         <p><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></p>
         <p><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></p>
         <RetourEcriture ecriture=ecr/>
+        <crate::modules::instances_suite::MesScrutins/>
         <crate::modules::representants::MesVotesSeance/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),

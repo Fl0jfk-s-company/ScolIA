@@ -182,6 +182,13 @@ pub struct VigieDto {
     pub sens: String,
     pub seuil: f64,
     pub active: bool,
+    /// « seuil » (défaut), « ecart_3_ans » (le seuil est l'écart toléré à la moyenne) ou « trois_periodes ».
+    #[serde(default = "regle_seuil")]
+    pub regle: String,
+}
+
+fn regle_seuil() -> String {
+    "seuil".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

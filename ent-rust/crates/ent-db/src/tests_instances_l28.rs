@@ -93,6 +93,30 @@ async fn election_des_parents_puis_seance_et_deliberation() {
         .await
         .unwrap()
         .id;
+    // Délégations à la commission permanente (R-IVD40) : un objet non délégué ne s'y vote pas, le budget jamais.
+    let cp = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: Some("commission_permanente".into()), libelle: None, annee_id: annee, du: debut, au: None })
+        .await
+        .unwrap()
+        .id;
+    let hier = domain_eleve::horloge::jour_paris() - Duration::days(1);
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["budget".into()], hier).await.is_err());
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", cp, &["sortie".into()], hier).await.is_err(), "seul le CA délègue");
+    let seance_cp = ent
+        .seance_creer_for_actor(etab, dir, "direction", CreerSeance { instance_id: cp, date_seance: jour + Duration::days(30), heure: chrono::NaiveTime::from_hms_opt(18, 0, 0).unwrap(), lieu: None, urgence: false, motif_urgence: None, sans_quorum_de: None })
+        .await
+        .unwrap()
+        .id;
+    let point = || AjouterPoint { intitule: "Sortie au musée".into(), nature: "vote".into(), objet_type: Some("sortie".into()), objet_id: None, projet_texte: None };
+    assert!(ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.is_err(), "non délégué");
+    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["sortie".into()], hier).await.unwrap();
+    assert_eq!(ent.instance_delegations_for_actor(etab, dir, "direction", ca).await.unwrap().objets, vec!["sortie".to_string()]);
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.unwrap();
+    ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.unwrap();
+    assert!(ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.is_err(), "déjà à l'agenda");
+    let tableau = ent.instances_tableau_for_actor(etab, dir, "direction", annee).await.unwrap();
+    assert!(tableau.iter().any(|l| l.instance_id == ca && l.reunions_minimum == Some(3)));
+
     let ouvrir = || OuvrirElection {
         instance_id: ca,
         categorie: "parents".into(),
