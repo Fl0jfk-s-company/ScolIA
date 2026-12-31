@@ -1038,7 +1038,7 @@ pub async fn charger_sante(
 
 /// Jour civil de l'établissement (Paris) : une date UTC est la veille entre minuit à Paris et minuit UTC, et le cercle
 /// de soins refuse alors la désignation comme rétroactive.
-fn ent_demo_jour() -> NaiveDate {
+pub(crate) fn ent_demo_jour() -> NaiveDate {
     domain_eleve::horloge::jour_paris()
 }
 
