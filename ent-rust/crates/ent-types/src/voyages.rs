@@ -548,6 +548,8 @@ pub struct LigneSuiviEngagementDto {
 /// Ce qu'un titulaire voit d'une sortie à signer pour son enfant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngagementFamilleDto {
+    #[serde(default)]
+    pub inscriptions_closes: bool,
     pub sortie_id: Uuid,
     pub participant_id: Uuid,
     pub titre: String,

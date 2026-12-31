@@ -22,12 +22,15 @@ public struct EngagementVoyage: Decodable, Equatable, Identifiable, Sendable {
     public let paiementModalites: String?
     /// Dernier prix annoncé aux familles, en centimes, par élève ; absent tant qu'aucun prix n'est figé.
     public let prixCentimes: Int64?
+    /// Inscriptions closes : plus d'acceptation depuis l'appli (absent avec un serveur plus ancien).
+    public let inscriptionsCloses: Bool?
     public init(sortieId: String, participantId: String, titre: String, debut: String, fin: String, pointRendezVous: String? = nil,
                 enfantPrenom: String, decision: String? = nil, signable: Bool = false,
-                destinationLibelle: String? = nil, paiementModalites: String? = nil, prixCentimes: Int64? = nil) {
+                destinationLibelle: String? = nil, paiementModalites: String? = nil, prixCentimes: Int64? = nil, inscriptionsCloses: Bool? = nil) {
         self.sortieId = sortieId; self.participantId = participantId; self.titre = titre; self.debut = debut; self.fin = fin
         self.pointRendezVous = pointRendezVous; self.enfantPrenom = enfantPrenom; self.decision = decision; self.signable = signable
         self.destinationLibelle = destinationLibelle; self.paiementModalites = paiementModalites; self.prixCentimes = prixCentimes
+        self.inscriptionsCloses = inscriptionsCloses
     }
 }
 

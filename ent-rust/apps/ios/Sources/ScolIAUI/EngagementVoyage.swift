@@ -60,7 +60,11 @@ struct EcranEngagementVoyage: View {
                         if let paiement = EngagementVoyageEcran.libellePaiement(e) { Text(paiement).font(Academie.police(.callout)) }
                         Text(EngagementVoyageEcran.libelleDecision(e.decision)).font(Academie.police(.callout))
                         if e.signable {
-                            Button("J'autorise") { choix = Choix(e: e, decision: "accepte") }.disabled(envoi)
+                            if e.inscriptionsCloses == true {
+                                Text("Inscriptions closes : pour autoriser, adressez-vous au secrétariat.").font(Academie.police(.callout))
+                            } else {
+                                Button("J'autorise") { choix = Choix(e: e, decision: "accepte") }.disabled(envoi)
+                            }
                             Button("Je refuse", role: .destructive) { choix = Choix(e: e, decision: "refuse") }.disabled(envoi)
                         }
                         if EngagementVoyageEcran.peutOpposer(profil, e) {
