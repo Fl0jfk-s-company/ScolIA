@@ -156,6 +156,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_cdi_venue", &["id"]),
     d("ent_cdt_abonnement", &["id"]),
     r("ent_cdt_affichage", &["eleve_id"], "réglages d'affichage de l'élève (une ligne par élève) : outil personnel, reste sur la fiche conservée"),
+    d("ent_cdt_amenagement_leve", &["travail_id", "eleve_id"]),
     d("ent_cdt_amenagement_simule", &["id"]),
     d("ent_cdt_coche", &["travail_id", "eleve_id"]),
     d("ent_cdt_continuite", &["id"]),
